@@ -47,6 +47,14 @@ protocol Backend: Sendable {
     func signIn(passphrase: String) async throws
 }
 
+/// The app's server never sends the phone elsewhere; what does is not it.
+private final class StaysHere: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        nil
+    }
+}
+
 struct Server: Backend {
     let address: ServerAddress
     private let http: URLSession
@@ -57,7 +65,7 @@ struct Server: Backend {
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 15
         config.waitsForConnectivity = false
-        http = URLSession(configuration: config)
+        http = URLSession(configuration: config, delegate: StaysHere(), delegateQueue: nil)
     }
 
     func request(_ path: String, post body: Data? = nil) -> URLRequest {

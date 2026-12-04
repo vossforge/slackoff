@@ -78,6 +78,7 @@ final class Store {
         } catch {
             return "The server cannot be reached at this address."
         }
+        pause() // whatever was followed before is another server
         remembered.set(found.shown, forKey: Self.addressKey)
         address = found
         backend = candidate

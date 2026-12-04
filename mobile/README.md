@@ -32,7 +32,7 @@ What the apps do with the address:
 - Plain http goes only to an address of a private network or of the phone itself; there
   your own network does the encrypting. Any other address has to be `https`.
 - No cloud, no account, no telemetry. The app talks to the address you typed and to
-  nothing else.
+  nothing else: an answer that sends it to another address is not followed.
 
 Mind what the forwarded port means: while it is open, every device in that private
 network can reach the server. The demo (`-memory`) holds only invented data. Your own
@@ -136,6 +136,3 @@ kotlinx-serialization for reading JSON, kotlinx-coroutines, and JUnit for the te
 | `core/.../net` | the address and its two rules, the stream of events, the server's addresses |
 | `core/.../Store.kt` | what the app knows and how it stays fresh |
 | `core/src/test` | the same tests as for iOS: Home's words against `../fixtures/snapshot.json`, the store against a pretend server and a clock of its own, the client against a real connection |
-
-On Android nothing but the address is kept either: the login lives in memory, and the
-server is never followed to another address.

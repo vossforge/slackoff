@@ -14,6 +14,8 @@ final class Listener: @unchecked Sendable {
         var status = "200 OK"
         var type = "application/json"
         var body = Data()
+        /// More lines of the head, each with its line end.
+        var headers = ""
         /// Leaves the connection open after the body: a stream.
         var open = false
     }
@@ -75,7 +77,7 @@ final class Listener: @unchecked Sendable {
                 self._requests.append(whole)
                 return self.answers[path] ?? Answer(status: "404 Not Found", body: Data(#"{"error":"not_found","message":"There is no such address"}"#.utf8))
             }
-            var reply = "HTTP/1.1 \(answer.status)\r\nContent-Type: \(answer.type)\r\n"
+            var reply = "HTTP/1.1 \(answer.status)\r\nContent-Type: \(answer.type)\r\n" + answer.headers
             reply += answer.open ? "Cache-Control: no-store\r\n\r\n" : "Content-Length: \(answer.body.count)\r\nConnection: close\r\n\r\n"
             connection.send(content: Data(reply.utf8) + answer.body, completion: .contentProcessed { _ in
                 if answer.open { self.lock.withLock { self.connections.append(connection) } } else { connection.cancel() }
@@ -118,6 +120,24 @@ final class ServerTests: XCTestCase {
         await assertThrows(.notSlackoff) { _ = try await self.server().session() }
         listener.answer("/api/session", Listener.Answer(status: "404 Not Found", type: "text/plain", body: Data("nothing here".utf8)))
         await assertThrows(.notSlackoff) { _ = try await self.server().session() }
+    }
+
+    func testThePhoneIsNotSentElsewhere() async {
+        listener.answer("/api/session", Listener.Answer(status: "302 Found", headers: "Location: /elsewhere\r\n"))
+        listener.answer("/elsewhere", json: #"{"mode":"demo"}"#)
+        await assertThrows(.notSlackoff) { _ = try await self.server().session() }
+        XCTAssertEqual(listener.requests.count, 1, "the app asked once and did not follow")
+    }
+
+    func testTheLoginIsKeptForAsLongAsTheAppRuns() async throws {
+        listener.answer("/api/login", Listener.Answer(body: Data(#"{"ok":true}"#.utf8), headers: "Set-Cookie: slackoff_session=pretend; Path=/; HttpOnly; SameSite=Strict\r\n"))
+        listener.answer("/api/snapshot", Listener.Answer(body: Fixture.json))
+        let server = server(renamed: true)
+        try await server.signIn(passphrase: "correct horse battery staple")
+        _ = try await server.snapshot()
+        XCTAssertTrue(listener.requests[1].contains("Cookie: slackoff_session=pretend\r\n"), "the next request carries it")
+        _ = try await self.server().snapshot()
+        XCTAssertFalse(listener.requests[2].lowercased().contains("cookie:"), "an app that was started again has none")
     }
 
     func testRefusalsComeInTheServersWords() async {
