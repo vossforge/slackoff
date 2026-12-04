@@ -7,4 +7,5 @@ android/.gradle/
 android/.kotlin/
 android/build/
 android/app/build/
+android/core/build/
 android/local.properties

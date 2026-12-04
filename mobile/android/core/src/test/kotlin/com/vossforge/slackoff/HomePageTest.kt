@@ -1,0 +1,246 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Home says the same words, in the same order, as the browser client does
+// for the same snapshot.
+
+package com.vossforge.slackoff
+
+import com.vossforge.slackoff.model.CardPiece.More
+import com.vossforge.slackoff.model.CardPiece.Muted
+import com.vossforge.slackoff.model.CardPiece.Quote
+import com.vossforge.slackoff.model.CardPiece.Said
+import com.vossforge.slackoff.model.CardPiece.Title
+import com.vossforge.slackoff.model.CardSource.Assistant
+import com.vossforge.slackoff.model.CardSource.CodeHost
+import com.vossforge.slackoff.model.HomeCard
+import com.vossforge.slackoff.model.HomeSection
+import com.vossforge.slackoff.model.Snapshot
+import com.vossforge.slackoff.model.homePage
+import com.vossforge.slackoff.model.text
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HomePageTest {
+    private val page = homePage(Fixture.snapshot, Fixture.now)
+    private val nothing = emptyList<HomeSection>()
+
+    @Test
+    fun `blocks come in the order of the browser client`() {
+        assertEquals(listOf("The assistant asks", "My pull requests", "Your review is asked", "Colleagues ask"), page.sections.map { it.title })
+        assertEquals(
+            listOf(
+                listOf("question:q1", "plan:LAN-232", "approval:LAN-204"),
+                listOf("problem:lantern/api#398", "replies:lantern/web#388", "merge:lantern/api#405"),
+                listOf("review:rr2"),
+                listOf("chat:c4", "chat:c3"),
+            ),
+            page.sections.map { section -> section.cards.map { it.id } },
+        )
+    }
+
+    @Test
+    fun `the line under the heading names every block`() {
+        assertEquals("3 from the assistant · 3 on my pull requests · 1 review request · 2 messages from colleagues", page.summary)
+        assertNull(page.nothing)
+        assertEquals("Last checked 50 min ago", page.looked)
+        assertFalse(page.lookFailed)
+        assertEquals("Testing the guest form with emoji in every field · 14 min · 2 agents running", page.live)
+    }
+
+    @Test
+    fun `what the assistant asks`() {
+        val cards = page.sections[0].cards
+        assertEquals(
+            HomeCard(
+                "question:q1", Assistant, "A question", facts = listOf("LAN-221", "open for 1 day"),
+                pieces = listOf(
+                    Title("Count plurals as synonyms automatically (laptop, laptops)? Or I keep typing them by hand until I retire."),
+                    More(
+                        "The assistant suggests: yes",
+                        "The nightly query set has 23 plural queries with no result today. Automatic plurals fix 21 of them and break none. The other two are typos in a plural costume.",
+                    ),
+                ),
+            ),
+            cards[0],
+        )
+        assertEquals(
+            HomeCard(
+                "plan:LAN-232", Assistant, "A plan to approve", facts = listOf("LAN-232"),
+                pieces = listOf(Title("Remember the delivery address"), Muted("4 steps, first: Keep the last three addresses of a buyer, newest first.")),
+            ),
+            cards[1],
+        )
+        assertEquals(
+            HomeCard(
+                "approval:LAN-204", Assistant, "Ready for your review", facts = listOf("LAN-204"),
+                pieces = listOf(Title("Pay without finding the wallet"), Muted("The assistant's own tests passed")),
+            ),
+            cards[2],
+        )
+    }
+
+    @Test
+    fun `my pull requests`() {
+        val cards = page.sections[1].cards
+        assertEquals(
+            HomeCard(
+                "problem:lantern/api#398", CodeHost(""), "Checks are failing", facts = listOf("LAN-176", "lantern/api #398"), wrong = true,
+                pieces = listOf(Title("Order confirmation, sent only once"), Muted("Failed: integration tests")),
+            ),
+            cards[0],
+        )
+        assertEquals(
+            HomeCard(
+                "replies:lantern/web#388", CodeHost(""), "Needs your reply", facts = listOf("1 comment from a reviewer", "a reply is drafted"),
+                pieces = listOf(
+                    Title("Autocomplete that knows where you live"),
+                    Said("Priya Raman", "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
+                ),
+            ),
+            cards[1],
+        )
+        assertEquals(
+            HomeCard(
+                "merge:lantern/api#405", CodeHost(""), "Ready to merge", facts = listOf("LAN-187", "lantern/api #405"),
+                pieces = listOf(Title("Fix the one-cent bug accounting found"), Muted("Mira Okafor approved")),
+            ),
+            cards[2],
+        )
+    }
+
+    @Test
+    fun `reviews and colleagues`() {
+        assertEquals(
+            listOf(
+                HomeCard(
+                    "review:rr2", CodeHost(""), "Elif Kaya asks for your review", facts = listOf("lantern/web #392", "3 hours ago"),
+                    pieces = listOf(
+                        Title("Skeleton loaders instead of the eternal spinner"),
+                        Muted("Shows grey placeholders while products load, so the page at least looks fast."),
+                    ),
+                ),
+            ),
+            page.sections[2].cards,
+        )
+        val colleagues = page.sections[3].cards
+        assertEquals("Jonas Weber wrote to you", colleagues[0].what)
+        assertEquals(listOf("#platform", "3 hours ago"), colleagues[0].facts)
+        assertEquals(
+            listOf(Quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")),
+            colleagues[0].pieces,
+        )
+        assertEquals("Viktor Brandt asks for work no task covers", colleagues[1].what)
+        assertEquals(listOf("direct message", "1 hour ago"), colleagues[1].facts)
+    }
+
+    /** The fixture with more comments on its one pull request that waits for a reply. */
+    private fun commented(more: List<Triple<String, String, String>>, replies: String, problems: String): Snapshot = Fixture.changed { tree ->
+        val threads = tree.getValue("reviewerThreads") as JsonArray
+        val first = threads[0] as JsonObject
+        tree.with("reviewerThreads", JsonArray(threads + more.map { (id, who, text) -> first.with("id", id).with("person", who).with("text", text) }))
+            .inside("derived") { derived -> derived.inside("home") { it.with("replies", json(replies)).with("problems", json(problems)) } }
+    }
+
+    @Test
+    fun `several comments on one pull request make one card`() {
+        val also = "And another thing."
+        // the same pull request also fails its checks
+        val failing = commented(listOf(Triple("t8", "tomas-lind", also), Triple("t9", "someone-new", also)), """["t1","t8","t9"]""", """["lantern/web#388"]""")
+        val mine = homePage(failing, Fixture.now).sections[1].cards
+        assertEquals("a pull request with a problem takes its comments along", listOf("problem:lantern/web#388", "merge:lantern/api#405"), mine.map { it.id })
+        assertEquals(Muted("3 comments from reviewers also wait for your reply."), mine[0].pieces.last())
+
+        val apart = commented(listOf("t7", "t8", "t9").map { Triple(it, "tomas-lind", "Note $it.") }, """["t1","t7","t8","t9"]""", "[]")
+        val card = homePage(apart, Fixture.now).sections[1].cards[0]
+        assertEquals(listOf("4 comments from reviewers", "replies are drafted"), card.facts)
+        assertEquals(
+            listOf(
+                Said("Priya Raman", "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
+                Said("Tomas Lind", "Note t7."),
+                Muted("and 2 more comments"),
+            ),
+            card.pieces.drop(1),
+        )
+    }
+
+    @Test
+    fun `nothing waits`() {
+        val free = Fixture.changed { tree -> tree.inside("derived") { it.with("home", json("{}")).with("live", json("""{"state":"free","count":0}""")) } }
+        val quiet = homePage(free, Fixture.now)
+        assertEquals(nothing, quiet.sections)
+        assertEquals("", quiet.summary)
+        assertEquals("Nothing needs you right now. The assistant is free.", quiet.nothing)
+        assertNull(quiet.live)
+
+        val busy = Fixture.changed { tree -> tree.inside("derived") { it.with("home", json("{}")) } }
+        assertEquals("Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.", homePage(busy, Fixture.now).nothing)
+    }
+
+    @Test
+    fun `a failed look into the chat is said`() {
+        val failed = homePage(Fixture.changed { tree -> tree.inside("chat") { it.with("error", "the chat did not answer") } }, Fixture.now)
+        assertEquals("The last look failed: the chat did not answer", failed.looked)
+        assertTrue(failed.lookFailed)
+    }
+
+    @Test
+    fun `with own data home is one list of what waits`() {
+        fun own(vararg ready: String) = homePage(
+            Fixture.changed { tree ->
+                val pulls = (tree.getValue("pullRequests") as JsonArray).map { it as JsonObject }
+                    // a pull request no task holds
+                    .map { if (it.text("id") == "lantern/api#398") it.with("task", "").with("host", "GitLab") else it }
+                tree.with("app", json("""{"name":"Slackoff","mode":"real"}"""))
+                    .with("capabilities", JsonArray(ready.map { json("""{"id":"$it","state":"ready"}""") } + json("""{"id":"errors","state":"later"}""")))
+                    .with("pullRequests", JsonArray(pulls))
+            },
+            Fixture.now,
+        )
+
+        val all = own("tasks", "pulls")
+        assertEquals("the heading of the page is the only one", listOf(""), all.sections.map { it.title })
+        assertNull(all.nothing)
+        val cards = all.sections[0].cards
+        assertEquals(
+            HomeCard(
+                "task:LAN-204", Assistant, "Your turn",
+                pieces = listOf(Title("Pay without finding the wallet"), Muted("Review and approve “Pay without finding the wallet”")),
+            ),
+            cards.first(),
+        )
+        assertEquals(
+            HomeCard(
+                "pr:lantern/api#398", CodeHost("GitLab"), "Problem", wrong = true,
+                pieces = listOf(Title("Order confirmation, sent only once"), Muted("lantern/api !398 · Checks are failing")),
+            ),
+            cards.first { it.id == "pr:lantern/api#398" },
+        )
+        assertEquals(
+            HomeCard(
+                "review:rr2", CodeHost(""), "Your turn",
+                pieces = listOf(Title("Skeleton loaders instead of the eternal spinner"), Muted("lantern/web #392 · Elif Kaya asks for your review")),
+            ),
+            cards.last(),
+        )
+        assertTrue("what the app does not read with own data is not shown", cards.none { it.id.startsWith("chat:") })
+
+        assertTrue("nothing from a code host that is not connected", own("tasks").sections[0].cards.all { it.id.startsWith("task:") })
+        assertEquals(nothing, own().sections)
+        assertEquals("Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.", own().nothing)
+    }
+
+    @Test
+    fun `a newer server does not break the app`() {
+        val odd = """{"fetchedAt": 7, "tasks": null, "people": "nobody", "derived": {"home": {"questions": ["gone"]}}, "somethingNew": [1, 2]}"""
+        val read = checkNotNull(Snapshot.parse(odd))
+        assertEquals("what the lists name and the facts do not hold is left out", nothing, homePage(read, Fixture.now).sections)
+        assertNull("text that is no snapshot at all is not read as one", Snapshot.parse("<html>"))
+        assertNull(Snapshot.parse("[1, 2]"))
+    }
+}

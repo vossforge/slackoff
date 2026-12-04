@@ -70,6 +70,8 @@ for.
 
 1. **Home, read-only** (this milestone): the address, the login, Home with every card in
    the browser client's words, live updates, and plain words when the server is away.
+   Built for iOS. For Android what the app knows and says is built and tested (`core`);
+   its screens are not in this folder yet.
 2. The actions on Home's cards, and a task's page with its stages and plan. Not built yet.
 3. The changes of a pull request with comments under lines, then the chat with the
    assistant. Not built yet.
@@ -113,3 +115,27 @@ once.
 
 `fixtures/snapshot.json` is one answer of `api/snapshot` from the demo. Both apps test
 against it, so a word that differs from the browser client fails a test.
+
+## Android
+
+What the app knows and says lives in `core`, in plain Kotlin: it is built and tested on
+any computer with a JDK, without a phone and without the Android SDK.
+
+```sh
+cd mobile/android
+gradle :core:test
+```
+
+Built and tested with Gradle 9.9 on JDK 21; JDK 17 is enough. The first build fetches its
+libraries from Maven Central and Google's Maven repository: OkHttp for the connection,
+kotlinx-serialization for reading JSON, kotlinx-coroutines, and JUnit for the tests.
+
+| Folder | What lives there |
+| ------ | ---------------- |
+| `core/.../model` | the snapshot as the app reads it, time in words, Home as words (`HomePage`) |
+| `core/.../net` | the address and its two rules, the stream of events, the server's addresses |
+| `core/.../Store.kt` | what the app knows and how it stays fresh |
+| `core/src/test` | the same tests as for iOS: Home's words against `../fixtures/snapshot.json`, the store against a pretend server and a clock of its own, the client against a real connection |
+
+On Android nothing but the address is kept either: the login lives in memory, and the
+server is never followed to another address.
