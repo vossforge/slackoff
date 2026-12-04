@@ -1,0 +1,185 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The client against a real connection: a small listener on this device
+// that answers the way the server does and notes what it was sent.
+
+import Network
+import XCTest
+@testable import Slackoff
+
+/// Answers every request with what the test chose for its path, and keeps the requests.
+final class Listener: @unchecked Sendable {
+    struct Answer {
+        var status = "200 OK"
+        var type = "application/json"
+        var body = Data()
+        /// Leaves the connection open after the body: a stream.
+        var open = false
+    }
+
+    private let listener: NWListener
+    private let lock = NSLock()
+    private var answers: [String: Answer] = [:]
+    private var _requests: [String] = []
+    private var connections: [NWConnection] = []
+
+    var port: Int { Int(listener.port?.rawValue ?? 0) }
+    var requests: [String] { lock.withLock { _requests } }
+
+    init() async throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in self?.serve(connection) }
+        let ready = AsyncStream<Void> { continuation in
+            listener.stateUpdateHandler = { if case .ready = $0 { continuation.yield(); continuation.finish() } }
+        }
+        listener.start(queue: .global())
+        for await _ in ready { break }
+    }
+
+    func answer(_ path: String, _ answer: Answer) { lock.withLock { answers[path] = answer } }
+
+    func answer(_ path: String, json: String, status: String = "200 OK") {
+        answer(path, Answer(status: status, body: Data(json.utf8)))
+    }
+
+    /// Sends more down every connection left open.
+    func send(_ text: String) {
+        for connection in lock.withLock({ connections }) { connection.send(content: Data(text.utf8), completion: .idempotent) }
+    }
+
+    func stop() {
+        listener.cancel()
+        for connection in lock.withLock({ connections }) { connection.cancel() }
+    }
+
+    private func serve(_ connection: NWConnection) {
+        connection.start(queue: .global())
+        receive(connection, Data())
+    }
+
+    private func receive(_ connection: NWConnection, _ soFar: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, error in
+            guard let self, let data, error == nil else { return }
+            let all = soFar + data
+            guard let end = all.range(of: Data("\r\n\r\n".utf8)) else { return self.receive(connection, all) }
+            let head = String(decoding: all[..<end.lowerBound], as: UTF8.self)
+            let length = head.split(separator: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }
+                .flatMap { Int($0.split(separator: ":")[1].trimmingCharacters(in: .whitespaces)) } ?? 0
+            guard all.count - end.upperBound >= length else { return self.receive(connection, all) }
+            let whole = String(decoding: all, as: UTF8.self)
+            let path = String(head.split(separator: " ").dropFirst().first ?? "")
+            let answer = self.lock.withLock {
+                self._requests.append(whole)
+                return self.answers[path] ?? Answer(status: "404 Not Found", body: Data(#"{"error":"not_found","message":"There is no such address"}"#.utf8))
+            }
+            var reply = "HTTP/1.1 \(answer.status)\r\nContent-Type: \(answer.type)\r\n"
+            reply += answer.open ? "Cache-Control: no-store\r\n\r\n" : "Content-Length: \(answer.body.count)\r\nConnection: close\r\n\r\n"
+            connection.send(content: Data(reply.utf8) + answer.body, completion: .contentProcessed { _ in
+                if answer.open { self.lock.withLock { self.connections.append(connection) } } else { connection.cancel() }
+            })
+        }
+    }
+}
+
+final class ServerTests: XCTestCase {
+    private var listener: Listener!
+
+    override func setUp() async throws { listener = try await Listener() }
+    override func tearDown() { listener.stop() }
+
+    private func server(renamed: Bool = false) -> Server {
+        let base = URL(string: "http://127.0.0.1:\(listener.port)/")!
+        return Server(address: ServerAddress(base: base, hostHeader: renamed ? "127.0.0.1:7878" : nil))
+    }
+
+    func testTheSnapshotIsRead() async throws {
+        listener.answer("/api/snapshot", Listener.Answer(body: Fixture.json))
+        let snap = try await server().snapshot()
+        XCTAssertEqual(snap, Fixture.snapshot)
+        XCTAssertTrue(listener.requests[0].hasPrefix("GET /api/snapshot HTTP/1.1\r\n"))
+        XCTAssertTrue(listener.requests[0].contains("Accept: application/json\r\n"))
+        XCTAssertFalse(listener.requests[0].lowercased().contains("origin:"), "the app is no web page: it names no origin")
+    }
+
+    func testTheServerIsCalledByTheNameItAnswersTo() async throws {
+        listener.answer("/api/session", json: #"{"mode":"demo","signedIn":false,"passphraseSet":false}"#)
+        _ = try await server(renamed: true).session()
+        let hosts = listener.requests[0].split(separator: "\r\n").filter { $0.lowercased().hasPrefix("host:") }
+        XCTAssertEqual(hosts, ["Host: 127.0.0.1:7878"], "whatever address the phone used to get there")
+    }
+
+    func testWhatIsNotTheAppsServerIsToldApart() async {
+        listener.answer("/api/session", Listener.Answer(type: "text/html", body: Data("<html>a router's page</html>".utf8)))
+        await assertThrows(.notSlackoff) { _ = try await self.server().session() }
+        listener.answer("/api/session", json: #"{"hello":"world"}"#)
+        await assertThrows(.notSlackoff) { _ = try await self.server().session() }
+        listener.answer("/api/session", Listener.Answer(status: "404 Not Found", type: "text/plain", body: Data("nothing here".utf8)))
+        await assertThrows(.notSlackoff) { _ = try await self.server().session() }
+    }
+
+    func testRefusalsComeInTheServersWords() async {
+        listener.answer("/api/snapshot", json: #"{"error":"login_needed","message":"Sign in to the app first"}"#, status: "401 Unauthorized")
+        await assertThrows(.loginNeeded) { _ = try await self.server().snapshot() }
+        listener.answer("/api/snapshot", json: #"{"error":"invalid","message":"This address is not the app's own"}"#, status: "403 Forbidden")
+        await assertThrows(.refused("This address is not the app's own")) { _ = try await self.server().snapshot() }
+        listener.answer("/api/login", json: #"{"error":"wrong","message":"That is not the passphrase"}"#, status: "401 Unauthorized")
+        await assertThrows(.refused("That is not the passphrase")) { try await self.server().signIn(passphrase: "a guess") }
+    }
+
+    func testNobodyAtTheAddress() async {
+        let port = listener.port
+        listener.stop()
+        let gone = Server(address: ServerAddress(base: URL(string: "http://127.0.0.1:\(port)/")!, hostHeader: nil))
+        await assertThrows(.unreachable) { _ = try await gone.snapshot() }
+    }
+
+    func testThePassphraseTravelsInTheBodyAndNowhereElse() async throws {
+        listener.answer("/api/login", json: #"{"ok":true}"#)
+        try await server().signIn(passphrase: "correct horse battery staple")
+        let request = listener.requests[0]
+        XCTAssertTrue(request.hasPrefix("POST /api/login HTTP/1.1\r\n"))
+        XCTAssertTrue(request.contains("Content-Type: application/json\r\n"))
+        XCTAssertTrue(request.hasSuffix(#"{"passphrase":"correct horse battery staple"}"#))
+        XCTAssertEqual(request.components(separatedBy: "correct horse").count, 2, "once, in the body")
+    }
+
+    func testTheStreamGivesEverySnapshotAsItArrives() async throws {
+        let first = "retry: 5000\n\nevent: snapshot\ndata: \(String(decoding: try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: Fixture.json)), as: UTF8.self))\n\n"
+        listener.answer("/api/events", Listener.Answer(type: "text/event-stream", body: Data(first.utf8), open: true))
+        var stream = server().events().makeAsyncIterator()
+        let one = try await stream.next()
+        XCTAssertEqual(one, Fixture.snapshot)
+        XCTAssertTrue(listener.requests[0].contains("Accept: text/event-stream\r\n"))
+
+        listener.send(": still here\n\nevent: snapshot\ndata: {broken\n\nevent: snapshot\ndata: {\"fetchedAt\":\"2026-12-04T19:00:00Z\",\"app\":{\"mode\":\"demo\"}}\n\n")
+        let two = try await stream.next()
+        XCTAssertEqual(two?.fetchedAt, "2026-12-04T19:00:00Z", "a broken frame is skipped, the next one is read")
+
+        listener.stop()
+        do {
+            let three = try await stream.next()
+            XCTAssertNil(three, "a stream that ended gives nothing more")
+        } catch {
+            XCTAssertEqual(error as? ServerError, .unreachable)
+        }
+    }
+
+    func testAStreamThatNeedsTheLoginSaysSo() async {
+        listener.answer("/api/events", json: #"{"error":"login_needed","message":"Sign in to the app first"}"#, status: "401 Unauthorized")
+        await assertThrows(.loginNeeded) {
+            for try await _ in self.server().events() {}
+        }
+    }
+
+    private func assertThrows(_ expected: ServerError, _ work: @escaping () async throws -> Void, file: StaticString = #filePath, line: UInt = #line) async {
+        do {
+            try await work()
+            XCTFail("nothing was thrown", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? ServerError, expected, file: file, line: line)
+        }
+    }
+}

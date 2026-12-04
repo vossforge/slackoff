@@ -1,0 +1,10 @@
+# build output and what the build tools keep per machine
+ios/build/
+ios/DerivedData/
+xcuserdata/
+*.xcuserstate
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties

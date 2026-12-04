@@ -1,0 +1,156 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Home says the same words, in the same order, as the browser client does
+// for the same snapshot.
+
+import XCTest
+@testable import Slackoff
+
+final class HomePageTests: XCTestCase {
+    private let page = HomePage(Fixture.snapshot, now: Fixture.now)
+
+    func testBlocksComeInTheBrowsersOrder() {
+        XCTAssertEqual(page.sections.map(\.title), ["The assistant asks", "My pull requests", "Your review is asked", "Colleagues ask"])
+        XCTAssertEqual(page.sections.map { $0.cards.map(\.id) }, [
+            ["question:q1", "plan:LAN-232", "approval:LAN-204"],
+            ["problem:lantern/api#398", "replies:lantern/web#388", "merge:lantern/api#405"],
+            ["review:rr2"],
+            ["chat:c4", "chat:c3"],
+        ])
+    }
+
+    func testTheLineUnderTheHeadingNamesEveryBlock() {
+        XCTAssertEqual(page.summary, "3 from the assistant · 3 on my pull requests · 1 review request · 2 messages from colleagues")
+        XCTAssertNil(page.nothing)
+        XCTAssertEqual(page.looked, "Last checked 50 min ago")
+        XCTAssertFalse(page.lookFailed)
+        XCTAssertEqual(page.live, "Testing the guest form with emoji in every field · 14 min · 2 agents running")
+    }
+
+    func testWhatTheAssistantAsks() {
+        let cards = page.sections[0].cards
+        XCTAssertEqual(cards[0], HomeCard(id: "question:q1", source: .assistant, what: "A question", facts: ["LAN-221", "open for 1 day"], pieces: [
+            .title("Count plurals as synonyms automatically (laptop, laptops)? Or I keep typing them by hand until I retire."),
+            .more(summary: "The assistant suggests: yes", detail: "The nightly query set has 23 plural queries with no result today. Automatic plurals fix 21 of them and break none. The other two are typos in a plural costume."),
+        ]))
+        XCTAssertEqual(cards[1], HomeCard(id: "plan:LAN-232", source: .assistant, what: "A plan to approve", facts: ["LAN-232"], pieces: [
+            .title("Remember the delivery address"),
+            .muted("4 steps, first: Keep the last three addresses of a buyer, newest first."),
+        ]))
+        XCTAssertEqual(cards[2], HomeCard(id: "approval:LAN-204", source: .assistant, what: "Ready for your review", facts: ["LAN-204"], pieces: [
+            .title("Pay without finding the wallet"),
+            .muted("The assistant's own tests passed"),
+        ]))
+    }
+
+    func testMyPullRequests() {
+        let cards = page.sections[1].cards
+        XCTAssertEqual(cards[0], HomeCard(id: "problem:lantern/api#398", source: .codeHost(""), what: "Checks are failing", facts: ["LAN-176", "lantern/api #398"], wrong: true, pieces: [
+            .title("Order confirmation, sent only once"),
+            .muted("Failed: integration tests"),
+        ]))
+        XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["1 comment from a reviewer", "a reply is drafted"], pieces: [
+            .title("Autocomplete that knows where you live"),
+            .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
+        ]))
+        XCTAssertEqual(cards[2], HomeCard(id: "merge:lantern/api#405", source: .codeHost(""), what: "Ready to merge", facts: ["LAN-187", "lantern/api #405"], pieces: [
+            .title("Fix the one-cent bug accounting found"),
+            .muted("Mira Okafor approved"),
+        ]))
+    }
+
+    func testReviewsAndColleagues() {
+        XCTAssertEqual(page.sections[2].cards, [HomeCard(id: "review:rr2", source: .codeHost(""), what: "Elif Kaya asks for your review", facts: ["lantern/web #392", "3 hours ago"], pieces: [
+            .title("Skeleton loaders instead of the eternal spinner"),
+            .muted("Shows grey placeholders while products load, so the page at least looks fast."),
+        ])])
+        let colleagues = page.sections[3].cards
+        XCTAssertEqual(colleagues[0].what, "Jonas Weber wrote to you")
+        XCTAssertEqual(colleagues[0].facts, ["#platform", "3 hours ago"])
+        XCTAssertEqual(colleagues[0].pieces, [.quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")])
+        XCTAssertEqual(colleagues[1].what, "Viktor Brandt asks for work no task covers")
+        XCTAssertEqual(colleagues[1].facts, ["direct message", "1 hour ago"])
+    }
+
+    func testSeveralCommentsOnOnePullRequestMakeOneCard() {
+        let s = Fixture.changed { tree in
+            var threads = tree["reviewerThreads"] as! [[String: Any]]
+            let first = threads[0]
+            for (id, who) in [("t8", "tomas-lind"), ("t9", "someone-new")] {
+                var more = first
+                more["id"] = id; more["person"] = who; more["text"] = "And another thing."
+                threads.append(more)
+            }
+            tree["reviewerThreads"] = threads
+            var derived = tree["derived"] as! [String: Any], home = derived["home"] as! [String: Any]
+            home["replies"] = ["t1", "t8", "t9"]
+            home["problems"] = ["lantern/web#388"] // the same pull request also fails its checks
+            derived["home"] = home
+            tree["derived"] = derived
+        }
+        let mine = HomePage(s, now: Fixture.now).sections[1].cards
+        XCTAssertEqual(mine.map(\.id), ["problem:lantern/web#388", "merge:lantern/api#405"], "a pull request with a problem takes its comments along")
+        XCTAssertEqual(mine[0].pieces.last, .muted("3 comments from reviewers also wait for your reply."))
+
+        let apart = Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any], home = derived["home"] as! [String: Any]
+            var threads = tree["reviewerThreads"] as! [[String: Any]]
+            for id in ["t7", "t8", "t9"] {
+                var more = threads[0]
+                more["id"] = id; more["person"] = "tomas-lind"; more["text"] = "Note \(id)."
+                threads.append(more)
+            }
+            tree["reviewerThreads"] = threads
+            home["replies"] = ["t1", "t7", "t8", "t9"]
+            home["problems"] = [String]()
+            derived["home"] = home
+            tree["derived"] = derived
+        }
+        let card = HomePage(apart, now: Fixture.now).sections[1].cards[0]
+        XCTAssertEqual(card.facts, ["4 comments from reviewers", "replies are drafted"])
+        XCTAssertEqual(card.pieces.dropFirst(), [
+            .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
+            .said(who: "Tomas Lind", text: "Note t7."),
+            .muted("and 2 more comments"),
+        ])
+    }
+
+    func testNothingWaits() {
+        let free = Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any]
+            derived["home"] = [String: Any]()
+            derived["live"] = ["state": "free", "count": 0]
+            tree["derived"] = derived
+        }
+        let page = HomePage(free, now: Fixture.now)
+        XCTAssertEqual(page.sections, [])
+        XCTAssertEqual(page.summary, "")
+        XCTAssertEqual(page.nothing, "Nothing needs you right now. The assistant is free.")
+        XCTAssertNil(page.live)
+
+        let busy = Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any]
+            derived["home"] = [String: Any]()
+            tree["derived"] = derived
+        }
+        XCTAssertEqual(HomePage(busy, now: Fixture.now).nothing, "Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.")
+    }
+
+    func testAFailedLookIntoTheChatIsSaid() {
+        let s = Fixture.changed { tree in
+            var chat = tree["chat"] as! [String: Any]
+            chat["error"] = "the chat did not answer"
+            tree["chat"] = chat
+        }
+        let page = HomePage(s, now: Fixture.now)
+        XCTAssertEqual(page.looked, "The last look failed: the chat did not answer")
+        XCTAssertTrue(page.lookFailed)
+    }
+
+    func testANewerServerDoesNotBreakTheApp() throws {
+        let odd = #"{"fetchedAt": 7, "tasks": null, "people": "nobody", "derived": {"home": {"questions": ["gone"]}}, "somethingNew": [1, 2]}"#
+        let s = try JSONDecoder().decode(Snapshot.self, from: Data(odd.utf8))
+        XCTAssertEqual(HomePage(s, now: Fixture.now).sections, [], "what the lists name and the facts do not hold is left out")
+    }
+}

@@ -1,0 +1,149 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The server, as the app talks to it: the same addresses the browser client
+// uses. Nothing is kept on the phone: no cache, and the login lives in
+// memory only, so it ends when the app is closed.
+
+import Foundation
+
+/// What the server says about the login; it gives nothing else away.
+struct SessionInfo: Decodable, Equatable, Sendable {
+    var mode = "demo"
+    var passphraseSet = false
+    var signedIn = false
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        guard c.contains(Field("mode")) else { throw ServerError.notSlackoff }
+        mode = c.read("mode", or: "demo")
+        passphraseSet = c.read("passphraseSet", or: false)
+        signedIn = c.read("signedIn", or: false)
+    }
+
+    /// The owner's own data is on the server and this phone has no login for it.
+    var needsLogin: Bool { mode == "real" && !signedIn }
+}
+
+enum ServerError: Error, Equatable {
+    /// No answer at all: the computer is off, asleep, or not in reach.
+    case unreachable
+    /// The server holds the owner's own data and wants the passphrase first.
+    case loginNeeded
+    /// The server answered and said no, in its own words.
+    case refused(String)
+    /// Something answers at the address, and it is not this app's server.
+    case notSlackoff
+}
+
+/// What the app needs from a server; the tests put a pretend one in its place.
+protocol Backend: Sendable {
+    func session() async throws -> SessionInfo
+    func snapshot() async throws -> Snapshot
+    /// Every new snapshot, for as long as the connection holds.
+    func events() -> AsyncThrowingStream<Snapshot, Error>
+    func signIn(passphrase: String) async throws
+}
+
+struct Server: Backend {
+    let address: ServerAddress
+    private let http: URLSession
+
+    init(address: ServerAddress) {
+        self.address = address
+        let config = URLSessionConfiguration.ephemeral // cookies and answers stay in memory
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = 15
+        config.waitsForConnectivity = false
+        http = URLSession(configuration: config)
+    }
+
+    func request(_ path: String, post body: Data? = nil) -> URLRequest {
+        var r = URLRequest(url: address.base.appending(path: path))
+        r.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let host = address.hostHeader { r.setValue(host, forHTTPHeaderField: "Host") }
+        if let body {
+            r.httpMethod = "POST"
+            r.httpBody = body
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return r
+    }
+
+    func session() async throws -> SessionInfo {
+        try await read(SessionInfo.self, request("api/session"))
+    }
+
+    func snapshot() async throws -> Snapshot {
+        try await read(Snapshot.self, request("api/snapshot"))
+    }
+
+    func signIn(passphrase: String) async throws {
+        let body = try JSONEncoder().encode(["passphrase": passphrase])
+        _ = try await read(Empty.self, request("api/login", post: body))
+    }
+
+    func events() -> AsyncThrowingStream<Snapshot, Error> {
+        var r = request("api/events")
+        r.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        r.timeoutInterval = 70 // the server says "still here" every 25 seconds; silence this long means it is gone
+        let (http, request) = (http, r)
+        return AsyncThrowingStream { continuation in
+            let reading = Task {
+                do {
+                    let (bytes, response) = try await http.bytes(for: request)
+                    try Self.check(response, body: nil)
+                    var parser = EventStreamParser(), chunk: [UInt8] = []
+                    for try await byte in bytes {
+                        chunk.append(byte)
+                        guard byte == 0x0A else { continue }
+                        for event in parser.take(chunk) where event.name == "snapshot" {
+                            // a broken frame is skipped
+                            if let snap = try? JSONDecoder().decode(Snapshot.self, from: Data(event.data.utf8)) { continuation.yield(snap) }
+                        }
+                        chunk.removeAll(keepingCapacity: true)
+                    }
+                    continuation.finish()
+                } catch let error as ServerError {
+                    continuation.finish(throwing: error)
+                } catch {
+                    continuation.finish(throwing: ServerError.unreachable)
+                }
+            }
+            continuation.onTermination = { _ in reading.cancel() }
+        }
+    }
+
+    private struct Empty: Decodable {}
+
+    private struct Refusal: Decodable {
+        var error = ""
+        var message = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            error = c.read("error", or: "")
+            message = c.read("message", or: "")
+        }
+    }
+
+    private func read<T: Decodable>(_ type: T.Type, _ request: URLRequest) async throws -> T {
+        let data: Data, response: URLResponse
+        do { (data, response) = try await http.data(for: request) } catch { throw ServerError.unreachable }
+        try Self.check(response, body: data)
+        // an answer of another shape comes from something that is not this app's server
+        do { return try JSONDecoder().decode(type, from: data) } catch { throw ServerError.notSlackoff }
+    }
+
+    /// Turns an answer that is not a yes into what it means. A stream has no body to read.
+    private static func check(_ response: URLResponse, body: Data?) throws {
+        guard let http = response as? HTTPURLResponse else { throw ServerError.unreachable }
+        guard !(200..<300).contains(http.statusCode) else { return }
+        guard let body else { throw http.statusCode == 401 ? ServerError.loginNeeded : ServerError.refused("The server did not answer") }
+        guard let refusal = try? JSONDecoder().decode(Refusal.self, from: body), !refusal.error.isEmpty else { throw ServerError.notSlackoff }
+        if http.statusCode == 401, refusal.error == "login_needed" { throw ServerError.loginNeeded }
+        throw ServerError.refused(refusal.message.isEmpty ? "The server refused this" : refusal.message)
+    }
+}
