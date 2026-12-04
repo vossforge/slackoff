@@ -20,6 +20,8 @@ enum Palette {
     static let accentSoft = Color(light: 0xfbeee8, dark: 0x43302a)
     static let clay = Color(light: 0xd97757, dark: 0xd97757)
     static let warn = Color(light: 0xa8322a, dark: 0xf0a08f)
+    /// The mark of what waits for the owner: seen, and not an alarm.
+    static let waiting = Color(light: 0xd9a400, dark: 0xd9a400)
     static let warnSoft = Color(light: 0xfbe9e5, dark: 0x452a26)
 }
 

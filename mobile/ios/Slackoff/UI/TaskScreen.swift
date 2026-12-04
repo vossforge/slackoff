@@ -66,6 +66,7 @@ struct TaskScreen: View {
         .navigationTitle(key)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Palette.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar) // a bar, so that the way back does not float over the page
         .refreshable { await store.refresh() }
     }
 
@@ -76,20 +77,18 @@ struct TaskScreen: View {
             Text(page.title).font(Type.heading).accessibilityAddTraits(.isHeader)
         }
 
+        // whose turn it is, what there is to do, and the one button for it, in one box
         if let closed = page.closedNote {
             plate(Palette.raised) { Text(closed).font(Type.body) }
-        } else if page.code != nil {
-            plate(page.turn.kind == "problem" ? Palette.warnSoft : page.turn.kind == "mine" ? Palette.accentSoft : Palette.raised) {
+        } else {
+            plate(page.turn.kind == "problem" ? Palette.warnSoft : Palette.raised) {
                 TurnLine(turn: page.turn)
                 ForEach(page.lines, id: \.self) { Text(page.lines.count > 1 ? "• " + $0 : $0).font(Type.body) }
                 if let problem = page.problem { Text("▲ " + problem).font(Type.body).foregroundStyle(Palette.warn) }
-            }
-        }
-
-        if let button = page.button {
-            VStack(alignment: .leading, spacing: 8) {
-                Button(busy ? "One moment…" : button.label) { press(button) }.buttonStyle(PrimaryButton()).disabled(busy)
                 if !page.buttonNote.isEmpty { Text(page.buttonNote).font(Type.small).foregroundStyle(Palette.soft) }
+                if let button = page.button {
+                    Button(busy ? "One moment…" : button.label) { press(button) }.buttonStyle(PrimaryButton()).disabled(busy).padding(.top, 4)
+                }
             }
         }
 

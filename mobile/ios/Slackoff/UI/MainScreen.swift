@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 // The pages of the app and the bar that leads to them. A page opened from
-// another one lies on top of it, with the way back above.
+// another one lies on top of it, with the way back above. The bar is part of
+// the screen's bottom edge: nothing floats over what the owner reads.
 
 import SwiftUI
+import UIKit
 
 struct MainScreen: View {
     // A page can be named at the start (-page tasks, -task LAN-232), which is how the pictures of the pages are taken.
@@ -12,11 +14,48 @@ struct MainScreen: View {
     @State private var opened: [Place] = UserDefaults.standard.string(forKey: "task").map { [.task($0)] } ?? []
     @State private var openedFromTasks: [Place] = []
 
+    /// The keyboard is up: the bar gives its room to what is being typed.
+    @State private var typing = false
+
     var body: some View {
-        TabView(selection: $page) {
-            pages($opened) { HomeScreen() }.tabItem { Label("Home", systemImage: "house") }.tag("home")
-            pages($openedFromTasks) { TasksScreen() }.tabItem { Label("Tasks", systemImage: "checklist") }.tag("tasks")
+        VStack(spacing: 0) {
+            ZStack { // both pages stay as they were left
+                shown("home") { pages($opened) { HomeScreen() } }
+                shown("tasks") { pages($openedFromTasks) { TasksScreen() } }
+            }
+            if !typing {
+                HStack(spacing: 0) {
+                    tab("home", "Home", "house")
+                    tab("tasks", "Tasks", "checklist")
+                }
+                .background(alignment: .top) { Palette.line.frame(height: 1) }
+                .background(Palette.surface.ignoresSafeArea(edges: .bottom))
+                .accessibilityElement(children: .contain)
+            }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
+    }
+
+    private func shown(_ id: String, @ViewBuilder content: () -> some View) -> some View {
+        content().opacity(page == id ? 1 : 0).allowsHitTesting(page == id).accessibilityHidden(page != id)
+    }
+
+    private func tab(_ id: String, _ name: String, _ icon: String) -> some View {
+        Button {
+            if page != id { page = id } else if id == "home" { opened = [] } else { openedFromTasks = [] } // a second press leads to the page's top
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 21)).accessibilityHidden(true)
+                Text(name).font(.caption2.weight(.medium))
+            }
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(page == id ? Palette.ink : Palette.soft)
+        .overlay(alignment: .top) { (page == id ? Palette.clay : .clear).frame(height: 2) }
+        .accessibilityAddTraits(page == id ? .isSelected : [])
     }
 
     private func pages(_ path: Binding<[Place]>, @ViewBuilder first: () -> some View) -> some View {
@@ -31,7 +70,6 @@ struct MainScreen: View {
                 }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { NoticeBar() }
-        .toolbarBackground(Palette.paper, for: .tabBar)
     }
 }
 
@@ -95,14 +133,23 @@ struct TurnLine: View {
     var text = ""
 
     var body: some View {
-        (Text(turn.glyph + " " + turn.word).fontWeight(.semibold).foregroundStyle(colour)
+        (Text(turn.glyph + " ").foregroundStyle(mark) + Text(turn.word).fontWeight(.semibold).foregroundStyle(word)
             + Text(text.isEmpty ? "" : "  " + text).foregroundStyle(Palette.soft))
             .font(Type.small)
     }
 
-    private var colour: Color {
+    // red is for what is wrong; the owner's turn is a quiet word with a yellow mark
+    private var mark: Color {
         switch turn.kind {
-        case "mine": Palette.accent
+        case "mine": Palette.waiting
+        case "problem": Palette.warn
+        default: Palette.soft
+        }
+    }
+
+    private var word: Color {
+        switch turn.kind {
+        case "mine": Palette.ink
         case "problem": Palette.warn
         default: Palette.soft
         }
