@@ -7,7 +7,10 @@ package com.vossforge.slackoff.model
 
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.Locale
 import kotlin.math.abs
 
 object Words {
@@ -45,6 +48,12 @@ object Words {
     }
 
     fun plural(n: Int, one: String, many: String) = if (n == 1) one else many
+
+    /** "4 Dec": the day a server time falls on, where the phone is. */
+    fun day(text: String, zone: ZoneId = ZoneId.systemDefault()): String = instant(text)?.let { dayOfMonth.withZone(zone).format(it) }.orEmpty()
+
+    // the app speaks one language; the day is written in it
+    private val dayOfMonth = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
 }
 
 /**

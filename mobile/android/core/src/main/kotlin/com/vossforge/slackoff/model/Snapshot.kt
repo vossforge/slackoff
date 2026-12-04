@@ -30,6 +30,9 @@ data class Snapshot(
     val capabilities: List<Capability> = emptyList(),
     val derived: Derived = Derived(),
     val app: AppInfo = AppInfo(),
+    /** The stages a task goes through, in order, as the server names them. */
+    val stages: List<String> = emptyList(),
+    val projects: List<Project> = emptyList(),
 ) {
     /** The invented data of the demo, not the owner's own. */
     val isDemo get() = app.mode == "demo"
@@ -47,7 +50,20 @@ data class Snapshot(
         internal fun of(o: JsonObject) = Snapshot(
             fetchedAt = o.text("fetchedAt"),
             people = o.list("people") { Person(it.text("id"), it.text("name")) },
-            tasks = o.list("tasks") { WorkTask(it.text("key"), it.text("title"), it.text("plan"), it.part("checks").text("tests")) },
+            tasks = o.list("tasks") { t ->
+                WorkTask(
+                    key = t.text("key"), project = t.text("project"), parentTitle = t.text("parentTitle"), title = t.text("title"), summary = t.text("summary"),
+                    started = t.flag("started"), closed = t.flag("closed"), stage = t.number("stage"),
+                    // a stage not reached has no date, and still its place in the row
+                    stageDates = (t["stageDates"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content.orEmpty() } ?: emptyList(),
+                    plan = t.text("plan"), tests = t.part("checks").text("tests"), notes = t.part("checks").texts("notes"),
+                    steps = t.list("steps") { Step(it.text("text"), it.text("state"), it.text("time")) },
+                    decisions = t.texts("decisions"),
+                    openItems = t.list("openItems") { OpenItem(it.text("kind"), it.text("text")) },
+                    now = (t["assistantNow"] as? JsonObject)?.let { Activity(it.text("text"), it.text("since")) },
+                    link = t.text("link"),
+                )
+            },
             pullRequests = o.list("pullRequests") { p ->
                 PullRequest(
                     id = p.text("id"), task = p.text("task"), number = p.number("number"), title = p.text("title"), repo = p.text("repo"),
@@ -90,6 +106,8 @@ data class Snapshot(
                 )
             },
             app = o.part("app").let { AppInfo(it.text("name", "Slackoff"), it.text("version"), it.text("mode")) },
+            stages = o.texts("stages"),
+            projects = o.list("projects") { Project(it.text("id"), it.text("name")) },
         )
     }
 }
@@ -103,8 +121,43 @@ data class Person(val id: String, val name: String)
 /** One thing the app can do with the owner's own data, and whether it has what it needs: needs, later, ready. */
 data class Capability(val id: String, val state: String)
 
-/** A task of the owner's work. `tests` is passed, failed, pending, or empty. */
-data class WorkTask(val key: String, val title: String, val plan: String, val tests: String)
+data class Project(val id: String, val name: String)
+
+/**
+ * A task of the owner's work.
+ *
+ * @property stage which of the snapshot's stages the task has reached; [stageDates] says when it reached each, empty for a stage not reached.
+ * @property tests passed, failed, pending, or empty.
+ * @property now what the assistant does on this task right now, if anything.
+ * @property link where the task is in a tracker; empty for a task written in the app.
+ */
+data class WorkTask(
+    val key: String,
+    val project: String = "",
+    val parentTitle: String = "",
+    val title: String = "",
+    val summary: String = "",
+    val started: Boolean = false,
+    val closed: Boolean = false,
+    val stage: Int = 0,
+    val stageDates: List<String> = emptyList(),
+    val plan: String = "",
+    val tests: String = "",
+    val notes: List<String> = emptyList(),
+    val steps: List<Step> = emptyList(),
+    val decisions: List<String> = emptyList(),
+    val openItems: List<OpenItem> = emptyList(),
+    val now: Activity? = null,
+    val link: String = "",
+)
+
+/** One thing the assistant did on a task. `state` is working, done, waiting or failed. */
+data class Step(val text: String, val state: String, val time: String)
+
+/** Something open on a task. `kind` is blocker or question. */
+data class OpenItem(val kind: String, val text: String)
+
+data class Activity(val text: String, val since: String)
 
 /** `number` is 0 for a local branch. */
 data class PullRequest(
@@ -183,8 +236,21 @@ data class HomeLists(
 /** The one line about the assistant: paused, free or working. */
 data class Live(val state: String = "free", val text: String = "", val since: String = "", val count: Int = 0)
 
-/** What the rules say about a task or a pull request: whose turn it is, and why. */
-data class TurnView(val turn: String, val text: String)
+/**
+ * What the rules say about a task or a pull request: whose turn it is, and why.
+ *
+ * @property since since when it has been this way; empty when that says nothing.
+ * @property actions what there is for the owner to do, each in a sentence.
+ * @property running the assistant is at work on it right now.
+ */
+data class TurnView(
+    val turn: String = "",
+    val text: String = "",
+    val since: String = "",
+    val actions: List<String> = emptyList(),
+    val problem: String = "",
+    val running: Boolean = false,
+)
 
 /** What a text holds when it is one JSON object, and null when it is anything else. */
 internal fun jsonObject(text: String): JsonObject? = try {
@@ -211,4 +277,6 @@ internal fun JsonObject.texts(name: String): List<String> =
     (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
 
 private fun JsonObject.views(): Map<String, TurnView> =
-    entries.mapNotNull { (id, view: JsonElement) -> (view as? JsonObject)?.let { id to TurnView(it.text("turn"), it.text("text")) } }.toMap()
+    entries.mapNotNull { (id, view: JsonElement) -> (view as? JsonObject)?.let { id to it.view() } }.toMap()
+
+private fun JsonObject.view() = TurnView(text("turn"), text("text"), text("since"), list("actions") { it.text("text") }, text("problem"), flag("running"))

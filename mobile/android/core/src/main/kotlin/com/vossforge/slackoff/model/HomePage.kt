@@ -33,6 +33,8 @@ data class HomeCard(
     val facts: List<String> = emptyList(),
     val wrong: Boolean = false,
     val pieces: List<CardPiece> = emptyList(),
+    val buttons: List<CardButton> = emptyList(),
+    val leads: Lead? = null,
 )
 
 /** Where a card came from. */
@@ -128,29 +130,31 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
 }
 
 private class Builder(val s: Snapshot, val now: Instant) {
-    private val verdicts = mapOf("silent" to "has not answered", "approved" to "approved", "changes" to "asked for changes", "commented" to "commented")
-    private val tests = mapOf("passed" to "The assistant's own tests passed", "failed" to "The assistant's own tests failed", "pending" to "The assistant's tests are still running")
     private val chatKinds = mapOf("answered_me" to " answered you", "wants_work" to " asks for work no task covers")
     private val numbered = Regex("""^\d+[.)]\s*""")
 
-    fun person(id: String) = s.people.firstOrNull { it.id == id }?.name ?: id
+    fun person(id: String) = s.person(id)
 
     fun pullRequest(id: String) = s.pullRequests.firstOrNull { it.id == id }
 
-    /** A pull request's name the way its code host writes it. */
-    fun name(repo: String, number: Int, host: String) = if (number == 0) "$repo · local branch" else "$repo ${if (host == "GitLab") "!" else "#"}$number"
+    fun name(repo: String, number: Int, host: String) = Names.pullRequest(repo, number, host)
 
-    fun name(p: PullRequest) = name(p.repo, p.number, p.host)
+    fun name(p: PullRequest) = Names.pullRequest(p)
+
+    /** The way into a task, for a card that belongs to one. */
+    fun task(key: String, label: String = "Open the task") = if (key.isNotEmpty() && s.tasks.any { it.key == key }) Lead(label, Place.Task(key)) else null
 
     /** With one's own data: the tasks, the pull requests no task holds and the reviews that wait for the owner. */
     fun waiting(): List<HomeCard> {
-        fun row(id: String, source: CardSource, title: String, text: String, turn: String) =
-            HomeCard(id, source, if (turn == "problem") "Problem" else "Your turn", wrong = turn == "problem", pieces = listOf(CardPiece.Title(title), CardPiece.Muted(text)))
+        fun row(id: String, source: CardSource, title: String, text: String, turn: String, leads: Lead? = null) = HomeCard(
+            id, source, if (turn == "problem") "Problem" else "Your turn", wrong = turn == "problem",
+            pieces = listOf(CardPiece.Title(title), CardPiece.Muted(text)), leads = leads,
+        )
 
         fun waits(view: TurnView?) = view?.turn == "mine" || view?.turn == "problem"
         val rows = mutableListOf<HomeCard>()
         if (s.can("tasks")) {
-            rows += s.tasks.mapNotNull { t -> s.derived.tasks[t.key]?.takeIf(::waits)?.let { row("task:" + t.key, CardSource.Assistant, t.title, it.text, it.turn) } }
+            rows += s.tasks.mapNotNull { t -> s.derived.tasks[t.key]?.takeIf(::waits)?.let { row("task:" + t.key, CardSource.Assistant, t.title, it.text, it.turn, task(t.key)) } }
         }
         if (s.can("pulls")) { // both come from the code host
             rows += s.pullRequests.filter { it.task.isEmpty() && it.state != "merged" }.mapNotNull { p ->
@@ -166,11 +170,15 @@ private class Builder(val s: Snapshot, val now: Instant) {
     fun question(id: String): HomeCard? {
         val q = s.questions.firstOrNull { it.id == id } ?: return null
         val old = Words.instant(q.asked)?.let { now.epochSecond - it.epochSecond > 86400 } ?: false
+
+        fun answer(label: String, word: String) = CardButton(label, primary = q.recommendation == word, does = Deed.Send(Action("question.answer", id = q.id, answer = word)))
         return HomeCard(
             "question:" + q.id, CardSource.Assistant, "A question",
             facts = listOf(q.task) + if (old) listOf("open for " + Words.span(q.asked, now)) else emptyList(),
             pieces = listOf(CardPiece.Title(q.text)) +
                 if (q.recommendation.isEmpty()) emptyList() else listOf(CardPiece.More("The assistant suggests: " + q.recommendation, q.reasoning)),
+            buttons = listOf(answer("Yes", "yes"), answer("No", "no"), CardButton("Another answer", does = Deed.OwnAnswer(q.id))),
+            leads = task(q.task),
         )
     }
 
@@ -179,13 +187,20 @@ private class Builder(val s: Snapshot, val now: Instant) {
         val t = s.tasks.firstOrNull { it.key == key } ?: return null
         val steps = t.plan.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
         val first = steps.firstOrNull()?.let { CardPiece.Muted((if (steps.size == 1) "" else "${steps.size} steps, first: ") + it.replace(numbered, "")) }
-        return HomeCard("plan:$key", CardSource.Assistant, "A plan to approve", facts = listOf(key), pieces = listOfNotNull(CardPiece.Title(t.title), first))
+        // the yes is given on the task's page, where the whole plan is
+        return HomeCard(
+            "plan:$key", CardSource.Assistant, "A plan to approve", facts = listOf(key), pieces = listOfNotNull(CardPiece.Title(t.title), first),
+            leads = task(key, "Read the plan"),
+        )
     }
 
     fun approval(key: String): HomeCard? {
         val t = s.tasks.firstOrNull { it.key == key } ?: return null
-        val checked = tests[t.tests]?.let { if (t.tests == "failed") CardPiece.Warning(it) else CardPiece.Muted(it) }
-        return HomeCard("approval:$key", CardSource.Assistant, "Ready for your review", facts = listOf(key), pieces = listOfNotNull(CardPiece.Title(t.title), checked))
+        val checked = Names.tests[t.tests]?.let { if (t.tests == "failed") CardPiece.Warning(it) else CardPiece.Muted(it) }
+        return HomeCard(
+            "approval:$key", CardSource.Assistant, "Ready for your review", facts = listOf(key), pieces = listOfNotNull(CardPiece.Title(t.title), checked),
+            leads = task(key),
+        )
     }
 
     fun message(id: String): HomeCard? {
@@ -194,6 +209,8 @@ private class Builder(val s: Snapshot, val now: Instant) {
         return HomeCard(
             "message:" + m.id, if (chat) CardSource.Chat else CardSource.CodeHost(""), "A message for " + person(m.person),
             facts = listOf(if (chat) "to send in the chat" else "to send on the code host", m.task), pieces = listOf(CardPiece.Quote(m.text)),
+            buttons = listOf(CardButton("Copy", does = Deed.Copy(m.text)), CardButton("I sent it", primary = true, does = Deed.Send(Action("message.sent", id = m.id)))),
+            leads = task(m.task),
         )
     }
 
@@ -209,6 +226,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 if (failed.isEmpty()) null else CardPiece.Muted("Failed: " + failed.joinToString(", ")),
                 threads?.let { CardPiece.Muted(if (it.size == 1) "1 comment from a reviewer also waits for your reply." else "${it.size} comments from reviewers also wait for your reply.") },
             ),
+            leads = task(p.task),
         )
     }
 
@@ -220,15 +238,16 @@ private class Builder(val s: Snapshot, val now: Instant) {
             facts = listOf(if (n == 1) "1 comment from a reviewer" else "$n comments from reviewers", if (n == 1) "a reply is drafted" else "replies are drafted"),
             pieces = listOf(CardPiece.Title(p.title)) + threads.take(2).map { CardPiece.Said(person(it.person), it.text) } +
                 if (n > 2) listOf(CardPiece.Muted("and ${n - 2} more ${Words.plural(n - 2, "comment", "comments")}")) else emptyList(),
+            leads = task(p.task),
         )
     }
 
     fun merge(id: String): HomeCard? {
         val p = pullRequest(id) ?: return null
-        val reviewers = if (p.reviewers.isEmpty()) null else CardPiece.Muted(p.reviewers.joinToString(", ") { person(it.person) + " " + (verdicts[it.verdict] ?: it.verdict) })
+        val reviewers = if (p.reviewers.isEmpty()) null else CardPiece.Muted(s.reviewers(p))
         return HomeCard(
             "merge:$id", CardSource.CodeHost(p.host), "Ready to merge",
-            facts = listOf(p.task, name(p)).filter { it.isNotEmpty() }, pieces = listOfNotNull(CardPiece.Title(p.title), reviewers),
+            facts = listOf(p.task, name(p)).filter { it.isNotEmpty() }, pieces = listOfNotNull(CardPiece.Title(p.title), reviewers), leads = task(p.task),
         )
     }
 

@@ -7,11 +7,16 @@
 
 package com.vossforge.slackoff
 
+import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.HomePage
 import com.vossforge.slackoff.model.Moment
 import com.vossforge.slackoff.model.Snapshot
+import com.vossforge.slackoff.model.TaskPage
+import com.vossforge.slackoff.model.TasksPage
 import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.model.homePage
+import com.vossforge.slackoff.model.taskPage
+import com.vossforge.slackoff.model.tasksPage
 import com.vossforge.slackoff.net.Backend
 import com.vossforge.slackoff.net.Server
 import com.vossforge.slackoff.net.ServerAddress
@@ -39,6 +44,7 @@ interface Remembered {
  * @property offline the server did not answer the last time it was asked.
  * @property loaded the first read ended, well or badly.
  * @property now moves on every half minute, so that "5 min ago" stays honest.
+ * @property notice one sentence about what the owner just did: that it worked, or why it did not.
  */
 data class Shown(
     val address: ServerAddress? = null,
@@ -47,17 +53,26 @@ data class Shown(
     val offline: Boolean = false,
     val loaded: Boolean = false,
     val now: Instant,
+    val notice: Notice? = null,
 ) {
     val needsLogin get() = session?.needsLogin ?: false
 
     /** Home in words, as of now. */
     val home: HomePage? get() = snapshot?.let { homePage(it, now) }
 
+    /** The list of tasks in words, as of now. */
+    val tasks: TasksPage get() = snapshot?.let { tasksPage(it, now) } ?: TasksPage()
+
+    /** A task's page in words; null when the task is not there any more. */
+    fun task(key: String): TaskPage? = snapshot?.let { taskPage(it, key, now) }
+
     /** "12 min ago": when the data on screen was read. */
     val updated get() = Words.ago(snapshot?.fetchedAt.orEmpty(), now)
 
     val isStale get() = snapshot?.let { Words.instant(it.fetchedAt) }?.let { Duration.between(it, now) > Store.staleAfter } ?: false
 }
+
+data class Notice(val text: String, val wrong: Boolean = false)
 
 /**
  * Everything here runs where [scope] runs, one thing at a time.
@@ -118,6 +133,35 @@ class Store(
         backend = null
         shown.value = Shown(now = clock())
     }
+
+    // acting
+
+    /** Sends one thing the owner did. Says whether the server took it; a refusal is always put into words. */
+    suspend fun act(action: Action, done: String? = null): Boolean {
+        val backend = backend ?: return false
+        val wrong = try {
+            take(backend.act(action))
+            change { copy(notice = done?.let(::Notice)) }
+            return true
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+            "Sign in first"
+        } catch (e: ServerProblem.Refused) {
+            e.words
+        } catch (e: ServerProblem.NotSlackoff) {
+            "The server refused this"
+        } catch (e: ServerProblem) {
+            change { copy(offline = true) }
+            "No connection to the server; nothing was changed"
+        }
+        change { copy(notice = Notice(wrong, wrong = true)) }
+        return false
+    }
+
+    /** Says one sentence to the owner. */
+    fun say(text: String) = change { copy(notice = Notice(text)) }
+
+    fun dismissNotice() = change { copy(notice = null) }
 
     // reading
 

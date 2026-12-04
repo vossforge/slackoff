@@ -7,6 +7,7 @@
 
 package com.vossforge.slackoff
 
+import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.HomeSection
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.net.Backend
@@ -55,6 +56,15 @@ class PretendServer : Backend {
         stream = pipe
         streams++
         for (next in pipe) emit(next.getOrThrow())
+    }
+
+    /** What the owner did, in order, and what the server says to it. */
+    val acted = mutableListOf<Action>()
+    var actAnswer: Result<Snapshot> = Result.success(Fixture.snapshot)
+
+    override suspend fun act(action: Action): Snapshot {
+        acted += action
+        return actAnswer.getOrThrow()
     }
 
     override suspend fun signIn(passphrase: String) {
@@ -279,5 +289,55 @@ class StoreTest {
         assertNull(store.shown.snapshot)
         assertNull(kept.address)
         assertNull(store().shown.address)
+    }
+
+    @Test
+    fun `what the owner does goes to the server and its answer is shown`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        val after = Fixture.changed { it.with("fetchedAt", "2026-12-04T18:58:10Z").with("questions", json("[]")) }
+        server.actAnswer = Result.success(after)
+        val yes = Action("question.answer", id = "q1", answer = "yes")
+        assertTrue(store.act(yes))
+        assertEquals(listOf(yes), server.acted)
+        assertEquals("the answer is everything as it stands now", after, store.shown.snapshot)
+        assertNull("nothing needs saying when it simply worked", store.shown.notice)
+
+        assertTrue(store.act(Action("message.sent", id = "m1"), done = "Noted"))
+        assertEquals(Notice("Noted"), store.shown.notice)
+        store.pause()
+    }
+
+    @Test
+    fun `what the server does not take is said in words`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        val yes = Action("question.answer", id = "q1", answer = "yes")
+
+        server.actAnswer = Result.failure(ServerProblem.Refused("This question is answered already"))
+        assertFalse(store.act(yes))
+        assertEquals(Notice("This question is answered already", wrong = true), store.shown.notice)
+        assertEquals("nothing changed", Fixture.snapshot, store.shown.snapshot)
+
+        server.actAnswer = Result.failure(ServerProblem.Unreachable())
+        store.act(yes)
+        assertEquals(Notice("No connection to the server; nothing was changed", wrong = true), store.shown.notice)
+        assertTrue(store.shown.offline)
+
+        server.actAnswer = Result.failure(ServerProblem.NotSlackoff())
+        store.act(yes)
+        assertEquals(Notice("The server refused this", wrong = true), store.shown.notice)
+
+        server.actAnswer = Result.failure(ServerProblem.LoginNeeded())
+        store.act(yes)
+        assertEquals(Notice("Sign in first", wrong = true), store.shown.notice)
+        assertNull(store.shown.snapshot)
+
+        store.dismissNotice()
+        assertNull(store.shown.notice)
+        store.say("Copied")
+        assertEquals(Notice("Copied"), store.shown.notice)
+        store.forget()
+        assertNull("another server has nothing to say about this one", store.shown.notice)
     }
 }

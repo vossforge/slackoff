@@ -78,10 +78,10 @@ The aim is everything the browser client does, one page after another. Where thi
 | In the browser client | On the phone |
 | --------------------- | ------------ |
 | Home, every card | iOS; Android: its words are built and tested, its screens are not in this folder yet |
-| Home: answer a question (**Yes**, **No**, **Another answer**, **Ask me tomorrow**), **Copy** and **I sent it** on a message to send, the way from a card into its task | iOS |
+| Home: answer a question (**Yes**, **No**, **Another answer**, **Ask me tomorrow**), **Copy** and **I sent it** on a message to send, the way from a card into its task | iOS; Android as above |
 | Home: reply to a colleague, reactions, hiding a card, a task made from a message, merging, the look into the chat on demand | not yet |
-| Tasks, project by project, what needs you first | iOS (the browser shows them as a board inside a project) |
-| A task: whose turn it is, **Build this plan**, **Start with a plan**, the stages, the ticket in short, its code, the plan, decisions, what the assistant did | iOS |
+| Tasks, project by project, what needs you first | iOS; Android as above (the browser shows them as a board inside a project) |
+| A task: whose turn it is, **Build this plan**, **Start with a plan**, the stages, the ticket in short, its code, the plan, decisions, what the assistant did | iOS; Android as above |
 | A task: the whole ticket with its comments, the chat about the task, changing the plan, closing the task, documents | not yet |
 | My pull requests; the changes of one with comments under lines; a colleague's pull request to review | not yet |
 | The assistant: the chat and what it used | not yet |

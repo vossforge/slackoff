@@ -7,6 +7,7 @@
 
 package com.vossforge.slackoff.net
 
+import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.flag
 import com.vossforge.slackoff.model.jsonObject
@@ -66,6 +67,9 @@ interface Backend {
     fun events(): Flow<Snapshot>
 
     suspend fun signIn(passphrase: String)
+
+    /** Sends one thing the owner did; the answer is everything as it stands after it. */
+    suspend fun act(action: Action): Snapshot
 }
 
 class Server(private val address: ServerAddress) : Backend {
@@ -90,6 +94,11 @@ class Server(private val address: ServerAddress) : Backend {
 
     override suspend fun signIn(passphrase: String) {
         read(request("api/login", post = buildJsonObject { put("passphrase", passphrase) }.toString()))
+    }
+
+    override suspend fun act(action: Action): Snapshot {
+        val after = read(request("api/action", post = action.json()))["snapshot"] as? JsonObject ?: throw ServerProblem.NotSlackoff()
+        return Snapshot.of(after)
     }
 
     override fun events(): Flow<Snapshot> = callbackFlow {

@@ -6,6 +6,7 @@
 
 package com.vossforge.slackoff
 
+import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.net.Server
 import com.vossforge.slackoff.net.ServerAddress
@@ -181,6 +182,21 @@ class ServerTest {
         assertTrue("the next request carries it", "Cookie: slackoff_session=pretend\r\n" in listener.requests[1])
         server().snapshot()
         assertFalse("an app that was started again has none", "cookie:" in listener.requests[2].lowercase())
+    }
+
+    @Test
+    fun `what the owner does is posted and answered with everything`(): Unit = runBlocking {
+        listener.answer("/api/action", """{"snapshot":${Fixture.text}}""")
+        assertEquals(Fixture.snapshot, server().act(Action("question.answer", id = "q1", answer = "yes")))
+        val request = listener.requests[0]
+        assertTrue(request.startsWith("POST /api/action HTTP/1.1\r\n"))
+        assertTrue("Content-Type: application/json\r\n" in request)
+        assertEquals("only what is set travels", json("""{"type":"question.answer","id":"q1","answer":"yes"}"""), json(request.substringAfter("\r\n\r\n")))
+
+        listener.answer("/api/action", """{"error":"invalid","message":"This question is answered already"}""", "400 Bad Request")
+        assertEquals("This question is answered already", (problem { server().act(Action("question.answer", id = "q1", answer = "no")) } as? ServerProblem.Refused)?.words)
+        listener.answer("/api/action", """{"ok":true}""")
+        assertTrue(problem { server().act(Action("message.sent", id = "m1")) } is ServerProblem.NotSlackoff)
     }
 
     @Test

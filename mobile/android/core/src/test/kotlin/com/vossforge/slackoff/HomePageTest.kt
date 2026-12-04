@@ -6,15 +6,22 @@
 
 package com.vossforge.slackoff
 
+import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.CardButton
 import com.vossforge.slackoff.model.CardPiece.More
 import com.vossforge.slackoff.model.CardPiece.Muted
 import com.vossforge.slackoff.model.CardPiece.Quote
 import com.vossforge.slackoff.model.CardPiece.Said
 import com.vossforge.slackoff.model.CardPiece.Title
+import com.vossforge.slackoff.model.CardSource
 import com.vossforge.slackoff.model.CardSource.Assistant
 import com.vossforge.slackoff.model.CardSource.CodeHost
+import com.vossforge.slackoff.model.Deed
+import com.vossforge.slackoff.model.Deed.Send
 import com.vossforge.slackoff.model.HomeCard
 import com.vossforge.slackoff.model.HomeSection
+import com.vossforge.slackoff.model.Lead
+import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.homePage
 import com.vossforge.slackoff.model.text
@@ -66,6 +73,12 @@ class HomePageTest {
                         "The nightly query set has 23 plural queries with no result today. Automatic plurals fix 21 of them and break none. The other two are typos in a plural costume.",
                     ),
                 ),
+                buttons = listOf(
+                    CardButton("Yes", primary = true, does = Send(Action("question.answer", id = "q1", answer = "yes"))),
+                    CardButton("No", does = Send(Action("question.answer", id = "q1", answer = "no"))),
+                    CardButton("Another answer", does = Deed.OwnAnswer("q1")),
+                ),
+                leads = Lead("Open the task", Place.Task("LAN-221")),
             ),
             cards[0],
         )
@@ -73,6 +86,7 @@ class HomePageTest {
             HomeCard(
                 "plan:LAN-232", Assistant, "A plan to approve", facts = listOf("LAN-232"),
                 pieces = listOf(Title("Remember the delivery address"), Muted("4 steps, first: Keep the last three addresses of a buyer, newest first.")),
+                leads = Lead("Read the plan", Place.Task("LAN-232")),
             ),
             cards[1],
         )
@@ -80,8 +94,26 @@ class HomePageTest {
             HomeCard(
                 "approval:LAN-204", Assistant, "Ready for your review", facts = listOf("LAN-204"),
                 pieces = listOf(Title("Pay without finding the wallet"), Muted("The assistant's own tests passed")),
+                leads = Lead("Open the task", Place.Task("LAN-204")),
             ),
             cards[2],
+        )
+    }
+
+    @Test
+    fun `a message to send has its two buttons`() {
+        val s = Fixture.changed { tree ->
+            tree.with("outgoingMessages", json("""[{"id":"m1","task":"LAN-198","person":"priya-raman","channel":"chat","text":"Done, have a look."}]"""))
+                .inside("derived") { derived -> derived.inside("home") { it.with("messages", json("""["m1"]""")) } }
+        }
+        assertEquals(
+            HomeCard(
+                "message:m1", CardSource.Chat, "A message for Priya Raman", facts = listOf("to send in the chat", "LAN-198"),
+                pieces = listOf(Quote("Done, have a look.")),
+                buttons = listOf(CardButton("Copy", does = Deed.Copy("Done, have a look.")), CardButton("I sent it", primary = true, does = Send(Action("message.sent", id = "m1")))),
+                leads = Lead("Open the task", Place.Task("LAN-198")),
+            ),
+            homePage(s, Fixture.now).sections[0].cards.last(),
         )
     }
 
@@ -92,6 +124,7 @@ class HomePageTest {
             HomeCard(
                 "problem:lantern/api#398", CodeHost(""), "Checks are failing", facts = listOf("LAN-176", "lantern/api #398"), wrong = true,
                 pieces = listOf(Title("Order confirmation, sent only once"), Muted("Failed: integration tests")),
+                leads = Lead("Open the task", Place.Task("LAN-176")),
             ),
             cards[0],
         )
@@ -102,6 +135,7 @@ class HomePageTest {
                     Title("Autocomplete that knows where you live"),
                     Said("Priya Raman", "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
                 ),
+                leads = Lead("Open the task", Place.Task("LAN-198")),
             ),
             cards[1],
         )
@@ -109,6 +143,7 @@ class HomePageTest {
             HomeCard(
                 "merge:lantern/api#405", CodeHost(""), "Ready to merge", facts = listOf("LAN-187", "lantern/api #405"),
                 pieces = listOf(Title("Fix the one-cent bug accounting found"), Muted("Mira Okafor approved")),
+                leads = Lead("Open the task", Place.Task("LAN-187")),
             ),
             cards[2],
         )
@@ -211,6 +246,7 @@ class HomePageTest {
             HomeCard(
                 "task:LAN-204", Assistant, "Your turn",
                 pieces = listOf(Title("Pay without finding the wallet"), Muted("Review and approve “Pay without finding the wallet”")),
+                leads = Lead("Open the task", Place.Task("LAN-204")),
             ),
             cards.first(),
         )
