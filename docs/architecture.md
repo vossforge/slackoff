@@ -35,6 +35,8 @@ and a folder per task.
    background.
 4. You read the diff, comment under a line if you want, and approve.
 5. The app hands you the `git push` command. It pushes nothing itself.
+6. Once the pull request is open, its checks, comments and reviews show up in the app.
+   Replies, reviews and the merge go out from its buttons, on your click.
 
 The test data (`-memory`) runs the same client against `internal/mock` instead of
 `internal/live`. All example data is invented.

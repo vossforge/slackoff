@@ -30,11 +30,15 @@ Slackoff runs on your machine, for you alone. No cloud, no account, no telemetry
 - The container is the stronger wall: it holds no key of yours and no way to push. See
   [Configuration](configuration.md#in-a-container-experimental).
 
-## What agents may not do
+## Who may publish what
 
-Agents never push, never open a pull request and never type a password. Approving a change
-hands you the exact `git push` command; publishing is yours. The full rules are in
-`internal/playbook/rules`.
+- **Agents: nothing.** They never push, never open or merge a pull request, never post a
+  comment or a review, and never type a password. Their results are local commits and
+  drafts for you. The full rules are in `internal/playbook/rules`.
+- **The app, on your click:** a reply, a comment, a review, a request for reviewers and a
+  merge. Each has its own button, and the app sends it with your token when you press it.
+- **You, by hand:** the push and the new pull request. Approving a change hands you the
+  exact `git push` command; the app pushes nothing and opens no pull request.
 
 ## Reporting a problem
 
