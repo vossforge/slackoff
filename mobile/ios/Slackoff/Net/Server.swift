@@ -116,8 +116,6 @@ struct Server: Backend {
         }
     }
 
-    private struct Empty: Decodable {}
-
     private struct Refusal: Decodable {
         var error = ""
         var message = ""

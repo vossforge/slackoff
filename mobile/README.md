@@ -59,6 +59,9 @@ away, "The server cannot be reached. You are looking at the last saved data." Da
 than fifteen minutes is called old and gets a **Refresh now** button. Pulling the page
 down reads it again.
 
+With your own data Home is one list, as in the browser: the tasks, the pull requests no
+task holds and the reviews that wait for you. What the app has not read is not shown.
+
 The app stays fresh from the stream of events. A broken stream is opened again after five
 seconds, then ten, up to a minute; with nothing heard for a minute the snapshot is asked
 for.

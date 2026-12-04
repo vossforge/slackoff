@@ -18,6 +18,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var reviewRequests: [ReviewRequest] = []
     var chat = Chat()
     var settings = Settings()
+    var capabilities: [Capability] = []
     var derived = Derived()
     var app = AppInfo()
 
@@ -35,12 +36,32 @@ struct Snapshot: Decodable, Equatable, Sendable {
         reviewRequests = c.read("reviewRequests", or: [])
         chat = c.read("chat", or: Chat())
         settings = c.read("settings", or: Settings())
+        capabilities = c.read("capabilities", or: [])
         derived = c.read("derived", or: Derived())
         app = c.read("app", or: AppInfo())
     }
 
     /// The invented data of the demo, not the owner's own.
     var isDemo: Bool { app.mode == "demo" }
+    /// The owner's own data: only what the app really read is shown.
+    var isOwn: Bool { app.mode == "real" }
+
+    /// Whether a part of the app has what it needs: always in the demo, by what is connected otherwise.
+    func can(_ id: String) -> Bool {
+        !isOwn || capabilities.contains { $0.id == id && $0.state == "ready" }
+    }
+}
+
+/// One thing the app can do with the owner's own data, and whether it has what it needs.
+struct Capability: Decodable, Equatable, Sendable {
+    var id = ""
+    var state = "" // needs, later, ready
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        state = c.read("state", or: "")
+    }
 }
 
 struct AppInfo: Decodable, Equatable, Sendable {
@@ -222,9 +243,12 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
     var explanation = ""
     var time = ""
     var host = ""
+    /// The owner has said approve or changes.
+    var judged = false
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
+        judged = (try? c.decodeIfPresent(Empty.self, forKey: Field("verdict"))) != nil
         id = c.read("id", or: "")
         repo = c.read("repo", or: "")
         number = c.read("number", or: 0)
@@ -282,7 +306,8 @@ struct ChatItem: Decodable, Equatable, Sendable {
 struct Derived: Decodable, Equatable, Sendable {
     var home = HomeLists()
     var live = Live()
-    var prs: [String: PullRequestView] = [:]
+    var prs: [String: TurnView] = [:]
+    var tasks: [String: TurnView] = [:]
 
     init() {}
 
@@ -291,6 +316,7 @@ struct Derived: Decodable, Equatable, Sendable {
         home = c.read("home", or: HomeLists())
         live = c.read("live", or: Live())
         prs = c.read("prs", or: [:])
+        tasks = c.read("tasks", or: [:])
     }
 }
 
@@ -342,13 +368,20 @@ struct Live: Decodable, Equatable, Sendable {
     }
 }
 
-struct PullRequestView: Decodable, Equatable, Sendable {
+/// What the rules say about a task or a pull request: whose turn it is, and why.
+struct TurnView: Decodable, Equatable, Sendable {
+    var turn = ""
     var text = ""
 
     init(from decoder: Decoder) throws {
-        text = try decoder.container(keyedBy: Field.self).read("text", or: "")
+        let c = try decoder.container(keyedBy: Field.self)
+        turn = c.read("turn", or: "")
+        text = c.read("text", or: "")
     }
 }
+
+/// Something that is there, whatever it holds.
+struct Empty: Decodable {}
 
 /// A field by its name, so that each type reads its fields without a list of its own.
 struct Field: CodingKey {

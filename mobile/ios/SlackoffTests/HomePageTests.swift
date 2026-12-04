@@ -148,6 +148,38 @@ final class HomePageTests: XCTestCase {
         XCTAssertTrue(page.lookFailed)
     }
 
+    func testOnesOwnDataIsOneListOfWhatWaits() {
+        func own(_ ready: [String]) -> HomePage {
+            HomePage(Fixture.changed { tree in
+                tree["app"] = ["name": "Slackoff", "mode": "real"]
+                tree["capabilities"] = ready.map { ["id": $0, "state": "ready"] } + [["id": "errors", "state": "later"]]
+                var prs = tree["pullRequests"] as! [[String: Any]]
+                let loose = prs.firstIndex { $0["id"] as? String == "lantern/api#398" }!
+                prs[loose]["task"] = "" // a pull request no task holds
+                prs[loose]["host"] = "GitLab"
+                tree["pullRequests"] = prs
+            }, now: Fixture.now)
+        }
+        let all = own(["tasks", "pulls"])
+        XCTAssertEqual(all.sections.map(\.title), [""], "the heading of the page is the only one")
+        XCTAssertNil(all.nothing)
+        let cards = all.sections[0].cards
+        XCTAssertEqual(cards.first, HomeCard(id: "task:LAN-204", source: .assistant, what: "Your turn", pieces: [
+            .title("Pay without finding the wallet"), .muted("Review and approve “Pay without finding the wallet”"),
+        ]))
+        XCTAssertEqual(cards.first { $0.id == "pr:lantern/api#398" }, HomeCard(id: "pr:lantern/api#398", source: .codeHost("GitLab"), what: "Problem", wrong: true, pieces: [
+            .title("Order confirmation, sent only once"), .muted("lantern/api !398 · Checks are failing"),
+        ]))
+        XCTAssertEqual(cards.last, HomeCard(id: "review:rr2", source: .codeHost(""), what: "Your turn", pieces: [
+            .title("Skeleton loaders instead of the eternal spinner"), .muted("lantern/web #392 · Elif Kaya asks for your review"),
+        ]))
+        XCTAssertTrue(cards.allSatisfy { !$0.id.hasPrefix("chat:") }, "what the app does not read with one's own data is not shown")
+
+        XCTAssertTrue(own(["tasks"]).sections[0].cards.allSatisfy { $0.id.hasPrefix("task:") }, "nothing from a code host that is not connected")
+        XCTAssertEqual(own([]).sections, [])
+        XCTAssertEqual(own([]).nothing, "Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.")
+    }
+
     func testANewerServerDoesNotBreakTheApp() throws {
         let odd = #"{"fetchedAt": 7, "tasks": null, "people": "nobody", "derived": {"home": {"questions": ["gone"]}}, "somethingNew": [1, 2]}"#
         let s = try JSONDecoder().decode(Snapshot.self, from: Data(odd.utf8))

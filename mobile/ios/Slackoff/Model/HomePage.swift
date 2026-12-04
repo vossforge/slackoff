@@ -69,6 +69,19 @@ extension HomePage {
     init(_ s: Snapshot, now: Date) {
         let lists = s.derived.home
         let build = Builder(s: s, now: now)
+        let live = s.derived.live
+        if live.state == "working" { // an idle assistant needs no line
+            self.live = "\(live.text) · \(Words.span(live.since, now: now))" + (live.count > 1 ? " · \(live.count) agents running" : "")
+        }
+        let idle = "Nothing needs you right now. " + (live.state == "working" ? "The assistant is busy: \(live.text)."
+            : live.state == "paused" ? "The assistant is paused." : "The assistant is free.")
+
+        if s.isOwn { // one's own data: one list of what waits, and nothing the app has not read
+            let waiting = build.waiting()
+            sections = waiting.isEmpty ? [] : [HomeSection(title: "", cards: waiting)]
+            nothing = waiting.isEmpty ? idle : nil
+            return
+        }
 
         let assistant = lists.questions.compactMap(build.question)
             + lists.plans.compactMap(build.plan)
@@ -100,14 +113,7 @@ extension HomePage {
             (colleagues.count, Words.plural(colleagues.count, "message from colleagues", "messages from colleagues")),
         ].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
 
-        let live = s.derived.live
-        if summary.isEmpty {
-            nothing = "Nothing needs you right now. " + (live.state == "working" ? "The assistant is busy: \(live.text)."
-                : live.state == "paused" ? "The assistant is paused." : "The assistant is free.")
-        }
-        if live.state == "working" { // an idle assistant needs no line
-            self.live = "\(live.text) · \(Words.span(live.since, now: now))" + (live.count > 1 ? " · \(live.count) agents running" : "")
-        }
+        if summary.isEmpty { nothing = idle }
 
         let chat = s.chat
         lookFailed = !chat.looking && !chat.error.isEmpty
@@ -147,6 +153,27 @@ private struct Builder {
     }
 
     func name(_ p: PullRequest) -> String { name(repo: p.repo, number: p.number, host: p.host) }
+
+    /// With one's own data: the tasks, the pull requests no task holds and the reviews that wait for the owner.
+    func waiting() -> [HomeCard] {
+        func row(_ id: String, _ source: CardSource, _ title: String, _ text: String, _ turn: String) -> HomeCard {
+            HomeCard(id: id, source: source, what: turn == "problem" ? "Problem" : "Your turn", wrong: turn == "problem", pieces: [.title(title), .muted(text)])
+        }
+        func waits(_ view: TurnView?) -> Bool { view?.turn == "mine" || view?.turn == "problem" }
+        var rows: [HomeCard] = []
+        if s.can("tasks") {
+            rows += s.tasks.compactMap { t in s.derived.tasks[t.key].flatMap { waits($0) ? row("task:" + t.key, .assistant, t.title, $0.text, $0.turn) : nil } }
+        }
+        if s.can("pulls") { // both come from the code host
+            rows += s.pullRequests.filter { $0.task.isEmpty && $0.state != "merged" }.compactMap { p in
+                s.derived.prs[p.id].flatMap { waits($0) ? row("pr:" + p.id, .codeHost(p.host), p.title, "\(name(p)) · \($0.text)", $0.turn) : nil }
+            }
+            rows += s.reviewRequests.filter { !$0.judged }.map {
+                row("review:" + $0.id, .codeHost($0.host), $0.title, "\(name(repo: $0.repo, number: $0.number, host: $0.host)) · \(person($0.author)) asks for your review", "mine")
+            }
+        }
+        return rows
+    }
 
     func question(_ id: String) -> HomeCard? {
         guard let q = s.questions.first(where: { $0.id == id }) else { return nil }
