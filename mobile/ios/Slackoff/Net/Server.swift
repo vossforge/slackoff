@@ -45,6 +45,8 @@ protocol Backend: Sendable {
     /// Every new snapshot, for as long as the connection holds.
     func events() -> AsyncThrowingStream<Snapshot, Error>
     func signIn(passphrase: String) async throws
+    /// Sends one thing the owner did; the answer is everything as it stands after it.
+    func act(_ action: Action) async throws -> Snapshot
 }
 
 /// The app's server never sends the phone elsewhere; what does is not it.
@@ -91,6 +93,18 @@ struct Server: Backend {
     func signIn(passphrase: String) async throws {
         let body = try JSONEncoder().encode(["passphrase": passphrase])
         _ = try await read(Empty.self, request("api/login", post: body))
+    }
+
+    func act(_ action: Action) async throws -> Snapshot {
+        try await read(Done.self, request("api/action", post: try JSONEncoder().encode(action))).snapshot
+    }
+
+    private struct Done: Decodable {
+        var snapshot: Snapshot
+
+        init(from decoder: Decoder) throws {
+            snapshot = try decoder.container(keyedBy: Field.self).decode(Snapshot.self, forKey: Field("snapshot"))
+        }
     }
 
     func events() -> AsyncThrowingStream<Snapshot, Error> {

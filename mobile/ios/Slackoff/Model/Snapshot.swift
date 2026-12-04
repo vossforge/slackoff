@@ -21,6 +21,9 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var capabilities: [Capability] = []
     var derived = Derived()
     var app = AppInfo()
+    /// The names of the stages a task goes through, first to last.
+    var stages: [String] = []
+    var projects: [Project] = []
 
     init() {}
 
@@ -39,6 +42,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
         capabilities = c.read("capabilities", or: [])
         derived = c.read("derived", or: Derived())
         app = c.read("app", or: AppInfo())
+        stages = c.read("stages", or: [])
+        projects = c.read("projects", or: [])
     }
 
     /// The invented data of the demo, not the owner's own.
@@ -100,29 +105,110 @@ struct Person: Decodable, Equatable, Sendable {
     }
 }
 
+struct Project: Decodable, Equatable, Sendable {
+    var id = ""
+    var name = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        name = c.read("name", or: "")
+    }
+}
+
 /// A task of the owner's work ("Task" alone is taken by the language).
 struct WorkTask: Decodable, Equatable, Sendable {
     var key = ""
+    var project = ""
+    var parentTitle = ""
     var title = ""
+    var summary = ""
+    var started = false
+    var closed = false
+    /// Which of the snapshot's stages the task has reached, and when it reached each; empty for a stage not reached.
+    var stage = 0
+    var stageDates: [String] = []
     var plan = ""
     var tests = "" // passed, failed, pending, or empty
+    var notes: [String] = []
+    var steps: [Step] = []
+    var decisions: [String] = []
+    var openItems: [OpenItem] = []
+    /// What the assistant does on this task right now, if anything.
+    var now: Activity?
+    /// Where the task is in a tracker; empty for a task written in the app.
+    var link = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         key = c.read("key", or: "")
+        project = c.read("project", or: "")
+        parentTitle = c.read("parentTitle", or: "")
         title = c.read("title", or: "")
+        summary = c.read("summary", or: "")
+        started = c.read("started", or: false)
+        closed = c.read("closed", or: false)
+        stage = c.read("stage", or: 0)
+        stageDates = c.read("stageDates", or: [String?]()).map { $0 ?? "" }
         plan = c.read("plan", or: "")
-        tests = c.read("checks", or: Checks()).tests
+        let checks = c.read("checks", or: Checks())
+        tests = checks.tests
+        notes = checks.notes
+        steps = c.read("steps", or: [])
+        decisions = c.read("decisions", or: [])
+        openItems = c.read("openItems", or: [])
+        now = try? c.decodeIfPresent(Activity.self, forKey: Field("assistantNow"))
+        link = c.read("link", or: "")
     }
 
     private struct Checks: Decodable {
         var tests = ""
+        var notes: [String] = []
 
         init() {}
 
         init(from decoder: Decoder) throws {
-            tests = try decoder.container(keyedBy: Field.self).read("tests", or: "")
+            let c = try decoder.container(keyedBy: Field.self)
+            tests = c.read("tests", or: "")
+            notes = c.read("notes", or: [])
         }
+    }
+}
+
+/// One thing the assistant did on a task. `state` is working, done, waiting or failed.
+struct Step: Decodable, Equatable, Sendable {
+    var text = ""
+    var state = ""
+    var time = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        text = c.read("text", or: "")
+        state = c.read("state", or: "")
+        time = c.read("time", or: "")
+    }
+}
+
+/// Something open on a task. `kind` is blocker or question.
+struct OpenItem: Decodable, Equatable, Sendable {
+    var kind = ""
+    var text = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        kind = c.read("kind", or: "")
+        text = c.read("text", or: "")
+    }
+}
+
+struct Activity: Decodable, Equatable, Sendable {
+    var text = ""
+    var since = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        text = c.read("text", or: "")
+        since = c.read("since", or: "")
     }
 }
 
@@ -372,11 +458,32 @@ struct Live: Decodable, Equatable, Sendable {
 struct TurnView: Decodable, Equatable, Sendable {
     var turn = ""
     var text = ""
+    /// Since when it has been this way; empty when that says nothing.
+    var since = ""
+    /// What there is for the owner to do, each in a sentence.
+    var actions: [String] = []
+    var problem = ""
+    /// The assistant is at work on it right now.
+    var running = false
+
+    init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         turn = c.read("turn", or: "")
         text = c.read("text", or: "")
+        since = c.read("since", or: "")
+        actions = c.read("actions", or: [Todo]()).map(\.text)
+        problem = c.read("problem", or: "")
+        running = c.read("running", or: false)
+    }
+
+    private struct Todo: Decodable {
+        var text = ""
+
+        init(from decoder: Decoder) throws {
+            text = try decoder.container(keyedBy: Field.self).read("text", or: "")
+        }
     }
 }
 

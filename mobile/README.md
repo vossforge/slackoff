@@ -50,7 +50,12 @@ memory only, so the passphrase is asked for again after the app was closed.
 | The address | no address is known | "Where is your Slackoff?", one box, **Connect** |
 | Sign in | the server holds your own data | "Sign in", the passphrase, **Sign in** |
 | Nothing to show | the server never answered | "The server cannot be reached and nothing was saved on this device yet.", **Try again**, **Change the address** |
-| Home | otherwise | "Waiting for you": the cards by who is asking |
+| Home | otherwise | "Waiting for you": the cards by who is asking, each with its buttons |
+| Tasks | from the bar at the bottom | the tasks of each project; what is broken or waits for you comes first |
+| A task | from a card or from Tasks | whose turn it is and what there is to do, the one button the page expects, the stages, the plan |
+
+What you do is sent when you press and not before. The answer of the server is shown at
+once; when it says no, its words stand at the bottom of the screen until you close them.
 
 Home shows the blocks of the browser client in the order they have on a narrow screen:
 **The assistant asks**, **My pull requests**, **Your review is asked**, **Colleagues ask**.
@@ -68,15 +73,22 @@ for.
 
 ## What is built
 
-1. **Home, read-only** (this milestone): the address, the login, Home with every card in
-   the browser client's words, live updates, and plain words when the server is away.
-   Built for iOS. For Android what the app knows and says is built and tested (`core`);
-   its screens are not in this folder yet.
-2. The actions on Home's cards, and a task's page with its stages and plan. Not built yet.
-3. The changes of a pull request with comments under lines, then the chat with the
-   assistant. Not built yet.
+The aim is everything the browser client does, one page after another. Where things stand:
 
-Not on the phone: the Errors page and the link to it on Home.
+| In the browser client | On the phone |
+| --------------------- | ------------ |
+| Home, every card | iOS; Android: its words are built and tested, its screens are not in this folder yet |
+| Home: answer a question (**Yes**, **No**, **Another answer**, **Ask me tomorrow**), **Copy** and **I sent it** on a message to send, the way from a card into its task | iOS |
+| Home: reply to a colleague, reactions, hiding a card, a task made from a message, merging, the look into the chat on demand | not yet |
+| Tasks, project by project, what needs you first | iOS (the browser shows them as a board inside a project) |
+| A task: whose turn it is, **Build this plan**, **Start with a plan**, the stages, the ticket in short, its code, the plan, decisions, what the assistant did | iOS |
+| A task: the whole ticket with its comments, the chat about the task, changing the plan, closing the task, documents | not yet |
+| My pull requests; the changes of one with comments under lines; a colleague's pull request to review | not yet |
+| The assistant: the chat and what it used | not yet |
+| Projects: focus, notes, who you wait for | not yet |
+| Errors; System and its settings | not yet |
+
+The first set-up of your own data (the passphrase, what to connect) stays on the computer.
 
 ## iOS
 
@@ -91,11 +103,14 @@ xcodebuild test -project Slackoff.xcodeproj -scheme Slackoff \
 ```
 
 To try it, start the demo on the same computer (`./build/slackoff -memory`) and type
-`127.0.0.1` in the app: a simulator shares the computer's own addresses. An address can
-also be handed over at the start, which is how the pictures for this page are taken:
+`127.0.0.1` in the app: a simulator shares the computer's own addresses. An address and
+a page can also be handed over at the start, which is how the pictures of the pages are
+taken:
 
 ```sh
 xcrun simctl launch booted com.vossforge.slackoff -serverAddress 127.0.0.1:7878
+xcrun simctl launch booted com.vossforge.slackoff -page tasks
+xcrun simctl launch booted com.vossforge.slackoff -task LAN-232
 ```
 
 For a real phone, choose your own development team in Xcode (Signing & Capabilities). The
@@ -107,7 +122,7 @@ once.
 
 | Folder | What lives there |
 | ------ | ---------------- |
-| `Slackoff/Model` | the snapshot as the app reads it, time in words, Home as words (`HomePage`) |
+| `Slackoff/Model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`), what a button does (`Action`) |
 | `Slackoff/Net` | the address and its two rules, the stream of events, the server's addresses |
 | `Slackoff/Store.swift` | what the app knows and how it stays fresh |
 | `Slackoff/UI` | the screens; they only draw |

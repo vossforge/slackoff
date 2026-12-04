@@ -38,7 +38,7 @@ struct RootScreen: View {
             } else if store.snapshot == nil {
                 NothingScreen()
             } else {
-                HomeScreen()
+                MainScreen()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

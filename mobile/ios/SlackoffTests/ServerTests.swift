@@ -166,6 +166,23 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(request.components(separatedBy: "correct horse").count, 2, "once, in the body")
     }
 
+    func testWhatTheOwnerDoesIsPostedAndAnsweredWithEverything() async throws {
+        listener.answer("/api/action", Listener.Answer(body: Data(#"{"snapshot":"#.utf8) + Fixture.json + Data("}".utf8)))
+        let after = try await server().act(Action(type: "question.answer", id: "q1", answer: "yes"))
+        XCTAssertEqual(after, Fixture.snapshot)
+        let request = listener.requests[0]
+        XCTAssertTrue(request.hasPrefix("POST /api/action HTTP/1.1\r\n"))
+        XCTAssertTrue(request.contains("Content-Type: application/json\r\n"))
+        let body = Data(request.components(separatedBy: "\r\n\r\n")[1].utf8)
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? [String: String], ["type": "question.answer", "id": "q1", "answer": "yes"],
+                       "only what is set travels")
+
+        listener.answer("/api/action", json: #"{"error":"invalid","message":"This question is answered already"}"#, status: "400 Bad Request")
+        await assertThrows(.refused("This question is answered already")) { _ = try await self.server().act(Action(type: "question.answer", id: "q1", answer: "no")) }
+        listener.answer("/api/action", json: #"{"ok":true}"#)
+        await assertThrows(.notSlackoff) { _ = try await self.server().act(Action(type: "message.sent", id: "m1")) }
+    }
+
     func testTheStreamGivesEverySnapshotAsItArrives() async throws {
         let first = "retry: 5000\n\nevent: snapshot\ndata: \(String(decoding: try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: Fixture.json)), as: UTF8.self))\n\n"
         listener.answer("/api/events", Listener.Answer(type: "text/event-stream", body: Data(first.utf8), open: true))

@@ -15,6 +15,21 @@ final class PretendServer: Backend, @unchecked Sendable {
     private var _passphrase = ""
     private var stream: AsyncThrowingStream<Snapshot, Error>.Continuation?
     private var _streams = 0
+    private var _acted: [Action] = []
+    private var _actAnswer: Result<Snapshot, ServerError> = .success(Fixture.snapshot)
+
+    /// What the owner did, as it reached the server, and what the server says to the next thing.
+    var acted: [Action] { lock.withLock { _acted } }
+
+    var actAnswer: Result<Snapshot, ServerError> {
+        get { lock.withLock { _actAnswer } }
+        set { lock.withLock { _actAnswer = newValue } }
+    }
+
+    func act(_ action: Action) async throws -> Snapshot {
+        lock.withLock { _acted.append(action) }
+        return try actAnswer.get()
+    }
 
     var sessionAnswer: Result<SessionInfo, ServerError> {
         get { lock.withLock { _session } }
@@ -229,6 +244,53 @@ final class StoreTests: XCTestCase {
         await store.open()
         XCTAssertTrue(store.needsLogin)
         XCTAssertNil(store.snapshot, "nothing of the owner's own data stays on screen")
+    }
+
+    func testWhatTheOwnerDoesGoesToTheServerAndItsAnswerIsShown() async {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        let after = Fixture.changed { tree in
+            tree["fetchedAt"] = "2026-12-04T18:58:10Z"
+            tree["questions"] = [[String: Any]]()
+        }
+        server.actAnswer = .success(after)
+        let yes = Action(type: "question.answer", id: "q1", answer: "yes")
+        let taken = await store.act(yes)
+        XCTAssertTrue(taken)
+        XCTAssertEqual(server.acted, [yes])
+        XCTAssertEqual(store.snapshot, after, "the answer is everything as it stands now")
+        XCTAssertNil(store.notice, "nothing needs saying when it simply worked")
+
+        let said = await store.act(Action(type: "message.sent", id: "m1"), done: "Noted")
+        XCTAssertTrue(said)
+        XCTAssertEqual(store.notice, Store.Notice(text: "Noted"))
+        store.pause()
+    }
+
+    func testWhatTheServerDoesNotTakeIsSaidInWords() async {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        let yes = Action(type: "question.answer", id: "q1", answer: "yes")
+
+        server.actAnswer = .failure(.refused("This question is answered already"))
+        let refused = await store.act(yes)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(store.notice, Store.Notice(text: "This question is answered already", wrong: true))
+        XCTAssertEqual(store.snapshot, Fixture.snapshot, "nothing changed")
+
+        server.actAnswer = .failure(.unreachable)
+        _ = await store.act(yes)
+        XCTAssertEqual(store.notice, Store.Notice(text: "No connection to the server; nothing was changed", wrong: true))
+        XCTAssertTrue(store.offline)
+
+        server.actAnswer = .failure(.loginNeeded)
+        _ = await store.act(yes)
+        XCTAssertEqual(store.notice, Store.Notice(text: "Sign in first", wrong: true))
+        XCTAssertNil(store.snapshot)
+
+        store.dismissNotice()
+        XCTAssertNil(store.notice)
+        store.pause()
     }
 
     func testForgettingTheServerAsksForAnAddressAgain() async {

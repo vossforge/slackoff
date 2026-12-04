@@ -5,10 +5,14 @@
 // then the thing itself.
 
 import SwiftUI
+import UIKit
 
 struct CardView: View {
+    @Environment(Store.self) private var store
     var card: HomeCard
-    @State private var opened: Set<String> = []
+    @State private var answering = false
+    @State private var answer = ""
+    @State private var busy = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -20,6 +24,27 @@ struct CardView: View {
                 }
                 ForEach(Array(card.pieces.enumerated()), id: \.offset) { _, piece in
                     self.piece(piece)
+                }
+                if !card.buttons.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { buttons }
+                        VStack(alignment: .leading, spacing: 8) { buttons }
+                    }
+                    .padding(.top, 6)
+                    .disabled(busy)
+                }
+                if answering, let question = card.buttons.compactMap(\.question).first { ownAnswer(question) }
+                if let lead = card.leads {
+                    NavigationLink(value: lead.to) {
+                        HStack(spacing: 6) {
+                            Text(lead.label)
+                            Image(systemName: "arrow.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
+                        }
+                        .font(.system(.subheadline, weight: .medium))
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(Palette.accent)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -51,23 +76,62 @@ struct CardView: View {
             (Text(who).fontWeight(.semibold).foregroundStyle(Palette.ink) + Text(": " + text))
                 .font(Type.body).foregroundStyle(Palette.soft).lineLimit(1)
         case .more(let summary, let detail):
-            let open = opened.contains(summary)
-            Button {
-                if open { opened.remove(summary) } else { opened.insert(summary) }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
-                    Text(summary).font(Type.body)
-                }
-                .frame(minHeight: 32)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Palette.ink)
-            .accessibilityValue(open ? "open" : "closed")
-            if open { Text(detail).font(Type.body).foregroundStyle(Palette.soft) }
+            Fold(summary) { Text(detail).font(Type.body).foregroundStyle(Palette.soft) }
         }
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        ForEach(card.buttons) { button in
+            if button.primary {
+                Button(button.label) { press(button.does) }.buttonStyle(PrimaryButton())
+            } else {
+                Button(button.label) { press(button.does) }.buttonStyle(PlainButton())
+            }
+        }
+    }
+
+    /// The box for an answer in the owner's own words, and the way to be asked later.
+    private func ownAnswer(_ question: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Your answer", text: $answer, axis: .vertical)
+                .font(.system(.body))
+                .padding(.horizontal, 12).padding(.vertical, 11)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            HStack(spacing: 8) {
+                Button("Send") { press(.send(Action(type: "question.answer", id: question, answer: answer.trimmingCharacters(in: .whitespacesAndNewlines)))) }
+                    .buttonStyle(PrimaryButton())
+                    .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Ask me tomorrow") { press(.send(Action(type: "question.snooze", id: question, days: 1))) }.buttonStyle(PlainButton())
+            }
+            .disabled(busy)
+        }
+        .padding(.top, 4)
+    }
+
+    private func press(_ deed: Deed) {
+        switch deed {
+        case .send(let action):
+            guard !busy else { return }
+            busy = true
+            Task {
+                await store.act(action)
+                busy = false
+            }
+        case .ownAnswer:
+            answering.toggle()
+        case .copy(let text):
+            UIPasteboard.general.string = text
+            store.say("Copied")
+        }
+    }
+}
+
+private extension CardButton {
+    /// The question this button opens the answer box for, if that is what it does.
+    var question: String? {
+        if case .ownAnswer(let id) = does { id } else { nil }
     }
 }
 

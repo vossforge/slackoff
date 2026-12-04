@@ -19,6 +19,13 @@ final class Store {
     private(set) var loaded = false
     /// Moves on every half minute, so that "5 min ago" stays honest.
     private(set) var now: Date
+    /// One sentence about what the owner just did: that it worked, or why it did not.
+    private(set) var notice: Notice?
+
+    struct Notice: Equatable, Sendable {
+        var text: String
+        var wrong = false
+    }
 
     static let staleAfter: TimeInterval = 15 * 60
     private static let quietFor: TimeInterval = 60 // with nothing heard for this long, the snapshot is asked for
@@ -50,6 +57,12 @@ final class Store {
 
     /// Home in words, as of now.
     var home: HomePage? { snapshot.map { HomePage($0, now: now) } }
+
+    /// The list of tasks in words, as of now.
+    var tasks: TasksPage { snapshot.map { TasksPage($0, now: now) } ?? TasksPage() }
+
+    /// A task's page in words; nil when the task is not there any more.
+    func task(_ key: String) -> TaskPage? { snapshot.flatMap { TaskPage($0, key: key, now: now) } }
 
     /// "12 min ago": when the data on screen was read.
     var updated: String { Words.ago(snapshot?.fetchedAt ?? "", now: now) }
@@ -91,8 +104,37 @@ final class Store {
         pause()
         remembered.removeObject(forKey: Self.addressKey)
         address = nil; backend = nil; snapshot = nil; session = nil
-        offline = false; loaded = false
+        offline = false; loaded = false; notice = nil
     }
+
+    // MARK: acting
+
+    /// Sends one thing the owner did. Says whether the server took it; a refusal is always put into words.
+    @discardableResult
+    func act(_ action: Action, done: String? = nil) async -> Bool {
+        guard let backend else { return false }
+        do {
+            take(try await backend.act(action))
+            notice = done.map { Notice(text: $0) }
+            return true
+        } catch ServerError.loginNeeded {
+            signedOut()
+            notice = Notice(text: "Sign in first", wrong: true)
+        } catch ServerError.refused(let words) {
+            notice = Notice(text: words, wrong: true)
+        } catch ServerError.notSlackoff {
+            notice = Notice(text: "The server refused this", wrong: true)
+        } catch {
+            offline = true
+            notice = Notice(text: "No connection to the server; nothing was changed", wrong: true)
+        }
+        return false
+    }
+
+    /// Says one sentence to the owner.
+    func say(_ text: String) { notice = Notice(text: text) }
+
+    func dismissNotice() { notice = nil }
 
     // MARK: reading
 

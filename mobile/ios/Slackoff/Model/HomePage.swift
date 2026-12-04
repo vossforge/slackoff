@@ -36,6 +36,10 @@ struct HomeCard: Equatable, Identifiable, Sendable {
     /// Something is wrong here: the only place the card turns red.
     var wrong = false
     var pieces: [CardPiece] = []
+    /// What the owner can do right on the card.
+    var buttons: [CardButton] = []
+    /// Where the card is read and acted on in full.
+    var leads: Lead?
 }
 
 /// Where a card came from.
@@ -135,34 +139,32 @@ private struct Builder {
     let s: Snapshot
     let now: Date
 
-    private static let verdicts = ["silent": "has not answered", "approved": "approved", "changes": "asked for changes", "commented": "commented"]
-    private static let tests = ["passed": "The assistant's own tests passed", "failed": "The assistant's own tests failed", "pending": "The assistant's tests are still running"]
     private static let chatKinds = ["answered_me": " answered you", "wants_work": " asks for work no task covers"]
 
-    func person(_ id: String) -> String {
-        s.people.first { $0.id == id }?.name ?? id
-    }
+    func person(_ id: String) -> String { s.person(id) }
 
     func pullRequest(_ id: String) -> PullRequest? {
         s.pullRequests.first { $0.id == id }
     }
 
-    /// A pull request's name the way its code host writes it.
-    func name(repo: String, number: Int, host: String) -> String {
-        number == 0 ? "\(repo) · local branch" : "\(repo) \(host == "GitLab" ? "!" : "#")\(number)"
-    }
+    func name(repo: String, number: Int, host: String) -> String { Names.pullRequest(repo: repo, number: number, host: host) }
 
-    func name(_ p: PullRequest) -> String { name(repo: p.repo, number: p.number, host: p.host) }
+    func name(_ p: PullRequest) -> String { Names.pullRequest(p) }
+
+    /// The way into a task, for a card that belongs to one.
+    func task(_ key: String, _ label: String = "Open the task") -> Lead? {
+        key.isEmpty || !s.tasks.contains { $0.key == key } ? nil : Lead(label: label, to: .task(key))
+    }
 
     /// With one's own data: the tasks, the pull requests no task holds and the reviews that wait for the owner.
     func waiting() -> [HomeCard] {
-        func row(_ id: String, _ source: CardSource, _ title: String, _ text: String, _ turn: String) -> HomeCard {
-            HomeCard(id: id, source: source, what: turn == "problem" ? "Problem" : "Your turn", wrong: turn == "problem", pieces: [.title(title), .muted(text)])
+        func row(_ id: String, _ source: CardSource, _ title: String, _ text: String, _ turn: String, leads: Lead? = nil) -> HomeCard {
+            HomeCard(id: id, source: source, what: turn == "problem" ? "Problem" : "Your turn", wrong: turn == "problem", pieces: [.title(title), .muted(text)], leads: leads)
         }
         func waits(_ view: TurnView?) -> Bool { view?.turn == "mine" || view?.turn == "problem" }
         var rows: [HomeCard] = []
         if s.can("tasks") {
-            rows += s.tasks.compactMap { t in s.derived.tasks[t.key].flatMap { waits($0) ? row("task:" + t.key, .assistant, t.title, $0.text, $0.turn) : nil } }
+            rows += s.tasks.compactMap { t in s.derived.tasks[t.key].flatMap { waits($0) ? row("task:" + t.key, .assistant, t.title, $0.text, $0.turn, leads: task(t.key)) : nil } }
         }
         if s.can("pulls") { // both come from the code host
             rows += s.pullRequests.filter { $0.task.isEmpty && $0.state != "merged" }.compactMap { p in
@@ -181,6 +183,13 @@ private struct Builder {
         var card = HomeCard(id: "question:" + q.id, source: .assistant, what: "A question",
                             facts: [q.task] + (old ? ["open for " + Words.span(q.asked, now: now)] : []), pieces: [.title(q.text)])
         if !q.recommendation.isEmpty { card.pieces.append(.more(summary: "The assistant suggests: " + q.recommendation, detail: q.reasoning)) }
+        func answer(_ a: String) -> Deed { .send(Action(type: "question.answer", id: q.id, answer: a)) }
+        card.buttons = [
+            CardButton(label: "Yes", primary: q.recommendation == "yes", does: answer("yes")),
+            CardButton(label: "No", primary: q.recommendation == "no", does: answer("no")),
+            CardButton(label: "Another answer", does: .ownAnswer(question: q.id)),
+        ]
+        card.leads = task(q.task)
         return card
     }
 
@@ -193,13 +202,15 @@ private struct Builder {
             let unnumbered = first.replacing(/^\d+[.)]\s*/, with: "")
             card.pieces.append(.muted((steps.count == 1 ? "" : "\(steps.count) steps, first: ") + unnumbered))
         }
+        card.leads = task(key, "Read the plan") // the yes is given on the task's page, where the whole plan is
         return card
     }
 
     func approval(_ key: String) -> HomeCard? {
         guard let t = s.tasks.first(where: { $0.key == key }) else { return nil }
         var card = HomeCard(id: "approval:" + key, source: .assistant, what: "Ready for your review", facts: [key], pieces: [.title(t.title)])
-        if let words = Self.tests[t.tests] { card.pieces.append(t.tests == "failed" ? .warning(words) : .muted(words)) }
+        if let words = Names.tests[t.tests] { card.pieces.append(t.tests == "failed" ? .warning(words) : .muted(words)) }
+        card.leads = task(key)
         return card
     }
 
@@ -207,7 +218,10 @@ private struct Builder {
         guard let m = s.outgoingMessages.first(where: { $0.id == id }) else { return nil }
         let chat = m.channel == "chat"
         return HomeCard(id: "message:" + m.id, source: chat ? .chat : .codeHost(""), what: "A message for " + person(m.person),
-                        facts: [chat ? "to send in the chat" : "to send on the code host", m.task], pieces: [.quote(m.text)])
+                        facts: [chat ? "to send in the chat" : "to send on the code host", m.task], pieces: [.quote(m.text)],
+                        buttons: [CardButton(label: "Copy", does: .copy(m.text)),
+                                  CardButton(label: "I sent it", primary: true, does: .send(Action(type: "message.sent", id: m.id)))],
+                        leads: task(m.task))
     }
 
     /// A pull request that cannot go on as it is: failing checks or a conflict.
@@ -221,6 +235,7 @@ private struct Builder {
             card.pieces.append(.muted(threads.count == 1 ? "1 comment from a reviewer also waits for your reply."
                 : "\(threads.count) comments from reviewers also wait for your reply."))
         }
+        card.leads = task(p.task)
         return card
     }
 
@@ -232,6 +247,7 @@ private struct Builder {
                             pieces: [.title(p.title)])
         card.pieces += threads.prefix(2).map { .said(who: person($0.person), text: $0.text) }
         if n > 2 { card.pieces.append(.muted("and \(n - 2) more \(Words.plural(n - 2, "comment", "comments"))")) }
+        card.leads = task(p.task)
         return card
     }
 
@@ -240,8 +256,9 @@ private struct Builder {
         var card = HomeCard(id: "merge:" + id, source: .codeHost(p.host), what: "Ready to merge",
                             facts: [p.task, name(p)].filter { !$0.isEmpty }, pieces: [.title(p.title)])
         if !p.reviewers.isEmpty {
-            card.pieces.append(.muted(p.reviewers.map { person($0.person) + " " + (Self.verdicts[$0.verdict] ?? $0.verdict) }.joined(separator: ", ")))
+            card.pieces.append(.muted(s.reviewers(p)))
         }
+        card.leads = task(p.task)
         return card
     }
 

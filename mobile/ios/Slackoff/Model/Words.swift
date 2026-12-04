@@ -36,6 +36,16 @@ enum Words {
     static func plural(_ n: Int, _ one: String, _ many: String) -> String {
         n == 1 ? one : many
     }
+
+    /// "4 Dec": the day a server time falls on, where the phone is.
+    static func day(_ text: String, zone: TimeZone = .current) -> String {
+        guard let then = date(text) else { return "" }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_GB") // the app speaks one language; the day is written in it
+        format.timeZone = zone
+        format.dateFormat = "d MMM"
+        return format.string(from: then)
+    }
 }
 
 /// A server time as milliseconds and what is left of it in nanoseconds:

@@ -33,15 +33,19 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(cards[0], HomeCard(id: "question:q1", source: .assistant, what: "A question", facts: ["LAN-221", "open for 1 day"], pieces: [
             .title("Count plurals as synonyms automatically (laptop, laptops)? Or I keep typing them by hand until I retire."),
             .more(summary: "The assistant suggests: yes", detail: "The nightly query set has 23 plural queries with no result today. Automatic plurals fix 21 of them and break none. The other two are typos in a plural costume."),
-        ]))
+        ], buttons: [
+            CardButton(label: "Yes", primary: true, does: .send(Action(type: "question.answer", id: "q1", answer: "yes"))),
+            CardButton(label: "No", does: .send(Action(type: "question.answer", id: "q1", answer: "no"))),
+            CardButton(label: "Another answer", does: .ownAnswer(question: "q1")),
+        ], leads: Lead(label: "Open the task", to: .task("LAN-221"))))
         XCTAssertEqual(cards[1], HomeCard(id: "plan:LAN-232", source: .assistant, what: "A plan to approve", facts: ["LAN-232"], pieces: [
             .title("Remember the delivery address"),
             .muted("4 steps, first: Keep the last three addresses of a buyer, newest first."),
-        ]))
+        ], leads: Lead(label: "Read the plan", to: .task("LAN-232"))))
         XCTAssertEqual(cards[2], HomeCard(id: "approval:LAN-204", source: .assistant, what: "Ready for your review", facts: ["LAN-204"], pieces: [
             .title("Pay without finding the wallet"),
             .muted("The assistant's own tests passed"),
-        ]))
+        ], leads: Lead(label: "Open the task", to: .task("LAN-204"))))
     }
 
     func testMyPullRequests() {
@@ -49,15 +53,15 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(cards[0], HomeCard(id: "problem:lantern/api#398", source: .codeHost(""), what: "Checks are failing", facts: ["LAN-176", "lantern/api #398"], wrong: true, pieces: [
             .title("Order confirmation, sent only once"),
             .muted("Failed: integration tests"),
-        ]))
+        ], leads: Lead(label: "Open the task", to: .task("LAN-176"))))
         XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["1 comment from a reviewer", "a reply is drafted"], pieces: [
             .title("Autocomplete that knows where you live"),
             .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
-        ]))
+        ], leads: Lead(label: "Open the task", to: .task("LAN-198"))))
         XCTAssertEqual(cards[2], HomeCard(id: "merge:lantern/api#405", source: .codeHost(""), what: "Ready to merge", facts: ["LAN-187", "lantern/api #405"], pieces: [
             .title("Fix the one-cent bug accounting found"),
             .muted("Mira Okafor approved"),
-        ]))
+        ], leads: Lead(label: "Open the task", to: .task("LAN-187"))))
     }
 
     func testReviewsAndColleagues() {
@@ -116,6 +120,22 @@ final class HomePageTests: XCTestCase {
         ])
     }
 
+    func testAMessageToSendHasItsTwoButtons() {
+        let s = Fixture.changed { tree in
+            tree["outgoingMessages"] = [["id": "m1", "task": "LAN-198", "person": "priya-raman", "channel": "chat", "text": "Done, have a look."]]
+            var derived = tree["derived"] as! [String: Any], home = derived["home"] as! [String: Any]
+            home["messages"] = ["m1"]
+            derived["home"] = home
+            tree["derived"] = derived
+        }
+        let card = HomePage(s, now: Fixture.now).sections[0].cards.last
+        XCTAssertEqual(card, HomeCard(id: "message:m1", source: .chat, what: "A message for Priya Raman", facts: ["to send in the chat", "LAN-198"],
+                                      pieces: [.quote("Done, have a look.")],
+                                      buttons: [CardButton(label: "Copy", does: .copy("Done, have a look.")),
+                                                CardButton(label: "I sent it", primary: true, does: .send(Action(type: "message.sent", id: "m1")))],
+                                      leads: Lead(label: "Open the task", to: .task("LAN-198"))))
+    }
+
     func testNothingWaits() {
         let free = Fixture.changed { tree in
             var derived = tree["derived"] as! [String: Any]
@@ -166,7 +186,7 @@ final class HomePageTests: XCTestCase {
         let cards = all.sections[0].cards
         XCTAssertEqual(cards.first, HomeCard(id: "task:LAN-204", source: .assistant, what: "Your turn", pieces: [
             .title("Pay without finding the wallet"), .muted("Review and approve “Pay without finding the wallet”"),
-        ]))
+        ], leads: Lead(label: "Open the task", to: .task("LAN-204"))))
         XCTAssertEqual(cards.first { $0.id == "pr:lantern/api#398" }, HomeCard(id: "pr:lantern/api#398", source: .codeHost("GitLab"), what: "Problem", wrong: true, pieces: [
             .title("Order confirmation, sent only once"), .muted("lantern/api !398 · Checks are failing"),
         ]))
