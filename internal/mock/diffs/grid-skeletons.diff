@@ -1,0 +1,43 @@
+diff --git a/web/grid/ProductGrid.js b/web/grid/ProductGrid.js
+index 4a1c2d3..9be7f10 100644
+--- a/web/grid/ProductGrid.js
++++ b/web/grid/ProductGrid.js
+@@ -1,12 +1,18 @@
+ import { ProductCard } from "./ProductCard.js";
+-import { Spinner } from "../ui/Spinner.js";
++import { SkeletonCard } from "./SkeletonCard.js";
++
++const PLACEHOLDERS = 8;
+ 
+ export function ProductGrid({ products, loading }) {
+   if (loading) {
+-    return Spinner();
++    return grid(Array.from({ length: PLACEHOLDERS }, SkeletonCard));
+   }
+-  const grid = document.createElement("div");
+-  grid.className = "product-grid";
+-  grid.append(...products.map(ProductCard));
+-  return grid;
++  return grid(products.map(ProductCard));
++}
++
++function grid(cards) {
++  const el = document.createElement("div");
++  el.className = "product-grid";
++  el.append(...cards);
++  return el;
+ }
+diff --git a/web/grid/SkeletonCard.js b/web/grid/SkeletonCard.js
+new file mode 100644
+index 0000000..3c5d7e2
+--- /dev/null
++++ b/web/grid/SkeletonCard.js
+@@ -0,0 +1,8 @@
++// A grey placeholder with the same size as a product card.
++export function SkeletonCard() {
++  const el = document.createElement("div");
++  el.className = "product-card skeleton";
++  el.setAttribute("aria-hidden", "true");
++  el.append(document.createElement("span"), document.createElement("span"));
++  return el;
++}

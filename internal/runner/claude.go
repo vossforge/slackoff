@@ -1,0 +1,158 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package runner
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// claudeCode speaks to Claude Code's print mode, which answers as a stream
+// of JSON lines: a start line with the session, one line per message of the
+// agent (text and the tools it uses), and a result line at the end.
+type claudeCode struct{}
+
+// refused is never allowed, whatever the run: these are the ways work
+// leaves the machine. A container without credentials is the real wall;
+// this is the sign on it.
+var refused = []string{"Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh release:*)", "Bash(gh api:*)"}
+
+func (claudeCode) args(req Request) []string {
+	a := []string{"-p", "--output-format", "stream-json", "--verbose"}
+	if req.Session != "" {
+		a = append(a, "--resume", req.Session)
+	}
+	if req.Model != "" {
+		a = append(a, "--model", req.Model)
+	}
+	if req.Effort != "" {
+		a = append(a, "--effort", req.Effort)
+	}
+	if req.Rules != "" {
+		a = append(a, "--append-system-prompt", req.Rules)
+	}
+	if req.Access == Write {
+		// Edits are accepted, commands run; nobody is there to be asked, so
+		// anything else is refused by the agent itself.
+		a = append(a, "--permission-mode", "acceptEdits", "--allowedTools", "Bash Read Edit Write Grep Glob")
+	} else {
+		a = append(a, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob", "--allowedTools", "Read Grep Glob")
+	}
+	if len(req.Also) > 0 {
+		a = append(append(a, "--add-dir"), req.Also...)
+	}
+	// Codex needs no such flag: its sandbox limits writing, and reading is open.
+	return append(a, "--disallowedTools", strings.Join(refused, " "))
+}
+
+func (claudeCode) stdin(req Request) string { return req.Prompt }
+
+type claudeLine struct {
+	Type      string `json:"type"`
+	Subtype   string `json:"subtype"`
+	SessionID string `json:"session_id"`
+	IsError   bool   `json:"is_error"`
+	Result    string `json:"result"`
+	Usage     *claudeUsage
+	Message   *struct {
+		Content []struct {
+			Type  string          `json:"type"`
+			Text  string          `json:"text"`
+			Name  string          `json:"name"`
+			Input json.RawMessage `json:"input"`
+		} `json:"content"`
+		Usage *claudeUsage `json:"usage"`
+	} `json:"message"`
+}
+
+type claudeUsage struct {
+	Input      int `json:"input_tokens"`
+	Output     int `json:"output_tokens"`
+	CacheNew   int `json:"cache_creation_input_tokens"`
+	CacheReads int `json:"cache_read_input_tokens"`
+}
+
+func (claudeCode) read(line []byte, r *reading) {
+	var l claudeLine
+	if json.Unmarshal(line, &l) != nil {
+		return
+	}
+	if l.SessionID != "" {
+		r.Session = l.SessionID
+	}
+	switch l.Type {
+	case "assistant":
+		if l.Message == nil {
+			return
+		}
+		if u := l.Message.Usage; u != nil { // the latest request shows how full the conversation is
+			r.Context = u.Input + u.CacheNew + u.CacheReads + u.Output
+		}
+		for _, c := range l.Message.Content {
+			switch c.Type {
+			case "text":
+				if strings.TrimSpace(c.Text) != "" {
+					r.Answer = c.Text // kept in case no result line follows
+				}
+			case "tool_use":
+				r.addStep(claudeStep(c.Name, c.Input))
+			}
+		}
+	case "result":
+		if l.Usage != nil {
+			r.Tokens = l.Usage.Input + l.Usage.Output + l.Usage.CacheNew
+		}
+		if l.IsError || (l.Subtype != "" && l.Subtype != "success") {
+			r.failed = l.Result
+			if r.failed == "" {
+				r.failed = "the agent stopped: " + strings.ReplaceAll(l.Subtype, "_", " ")
+			}
+			return
+		}
+		if strings.TrimSpace(l.Result) != "" {
+			r.Answer = l.Result
+		}
+	}
+}
+
+// claudeStep says in a few words what a tool call does. It uses the
+// description the agent gave, never the command line itself: a command can
+// carry things that must not be shown.
+func claudeStep(name string, input json.RawMessage) string {
+	var in struct {
+		Description string `json:"description"`
+		FilePath    string `json:"file_path"`
+		Path        string `json:"notebook_path"`
+	}
+	_ = json.Unmarshal(input, &in)
+	switch name {
+	case "Bash":
+		if in.Description != "" {
+			return in.Description
+		}
+		return "Ran a command"
+	case "Read":
+		return "Read " + base(in.FilePath)
+	case "Edit", "Write", "MultiEdit":
+		return "Edited " + base(in.FilePath)
+	case "NotebookEdit":
+		return "Edited " + base(in.Path)
+	case "Grep", "Glob":
+		return "Searched the files"
+	case "WebSearch", "WebFetch":
+		return "Looked on the web"
+	case "Task", "Agent":
+		if in.Description != "" {
+			return in.Description
+		}
+		return "Started a helper"
+	case "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "ExitPlanMode", "ToolSearch":
+		return "" // bookkeeping, not a step
+	}
+	if rest, ok := strings.CutPrefix(name, "mcp__"); ok { // a connection of the agent: say which one
+		server, _, _ := strings.Cut(rest, "__")
+		return "Used " + strings.ReplaceAll(server, "_", " ")
+	}
+	return "Used " + name
+}

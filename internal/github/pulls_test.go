@@ -1,0 +1,280 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+// An invented answer in the form GitHub gives: one pull request of the
+// owner with everything on it, one merged, one the owner is asked about.
+const pullsAnswer = `{"data":{
+ "mine":{"nodes":[
+  {"number":12,"title":"Round prices once","url":"https://github.com/example-org/shop/pull/12","body":"Rounds at the end.","isDraft":false,"merged":false,
+   "createdAt":"2026-03-01T09:00:00Z","updatedAt":"2026-03-03T10:00:00Z","baseRefName":"main","headRefName":"agent/t-1-round-prices","headRefOid":"abc123","mergeable":"CONFLICTING",
+   "author":{"login":"example-login"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
+   "reviewDecision":"CHANGES_REQUESTED",
+   "timelineItems":{"nodes":[
+     {"createdAt":"2026-03-01T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
+     {"createdAt":"2026-03-02T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
+     {"createdAt":"2026-03-01T11:00:00Z","requestedReviewer":{"login":"sam-okoro"}},
+     {"createdAt":"2026-03-01T12:00:00Z","requestedReviewer":null}]},
+   "reviewRequests":{"nodes":[
+     {"requestedReviewer":{"__typename":"User","login":"rosa-lin"}},
+     {"requestedReviewer":{"__typename":"Team","name":"Payments"}},
+     {"requestedReviewer":null}]},
+   "latestReviews":{"nodes":[
+     {"state":"CHANGES_REQUESTED","submittedAt":"2026-03-02T08:00:00Z","author":{"__typename":"User","login":"sam-okoro"}},
+     {"state":"COMMENTED","submittedAt":"2026-03-02T09:00:00Z","author":{"__typename":"Bot","login":"lint-helper"}},
+     {"state":"DISMISSED","submittedAt":"2026-03-02T09:30:00Z","author":{"__typename":"User","login":"kim-park"}}]},
+   "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[
+     {"__typename":"CheckRun","name":"unit tests","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://ci.example.com/runs/1","title":"2 tests failed"},
+     {"__typename":"CheckRun","name":"lint","status":"IN_PROGRESS","conclusion":null,"detailsUrl":"javascript:alert(1)"},
+     {"__typename":"CheckRun","name":"docs","status":"COMPLETED","conclusion":"SKIPPED"},
+     {"__typename":"StatusContext","context":"coverage","state":"SUCCESS","targetUrl":"https://ci.example.com/coverage"},
+     {"__typename":"Something"}]}}}}]},
+   "reviewThreads":{"nodes":[
+     {"id":"T1","isResolved":false,"isOutdated":false,"path":"price.go","line":14,"originalLine":14,"diffSide":"RIGHT",
+      "opener":{"nodes":[{"author":{"__typename":"User","login":"sam-okoro"}}]},
+      "latest":{"nodes":[{"author":{"__typename":"User","login":"sam-okoro"},"body":"Why round here?","createdAt":"2026-03-02T08:00:00Z","url":"https://github.com/example-org/shop/pull/12#discussion_r1"}]}},
+     {"id":"T2","isResolved":true,"isOutdated":true,"path":"price.go","line":null,"originalLine":9,"diffSide":"LEFT",
+      "opener":{"nodes":[{"author":{"__typename":"Bot","login":"lint-helper"}}]},
+      "latest":{"nodes":[{"author":{"__typename":"User","login":"example-login"},"body":"Done.","createdAt":"2026-03-02T09:00:00Z","url":"http://insecure.example.com/x"}]}},
+     {"id":"T3","isResolved":false,"latest":{"nodes":[]}}]}},
+  {},
+  {"number":13,"title":"No repository","repository":{"nameWithOwner":"../../etc"}}]},
+ "merged":{"nodes":[
+  {"number":9,"title":"Fix a typo","url":"https://github.com/example-org/shop/pull/9","isDraft":false,"merged":true,"baseRefName":"main","headRefName":"typo","headRefOid":"def456","mergeable":"UNKNOWN",
+   "author":{"login":"example-login"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":null}}]},
+ "asked":{"nodes":[
+  {"number":30,"title":"Add gift cards","url":"https://github.com/example-org/shop/pull/30","isDraft":false,"merged":false,"baseRefName":"main","headRefName":"gift-cards","headRefOid":"fff000","mergeable":"MERGEABLE",
+   "author":{"login":"rosa-lin"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
+   "timelineItems":{"nodes":[{"createdAt":"2026-03-03T07:00:00Z","requestedReviewer":{"login":"example-login"}}]}}]}
+},"errors":[{"type":"FORBIDDEN","path":["mine","nodes",0,"commits"],"message":"Resource not accessible"}]}`
+
+func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
+	asked := 0
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		if r.Method != http.MethodPost || r.URL.Path != "/graphql" || r.URL.RawQuery != "" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		if r.Header.Get("Authorization") != "Bearer "+testToken {
+			t.Error("the token was not sent as a bearer token")
+		}
+		var q struct {
+			Query     string            `json:"query"`
+			Variables map[string]string `json:"variables"`
+		}
+		body, _ := io.ReadAll(r.Body)
+		if err := json.Unmarshal(body, &q); err != nil {
+			t.Fatalf("the question is not JSON: %v", err)
+		}
+		if strings.Contains(string(body), testToken) {
+			t.Error("the token is in the question itself")
+		}
+		if strings.Contains(q.Query, "mutation") || strings.Contains(q.Query, "MAX_") {
+			t.Errorf("the question must only read, with its limits filled in: %s", q.Query)
+		}
+		if q.Variables["mine"] != "is:pr is:open archived:false sort:updated-desc author:example-login" ||
+			q.Variables["asked"] != "is:pr is:open archived:false sort:updated-desc user-review-requested:example-login" ||
+			q.Variables["merged"] != "is:pr is:merged sort:updated-desc author:example-login merged:>=2026-02-20" {
+			t.Errorf("asked for %v", q.Variables)
+		}
+		w.Write([]byte(pullsAnswer))
+	})
+	got, err := c.Pulls(context.Background(), testToken, "example-login", time.Date(2026, 2, 20, 15, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked != 1 {
+		t.Errorf("GitHub was asked %d times", asked)
+	}
+	if len(got.Mine) != 1 || len(got.Merged) != 1 || len(got.Asked) != 1 {
+		t.Fatalf("read %d of the owner's, %d merged, %d asked", len(got.Mine), len(got.Merged), len(got.Asked))
+	}
+
+	p := got.Mine[0]
+	if p.Repo != "example-org/shop" || p.Number != 12 || p.Author != "example-login" || p.Head != "agent/t-1-round-prices" || p.Base != "main" || p.DefaultBranch != "main" || p.HeadCommit != "abc123" {
+		t.Errorf("the pull request: %+v", p)
+	}
+	if !p.Conflict || p.Decision != ReviewChanges || p.CI != CheckFail || p.Draft || p.Merged {
+		t.Errorf("its state: conflict %v, decision %q, checks %q", p.Conflict, p.Decision, p.CI)
+	}
+	wantAsked := []Asked{{Login: "rosa-lin", Since: time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)}, {Login: "Payments"}}
+	if len(p.Asked) != 2 || p.Asked[0] != wantAsked[0] || p.Asked[1] != wantAsked[1] {
+		t.Errorf("who is asked: %+v", p.Asked)
+	}
+	if len(p.Reviews) != 2 || p.Reviews[0].Login != "sam-okoro" || p.Reviews[0].State != ReviewChanges || p.Reviews[0].Bot || !p.Reviews[1].Bot {
+		t.Errorf("reviews (a dismissed one is none): %+v", p.Reviews)
+	}
+	wantChecks := []Check{
+		{Name: "unit tests", State: CheckFail, Link: "https://ci.example.com/runs/1", Detail: "2 tests failed"},
+		{Name: "lint", State: CheckRunning}, // an address that is not a web address is dropped
+		{Name: "docs", State: CheckSkipped},
+		{Name: "coverage", State: CheckOk, Link: "https://ci.example.com/coverage"},
+	}
+	if len(p.Checks) != len(wantChecks) {
+		t.Fatalf("checks: %+v", p.Checks)
+	}
+	for i, want := range wantChecks {
+		if p.Checks[i] != want {
+			t.Errorf("check %d = %+v, want %+v", i, p.Checks[i], want)
+		}
+	}
+	if len(p.Threads) != 2 {
+		t.Fatalf("threads (one without a comment is none): %+v", p.Threads)
+	}
+	open, closed := p.Threads[0], p.Threads[1]
+	if open.ID != "T1" || open.Resolved || open.File != "price.go" || open.Line != 14 || open.Old || open.Last != "sam-okoro" || open.Bot || open.Text != "Why round here?" || !strings.HasPrefix(open.Link, "https://github.com/") {
+		t.Errorf("the open thread: %+v", open)
+	}
+	if !closed.Resolved || !closed.Outdated || closed.Line != 9 || !closed.Old || !closed.Bot || closed.Last != "example-login" || closed.Link != "" {
+		t.Errorf("the closed thread: %+v", closed)
+	}
+
+	if p.ChecksHidden {
+		t.Error("checks whose overall result arrived are called hidden")
+	}
+
+	if m := got.Merged[0]; !m.Merged || m.Number != 9 || m.DefaultBranch != "" {
+		t.Errorf("the merged one: %+v", m)
+	}
+	a := got.Asked[0]
+	if a.Author != "rosa-lin" || a.Number != 30 || len(a.Asked) != 1 || a.Asked[0].Login != "example-login" || !a.Asked[0].Since.Equal(time.Date(2026, 3, 3, 7, 0, 0, 0, time.UTC)) {
+		t.Errorf("the one the owner is asked about: %+v", a)
+	}
+}
+
+func TestChecksTheTokenMayNotReadAreNotCalledNone(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":{"mine":{"nodes":[
+		 {"number":1,"title":"One","repository":{"nameWithOwner":"example-org/shop"},"commits":{"nodes":[null]}},
+		 {"number":2,"title":"Two","repository":{"nameWithOwner":"example-org/shop"},"commits":{"nodes":[{"commit":{"statusCheckRollup":null}}]}},
+		 {"number":3,"title":"Three","repository":{"nameWithOwner":"example-org/shop"},"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[null,null]}}}}]}}]},
+		 "merged":{"nodes":[]},"asked":{"nodes":[]}},
+		 "errors":[{"type":"FORBIDDEN","path":["mine","nodes",0,"commits","nodes",0,"commit","statusCheckRollup"],"message":"Resource not accessible by personal access token"},
+		           {"type":"FORBIDDEN","path":["mine","nodes",2,"commits","nodes",0,"commit","statusCheckRollup","contexts","nodes",0]},
+		           {"type":"FORBIDDEN","path":["mine","nodes",9,"commits"]},{"path":["asked"]},{}]}`))
+	})
+	got, err := c.Pulls(context.Background(), testToken, "example-login", time.Now())
+	if err != nil || len(got.Mine) != 3 {
+		t.Fatalf("read %d, %v", len(got.Mine), err)
+	}
+	if one := got.Mine[0]; !one.ChecksHidden || one.CI != "" {
+		t.Errorf("refused checks: %+v", one)
+	}
+	if two := got.Mine[1]; two.ChecksHidden || two.CI != "" {
+		t.Errorf("no checks at all: %+v", two)
+	}
+	if three := got.Mine[2]; three.ChecksHidden || three.CI != CheckFail || len(three.Checks) != 0 {
+		t.Errorf("only the overall result arrived: %+v", three)
+	}
+}
+
+func TestPullsRefusalsAndFailures(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   error
+	}{
+		{"wrong token", 401, `{"message":"Bad credentials"}`, ErrRejected},
+		{"may not read", 403, `{}`, ErrRefused},
+		{"server trouble", 502, `oops`, ErrUnreachable},
+		{"not JSON", 200, `<html>`, ErrUnreachable},
+		{"no data at all", 200, `{"data":null,"errors":[{"type":"FORBIDDEN"}]}`, ErrRefused},
+		{"no list of the owner's", 200, `{"data":{"mine":null,"merged":{"nodes":[]},"asked":{"nodes":[]}}}`, ErrRefused},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			client := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(c.status)
+				w.Write([]byte(c.body))
+			})
+			_, err := client.Pulls(context.Background(), testToken, "example-login", time.Now())
+			if !errors.Is(err, c.want) {
+				t.Errorf("err = %v, want %v", err, c.want)
+			}
+		})
+	}
+	t.Run("a login that cannot be one asks nothing", func(t *testing.T) {
+		client := serve(t, func(w http.ResponseWriter, r *http.Request) { t.Error("GitHub was asked") })
+		if _, err := client.Pulls(context.Background(), testToken, "a b\" OR 1", time.Now()); err == nil {
+			t.Error("no error")
+		}
+	})
+}
+
+func TestDiff(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/repos/example-org/shop/pulls/12" || r.URL.RawQuery != "" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		if got := r.Header.Get("Accept"); got != "application/vnd.github.diff" {
+			t.Errorf("asked for %q", got)
+		}
+		w.Write([]byte("diff --git a/price.go b/price.go\n"))
+	})
+	text, err := c.Diff(context.Background(), testToken, "example-org/shop", 12)
+	if err != nil || !strings.HasPrefix(text, "diff --git") {
+		t.Errorf("diff = %q, %v", text, err)
+	}
+
+	never := serve(t, func(w http.ResponseWriter, r *http.Request) { t.Errorf("GitHub was asked for %s", r.URL) })
+	for _, repo := range []string{"", "shop", "example-org/../other", "example-org/shop/pulls/1?x=", "example org/shop", "example-org/.."} {
+		if _, err := never.Diff(context.Background(), testToken, repo, 12); err == nil {
+			t.Errorf("%q was taken for a repository", repo)
+		}
+	}
+	if _, err := never.Diff(context.Background(), testToken, "example-org/shop", 0); err == nil {
+		t.Error("a pull request without a number was asked for")
+	}
+}
+
+func TestTheTokenDoesNotFollowARedirect(t *testing.T) {
+	elsewhere := serve(t, func(w http.ResponseWriter, r *http.Request) { t.Error("the request went on to another address") })
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.Base+"/user", http.StatusFound)
+	})
+	if _, err := c.Whoami(context.Background(), testToken); !errors.Is(err, ErrUnreachable) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestRemarks(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/repos/example-org/shop/pulls/comments" || r.URL.RawQuery != "sort=created&direction=desc&per_page=100" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		w.Write([]byte(`[
+			{"body":"Why a float here?","path":"price.go","created_at":"2026-03-01T10:00:00Z","user":{"login":"example-login","type":"User"}},
+			{"body":"Coverage went down.","path":"price.go","created_at":"2026-03-01T09:00:00Z","user":{"login":"coverage[bot]","type":"Bot"}},
+			{"body":"  ","path":"price.go","created_at":"2026-03-01T08:00:00Z","user":{"login":"somebody","type":"User"}},
+			{"body":"A test first.","path":"price_test.go","created_at":"2026-03-01T07:00:00Z","user":null},
+			{"body":"A test first.","path":"price_test.go","created_at":"2026-03-01T06:00:00Z","user":{"login":"somebody","type":"User"}}]`))
+	})
+	// More than one question may bring is not asked for.
+	said, err := c.Remarks(context.Background(), testToken, "example-org/shop", 500)
+	if err != nil || len(said) != 2 {
+		t.Fatalf("remarks = %+v, %v; want the two that people wrote", said, err)
+	}
+	if s := said[0]; s.Login != "example-login" || s.File != "price.go" || s.Text != "Why a float here?" || s.At.Hour() != 10 {
+		t.Errorf("the first remark: %+v", s)
+	}
+	never := serve(t, func(w http.ResponseWriter, r *http.Request) { t.Errorf("GitHub was asked for %s", r.URL) })
+	if _, err := never.Remarks(context.Background(), testToken, "example-org/../other", 10); err == nil {
+		t.Error("a path was taken for a repository")
+	}
+	if _, err := never.Remarks(context.Background(), testToken, "example-org/shop", 0); err == nil {
+		t.Error("nothing was asked for, and GitHub was asked")
+	}
+}

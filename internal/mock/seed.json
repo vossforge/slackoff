@@ -1,0 +1,710 @@
+{
+  "_about": "Fictional data for demo mode. Every person, project, ticket and link here is invented. A string of the form @-3h, @+2d or @-45m is a time relative to the moment the seed is loaded (m minutes, h hours, d days).",
+
+  "owner": { "name": "Demo Owner", "logins": ["demo-owner"] },
+
+  "people": [
+    { "id": "mira-okafor", "name": "Mira Okafor", "role": "lead" },
+    { "id": "tomas-lind", "name": "Tomas Lind", "role": "reviewer" },
+    { "id": "priya-raman", "name": "Priya Raman", "role": "reviewer" },
+    { "id": "jonas-weber", "name": "Jonas Weber", "role": "colleague" },
+    { "id": "elif-kaya", "name": "Elif Kaya", "role": "colleague" }
+  ],
+
+  "repositories": [
+    { "name": "lantern/api", "kind": "code", "defaultBranch": "main" },
+    { "name": "lantern/web", "kind": "code", "defaultBranch": "main" },
+    { "name": "lantern/search", "kind": "code", "defaultBranch": "main" },
+    { "name": "lantern/docs", "kind": "docs", "defaultBranch": "main" },
+    { "name": "lantern/qa-reports", "kind": "qa", "defaultBranch": "main" }
+  ],
+
+  "projects": [
+    {
+      "id": "checkout",
+      "name": "Checkout rewrite, take 3",
+      "focus": "Saved cards and guest checkout, by a date the CEO announced on stage",
+      "nextMeeting": { "title": "Sync that could be an e-mail", "time": "@+1d" },
+      "decisionsThisWeek": [
+        { "text": "Guests give the e-mail first, the address second, their life story never", "date": "@-2d", "source": "Sync that could be an e-mail" },
+        { "text": "Saved cards show the last four digits only. Legal asked twice.", "date": "@-4d", "source": "Design review" }
+      ],
+      "notes": [
+        { "id": "payment-provider-limits", "title": "Payment provider limits", "updated": "@-6d", "markdown": "# Payment provider limits\n\nThe sandbox accepts **20 requests a second** per key. Ask for 21 and it sulks for a minute. A saved card is a token, never a number.\n\n- Tokens expire after 18 months without use, like gym memberships.\n- A declined card comes with a reason code and a plain sentence, so nobody has to guess.\n\nSee also the note on guest checkout." },
+        { "id": "guest-checkout-rules", "title": "Guest checkout rules", "updated": "@-3d", "markdown": "# Guest checkout rules\n\n1. The e-mail comes first.\n2. An address is asked only for physical goods. A PDF needs no doorstep.\n3. No account is created without an explicit choice. We are a shop, not a cult." }
+      ],
+      "brief": {
+        "generatedAt": "@-5h",
+        "about": "A new checkout: fewer steps, saved cards, buying without an account. The old one has been “temporary” since 2019.",
+        "ownerPart": "You own the payment API and the checkout forms. Also the blame.",
+        "deadline": { "date": "@+12d", "what": "Feature freeze. A real one this time, they say" },
+        "needs": [
+          { "kind": "merge", "who": "Mira Okafor", "text": "Merge the one-cent fix before accounting calls again", "context": "Approved yesterday, checks are green. Nothing left to hide behind.", "points": ["One approval is enough", "The docs follow, as docs do"], "afterwards": "It ships with the next release, unless that one moves too.", "tasks": ["LAN-187"], "where": "#/task/LAN-187" },
+          { "kind": "question", "who": "Priya Raman", "text": "Answer Priya before she asks again in the public channel", "context": "She asked why it waits 250 ms. Fair question.", "points": [], "afterwards": "She approves once she gets an answer, not a shrug.", "tasks": ["LAN-198"], "where": "#/task/LAN-198" }
+        ],
+        "blockers": [
+          { "text": "A release date for the currency switcher (“soon” is not a date)", "who": "Jonas Weber", "since": "@-2d", "ownerStep": "Wait. Ping again on Thursday.", "tasks": ["LAN-169"] }
+        ],
+        "areas": [
+          { "name": "Payments", "parts": [
+            { "name": "Saved cards", "what": "Pay without hunting for the wallet", "state": "in_review", "tasks": ["LAN-204"] },
+            { "name": "Tax rounding", "what": "One cent kept escaping from the total", "state": "in_review", "tasks": ["LAN-187"] }
+          ] },
+          { "name": "Forms", "parts": [
+            { "name": "Checkout without “create an account”", "what": "Buy without creating account number 47", "state": "in_progress", "tasks": ["LAN-211"] },
+            { "name": "Autocomplete that knows where you live", "what": "The form guesses your street before you do", "state": "in_review", "tasks": ["LAN-198"] },
+            { "name": "Promo code", "what": "A field for SALE10 and wishful thinking", "state": "not_started", "tasks": ["LAN-215"] }
+          ] }
+        ],
+        "decisions": [
+          { "text": "Guests give the e-mail first", "date": "@-2d", "reason": "The receipt arrives even if the buyer runs away", "source": "Sync that could be an e-mail" }
+        ],
+        "threads": [
+          { "text": "Whether delivery slots make the first release or wait outside", "outcome": "Not settled" }
+        ],
+        "documents": [
+          { "kind": "document", "label": "Checkout: what is in scope, and what marketing thinks is", "link": "https://docs.example.test/d/checkout-scope" }
+        ]
+      }
+    },
+    {
+      "id": "search",
+      "name": "Search that finds things",
+      "focus": "Fewer “nothing found” for people who type like cats",
+      "nextMeeting": { "title": "Search review", "time": "@+3d" },
+      "decisionsThisWeek": [],
+      "notes": [
+        { "id": "relevance-metrics", "title": "How we know search is not lying", "updated": "@-9d", "markdown": "# How we know search is not lying\n\nA fixed set of 400 queries runs every night, while everyone sleeps. A result counts as good when the expected product is in the first five. “It worked when I tried it” does not count." }
+      ],
+      "brief": {
+        "generatedAt": "@-7h",
+        "about": "Search that finds the product even when the query says “labtop”, or “notebook”.",
+        "ownerPart": "You own the query side: synonyms, typos and who gets to be first.",
+        "deadline": { "date": "@+20d", "what": "Search review, where the numbers must be better than last time" },
+        "needs": [
+          { "kind": "question", "who": "The assistant", "text": "Decide whether plurals count as synonyms: the assistant is blocked on you",
+            "context": "The assistant asked yesterday. It is too polite to ask twice.", "points": ["Yes keeps the dictionary short", "No means typing every plural by hand, forever"],
+            "afterwards": "The assistant finishes the dictionary and opens the pull request.", "tasks": ["LAN-221"], "where": "#/task/LAN-221" }
+        ],
+        "blockers": [
+          { "text": "The nightly query set grows to 500 next month, and nobody asked it to", "who": "Tomas Lind", "since": "@-2d", "ownerStep": "Wait. Ping again on Thursday.", "tasks": ["LAN-226"] }
+        ],
+        "areas": [
+          { "name": "Queries", "parts": [
+            { "name": "Synonyms", "what": "Laptop and notebook find the same products", "state": "in_progress", "tasks": ["LAN-221"] },
+            { "name": "Typos", "what": "“Labtop” still finds the laptop", "state": "in_progress", "tasks": ["LAN-219"] }
+          ] },
+          { "name": "Ranking and numbers", "parts": [
+            { "name": "Newer products first", "what": "In a tie the newer product wins", "state": "in_progress", "tasks": ["LAN-223"] },
+            { "name": "Keyboard navigation", "what": "Arrow keys work, for the vim people", "state": "done", "tasks": ["LAN-150"] }
+          ] }
+        ],
+        "decisions": [
+          { "text": "Relevance is measured by the nightly queries, not by gut feeling", "date": "@-6d", "reason": "Same queries every night, so two versions can be compared without a fight", "source": "Search review" }
+        ],
+        "threads": [ { "text": "How much “new” should count in the ranking", "outcome": "Not settled" } ],
+        "documents": [ { "kind": "document", "label": "How we know search is not lying", "link": "https://docs.example.test/d/search-relevance" } ]
+      }
+    },
+    { "id": "other", "name": "Other", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null }
+  ],
+
+  "tasks": [
+    {
+      "key": "LAN-204", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
+      "title": "Pay without finding the wallet",
+      "summary": "A returning buyer pays with a saved card and never leaves the sofa.",
+      "trackerState": "In progress", "started": true, "closed": false,
+      "stage": 2, "stageDates": ["@-3d", "@-2d", "@-3h", null, null, null],
+      "steps": [
+        { "text": "Read the ticket and the provider's fine print", "state": "done", "time": "@-3d" },
+        { "text": "Wrote the plan", "state": "done", "time": "@-3d" },
+        { "text": "Added the saved-card endpoint and a vault for tokens", "state": "done", "time": "@-2d" },
+        { "text": "Wrote tests for expired, declined and generally sad cards", "state": "done", "time": "@-1d" },
+        { "text": "Ran the tests", "state": "done", "time": "@-4h", "detail": "verify: done" },
+        { "text": "A second model looked for trouble and left disappointed", "state": "done", "time": "@-3h" }
+      ],
+      "checks": { "tests": "passed", "notes": ["Ran 42 payment tests; all passed, none were bribed", "Got a card declined in the sandbox, on purpose this time"] },
+      "plan": "1. Store a card as a provider token, never as a number.\n2. An endpoint that lists saved cards.\n3. Pay with the chosen card.\n4. Tests for expired and declined cards. The fun part.",
+      "decisions": ["Only the last four digits and the brand leave the building"],
+      "openItems": [
+        { "kind": "question", "text": "Hide an expired card, or show it with a tiny tombstone?", "state": "open" }
+      ],
+      "artefacts": [
+        { "kind": "document", "label": "Saved cards: the API on a napkin", "link": "https://docs.example.test/d/saved-cards-api", "date": "@-5d", "mentionedIn": "Sync that could be an e-mail" }
+      ],
+      "lastAnswer": { "time": "@-3h", "asks": false },
+      "updated": "@-3h", "link": "https://tracker.example.test/LAN-204"
+    },
+    {
+      "key": "LAN-198", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
+      "title": "Autocomplete that knows where you live",
+      "summary": "Guess the address before the buyer finishes typing it.",
+      "trackerState": "In review", "started": true, "closed": false,
+      "stage": 3, "stageDates": ["@-8d", "@-7d", "@-4d", "@-3d", null, null],
+      "steps": [
+        { "text": "Taught the address form to finish your sentences", "state": "done", "time": "@-6d" },
+        { "text": "Drafted a polite answer to Priya's “why so slow”", "state": "done", "time": "@-5h" }
+      ],
+      "checks": { "tests": "passed", "notes": ["Ran the form tests, all passed"] },
+      "updated": "@-5h", "link": "https://tracker.example.test/LAN-198"
+    },
+    {
+      "key": "LAN-187", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
+      "title": "Fix the one-cent bug accounting found",
+      "summary": "Totals are off by one cent. Accounting noticed. Accounting always notices.",
+      "trackerState": "In review", "started": true, "closed": false,
+      "stage": 4, "stageDates": ["@-10d", "@-9d", "@-6d", "@-5d", "@-1d", null],
+      "steps": [
+        { "text": "Rounded tax per line. One line of code, three days of meetings.", "state": "done", "time": "@-8d" }
+      ],
+      "checks": { "tests": "passed", "notes": ["Ran the pricing tests; every cent is accounted for"] },
+      "updated": "@-1d", "link": "https://tracker.example.test/LAN-187"
+    },
+    {
+      "key": "LAN-211", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
+      "title": "Checkout without “create an account”",
+      "summary": "Buy without an account, a password or a newsletter.",
+      "trackerState": "In progress", "started": true, "closed": false,
+      "stage": 1, "stageDates": ["@-1d", "@-20h", null, null, null, null],
+      "assistantNow": { "text": "Testing the guest form with emoji in every field", "since": "@-14m" },
+      "steps": [
+        { "text": "Wrote the plan", "state": "done", "time": "@-1d" },
+        { "text": "Added the “just your e-mail, we promise” step", "state": "done", "time": "@-6h" },
+        { "text": "Testing the guest form with emoji in every field", "state": "working", "time": "@-14m" }
+      ],
+      "checks": { "tests": "pending", "notes": [] },
+      "plan": "1. E-mail first.\n2. Address only for physical goods.\n3. No account unless the buyer begs for one.",
+      "lastAnswer": { "time": "@-6h", "asks": false },
+      "updated": "@-14m", "link": "https://tracker.example.test/LAN-211"
+    },
+    {
+      "key": "LAN-215", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
+      "title": "Promo codes (marketing wants it yesterday)",
+      "summary": "A place to type a discount code and hope.",
+      "trackerState": "To do", "started": false, "closed": false,
+      "stage": 0, "stageDates": [null, null, null, null, null, null],
+      "updated": "@-2d", "link": "https://tracker.example.test/LAN-215"
+    },
+    {
+      "key": "LAN-176", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
+      "title": "Order confirmation, sent only once",
+      "summary": "Send a summary after a payment. Once. Not twice.",
+      "trackerState": "In review", "started": true, "closed": false,
+      "stage": 3, "stageDates": ["@-12d", "@-11d", "@-7d", "@-6d", null, null],
+      "steps": [
+        { "text": "Added the summary template and something to send it", "state": "done", "time": "@-9d" }
+      ],
+      "checks": { "tests": "passed", "notes": [] },
+      "updated": "@-7h", "link": "https://tracker.example.test/LAN-176"
+    },
+    {
+      "key": "LAN-232", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
+      "title": "Remember the delivery address",
+      "summary": "A returning buyer does not type the street again. Or the city. Or anything.",
+      "trackerState": "In progress", "started": true, "closed": false,
+      "stage": 0, "stageDates": ["@-2h", null, null, null, null, null],
+      "steps": [
+        { "text": "Read the ticket and the address form", "state": "done", "time": "@-2h" },
+        { "text": "Wrote the plan", "state": "done", "time": "@-1h" }
+      ],
+      "checks": { "tests": "pending", "notes": [] },
+      "plan": "1. Keep the last three addresses of a buyer, newest first.\n2. Offer them above the form; one tap fills it in.\n3. A changed address is saved as a new one, never over an old order.\n4. Tests: a buyer who moved, and a buyer with no addresses at all.",
+      "lastAnswer": { "time": "@-1h", "asks": true },
+      "updated": "@-1h", "link": "https://tracker.example.test/LAN-232"
+    },
+    {
+      "key": "LAN-228", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
+      "title": "Receipts as PDF, because accounting prints them",
+      "summary": "The receipt page gets a download button. Paper lives.",
+      "trackerState": "In review", "started": true, "closed": false,
+      "stage": 3, "stageDates": ["@-6d", "@-5d", "@-3d", "@-2d", null, null],
+      "steps": [
+        { "text": "Rendered the receipt with the page's own template", "state": "done", "time": "@-4d" },
+        { "text": "You approved it; the pull request is open", "state": "done", "time": "@-2d" }
+      ],
+      "checks": { "tests": "passed", "notes": ["Printed one. It looked like a receipt."] },
+      "updated": "@-2d", "link": "https://tracker.example.test/LAN-228"
+    },
+    {
+      "key": "LAN-169", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
+      "title": "Currency switcher",
+      "summary": "Show prices in the buyer's currency, so nobody does maths at the till.",
+      "trackerState": "In review", "started": true, "closed": false,
+      "stage": 5, "stageDates": ["@-20d", "@-19d", "@-12d", "@-10d", "@-4d", "@-2d"],
+      "steps": [
+        { "text": "Everything is merged; waiting for the release", "state": "waiting", "time": "@-2d" }
+      ],
+      "checks": { "tests": "passed", "notes": [] },
+      "updated": "@-2d", "link": "https://tracker.example.test/LAN-169"
+    },
+    {
+      "key": "LAN-221", "project": "search", "parent": "LAN-218", "parentTitle": "Search that finds things",
+      "title": "Synonyms: laptop = notebook",
+      "summary": "Laptop, notebook, “the thing with a keyboard”: same results.",
+      "trackerState": "In progress", "started": true, "closed": false,
+      "stage": 1, "stageDates": ["@-2d", "@-1d", null, null, null, null],
+      "steps": [
+        { "text": "Wrote the plan", "state": "done", "time": "@-2d" },
+        { "text": "Loaded the dictionary at index time", "state": "done", "time": "@-1d" },
+        { "text": "Waiting for you to rule on plurals", "state": "waiting", "time": "@-1d" }
+      ],
+      "checks": { "tests": "pending", "notes": [] },
+      "lastAnswer": { "time": "@-1d", "asks": true },
+      "updated": "@-1d", "link": "https://tracker.example.test/LAN-221"
+    },
+    {
+      "key": "LAN-223", "project": "search", "parent": "LAN-218", "parentTitle": "Search that finds things",
+      "title": "Rank newer products higher",
+      "summary": "In a tie the newer product wins. Product asked for it. Twice.",
+      "trackerState": "In progress", "started": true, "closed": false,
+      "stage": 0, "stageDates": ["@-4d", null, null, null, null, null],
+      "awaiting": { "who": "mira-okafor", "about": "whether “new” may outrank an exact match", "since": "@-3d" },
+      "steps": [
+        { "text": "Wrote a plan with two options and no favourite", "state": "done", "time": "@-4d" }
+      ],
+      "updated": "@-3d", "link": "https://tracker.example.test/LAN-223"
+    },
+    {
+      "key": "LAN-219", "project": "search", "parent": "LAN-218", "parentTitle": "Search that finds things",
+      "title": "Forgive fat fingers",
+      "summary": "“Labtop” has one wrong letter and should still find the laptop.",
+      "trackerState": "In progress", "started": true, "closed": false,
+      "stage": 2, "stageDates": ["@-5d", "@-4d", "@-1d", null, null, null],
+      "assistantNow": { "text": "Fixing your note in the tokenizer", "since": "@-4m" },
+      "steps": [
+        { "text": "Added fuzzy matching: one wrong letter is forgiven", "state": "done", "time": "@-3d" },
+        { "text": "Fixing your note in the tokenizer", "state": "working", "time": "@-4m" }
+      ],
+      "checks": { "tests": "passed", "notes": ["Ran the 400 nightly queries: 31 more of them find something"] },
+      "updated": "@-4m", "link": "https://tracker.example.test/LAN-219"
+    },
+    {
+      "key": "LAN-150", "project": "search", "parent": "LAN-218", "parentTitle": "Search that finds things",
+      "title": "Arrow keys for mouse haters",
+      "summary": "Arrow keys move through suggestions.",
+      "trackerState": "Done", "started": true, "closed": true,
+      "stage": 5, "stageDates": ["@-30d", "@-29d", "@-25d", "@-24d", "@-20d", "@-18d"],
+      "steps": [], "checks": { "tests": "passed", "notes": [] },
+      "updated": "@-18d", "link": "https://tracker.example.test/LAN-150"
+    },
+    {
+      "key": "LAN-230", "project": "other", "parent": null, "parentTitle": null,
+      "title": "Update the build image before it fossilises",
+      "summary": "The build image is two versions behind and proud of it.",
+      "trackerState": "To do", "started": false, "closed": false,
+      "stage": 0, "stageDates": [null, null, null, null, null, null],
+      "updated": "@-6d", "link": "https://tracker.example.test/LAN-230"
+    }
+  ],
+
+  "tickets": {
+    "LAN-204": {
+      "reporter": "mira-okafor", "created": "@-6d",
+      "description": "## Why\n\nReturning buyers type their card again on every order. One in five gives up at that step, usually because the wallet is in another room.\n\n## What\n\nA buyer who paid before picks a saved card and pays with one confirmation.\n\n## Must be true when done\n\n- Only the last four digits and the brand are ever shown.\n- An expired card cannot be chosen, however nicely it asks.\n- A declined card says why in plain words, not in error codes.\n- Removing a saved card removes its token at the provider too.",
+      "comments": [
+        { "who": "tomas-lind", "time": "@-5d", "text": "The provider's sandbox allows 20 requests a second and holds grudges. Cache the list call." }
+      ],
+      "short": { "what": "Let a returning buyer pay without getting up.", "needed": ["Only last four digits and brand are shown", "Expired cards cannot be chosen", "A decline is explained in plain words", "Removing a card removes its token"], "writtenAt": "@-3d" }
+    },
+    "LAN-215": {
+      "reporter": "mira-okafor", "created": "@-2d",
+      "description": "Add a promo code field to the payment step.\n\n- One code per order. Yes, people will try two.\n- A wrong or expired code says so next to the field, kindly.\n- The discount gets its own line in the total, so it can be admired.",
+      "comments": []
+    },
+    "LAN-211": {
+      "reporter": "mira-okafor", "created": "@-3d",
+      "description": "A buyer without an account can still finish an order. The e-mail comes first, so the receipt finds them even if they flee.",
+      "comments": []
+    },
+    "LAN-232": {
+      "reporter": "elif-kaya", "created": "@-1d",
+      "description": "People who order every week type their address every week. Remember it.\n\n- The last addresses are offered above the form.\n- An old order keeps the address it was sent to.\n- A buyer can remove an address, for example the ex's.",
+      "comments": []
+    },
+    "LAN-228": {
+      "reporter": "jonas-weber", "created": "@-7d",
+      "description": "Accounting wants the receipt as a file. A PDF with the same lines as the page, the order number in its name.",
+      "comments": []
+    }
+  },
+
+  "pullRequests": [
+    {
+      "id": "lantern/api@agent/LAN-204-saved-cards", "task": "LAN-204", "number": 0, "kind": "code",
+      "title": "Pay without finding the wallet", "repo": "lantern/api",
+      "state": "ready", "ci": { "state": "none", "checks": [] },
+      "reviewers": [], "conflict": false, "link": null,
+      "head": "agent/LAN-204-saved-cards", "base": "main",
+      "description": "Adds saved cards.\n\n- An endpoint that lists a buyer's saved cards\n- Payment with the chosen card\n- Expired cards are turned away at the door, before the provider is called",
+      "diff": "saved-cards.diff", "updated": "@-3h"
+    },
+    {
+      "id": "lantern/docs@agent/LAN-204-saved-cards", "task": "LAN-204", "number": 0, "kind": "docs",
+      "title": "Explain saved cards to future us", "repo": "lantern/docs",
+      "state": "ready", "ci": { "state": "none", "checks": [] },
+      "reviewers": [], "conflict": false, "link": null,
+      "head": "agent/LAN-204-saved-cards", "base": "main",
+      "description": "Describes the saved cards endpoint and every way it says no.",
+      "diff": "saved-cards-docs.diff", "updated": "@-3h"
+    },
+    {
+      "id": "lantern/web#388", "task": "LAN-198", "number": 388, "kind": "code",
+      "title": "Autocomplete that knows where you live", "repo": "lantern/web",
+      "state": "published",
+      "ci": { "state": "ok", "checks": [
+        { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/web/runs/9101" },
+        { "name": "lint", "state": "ok", "link": "https://code.example.test/lantern/web/runs/9102" }
+      ] },
+      "reviewers": [
+        { "person": "tomas-lind", "verdict": "silent", "since": "@-2d" },
+        { "person": "priya-raman", "verdict": "commented", "since": "@-6h" }
+      ],
+      "conflict": false, "link": "https://code.example.test/lantern/web/pull/388",
+      "head": "agent/LAN-198-address-autocomplete", "base": "main",
+      "description": "Suggests addresses while the buyer is still thinking.",
+      "diff": "address-autocomplete.diff", "updated": "@-6h"
+    },
+    {
+      "id": "lantern/api#405", "task": "LAN-187", "number": 405, "kind": "code",
+      "title": "Fix the one-cent bug accounting found", "repo": "lantern/api",
+      "state": "approved",
+      "ci": { "state": "ok", "checks": [
+        { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/api/runs/8801" },
+        { "name": "integration tests", "state": "ok", "link": "https://code.example.test/lantern/api/runs/8802" }
+      ] },
+      "reviewers": [ { "person": "mira-okafor", "verdict": "approved", "since": "@-1d" } ],
+      "conflict": false, "link": "https://code.example.test/lantern/api/pull/405",
+      "head": "agent/LAN-187-tax-rounding", "base": "main",
+      "description": "Tax is rounded per line, so the total finally equals the sum of its lines.",
+      "diff": "tax-rounding.diff", "updated": "@-1d"
+    },
+    {
+      "id": "lantern/docs#77", "task": "LAN-187", "number": 77, "kind": "docs",
+      "title": "Where the cent went: a short story", "repo": "lantern/docs",
+      "state": "approved", "ci": { "state": "none", "checks": [] },
+      "reviewers": [ { "person": "mira-okafor", "verdict": "approved", "since": "@-1d" } ],
+      "conflict": false, "link": "https://code.example.test/lantern/docs/pull/77",
+      "head": "agent/LAN-187-tax-rounding", "base": "main",
+      "description": "One paragraph on how totals are rounded. Spoiler: per line.",
+      "diff": "tax-rounding-docs.diff", "updated": "@-1d"
+    },
+    {
+      "id": "lantern/web@agent/LAN-211-guest-checkout", "task": "LAN-211", "number": 0, "kind": "code",
+      "title": "Checkout without “create an account”", "repo": "lantern/web",
+      "state": "draft", "ci": { "state": "none", "checks": [] },
+      "reviewers": [], "conflict": false, "link": null,
+      "head": "agent/LAN-211-guest-checkout", "base": "main",
+      "description": "", "diff": null, "updated": "@-14m"
+    },
+    {
+      "id": "lantern/api#398", "task": "LAN-176", "number": 398, "kind": "code",
+      "title": "Order confirmation, sent only once", "repo": "lantern/api",
+      "state": "published",
+      "ci": { "state": "fail", "checks": [
+        { "name": "integration tests", "state": "fail", "link": "https://code.example.test/lantern/api/runs/8790", "detail": "TestPaymentTwice: the summary was sent 2 times, want 1. A repeated payment event thanks the buyer again. And again." },
+        { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/api/runs/8789" }
+      ] },
+      "reviewers": [ { "person": "jonas-weber", "verdict": "silent", "since": "@-3d" } ],
+      "conflict": false, "link": "https://code.example.test/lantern/api/pull/398",
+      "head": "agent/LAN-176-order-summary", "base": "main",
+      "description": "Thanks the buyer after a successful payment.",
+      "diff": "order-summary.diff", "updated": "@-7h"
+    },
+    {
+      "id": "lantern/web#371", "task": "LAN-169", "number": 371, "kind": "code",
+      "title": "Currency switcher", "repo": "lantern/web",
+      "state": "merged", "ci": { "state": "ok", "checks": [] },
+      "reviewers": [ { "person": "tomas-lind", "verdict": "approved", "since": "@-5d" } ],
+      "conflict": false, "link": "https://code.example.test/lantern/web/pull/371",
+      "head": "agent/LAN-169-currency-switcher", "base": "main",
+      "description": "Prices in the buyer's currency.", "diff": "currency-switcher.diff", "updated": "@-2d"
+    },
+    {
+      "id": "lantern/search@agent/LAN-221-synonyms", "task": "LAN-221", "number": 0, "kind": "code",
+      "title": "Synonyms: laptop = notebook", "repo": "lantern/search",
+      "state": "draft", "ci": { "state": "none", "checks": [] },
+      "reviewers": [], "conflict": false, "link": null,
+      "head": "agent/LAN-221-synonyms", "base": "main",
+      "description": "", "diff": null, "updated": "@-1d"
+    },
+    {
+      "id": "lantern/search@agent/LAN-219-typos", "task": "LAN-219", "number": 0, "kind": "code",
+      "title": "Forgive fat fingers", "repo": "lantern/search",
+      "state": "ready", "ci": { "state": "none", "checks": [] },
+      "reviewers": [], "conflict": false, "link": null,
+      "head": "agent/LAN-219-typos", "base": "main",
+      "description": "Finds the product when the query has one wrong letter.",
+      "diff": "typos.diff", "updated": "@-4m"
+    },
+    {
+      "id": "lantern/api#412", "task": "LAN-228", "number": 412, "kind": "code",
+      "title": "Receipts as PDF, because accounting prints them", "repo": "lantern/api",
+      "state": "published",
+      "ci": { "state": "ok", "checks": [
+        { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/api/runs/9240" },
+        { "name": "lint", "state": "ok", "link": "https://code.example.test/lantern/api/runs/9241" } ] },
+      "reviewers": [ { "person": "jonas-weber", "verdict": "silent", "since": "@-2d" } ],
+      "conflict": false, "link": "https://code.example.test/lantern/api/pull/412",
+      "head": "agent/LAN-228-receipt-pdf", "base": "main",
+      "description": "The receipt page can be downloaded as a PDF named after the order.", "diff": "receipt-pdf.diff", "updated": "@-2d"
+    }
+  ],
+
+  "lineNotes": [
+    {
+      "id": "n1", "pr": "lantern/search@agent/LAN-219-typos", "file": "tokenizer/fuzzy.go", "line": 18, "side": "new",
+      "text": "One wrong letter in a three-letter word matches half the dictionary: “cat” finds “car”, “cot” and regret. Skip words shorter than five letters.",
+      "status": "new", "reply": null, "time": "@-6m"
+    },
+    {
+      "id": "n2", "pr": "lantern/api@agent/LAN-204-saved-cards", "file": "payments/cards.go", "line": 28, "side": "new",
+      "text": "A card expires at the end of its month, not on the 1st. Let it live.",
+      "status": "fixed", "reply": "Fixed: a card now lives through the last day of its month. Added a test for that final day.", "time": "@-1d"
+    },
+    {
+      "id": "n3", "pr": "lantern/api@agent/LAN-204-saved-cards", "file": "payments/cards.go", "line": 12, "side": "new",
+      "text": "Why does the brand get its own type? Is it special?",
+      "status": "answered", "reply": "The provider sends VISA, Visa and visa, depending on its mood. The type tidies that up in one place.", "time": "@-1d"
+    }
+  ],
+
+  "reviewerThreads": [
+    {
+      "id": "t1", "pr": "lantern/web#388", "person": "priya-raman",
+      "text": "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life.",
+      "file": "checkout/address-form.ts", "line": 14,
+      "draftReply": "It is rethinking our invoice: the provider bills per request, and 250 ms cuts requests by about two thirds in our tests. Happy to try 150 ms if that feels better.",
+      "ownerReply": null, "status": "open", "time": "@-6h",
+      "link": "https://code.example.test/lantern/web/pull/388#discussion-1"
+    },
+    {
+      "id": "t2", "pr": "lantern/web#388", "person": "tomas-lind",
+      "text": "Does the list close on Escape, or do I have to restart the laptop?",
+      "file": "checkout/address-form.ts", "line": 31,
+      "draftReply": null, "ownerReply": "Escape closes it and focus goes back to the field. The laptop is safe.", "status": "answered", "time": "@-2d",
+      "link": "https://code.example.test/lantern/web/pull/388#discussion-2"
+    }
+  ],
+
+  "questions": [
+    {
+      "id": "q1", "task": "LAN-221",
+      "text": "Count plurals as synonyms automatically (laptop, laptops)? Or I keep typing them by hand until I retire.",
+      "recommendation": "yes",
+      "reasoning": "The nightly query set has 23 plural queries with no result today. Automatic plurals fix 21 of them and break none. The other two are typos in a plural costume.",
+      "asked": "@-1d", "status": "open", "answer": null, "snoozedUntil": null
+    },
+    {
+      "id": "q2", "task": "LAN-211",
+      "text": "May a guest order be linked to an account created later with the same e-mail?",
+      "recommendation": "no",
+      "reasoning": "Without a confirmation, whoever registers that address inherits a stranger's order history.",
+      "asked": "@-2d", "status": "snoozed", "answer": null, "snoozedUntil": "@+18h"
+    }
+  ],
+
+  "outgoingMessages": [],
+
+  "waitingAnswers": [
+    { "project": "checkout", "task": "LAN-169", "person": "jonas-weber", "about": "a release date for the currency switcher; “soon” does not count", "since": "@-2d", "sent": true }
+  ],
+
+  "reviewRequests": [
+    {
+      "id": "rr2", "repo": "lantern/web", "number": 392, "author": "elif-kaya",
+      "title": "Skeleton loaders instead of the eternal spinner",
+      "explanation": "Shows grey placeholders while products load, so the page at least looks fast.",
+      "description": "Replaces the spinner with skeleton cards. The spinner has been informed.",
+      "head": "grid-skeletons", "base": "main", "headCommit": "ab12cd3",
+      "status": "new", "time": "@-3h", "reviewStarted": null,
+      "summaryForAuthor": null, "drafts": [], "stale": false, "verdict": null,
+      "link": "https://code.example.test/lantern/web/pull/392",
+      "diff": "grid-skeletons.diff", "tickets": []
+    }
+  ],
+
+  "accesses": [
+    { "id": "claude-code", "name": "Claude Code", "status": "ok", "expires": "@+20d", "signIn": "code", "note": "Signed in.", "fix": null },
+    { "id": "codex", "name": "Codex", "status": "expiring", "expires": "@+2d", "signIn": "code", "note": "Sign in again before it ends, so work does not stop.", "fix": null },
+    { "id": "gemini", "name": "Gemini", "status": "ok", "expires": null, "signIn": "code", "note": "Signed in. It writes your messages for people and answers when you pick it; it writes no code.", "fix": null },
+    { "id": "github", "name": "GitHub", "status": "ok", "expires": null, "signIn": "page", "note": "Connected with your own login.", "fix": null },
+    { "id": "chat", "name": "Team chat", "status": "ok", "expires": "@+12d", "signIn": "app", "note": "Signed in.", "fix": null }
+  ],
+
+  "chat": {
+    "lookedAt": "@-50m", "error": null,
+    "items": [
+      {
+        "id": "c3", "kind": "wants_work", "task": null, "who": "Viktor Brandt", "where": "direct message", "time": "@-1h",
+        "text": "Viktor wants dark mode by tomorrow.", "quote": "We need dark mode TOMORROW!!!! A client saw it at a competitor. It is just colours, how hard can it be?", "taskTitle": "Dark mode by tomorrow (how hard can it be)",
+        "link": "https://chat.example.test/archives/dm-viktor/p3003", "pr": null, "prThread": null
+      },
+      {
+        "id": "c4", "kind": "wants_reply", "task": null, "who": "Jonas Weber", "where": "#platform", "time": "@-3h",
+        "text": "Jonas asks who committed his GitHub token, and finds out himself.", "quote": "Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?",
+        "link": "https://chat.example.test/archives/platform/p3004", "pr": null, "prThread": null
+      }
+    ],
+    "discussions": [
+      { "channel": "#search", "who": "Tomas Lind", "text": "Nightly query set grows to 500 queries next month.", "open": false, "time": "@-2d", "task": null, "link": "https://chat.example.test/archives/search/p4004" }
+    ]
+  },
+
+  "assistant": {
+    "paused": false,
+    "agents": [
+      { "id": "task:LAN-211", "text": "Testing the guest form with emoji in every field", "task": "LAN-211", "since": "@-14m" },
+      { "id": "task:LAN-219", "text": "Fixing your note in the tokenizer", "task": "LAN-219", "since": "@-4m" }
+    ]
+  },
+
+  "usage": {
+    "today": 184300,
+    "limits": [
+      { "name": "This 5-hour window", "used": 62, "resets": "@+2h" },
+      { "name": "This week", "used": 31, "resets": "@+3d" }
+    ]
+  },
+
+  "queue": [
+    { "text": "Guest checkout: tests, then self-review, no mercy", "when": "now", "task": "LAN-211" },
+    { "text": "Synonyms: carry on once you answer", "when": "background", "task": "LAN-221" }
+  ],
+
+  "activity": [
+    { "text": "Started fixing your note in the tokenizer", "detail": "LAN-219 implement started", "time": "@-4m", "task": "LAN-219", "kind": null },
+    { "text": "Testing the guest form with emoji in every field", "detail": "LAN-211 tests started", "time": "@-14m", "task": "LAN-211", "kind": null },
+    { "text": "A second model reviewed saved cards and found nothing to gloat about", "detail": "LAN-204 self-review done", "time": "@-3h", "task": "LAN-204", "kind": null }
+  ],
+
+  "morningBrief": {
+    "important": ["The one-cent fix is approved and can be merged", "Integration tests fail on the thank-you message: it thanks twice"],
+    "overnight": ["Saved cards passed its tests and a second model's raised eyebrow"],
+    "meetings": [ { "title": "Sync that could be an e-mail", "time": "@+1d" } ]
+  },
+
+  "errors": {
+    "readAt": "@-35m", "reading": false, "error": null, "partial": false,
+    "groups": [
+      {
+        "id": "payment-timeout", "title": "Payment provider fell asleep mid-payment",
+        "text": "ERROR payment: provider call timed out after 10s (route /pay)",
+        "logs": "https://logs.example.test/search?q=payment-timeout",
+        "reacted": false, "mark": null,
+        "alerts": [
+          { "time": "@-3h", "link": "https://chat.example.test/archives/alerts/p5001" },
+          { "time": "@-5h", "link": "https://chat.example.test/archives/alerts/p5000" },
+          { "time": "@-1d", "link": "https://chat.example.test/archives/alerts/p4990" }
+        ]
+      },
+      {
+        "id": "search-index-lag", "title": "Search index is running late, as usual",
+        "text": "WARN indexer: lag above 15 minutes",
+        "logs": "https://logs.example.test/search?q=index-lag",
+        "reacted": true, "mark": "on_it",
+        "alerts": [ { "time": "@-9h", "link": "https://chat.example.test/archives/alerts/p4985" } ]
+      },
+      {
+        "id": "image-resize-oom", "title": "Image resizer choked on a 60 MP photo of a receipt",
+        "text": "ERROR resizer: out of memory while resizing a 60 MP image",
+        "logs": "https://logs.example.test/search?q=resizer-oom",
+        "reacted": true, "mark": null,
+        "alerts": [ { "time": "@-3d", "link": "https://chat.example.test/archives/alerts/p4801" } ]
+      }
+    ]
+  },
+
+  "uiScenarios": {
+    "LAN-204": [
+      {
+        "id": "s1", "title": "Pay without finding the wallet", "target": "Web shop (local)", "sandbox": null,
+        "reason": "The main path of the task.",
+        "steps": ["Open the cart with one product", "Go to payment", "Choose the saved card ending in 4242", "Confirm"],
+        "expected": ["The order is confirmed", "Nobody asks for a card number"],
+        "canRerun": true,
+        "runs": [
+          { "id": "r1", "status": "passed", "started": "@-4h", "ended": "@-4h", "error": null,
+            "steps": [ { "text": "Opened the cart", "ok": true }, { "text": "Chose the saved card", "ok": true }, { "text": "Confirmed the order", "ok": true } ] }
+        ]
+      },
+      {
+        "id": "s2", "title": "An expired card stays expired", "target": "Web shop (local)", "sandbox": null,
+        "reason": "A rule from the ticket.",
+        "steps": ["Open payment with an expired saved card"],
+        "expected": ["The card is shown as expired and ignores all clicking"],
+        "canRerun": false, "runs": []
+      }
+    ]
+  },
+
+  "conversations": {
+    "task:LAN-204": {
+      "state": "done",
+      "turns": [
+        { "role": "owner", "text": "Start with a plan.", "time": "@-3d" },
+        { "role": "assistant", "time": "@-3d",
+          "text": "The plan is ready: keep cards as provider tokens, list them, pay with one, then torture it with expired and declined cards.\n\nNo code yet. Say so if the order of steps looks wrong.",
+          "steps": [ { "text": "Read the ticket" }, { "text": "Read the payment provider note" }, { "text": "Looked at the existing payment code" } ] },
+        { "role": "owner", "text": "Go ahead.", "time": "@-3d" },
+        { "role": "event", "text": "Tests finished: 42 passed.", "time": "@-4h" },
+        { "role": "assistant", "time": "@-3h",
+          "text": "Saved cards are ready for your review.\n\nI reviewed the change myself and it is fine. Strictly speaking you are not needed here any more, but the rules say a human presses Approve. Both of your notes are handled, by the way.",
+          "steps": [ { "text": "Fixed the expiry comparison" }, { "text": "Added a test for the last day of the month" }, { "text": "Ran the payment tests" } ] }
+      ]
+    },
+    "task:LAN-211": {
+      "state": "working",
+      "turns": [
+        { "role": "owner", "text": "Start with a plan.", "time": "@-1d" },
+        { "role": "assistant", "time": "@-1d", "text": "Plan: e-mail first, address only for physical goods, no account unless the buyer insists.", "steps": [ { "text": "Read the ticket" }, { "text": "Read the guest checkout rules note" } ] },
+        { "role": "owner", "text": "Good. Start.", "time": "@-20h" }
+      ]
+    },
+    "task:LAN-221": {
+      "state": "waiting",
+      "turns": [
+        { "role": "owner", "text": "Start with a plan.", "time": "@-2d" },
+        { "role": "assistant", "time": "@-1d", "text": "The dictionary loads at index time. One question before I go on: should plurals count as synonyms automatically? I would rather ask than guess and get reverted.", "steps": [ { "text": "Loaded the dictionary at index time" }, { "text": "Ran the nightly query set" } ] }
+      ]
+    },
+    "task:LAN-232": {
+      "state": "waiting",
+      "turns": [
+        { "role": "event", "text": "Task started. The assistant begins with a plan and writes no code yet.", "time": "@-2h" },
+        { "role": "assistant", "time": "@-1h", "text": "The plan is ready: keep the last three addresses, offer them above the form, and never rewrite the address of an old order.\n\nNo code yet. Shall I build it?", "steps": [{ "text": "Read the ticket" }, { "text": "Read the address form and the order model" }] }
+      ]
+    },
+    "general": {
+      "state": "idle",
+      "turns": [
+        { "role": "owner", "text": "What is still open on checkout before the freeze? Be gentle.", "time": "@-1d" },
+        { "role": "assistant", "time": "@-1d", "text": "Three things: review saved cards, merge the one-cent fix, and tell Priya why the form thinks for 250 ms.\n\nGuest checkout is in progress. Promo codes have not been started, whatever marketing was told.", "steps": [ { "text": "Looked at the checkout tasks" } ] }
+      ]
+    },
+    "review:rr1": {
+      "state": "done",
+      "turns": [
+        { "role": "assistant", "time": "@-20h", "text": "This adds a retry queue for webhook deliveries and can be approved after two small changes.\n\nThe pause between attempts has no upper limit, so the tenth knock comes a day later. And a delivery that fails five times is dropped as if it never happened.", "steps": [ { "text": "Read the diff" }, { "text": "Looked at how deliveries are sent today" } ] }
+      ]
+    },
+    "app": { "state": "idle", "turns": [] }
+  },
+
+  "server": {
+    "online": true, "freeDiskGb": 212, "source": "Test data",
+    "lastOvernight": { "time": "@-9h", "ok": true, "text": "Two tasks moved forward, nothing caught fire." }
+  },
+
+  "cleanup": { "lastRun": "@-9h", "compacted": 3, "stillLong": 1, "running": false },
+
+  "settings": {
+    "theme": "system",
+    "pingAfterDays": 2,
+    "quietHours": { "from": "22:30", "to": "08:00" },
+    "doNotPing": [],
+    "schedule": { "trackerSync": true, "overnight": true },
+    "favourites": ["checkout", "search"],
+    "taskOrder": []
+  }
+}

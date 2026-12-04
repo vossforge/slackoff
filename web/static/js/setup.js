@@ -1,0 +1,398 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The first start: a short tour of what the app does, then the choice
+// between an agent and the test data, and the set-up of one's own data.
+import { h, link } from "./dom.js";
+import { state, act, changed, signIn, enter, notice } from "./store.js";
+import { logo, source, command, fold, input, rail } from "./parts.js";
+import { knowledge } from "./knowing.js";
+
+export const AGENTS = {
+  "claude-code": {
+    name: "Claude Code", install: "npm install -g @anthropic-ai/claude-code", signIn: "claude",
+    add: "claude mcp add", list: "claude mcp list", docs: "https://claude.com/claude-code",
+  },
+  codex: {
+    name: "Codex", install: "npm install -g @openai/codex", signIn: "codex login",
+    add: "codex mcp add", list: "codex mcp list", docs: "https://developers.openai.com/codex/cli/",
+  },
+  // Google's agent, reached through its program agy or the older one, gemini. It has no install line here: its own guide is the place for that.
+  gemini: { name: "Gemini", signIn: "agy", docs: "https://antigravity.google/docs/getting-started" },
+};
+
+/** What is connected inside the agent, and the part of the app each one switches on. */
+export const CONNECTIONS = [
+  ["Task tracker", "for example Linear, Jira, YouTrack or GitHub Issues", "Tasks and their stages, work started from a ticket, overnight work. Without a tracker, tasks are not read."],
+  ["Team chat", "for example Slack", "Messages that wait for you, prepared replies, alerts from a channel."],
+  ["Mail", "", "Letters that need your answer."],
+  ["Calendar", "", "Today's meetings in the morning brief."],
+  ["Documents and notes", "for example Notion, Google Drive or Confluence", "Project knowledge and the context for one feature."],
+  ["Error monitoring or logs", "for example Sentry or Datadog", "The Errors page. You name the place alerts are read from."],
+];
+
+// What is typed into a secret field lives here, in memory only, until it is sent.
+const typed = { pass: "", again: "" };
+
+const visible = {}; // which passphrase fields show their text right now
+
+/** A field for a secret. With reveal, a button next to it shows what was typed. */
+export function secret(key, attrs = {}, reveal = false) {
+  const field = h("input", { type: reveal && visible[key] ? "text" : "password", spellcheck: "false", autocapitalize: "off", autocorrect: "off", ...attrs, data: { key: "secret:" + key }, value: typed[key] || "", oninput: (e) => { typed[key] = e.target.value; } });
+  if (!reveal) return field;
+  return h("span", { class: "secret" }, field,
+    h("button", { type: "button", class: "quiet", data: { key: "reveal:" + key }, "aria-pressed": String(!!visible[key]), onclick: () => { visible[key] = !visible[key]; changed(); } }, visible[key] ? "Hide" : "Show"));
+}
+
+function forget() {
+  typed.pass = typed.again = "";
+  delete visible.pass; delete visible.again;
+}
+
+
+/** How to get an agent onto this machine. The commands are the agents' own and may change with them. */
+export function agentHelp(id) {
+  const a = AGENTS[id];
+  return h("ol", { class: "steps-list" },
+    a.install ? h("li", {}, "Install it in a terminal:", command(a.install)) : h("li", {}, "Install it as ", link(a.docs, "its own guide"), " says."),
+    h("li", {}, "Sign in once:", command(a.signIn)),
+    h("li", {}, "Come back here and check again. ", link(a.docs, "The agent's own guide"), "."));
+}
+
+export function connectionsList(id) {
+  const a = AGENTS[id] || AGENTS["claude-code"];
+  return h("div", {},
+    h("ul", { class: "plain" }, CONNECTIONS.map(([name, examples, unlocks]) =>
+      h("li", { class: "line-item" }, h("strong", {}, name), examples ? h("span", { class: "muted" }, " · " + examples) : null, h("br", {}), unlocks))),
+    h("p", { class: "muted small" }, "Add a connector in a terminal, then see what is connected:"),
+    command(a.add), command(a.list),
+    id === "codex" ? null : h("p", { class: "muted small" }, "Inside Claude Code, typing /mcp shows the connectors and signs you in to them."),
+    h("p", { class: "muted small" }, "GitHub and GitLab are the connections made here in the app, on the System page, with a token of your own."));
+}
+
+const small = (...text) => h("p", { class: "muted small" }, text);
+const KEPT = " Everything works right after you connect. The app keeps the token encrypted and never shows it again.";
+const withIt = (writes, readOnly) => "It reads your pull requests and the reviews asked of you. It writes only when you click and confirm: " + writes + " No agent can use the token. " + readOnly;
+
+// The page of a GitLab where its tokens are made, for the address typed so far.
+function gitlabTokens(typed) {
+  const at = (typed || "").trim().replace(/\/+$/, "") || "gitlab.com";
+  return /^(https:\/\/)?[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(at) ? (at.startsWith("https://") ? at : "https://" + at) + "/-/user_settings/personal_access_tokens" : null;
+}
+
+// What each code host asks for, and how its token is made.
+const CODE_HOSTS = {
+  github: {
+    how: () => small("On GitHub open Settings, Developer settings, Personal access tokens and make a fine-grained token for the repositories you work in, with these permissions: Pull requests, read and write; Contents, read and write; Commit statuses, read. ",
+      link("https://github.com/settings/personal-access-tokens", "Open that page"), "." + KEPT),
+    more: () => [
+      fold("token-writes:github", "What the app does with it", () => small(withIt("a reply, a comment, a review, a request for reviewers (these need Pull requests, read and write) or a merge (this needs Contents, read and write).",
+        "With a token that may only read, everything is still shown, and each button says what the token lacks."))),
+      fold("token-checks", "About checks in private repositories", () => small(
+        "GitHub does not let a fine-grained token read the single checks of a private repository. Such a pull request shows “checks not readable” here, or only the overall result. A classic token with the repo scope reads them and can do everything above as well."))],
+  },
+  gitlab: {
+    how: (typed) => { const page = gitlabTokens(typed); return small("On GitLab open your picture, Edit profile, Personal access tokens, and add a token with the api scope. ",
+      page ? [link(page, "Open that page"), "."] : null, KEPT); },
+    more: () => [
+      fold("token-writes:gitlab", "What the app does with it", () => small(withIt("a reply, a comment, a review, a request for reviewers or a merge. All of these need the api scope.",
+        "With the read_api scope alone everything is still shown, and each button says what the token lacks. Merge requests are shown here as pull requests."))),
+      fold("token-address", "Which address to type", () => small(
+        "The one you see in the browser when you open your company's GitLab, up to the first slash. Leave the field empty for gitlab.com. The token is sent to that address and nowhere else."))],
+  },
+};
+
+/** Whether a connection is a code host connected here, with a token. */
+export const isCodeHost = (access) => !!CODE_HOSTS[access.id];
+
+/** The form that connects one code host: its token and, where the host has an address of its own, the address. done runs once the host accepted the token. */
+export function tokenForm(access, done) {
+  const host = CODE_HOSTS[access.id], key = "token:" + access.id, place = "address:" + access.id;
+  const known = (access.address || "").replace(/^https:\/\//, "");
+  const submit = async (e) => {
+    e.preventDefault();
+    const token = (typed[key] || "").trim();
+    if (!token) return;
+    delete typed[key]; // sent once, then forgotten here whatever the answer is
+    const address = access.asks === "address" ? (state.drafts[place] ?? known).trim() : "";
+    if (await act({ type: "integration.connect", id: access.id, secret: token, address }, access.name + " is connected")) { delete state.drafts[place]; done?.(); }
+    changed();
+  };
+  return h("form", { class: "token", onsubmit: submit },
+    access.asks === "address" ? h("label", {}, "Address",
+      input(place, { type: "text", value: known, placeholder: "gitlab.com", maxlength: "200", autocomplete: "off", spellcheck: "false", autocapitalize: "off", oninput: changed }, "input")) : null,
+    h("div", { class: "row" }, h("div", { class: "grow" }, secret(key, { placeholder: `Paste a ${access.name} token`, autocomplete: "off", "aria-label": access.name + " token" })),
+      h("button", { class: "primary" }, "Connect " + access.name)),
+    host.how(state.drafts[place] ?? known), host.more());
+}
+
+// --- the tour ---
+
+const fake = (text, quiet) => h("span", { class: "fake-button" + (quiet ? " quiet" : "") }, text);
+// One line of the Home page in small: where it came from, what it is, what you can do.
+const mini = (n, kind, who, text, extra, buttons) => h("div", { class: "mini in-" + n }, source(kind),
+  h("div", { class: "grow" }, h("strong", {}, who), h("span", { class: "muted" }, text), extra), h("div", { class: "mini-actions" }, buttons));
+
+const PACE = 0.028; // seconds a letter takes to be typed
+
+/** Words that are typed before the eyes: letter after letter, line after line, starting `after` seconds in. */
+function typing(text, after) {
+  return h("span", { class: "typing" }, [...text].map((letter, i) => {
+    const el = h("span", {}, letter);
+    el.style.animationDelay = (after + i * PACE).toFixed(2) + "s"; // set from the script: the page allows no inline styles
+    return el;
+  }));
+}
+
+const SCENES = [
+  {
+    title: "Everything you need, on one screen",
+    text: "Pull requests, messages from colleagues with a reply already prepared, and the assistant's questions come together on one page. Each has its button right there: read, send, answer.",
+    art: () => h("div", { class: "art art-list", "aria-hidden": "true" },
+      mini(1, "pr", "Pull request · checks passed", "Pay without finding the wallet", null, fake("See the changes")),
+      mini(2, "chat", "Elif in #checkout", "How long for apartments? I won't hold you to it.",
+        h("span", { class: "ready" }, "Reply ready: Two days. In the roadmap, write four."), fake("Send")),
+      mini(3, "spark", "The assistant asks", "Count plurals as synonyms, or type them by hand?", null, [fake("Yes"), fake("No", true)])),
+  },
+  {
+    title: "The assistant does the work, you decide",
+    text: "A task goes from the ticket to the release in stages. The assistant plans, writes the code and checks it. Nothing moves on without your approval.",
+    art: () => h("div", { class: "art art-track", "aria-hidden": "true" },
+      rail(["Plan", "Code", "Checks", "Review", "Release"].map((w) => [w])),
+      h("div", { class: "approve" }, h("span", { class: "muted" }, "Ready for you"), h("span", { class: "fake-button" }, "Approve"))),
+  },
+  {
+    title: "Replies are ready before you ask",
+    text: "For a reviewer's comment or a message in the team chat the assistant prepares an answer. You read it, change it if you like, and send it with one click. Nothing is sent by itself.",
+    art: () => h("div", { class: "art art-reply", "aria-hidden": "true" },
+      h("div", { class: "snippet in-1" }, h("span", { class: "num" }, "42"), h("code", {}, "for _, row := range rows {")),
+      h("div", { class: "bubble them in-1" }, h("strong", {}, "Priya, reviewer"), h("span", {}, "An empty row makes normalise() fail here. Can we skip those first?")),
+      h("div", { class: "bubble draft in-2" }, h("span", { class: "muted small" }, "Reply prepared by the assistant"),
+        typing("Good catch. Empty rows are skipped before normalising now, and a test covers it.", 1.3)),
+      h("div", { class: "send-row in-3" }, fake("Edit", true), fake("Send reply"))),
+  },
+  {
+    title: "Work goes on while you are away",
+    text: "Mark tasks for the night, or set jobs that repeat. In the morning a short brief says what was done and what needs you.",
+    art: () => h("div", { class: "art art-night", "aria-hidden": "true" },
+      h("div", { class: "sky" }, h("span", { class: "moon" }, "☾"), h("span", { class: "sun" }, "☀")),
+      ["Fix the flaky upload test", "Update the changelog", "Rebase the settings branch"].map((t, i) => h("div", { class: "tick t" + i }, h("span", { class: "box" }, h("span", { class: "check" }, "✓")), t))),
+  },
+  {
+    title: "Make it work the way you do",
+    text: "Say in a chat what should look or work differently. The assistant changes the app itself, runs its tests and keeps the change on this machine.",
+    // the app in small, a wish, the answer; the button is repainted when the answer comes
+    art: () => h("div", { class: "art art-change", "aria-hidden": "true" },
+      mini(1, "pr", "Pull request · checks passed", "Pay without finding the wallet", null, h("span", { class: "fake-button repaint" }, "See the changes")),
+      h("div", { class: "bubble mine in-2" }, typing("Make the buttons pink", 1.3)),
+      h("div", { class: "bubble them answer" }, h("strong", {}, "The assistant"), h("span", {}, "Done: the buttons are pink now. The tests pass, and the change is saved on this machine."))),
+  },
+];
+
+function tour(f) {
+  const scene = SCENES[f.scene], last = f.scene === SCENES.length - 1;
+  const to = (n) => () => { f.scene = n; changed(); };
+  return h("section", { class: "panel tour", "aria-live": "polite" },
+    scene.art(),
+    h("h1", {}, scene.title),
+    h("p", { class: "lead" }, scene.text),
+    h("div", { class: "dots", role: "tablist", "aria-label": "Tour" }, SCENES.map((s, i) =>
+      h("button", { class: "dot-button", role: "tab", "aria-selected": String(i === f.scene), "aria-label": s.title, onclick: to(i) }))),
+    h("div", { class: "row between" },
+      h("button", { class: "quiet", onclick: () => { f.step = "choose"; changed(); } }, "Skip the tour"),
+      h("div", { class: "row" },
+        f.scene > 0 ? h("button", { onclick: to(f.scene - 1) }, "Back") : null,
+        h("button", { class: "primary", autofocus: true, onclick: last ? () => { f.step = "choose"; changed(); } : to(f.scene + 1) }, last ? "Get started" : "Next"))));
+}
+
+// --- the choice and the set-up ---
+
+async function goReal(f) {
+  f.busy = true; changed();
+  const ok = await act({ type: "mode.set", mode: "real" });
+  f.busy = false;
+  if (ok) {
+    await enter();
+    if (f.direct) { state.flow = null; location.hash = "#/"; } else f.step = "agent";
+  }
+  changed();
+}
+
+async function pick(f, agent) {
+  f.agent = agent;
+  if (!state.session.signedIn) { f.step = "pass"; f.error = ""; changed(); return; }
+  await goReal(f);
+}
+
+async function showDemo() {
+  if (!(await act({ type: "mode.set", mode: "demo" }))) return;
+  await enter();
+  state.flow = null;
+  location.hash = "#/";
+  changed();
+}
+
+function option(title, text, onclick, primary) {
+  return h("button", { class: "option" + (primary ? " main" : ""), onclick }, h("strong", {}, title), h("span", { class: "muted" }, text));
+}
+
+function choose(f) {
+  return h("section", { class: "panel" },
+    h("h1", {}, "How do you want to start?"),
+    h("p", { class: "lead" }, "Connect the coding agent your work will run on, or look around first."),
+    h("div", { class: "options" },
+      option("Connect Claude Code", "Your work runs on Claude Code on this machine.", () => pick(f, "claude-code")),
+      option("Connect Codex", "Your work runs on Codex on this machine.", () => pick(f, "codex")),
+      option("Look at the test data", "An invented project with everything working. Nothing leaves this machine.", showDemo)));
+}
+
+/** What is wrong with a passphrase that is being chosen, in words; nothing when it will do. */
+function unfit(first) {
+  return !first ? "" : typed.pass.length < 10 ? "Use at least 10 characters." : typed.pass !== typed.again ? "The two passphrases differ." : "";
+}
+
+/** The passphrase form above its buttons: one field to sign in, two to choose a new one. */
+function passFields(first, error) {
+  return [h("h1", {}, first ? "Choose a passphrase" : "Sign in"),
+    h("p", { class: "lead" }, first ? "It protects your own data on this machine. Use at least 10 characters; a few words are easy to remember."
+      : "Your own data on this machine is behind your passphrase."),
+    h("label", {}, "Passphrase", secret("pass", { autocomplete: first ? "new-password" : "current-password", autofocus: true }, true)),
+    first ? h("label", {}, "Once more", secret("again", { autocomplete: "new-password" }, true)) : null,
+    error ? h("p", { class: "warn", role: "alert" }, error) : null];
+}
+
+/** What to do about a forgotten passphrase. */
+function passHelp(first) {
+  return h("p", { class: "muted small" }, first ? "It cannot be recovered. If you forget it, run the app once with -reset-login on this machine and choose a new one; your connections are kept."
+    : "Forgot it? Run the app once with -reset-login on this machine, then choose a new one.");
+}
+
+function pass(f) {
+  const first = !state.session.passphraseSet;
+  const submit = async (e) => {
+    e.preventDefault();
+    if (f.busy) return;
+    if (unfit(first)) { f.error = unfit(first); changed(); return; }
+    f.busy = true; f.error = ""; changed();
+    const problem = await signIn(typed.pass, first);
+    f.busy = false;
+    if (problem) { f.error = problem; changed(); return; }
+    forget();
+    await goReal(f);
+  };
+  return h("form", { class: "panel narrow", onsubmit: submit },
+    passFields(first, f.error),
+    h("div", { class: "row between" },
+      f.direct ? h("button", { type: "button", class: "quiet", onclick: () => { forget(); state.flow = null; changed(); } }, "Cancel")
+        : h("button", { type: "button", class: "quiet", onclick: () => { forget(); f.step = "choose"; changed(); } }, "Back"),
+      h("button", { class: "primary", disabled: f.busy }, f.busy ? "One moment…" : first ? "Continue" : "Sign in")),
+    passHelp(first));
+}
+
+function agent(f) {
+  const a = AGENTS[f.agent], found = state.snap?.setup?.engines?.find((e) => e.id === f.agent);
+  const use = async () => { if (await act({ type: "setup.engine", id: f.agent })) { f.step = "connect"; changed(); } };
+  return h("section", { class: "panel" },
+    h("h1", {}, "Connect " + a.name),
+    found?.installed
+      ? [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + " is on this machine" + (found.version ? ", version " + found.version : "") + "."),
+        h("p", { class: "muted" }, "It should be signed in: if you have not used it yet, run it once in a terminal first."), command(a.signIn)]
+      : [h("p", { class: "lead" }, a.name + " was not found on this machine."), agentHelp(f.agent)],
+    h("div", { class: "row between" },
+      h("button", { class: "quiet", onclick: () => { f.step = "choose"; changed(); } }, "Back"),
+      found?.installed ? h("button", { class: "primary", autofocus: true, onclick: use }, "Use " + a.name)
+        : h("button", { class: "primary", onclick: () => act({ type: "integration.check" }) }, "Check again")));
+}
+
+async function finish() {
+  if (!(await act({ type: "setup.finish" }))) return;
+  await enter();
+  state.flow = null;
+  location.hash = "#/";
+  changed();
+}
+
+/** The last step, and one that can be skipped: the owner's own notes for the assistant. */
+function know(f) {
+  const given = state.snap?.knowledge?.archives?.length > 0;
+  return h("section", { class: "panel" },
+    h("h1", {}, "Give the assistant what you already know"),
+    h("p", { class: "lead" }, "With your own notes it can answer about your work from the first day. You can also do this later, on the System page."),
+    knowledge(),
+    h("div", { class: "row between" },
+      h("button", { class: "quiet", onclick: () => { f.step = "connect"; changed(); } }, "Back"),
+      h("button", { class: given ? "primary" : "", onclick: finish }, given ? "Finish" : "Skip and finish")));
+}
+
+function connect(f) {
+  const a = AGENTS[f.agent];
+  const next = () => { if (!state.snap?.knowledge) return finish(); f.step = "know"; changed(); };
+  return h("section", { class: "panel" },
+    h("h1", {}, "Connect your tools inside " + a.name),
+    h("p", { class: "lead" }, `The app reads your tracker, chat, mail and documents through ${a.name}'s own connectors. Connect the ones you use inside ${a.name}: each one switches on a part of the app, and what is not connected is not read.`),
+    connectionsList(f.agent),
+    h("div", { class: "row between" },
+      h("button", { class: "quiet", onclick: () => { f.step = "agent"; changed(); } }, "Back"),
+      h("button", { class: "primary", autofocus: true, onclick: next }, state.snap?.knowledge ? "Continue" : "Finish")));
+}
+
+const STEPS = { tour, choose, pass, agent, connect, know };
+
+/** The whole screen while the tour or the set-up is open. */
+export function flowScreen() {
+  const f = state.flow;
+  const canClose = state.session?.onboarded && state.snap;
+  return h("div", { class: "stage" },
+    h("header", { class: "stage-head" }, logo(state.snap?.app?.name || "Slackoff"),
+      canClose ? h("button", { class: "quiet", onclick: () => { forget(); state.flow = null; changed(); } }, "Close") : null),
+    (STEPS[f.step] || choose)(f));
+}
+
+/** Where a browser that has not finished the first start begins. */
+export function firstFlow() {
+  return state.session.mode === "real" ? { step: "choose" } : { step: "tour", scene: 0 };
+}
+
+/** From the demo: set up one's own data, or go back to it when that was done before. */
+export function openOwnData() {
+  const se = state.session;
+  if (!se.passphraseSet) { state.flow = { step: "choose" }; changed(); return; }
+  if (!se.signedIn) { state.flow = { step: "pass", direct: true }; changed(); return; }
+  act({ type: "mode.set", mode: "real" }).then(async (ok) => {
+    if (!ok) return;
+    await enter();
+    location.hash = "#/";
+    changed();
+  });
+}
+
+export function openTour() {
+  state.flow = { step: "tour", scene: 0 };
+  changed();
+}
+
+// --- the login on its own ---
+
+const login = { busy: false, error: "" };
+
+export function loginScreen() {
+  const first = !state.session.passphraseSet; // forgotten with -reset-login: a new one is chosen here
+  const submit = async (e) => {
+    e.preventDefault();
+    if (login.busy || !typed.pass) return;
+    if (unfit(first)) { login.error = unfit(first); changed(); return; }
+    login.busy = true; login.error = ""; changed();
+    const problem = await signIn(typed.pass, first);
+    login.busy = false;
+    if (problem) { login.error = problem; changed(); return; }
+    forget();
+    await enter();
+    changed();
+  };
+  return h("div", { class: "stage" },
+    h("header", { class: "stage-head" }, logo(state.snap?.app?.name || "Slackoff")),
+    h("form", { class: "panel narrow", onsubmit: submit },
+      passFields(first, login.error),
+      h("div", { class: "row end" }, h("button", { class: "primary", disabled: login.busy }, login.busy ? "One moment…" : first ? "Continue" : "Sign in")),
+      passHelp(first)));
+}

@@ -1,0 +1,892 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Package model holds the facts the app works with. Facts carry no
+// interpretation: whose turn it is, what is next and where a task sits on a
+// board are derived from them by package rules.
+package model
+
+import "time"
+
+// PR states.
+const (
+	PRDraft     = "draft"
+	PRReady     = "ready" // local branches only
+	PRPublished = "published"
+	PRChanges   = "changes"
+	PRApproved  = "approved"
+	PRMerged    = "merged"
+)
+
+// CI states.
+const (
+	CIOk      = "ok"
+	CIFail    = "fail"
+	CIRunning = "running"
+	CINone    = "none"
+	CIUnknown = "unknown" // the code host has checks the saved sign-in may not read
+)
+
+// Line note states.
+const (
+	NoteNew      = "new"      // the assistant's turn: it fixes or answers
+	NoteFixed    = "fixed"    // the assistant changed the code and said so
+	NoteAnswered = "answered" // the assistant answered; the owner may reply or close it
+	NoteResolved = "resolved" // closed by the owner; only the owner closes and reopens
+	NotePosted   = "posted"   // the owner's own comment, posted on the code host
+	NoteWaiting  = "waiting"  // the owner's own comment on a local branch: posted when the branch is published
+)
+
+// Reviewer thread states.
+const (
+	ThreadOpen      = "open"
+	ThreadPublished = "published"
+	ThreadSkipped   = "skipped"
+	ThreadAnswered  = "answered"
+)
+
+// Question states.
+const (
+	QuestionOpen     = "open"
+	QuestionAnswered = "answered"
+	QuestionSnoozed  = "snoozed"
+)
+
+// Access states.
+const (
+	AccessOk       = "ok"
+	AccessExpiring = "expiring"
+	AccessExpired  = "expired"
+	AccessMissing  = "missing" // not connected, or not installed
+)
+
+// Capability states.
+const (
+	CapNeeds = "needs" // something has to be connected or chosen first
+	CapLater = "later" // everything is in place; this version does not read it yet
+	CapReady = "ready"
+)
+
+// Stage names, index 0 to 5.
+var Stages = [6]string{"Plan", "Assistant works", "Your review", "Colleagues' review", "Merge", "Release"}
+
+type Owner struct {
+	Name   string   `json:"name"`
+	Logins []string `json:"logins"`
+}
+
+type Person struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Role string `json:"role"`
+}
+
+type Repository struct {
+	Name          string `json:"name"`
+	Kind          string `json:"kind"`
+	DefaultBranch string `json:"defaultBranch"`
+}
+
+type Meeting struct {
+	Title string    `json:"title"`
+	Time  time.Time `json:"time"`
+}
+
+type Decision struct {
+	Text   string     `json:"text"`
+	Date   *time.Time `json:"date,omitempty"`
+	Reason string     `json:"reason,omitempty"`
+	Source string     `json:"source,omitempty"`
+}
+
+type KnowledgeNote struct {
+	ID       string    `json:"id"`
+	Title    string    `json:"title"`
+	Updated  time.Time `json:"updated"`
+	Markdown string    `json:"markdown,omitempty"` // served on demand, never in the snapshot
+	// Task is the task a document was written from, when it was asked for on a task's page.
+	Task string `json:"task,omitempty"`
+	// Writing is set while the assistant still writes the document the owner asked for.
+	Writing bool `json:"writing,omitempty"`
+}
+
+type Project struct {
+	ID                string          `json:"id"`
+	Name              string          `json:"name"`
+	Focus             string          `json:"focus"`
+	NextMeeting       *Meeting        `json:"nextMeeting"`
+	DecisionsThisWeek []Decision      `json:"decisionsThisWeek"`
+	Notes             []KnowledgeNote `json:"notes"`
+	Brief             *Brief          `json:"brief"`
+	BriefWriting      bool            `json:"briefWriting,omitempty"`
+	BriefError        string          `json:"briefError,omitempty"`
+}
+
+type Brief struct {
+	GeneratedAt time.Time      `json:"generatedAt"`
+	About       string         `json:"about"`
+	OwnerPart   string         `json:"ownerPart"`
+	Deadline    *BriefDeadline `json:"deadline"`
+	Needs       []BriefNeed    `json:"needs"`
+	Blockers    []BriefBlocker `json:"blockers"`
+	Areas       []BriefArea    `json:"areas"`
+	Decisions   []Decision     `json:"decisions"`
+	Threads     []BriefThread  `json:"threads"`
+	Documents   []Artefact     `json:"documents"`
+}
+
+type BriefDeadline struct {
+	Date time.Time `json:"date"`
+	What string    `json:"what"`
+}
+
+type BriefNeed struct {
+	Kind       string   `json:"kind"`
+	Who        string   `json:"who"`
+	Text       string   `json:"text"`
+	Context    string   `json:"context"`
+	Points     []string `json:"points"`
+	Afterwards string   `json:"afterwards"`
+	Tasks      []string `json:"tasks"`
+	Where      string   `json:"where"`
+}
+
+type BriefBlocker struct {
+	Text      string     `json:"text"`
+	Who       string     `json:"who"`
+	Since     *time.Time `json:"since"`
+	OwnerStep string     `json:"ownerStep"`
+	Tasks     []string   `json:"tasks"`
+	// Reminded is when the owner last reminded this person from the app.
+	Reminded *time.Time `json:"reminded"`
+}
+
+type BriefArea struct {
+	Name  string      `json:"name"`
+	Parts []BriefPart `json:"parts"`
+}
+
+type BriefPart struct {
+	Name  string   `json:"name"`
+	What  string   `json:"what"`
+	State string   `json:"state"`
+	Tasks []string `json:"tasks"`
+}
+
+type BriefThread struct {
+	Text    string `json:"text"`
+	Outcome string `json:"outcome"`
+}
+
+type Artefact struct {
+	Kind        string     `json:"kind"`
+	Label       string     `json:"label"`
+	Link        string     `json:"link"`
+	Date        *time.Time `json:"date,omitempty"`
+	MentionedIn string     `json:"mentionedIn,omitempty"`
+}
+
+type OpenItem struct {
+	Kind  string `json:"kind"` // question or blocker
+	Text  string `json:"text"`
+	State string `json:"state"`
+}
+
+type Step struct {
+	Text   string    `json:"text"`
+	State  string    `json:"state"` // working, done, waiting, failed
+	Time   time.Time `json:"time"`
+	Detail string    `json:"detail,omitempty"`
+}
+
+type Checks struct {
+	Tests string   `json:"tests"` // passed, failed, pending, or empty
+	Notes []string `json:"notes"`
+}
+
+type Activity struct {
+	Text  string    `json:"text"`
+	Since time.Time `json:"since"`
+}
+
+type LastAnswer struct {
+	Time time.Time `json:"time"`
+	Asks bool      `json:"asks"`
+}
+
+type Awaiting struct {
+	Who   string    `json:"who"`
+	About string    `json:"about"`
+	Since time.Time `json:"since"`
+}
+
+type Task struct {
+	Key             string        `json:"key"`
+	Project         string        `json:"project"`
+	Parent          string        `json:"parent"`
+	ParentTitle     string        `json:"parentTitle"`
+	Title           string        `json:"title"`
+	Summary         string        `json:"summary"`
+	TrackerState    string        `json:"trackerState"`
+	Started         bool          `json:"started"`
+	Closed          bool          `json:"closed"`
+	Stage           int           `json:"stage"`
+	StageDates      [6]*time.Time `json:"stageDates"`
+	AssistantNow    *Activity     `json:"assistantNow,omitempty"`
+	Steps           []Step        `json:"steps"`
+	Checks          Checks        `json:"checks"`
+	Plan            string        `json:"plan,omitempty"`
+	Decisions       []string      `json:"decisions,omitempty"`
+	OpenItems       []OpenItem    `json:"openItems,omitempty"`
+	Artefacts       []Artefact    `json:"artefacts,omitempty"`
+	Problem         string        `json:"problem,omitempty"`
+	Awaiting        *Awaiting     `json:"awaiting,omitempty"`
+	LastAnswer      *LastAnswer   `json:"lastAnswer,omitempty"`
+	ReleaseAskedAt  *time.Time    `json:"releaseAskedAt,omitempty"`
+	ConflictAskedAt *time.Time    `json:"conflictAskedAt,omitempty"`
+	Updated         time.Time     `json:"updated"`
+	Link            string        `json:"link"`
+	// Closing says what closing the task would remove from this machine;
+	// absent where a task cannot be closed from the app.
+	Closing *Closing `json:"closing,omitempty"`
+}
+
+// Closing is what the owner is told before a task is closed. Safe: nothing
+// would be lost, because the work is merged, published, or was never begun.
+type Closing struct {
+	Safe bool   `json:"safe"`
+	Text string `json:"text"`
+}
+
+type Check struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Link  string `json:"link"`
+	// Detail says in a sentence what went wrong when the check failed.
+	Detail string `json:"detail,omitempty"`
+}
+
+type CI struct {
+	State  string  `json:"state"`
+	Checks []Check `json:"checks"`
+}
+
+type Reviewer struct {
+	Person  string    `json:"person"`
+	Verdict string    `json:"verdict"` // silent, approved, changes, commented
+	Since   time.Time `json:"since"`
+}
+
+type PullRequest struct {
+	ID          string     `json:"id"`
+	Task        string     `json:"task"`
+	Number      int        `json:"number"` // 0 for a local branch
+	Kind        string     `json:"kind"`
+	Title       string     `json:"title"`
+	Repo        string     `json:"repo"`
+	State       string     `json:"state"`
+	CI          CI         `json:"ci"`
+	After       string     `json:"after,omitempty"` // the PR this one must follow in a chain
+	Reviewers   []Reviewer `json:"reviewers"`
+	Conflict    bool       `json:"conflict"`
+	Link        string     `json:"link"`
+	Head        string     `json:"head"`
+	Base        string     `json:"base"`
+	BaseWarning string     `json:"baseWarning,omitempty"`
+	Description string     `json:"description"`
+	// Approved marks a local branch the owner approved and has not published yet.
+	Approved bool `json:"approved,omitempty"`
+	// Publish is the command that publishes an approved local branch. The
+	// owner runs it; the app never does.
+	Publish string `json:"publish,omitempty"`
+	// Unpublished says that the task's folder holds commits the code host
+	// has not seen: "ready" when they wait for the owner's approval,
+	// "working" while they are not ready for it.
+	Unpublished string `json:"unpublished,omitempty"`
+	// Yours marks a pull request on the code host that no assistant looks
+	// after by itself: what reviewers say there is the owner's to answer.
+	Yours bool `json:"yours,omitempty"`
+	// Host names the code host it was read from, in the words shown to the
+	// owner; empty for a local branch.
+	Host string `json:"host,omitempty"`
+	// Tip is the commit the branch stands on: when it changes, the changes
+	// on screen are read again.
+	Tip     string    `json:"tip,omitempty"`
+	Diff    string    `json:"diff,omitempty"` // demo source: name of the diff file
+	Updated time.Time `json:"updated"`
+}
+
+type LineNote struct {
+	ID     string    `json:"id"`
+	PR     string    `json:"pr"`
+	File   string    `json:"file"`
+	Line   int       `json:"line"`
+	Side   string    `json:"side"`
+	Text   string    `json:"text"` // what the owner wrote first
+	Status string    `json:"status"`
+	Reply  string    `json:"reply"` // the assistant's latest answer
+	Time   time.Time `json:"time"`
+	// Messages is the whole dialogue under the line, oldest first: the
+	// owner's words and the assistant's answers.
+	Messages []NoteMessage `json:"messages"`
+}
+
+// Who said a message under a line.
+const (
+	FromOwner     = "owner"
+	FromAssistant = "assistant"
+)
+
+// NoteMessage is one thing said under a line.
+type NoteMessage struct {
+	From string    `json:"from"`
+	Text string    `json:"text"`
+	Time time.Time `json:"time"`
+}
+
+type ReviewerThread struct {
+	ID         string    `json:"id"`
+	PR         string    `json:"pr"`
+	Person     string    `json:"person"`
+	Text       string    `json:"text"`
+	File       string    `json:"file"`
+	Line       int       `json:"line"`
+	DraftReply string    `json:"draftReply"`
+	OwnerReply string    `json:"ownerReply"`
+	Status     string    `json:"status"`
+	Time       time.Time `json:"time"`
+	Link       string    `json:"link"`
+}
+
+type Question struct {
+	ID             string     `json:"id"`
+	Task           string     `json:"task"`
+	Text           string     `json:"text"`
+	Recommendation string     `json:"recommendation"`
+	Reasoning      string     `json:"reasoning"`
+	Asked          time.Time  `json:"asked"`
+	Status         string     `json:"status"`
+	Answer         string     `json:"answer"`
+	SnoozedUntil   *time.Time `json:"snoozedUntil"`
+}
+
+type OutgoingMessage struct {
+	ID             string     `json:"id"`
+	Task           string     `json:"task"`
+	Person         string     `json:"person"`
+	Channel        string     `json:"channel"`
+	Text           string     `json:"text"`
+	Status         string     `json:"status"` // ready, sent
+	SentAt         *time.Time `json:"sentAt"`
+	AwaitsDecision bool       `json:"awaitsDecision"`
+}
+
+type WaitingAnswer struct {
+	Project string    `json:"project"`
+	Task    string    `json:"task"`
+	Person  string    `json:"person"`
+	About   string    `json:"about"`
+	Since   time.Time `json:"since"`
+	Sent    bool      `json:"sent"`
+	// Reminded is when the owner last reminded this person from the app.
+	Reminded *time.Time `json:"reminded"`
+}
+
+type DraftComment struct {
+	ID   string `json:"id"`
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Side string `json:"side"`
+	Text string `json:"text"`
+	// Mine marks a comment the owner wrote; the others were drafted by the assistant.
+	Mine bool `json:"mine"`
+}
+
+type Verdict struct {
+	Kind string    `json:"kind"` // approve, changes
+	Time time.Time `json:"time"`
+}
+
+type ReviewRequest struct {
+	ID               string         `json:"id"`
+	Repo             string         `json:"repo"`
+	Number           int            `json:"number"`
+	Author           string         `json:"author"`
+	Title            string         `json:"title"`
+	Explanation      string         `json:"explanation"`
+	Description      string         `json:"description"`
+	Head             string         `json:"head"`
+	Base             string         `json:"base"`
+	HeadCommit       string         `json:"headCommit"`
+	Status           string         `json:"status"` // new, starting, working, ready, error
+	Time             time.Time      `json:"time"`
+	ReviewStarted    *time.Time     `json:"reviewStarted"`
+	SummaryForAuthor string         `json:"summaryForAuthor"`
+	Drafts           []DraftComment `json:"drafts"`
+	Stale            bool           `json:"stale"`
+	Verdict          *Verdict       `json:"verdict"`
+	Link             string         `json:"link"`
+	Host             string         `json:"host,omitempty"` // the code host it was read from, as shown to the owner
+	Diff             string         `json:"diff,omitempty"`
+	Tickets          []string       `json:"tickets"`
+}
+
+type Access struct {
+	ID      string     `json:"id"`
+	Name    string     `json:"name"`
+	Status  string     `json:"status"`
+	Expires *time.Time `json:"expires"`
+	SignIn  string     `json:"signIn"` // app, code, page, command, token, or empty
+	Note    string     `json:"note"`
+	Fix     string     `json:"fix"`
+	Account string     `json:"account,omitempty"` // the login it is connected as
+	// Address is where a code host with an address of its own lives; empty
+	// for a service that has one address for everybody.
+	Address string `json:"address,omitempty"`
+	// Asks says what the connection form asks for besides the token.
+	Asks string `json:"asks,omitempty"`
+}
+
+// EngineInfo is one coding agent and whether it is on this machine.
+type EngineInfo struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Command   string `json:"command"`
+	Installed bool   `json:"installed"`
+	Version   string `json:"version"`
+	ReadsOnly bool   `json:"readsOnly,omitempty"` // it answers and reviews, and is never given work that changes files
+}
+
+// Setup is what the owner has chosen for their own data.
+type Setup struct {
+	Engine   string       `json:"engine"` // the agent the work runs on, or empty
+	Engines  []EngineInfo `json:"engines"`
+	KeyPlace string       `json:"keyPlace"` // where the key of the saved sign-ins is kept
+	// Models says which model the chosen agent uses for which kind of work.
+	Models []ModelUse `json:"models"`
+	// Skills are what the assistant does on request by rules of its own.
+	Skills []Skill `json:"skills,omitempty"`
+}
+
+// Skill is one such thing, in the words the owner sees.
+type Skill struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	About string `json:"about"`
+	Takes string `json:"takes"` // the kinds of file it reads
+	Needs string `json:"needs"` // file, text, or work: what the app shows the owner
+	Asks  string `json:"asks,omitempty"`
+	// Writes: its result is words for other people.
+	Writes bool `json:"writes,omitempty"`
+}
+
+// ModelUse is one line of "which model does what".
+type ModelUse struct {
+	What  string `json:"what"`
+	Model string `json:"model"`
+}
+
+// Capability is one thing the app can do and what it still needs for it.
+type Capability struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Text  string `json:"text"`
+}
+
+type ChatItem struct {
+	ID    string    `json:"id"`
+	Kind  string    `json:"kind"` // wants_reply, answered_me, wants_work
+	Task  string    `json:"task"`
+	Who   string    `json:"who"`
+	Where string    `json:"where"`
+	Time  time.Time `json:"time"`
+	Text  string    `json:"text"`
+	// Quote is what the person wrote, in their own words; Text is the one-sentence summary.
+	Quote string `json:"quote"`
+	// TaskTitle is the title offered for a new task when the message asks for work no task covers.
+	TaskTitle string `json:"taskTitle"`
+	Link      string `json:"link"`
+	PR        string `json:"pr"`
+	PRThread  string `json:"prThread"`
+	// Reply is the owner's own answer, sent from the app.
+	Reply     string     `json:"reply"`
+	RepliedAt *time.Time `json:"repliedAt"`
+	// Draft is a reply the assistant wrote when the owner asked for one; the owner edits and sends it.
+	Draft    string `json:"draft"`
+	Drafting bool   `json:"drafting,omitempty"`
+	// Reaction is the owner's emoji on the message, set from the app.
+	Reaction  string     `json:"reaction"`
+	ReactedAt *time.Time `json:"reactedAt"`
+	// HiddenAt is when the owner put the message away on Home; a newer message from the person brings it back.
+	HiddenAt *time.Time `json:"hiddenAt"`
+}
+
+type Discussion struct {
+	Channel string    `json:"channel"`
+	Who     string    `json:"who"`
+	Text    string    `json:"text"`
+	Open    bool      `json:"open"`
+	Time    time.Time `json:"time"`
+	Task    string    `json:"task"`
+	Link    string    `json:"link"`
+}
+
+type Chat struct {
+	LookedAt    *time.Time   `json:"lookedAt"`
+	Looking     bool         `json:"looking,omitempty"`
+	Error       string       `json:"error"`
+	Items       []ChatItem   `json:"items"`
+	Discussions []Discussion `json:"discussions"`
+}
+
+type Agent struct {
+	ID    string    `json:"id"`
+	Text  string    `json:"text"`
+	Task  string    `json:"task"`
+	Since time.Time `json:"since"`
+	// About names the work, for an agent that works in the background of a
+	// conversation; empty for the one that answers.
+	About string `json:"about,omitempty"`
+}
+
+type Assistant struct {
+	Paused bool    `json:"paused"`
+	Agents []Agent `json:"agents"`
+}
+
+type QueueItem struct {
+	Text string `json:"text"`
+	When string `json:"when"` // now, background, overnight
+	Task string `json:"task"`
+}
+
+type ActivityItem struct {
+	Text   string    `json:"text"`
+	Detail string    `json:"detail"`
+	Time   time.Time `json:"time"`
+	Task   string    `json:"task"`
+	Kind   string    `json:"kind"`
+}
+
+type MorningBrief struct {
+	Important []string  `json:"important"`
+	Overnight []string  `json:"overnight"`
+	Meetings  []Meeting `json:"meetings"`
+}
+
+type Alert struct {
+	Time time.Time `json:"time"`
+	Link string    `json:"link"`
+}
+
+type ErrorGroup struct {
+	ID      string  `json:"id"`
+	Title   string  `json:"title"`
+	Text    string  `json:"text"`
+	Logs    string  `json:"logs"`
+	Reacted bool    `json:"reacted"`
+	Mark    string  `json:"mark"` // on_it, checked, fine, or empty
+	Alerts  []Alert `json:"alerts"`
+}
+
+type Errors struct {
+	ReadAt  *time.Time   `json:"readAt"`
+	Reading bool         `json:"reading"`
+	Error   string       `json:"error"`
+	Partial bool         `json:"partial"`
+	Groups  []ErrorGroup `json:"groups"`
+}
+
+type RunStep struct {
+	Text string `json:"text"`
+	Ok   bool   `json:"ok"`
+}
+
+type Run struct {
+	ID      string     `json:"id"`
+	Status  string     `json:"status"` // running, passed, failed, signin
+	Started time.Time  `json:"started"`
+	Ended   *time.Time `json:"ended"`
+	Error   string     `json:"error"`
+	Steps   []RunStep  `json:"steps"`
+}
+
+type Scenario struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Target   string   `json:"target"`
+	Sandbox  string   `json:"sandbox"`
+	Reason   string   `json:"reason"`
+	Steps    []string `json:"steps"`
+	Expected []string `json:"expected"`
+	CanRerun bool     `json:"canRerun"`
+	Runs     []Run    `json:"runs"`
+}
+
+type OvernightRun struct {
+	Time time.Time `json:"time"`
+	Ok   bool      `json:"ok"`
+	Text string    `json:"text"`
+}
+
+type ServerInfo struct {
+	Online        bool          `json:"online"`
+	FreeDiskGB    int           `json:"freeDiskGb"`
+	Source        string        `json:"source"`
+	LastOvernight *OvernightRun `json:"lastOvernight"`
+}
+
+type Cleanup struct {
+	LastRun   *time.Time `json:"lastRun"`
+	Compacted int        `json:"compacted"`
+	StillLong int        `json:"stillLong"`
+	Running   bool       `json:"running"`
+}
+
+type QuietHours struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+type Schedule struct {
+	TrackerSync bool `json:"trackerSync"`
+	Overnight   bool `json:"overnight"`
+	// NoCleanup switches the nightly conversation cleanup off. It is the
+	// "off" that is stored, so settings saved before the switch existed keep it on.
+	NoCleanup bool `json:"noCleanup"`
+}
+
+type Settings struct {
+	Theme         string     `json:"theme"` // system, light, dark
+	PingAfterDays int        `json:"pingAfterDays"`
+	QuietHours    QuietHours `json:"quietHours"`
+	DoNotPing     []string   `json:"doNotPing"`
+	Schedule      Schedule   `json:"schedule"`
+	Favourites    []string   `json:"favourites"`
+	TaskOrder     []string   `json:"taskOrder"`
+	// Tracker says where tasks are read from: none, github (issues of the
+	// connected account) or agent (a tracker connected inside the agent).
+	Tracker string `json:"tracker"`
+	// ErrorsFrom names the place alerts are read from, such as a chat
+	// channel; empty means errors are not read.
+	ErrorsFrom string `json:"errorsFrom"`
+	// AnswerStyle is the owner's own words on how the assistant should talk
+	// to them. It goes along with every request to an agent.
+	AnswerStyle string `json:"answerStyle"`
+}
+
+// Facts is everything a data source knows at one moment.
+type Facts struct {
+	FetchedAt time.Time `json:"fetchedAt"`
+	// Knowledge is what the owner gave the assistant to know; missing where
+	// nothing can be given (the test data).
+	Knowledge *Knowledge `json:"knowledge,omitempty"`
+	Learned   *Learned   `json:"learned,omitempty"`
+	// CodeHost says how fresh the pull requests read from the code host
+	// are; missing where none is connected.
+	CodeHost         *CodeHost             `json:"codeHost,omitempty"`
+	Owner            Owner                 `json:"owner"`
+	People           []Person              `json:"people"`
+	Repositories     []Repository          `json:"repositories"`
+	Projects         []Project             `json:"projects"`
+	Tasks            []Task                `json:"tasks"`
+	PullRequests     []PullRequest         `json:"pullRequests"`
+	LineNotes        []LineNote            `json:"lineNotes"`
+	ReviewerThreads  []ReviewerThread      `json:"reviewerThreads"`
+	Questions        []Question            `json:"questions"`
+	OutgoingMessages []OutgoingMessage     `json:"outgoingMessages"`
+	WaitingAnswers   []WaitingAnswer       `json:"waitingAnswers"`
+	ReviewRequests   []ReviewRequest       `json:"reviewRequests"`
+	Accesses         []Access              `json:"accesses"`
+	Chat             Chat                  `json:"chat"`
+	Assistant        Assistant             `json:"assistant"`
+	Queue            []QueueItem           `json:"queue"`
+	Usage            Usage                 `json:"usage"`
+	Activity         []ActivityItem        `json:"activity"`
+	MorningBrief     MorningBrief          `json:"morningBrief"`
+	Errors           Errors                `json:"errors"`
+	UIScenarios      map[string][]Scenario `json:"uiScenarios"`
+	Server           ServerInfo            `json:"server"`
+	Cleanup          Cleanup               `json:"cleanup"`
+	Settings         Settings              `json:"settings"`
+	// Setup and Capabilities are filled by the owner's own data source only.
+	Setup        *Setup       `json:"setup,omitempty"`
+	Capabilities []Capability `json:"capabilities,omitempty"`
+}
+
+// Ticket is the tracker text of one task, read on demand.
+type Ticket struct {
+	Reporter    string          `json:"reporter"`
+	Created     time.Time       `json:"created"`
+	Description string          `json:"description"`
+	Comments    []TicketComment `json:"comments"`
+	Short       *TicketShort    `json:"short,omitempty"`
+}
+
+type TicketComment struct {
+	Who  string    `json:"who"`
+	Time time.Time `json:"time"`
+	Text string    `json:"text"`
+}
+
+type TicketShort struct {
+	What      string    `json:"what"`
+	Needed    []string  `json:"needed"`
+	WrittenAt time.Time `json:"writtenAt"`
+}
+
+// Conversation states.
+const (
+	ConvWorking = "working"
+	ConvWaiting = "waiting"
+	ConvDone    = "done"
+	ConvError   = "error"
+	ConvIdle    = "idle"
+)
+
+type TurnStep struct {
+	Text string `json:"text"`
+}
+
+type ConversationTurn struct {
+	Role   string     `json:"role"` // owner, assistant, event
+	Text   string     `json:"text"`
+	Time   time.Time  `json:"time"`
+	Steps  []TurnStep `json:"steps,omitempty"`
+	Tokens int        `json:"tokens,omitempty"` // what an answer cost, where the agent says so
+	Files  []Attached `json:"files,omitempty"`  // what the owner sent with the message
+}
+
+// Attached is a picture, a voice message or a video the owner sent with a
+// message. Text is what is said in a recording; Stills is how many pictures
+// were taken out of a video for the agent.
+type Attached struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"` // picture, voice, video
+	Name    string `json:"name,omitempty"`
+	Seconds int    `json:"seconds,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Stills  int    `json:"stills,omitempty"`
+}
+
+// Usage is what the agents have spent today, and how full their limits are
+// where an agent reports limits at all.
+type Usage struct {
+	Today  int          `json:"today"` // tokens since midnight
+	Limits []UsageLimit `json:"limits"`
+}
+
+type UsageLimit struct {
+	Name   string     `json:"name"`
+	Used   int        `json:"used"` // percent, 0 to 100
+	Resets *time.Time `json:"resets"`
+}
+
+type Conversation struct {
+	Name  string             `json:"name"`
+	State string             `json:"state"`
+	Turns []ConversationTurn `json:"turns"`
+	// Background lists the work handed to background agents that has not
+	// reported yet, oldest first. The conversation stays free meanwhile.
+	Background []Agent `json:"background,omitempty"`
+}
+
+// DiffLine is one line of a diff: context, added or removed.
+type DiffLine struct {
+	Kind string `json:"kind"` // ctx, add, del, cut
+	Old  int    `json:"old,omitempty"`
+	New  int    `json:"new,omitempty"`
+	Text string `json:"text"`
+}
+
+type DiffFile struct {
+	Name    string     `json:"name"`
+	Added   int        `json:"added"`
+	Removed int        `json:"removed"`
+	Lines   []DiffLine `json:"lines"`
+}
+
+// CodeAsk says what of a pull request's code is wanted: one file, the
+// lines on which a name stands, or, with neither, the list of files.
+type CodeAsk struct {
+	File string
+	Word string
+}
+
+// Code is the code of a pull request as its latest commit holds it.
+type Code struct {
+	Files []string   `json:"files,omitempty"` // every file of the project
+	File  string     `json:"file,omitempty"`
+	Text  string     `json:"text,omitempty"` // the whole file
+	Word  string     `json:"word,omitempty"`
+	Found []CodeLine `json:"found,omitempty"` // where the name stands
+	More  bool       `json:"more,omitempty"`  // there were more lines than are returned
+	// Note says what the reader should know about what they see, such as
+	// that the demo holds only the changed parts of a file.
+	Note string `json:"note,omitempty"`
+}
+
+// CodeLine is one line of a file.
+type CodeLine struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// CodeHost is the state of reading the code host.
+type CodeHost struct {
+	ReadAt  *time.Time `json:"readAt"`            // when it was last read; nil before the first reading ends
+	Reading bool       `json:"reading,omitempty"` // the first reading is under way
+	Problem string     `json:"problem,omitempty"` // why the last reading gave nothing new
+	Names   string     `json:"names,omitempty"`   // the code hosts that are read, in words
+}
+
+// Knowledge is what the owner gave the assistant to know: archives of
+// their own notes and exports, kept as files on this machine.
+type Knowledge struct {
+	Archives []KnowledgeArchive `json:"archives"`
+	// Summary is what an assistant wrote after reading them; it goes along
+	// with every question. Stale: the archives changed since.
+	Summary   string     `json:"summary"`
+	SummaryAt *time.Time `json:"summaryAt"`
+	Stale     bool       `json:"stale"`
+	Reading   bool       `json:"reading"`           // an assistant is reading them now
+	Problem   string     `json:"problem,omitempty"` // why the last reading gave no summary
+	MaxUpload int64      `json:"maxUpload"`         // bytes one upload may have
+	// Pretend: the test data. A file that is chosen stays on the owner's
+	// disk, and only its name and size are shown.
+	Pretend bool `json:"pretend,omitempty"`
+}
+
+// Learned is what an assistant wrote down after studying the owner's
+// repositories and the reviews in them: how the code is written there, what
+// reviewers ask for, what not to copy, and how the owner writes. It goes
+// along with the work in those repositories and with what is drafted for
+// other people. The owner can change every note.
+type Learned struct {
+	Studying string        `json:"studying,omitempty"` // what is being studied right now, in words
+	Voice    LearnedNote   `json:"voice"`
+	Repos    []LearnedNote `json:"repos"`
+}
+
+// LearnedNote is one note: about a repository, or about how the owner writes.
+type LearnedNote struct {
+	ID      string     `json:"id"` // "voice", or "repo:" and the repository's name
+	Name    string     `json:"name"`
+	Text    string     `json:"text"`
+	At      *time.Time `json:"at"`
+	Edited  bool       `json:"edited,omitempty"`  // the owner changed it by hand; a study of everything leaves it alone
+	Missing string     `json:"missing,omitempty"` // what could not be read for it
+	Problem string     `json:"problem,omitempty"` // why the last study gave nothing
+}
+
+// KnowledgeArchive is one upload: a zip unpacked, or a single text file.
+type KnowledgeArchive struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Files   int       `json:"files"`
+	Bytes   int64     `json:"bytes"`
+	Skipped int       `json:"skipped"` // left out: not text, too large, or unsafe
+	Added   time.Time `json:"added"`
+}

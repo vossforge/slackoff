@@ -1,0 +1,238 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Package host is what the app needs from a code host, whichever it is:
+// the owner's pull requests and the reviews asked of them, and the few
+// changes the owner makes there with a click. GitHub and GitLab each answer
+// in these words, so the rest of the app does not know which one it talks
+// to.
+package host
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// ErrRejected means the code host does not accept the token.
+var ErrRejected = errors.New("the code host did not accept this token")
+
+// ErrUnreachable means no answer came, so nothing is known: not about the
+// token, and not about whether a change went through.
+var ErrUnreachable = errors.New("the code host could not be reached")
+
+// ErrRefused means the code host knows the token and does not let it read
+// this.
+var ErrRefused = errors.New("the token may not read this")
+
+// ErrNotAllowed means the code host knows the token and does not let it
+// change this.
+var ErrNotAllowed = errors.New("the token may not change this")
+
+// Refused is the code host's own no to a change, in its words.
+type Refused struct{ Reason string }
+
+func (r Refused) Error() string { return "the code host refused: " + r.Reason }
+
+// Account is what a code host says about a token.
+type Account struct {
+	Login   string
+	Expires *time.Time // when the token ends, if it does
+}
+
+// Check states.
+const (
+	CheckOk      = "ok"
+	CheckFail    = "fail"
+	CheckRunning = "running"
+	CheckSkipped = "skipped"
+)
+
+// Review states.
+const (
+	ReviewApproved  = "approved"
+	ReviewChanges   = "changes"
+	ReviewCommented = "commented"
+)
+
+// MaxText is how much of a description or a comment is kept.
+const MaxText = 20_000
+
+// Check is one check or status on a pull request's latest commit.
+type Check struct {
+	Name   string
+	State  string // CheckOk, CheckFail, CheckRunning or CheckSkipped
+	Link   string
+	Detail string
+}
+
+// Review is the latest review one person gave.
+type Review struct {
+	Login string
+	Bot   bool
+	State string // ReviewApproved, ReviewChanges or ReviewCommented
+	At    time.Time
+}
+
+// Asked is one person whose review is asked for and has not come yet.
+type Asked struct {
+	Login string
+	Since time.Time // zero when the code host did not say
+}
+
+// Thread is one conversation on the code of a pull request.
+type Thread struct {
+	ID       string
+	Resolved bool
+	Outdated bool
+	File     string
+	Line     int
+	Old      bool   // it sits on the old side of the change
+	Opener   string // who started it
+	Last     string // who spoke last
+	Bot      bool   // started or last touched by an automation account
+	Text     string // what was said last
+	At       time.Time
+	Link     string
+}
+
+// Pull is one pull request (on GitLab: one merge request) as its code host
+// describes it.
+type Pull struct {
+	Repo          string // owner/name; on GitLab the project's full path
+	Number        int
+	Title         string
+	Body          string
+	Link          string
+	Author        string
+	Draft         bool
+	Merged        bool
+	Head          string
+	Base          string
+	HeadCommit    string
+	BaseCommit    string // where the change starts; a host that needs it to place a comment fills it
+	StartCommit   string // the same, for a host that tells the two apart
+	DefaultBranch string
+	Conflict      bool
+	Decision      string // ReviewApproved, ReviewChanges, or empty
+	CI            string // CheckOk, CheckFail, CheckRunning, or empty for none
+	// ChecksHidden: the code host has checks for it and did not let the
+	// token read them.
+	ChecksHidden bool
+	Checks       []Check
+	Asked        []Asked
+	Reviews      []Review
+	Threads      []Thread
+	Created      time.Time
+	Updated      time.Time
+}
+
+// Pulls is everything one reading returns.
+type Pulls struct {
+	Mine   []Pull // open, written by the owner
+	Merged []Pull // written by the owner, merged lately
+	Asked  []Pull // open, the owner is personally asked to review
+}
+
+// Place is a line of a pull request's changes.
+type Place struct {
+	File string
+	Line int
+	Old  bool // the line of the old side
+}
+
+// Said is one comment somebody wrote in a review of a repository.
+type Said struct {
+	Login string
+	File  string
+	Text  string
+	At    time.Time
+}
+
+// Remarker is a code host that can tell what people wrote in the reviews of
+// one repository lately, newest first. Not every code host is asked yet.
+type Remarker interface {
+	Remarks(ctx context.Context, token, repo string, limit int) ([]Said, error)
+}
+
+// Remark is one comment on a line that goes out with a review.
+type Remark struct {
+	Place
+	Text string
+}
+
+// NewReview is the review the owner gives a colleague's pull request.
+type NewReview struct {
+	Verdict string // ReviewApproved, ReviewChanges or ReviewCommented
+	Note    string // words for the author; may be empty
+	Remarks []Remark
+}
+
+// Client is one code host. Every call carries the owner's token and sends
+// it to that host alone; no error a call returns contains the token.
+//
+// The first three only read. Each of the others is one change the owner
+// asked for with a click; a pull request is named by what a reading
+// returned, and the change is pinned to the commit that reading saw
+// wherever the host can pin it.
+type Client interface {
+	Whoami(ctx context.Context, token string) (Account, error)
+	Pulls(ctx context.Context, token, login string, mergedSince time.Time) (Pulls, error)
+	Diff(ctx context.Context, token, repo string, number int) (string, error)
+
+	// Head returns the commit the pull request stands on this moment.
+	Head(ctx context.Context, token string, p Pull) (string, error)
+	// Reply answers in a conversation on the code.
+	Reply(ctx context.Context, token string, p Pull, thread, text string) error
+	// Comment starts a conversation on a line.
+	Comment(ctx context.Context, token string, p Pull, at Place, text string) error
+	// Review posts the owner's review of somebody else's pull request.
+	Review(ctx context.Context, token string, p Pull, r NewReview) error
+	// Merge merges the pull request the way its repository allows.
+	Merge(ctx context.Context, token string, p Pull) error
+	// AskReviewers asks these people for a review.
+	AskReviewers(ctx context.Context, token string, p Pull, logins []string) error
+}
+
+// Clip keeps at most max characters and never cuts one in half.
+func Clip(text string, max int) string {
+	text = strings.ToValidUTF8(text, "")
+	if r := []rune(text); len(r) > max {
+		return string(r[:max])
+	}
+	return text
+}
+
+// WebLink keeps an address only when it is a plain secure web address.
+func WebLink(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(raw) > 2000 {
+		return ""
+	}
+	return raw
+}
+
+// Plain turns a code host's words into one short line that is safe to show.
+func Plain(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(text, ""))
+	text = Clip(strings.Join(strings.Fields(text), " "), 300)
+	if text == "" {
+		return "it gave no reason"
+	}
+	return text
+}
+
+// ValidCommit says whether a text is the name of a commit.
+func ValidCommit(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	return strings.Trim(s, "0123456789abcdef") == ""
+}

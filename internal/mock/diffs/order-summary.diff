@@ -1,0 +1,41 @@
+diff --git a/orders/summary.go b/orders/summary.go
+new file mode 100644
+--- /dev/null
++++ b/orders/summary.go
+@@ -0,0 +1,24 @@
++package orders
++
++import "fmt"
++
++// Summary is the message a buyer gets after a successful payment.
++type Summary struct {
++	Order string
++	Lines []string
++	Total string
++}
++
++// SendSummary sends one summary for one paid order.
++func (s *Service) SendSummary(o Order) error {
++	if !o.Paid {
++		return nil
++	}
++	sum := Summary{Order: o.ID, Total: fmt.Sprintf("%d.%02d", o.Cents/100, o.Cents%100)}
++	for _, l := range o.Lines {
++		sum.Lines = append(sum.Lines, l.Name)
++	}
++	return s.mail.Send(o.Buyer, sum)
++}
+diff --git a/orders/payment.go b/orders/payment.go
+--- a/orders/payment.go
++++ b/orders/payment.go
+@@ -31,6 +31,9 @@ func (s *Service) OnPayment(e PaymentEvent) error {
+ 	}
+ 	o.Paid = true
+ 	if err := s.store.Save(o); err != nil {
+ 		return err
+ 	}
++	if err := s.SendSummary(o); err != nil {
++		return err
++	}
+ 	return s.stock.Reserve(o)
+ }

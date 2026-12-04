@@ -1,0 +1,41 @@
+# Security
+
+Slackoff runs on your machine, for you alone. No cloud, no account, no telemetry.
+
+## What protects your data
+
+- Listens on `127.0.0.1` only and refuses a public address. For your phone, forward the
+  port over your own private network.
+- Requests from other sites are refused (`Host`, `Origin`, `Sec-Fetch-Site`), so a page in
+  another tab cannot press your buttons.
+- No fonts, scripts or trackers from anywhere else.
+- Your data needs your passphrase (PBKDF2, 600,000 rounds; five wrong tries lock the login
+  for a minute).
+- Saved sign-ins are encrypted (AES-256-GCM), never shown, never logged. The key lives in
+  the system keychain, or in `master.key` next to the database: back them up together.
+- Notes you give the assistant stay as plain files in the data folder, readable by your
+  user only. What the agent reads there goes to its provider, like anything you ask it.
+- Pictures, voice messages and videos you attach are kept in the data folder. Speech is
+  turned into text and videos into still pictures on this machine; no file is sent
+  anywhere by the app. What the agent then looks at goes to its provider.
+- Anything others can see happens only on your click: a reply, a review and a merge on
+  GitHub or GitLab are sent by the app with your token, never by an agent. The app hands
+  agents no token.
+
+## What does not
+
+- On your machine the agent runs with your user's rights, like in a terminal. A git
+  worktree keeps tasks apart; it is not a sandbox.
+- The agent talks to its own model provider. What it reads is sent there.
+- The container is the stronger wall: it holds no key of yours and no way to push. See
+  [Configuration](configuration.md#in-a-container-experimental).
+
+## What agents may not do
+
+Agents never push, never open a pull request and never type a password. Approving a change
+hands you the exact `git push` command; publishing is yours. The full rules are in
+`internal/playbook/rules`.
+
+## Reporting a problem
+
+Found a security problem? Report it privately to the maintainer, not in a public issue.

@@ -1,0 +1,28 @@
+diff --git a/tokenizer/fuzzy.go b/tokenizer/fuzzy.go
+new file mode 100644
+--- /dev/null
++++ b/tokenizer/fuzzy.go
+@@ -0,0 +1,23 @@
++package tokenizer
++
++// maxDistance is how many letters may differ.
++const maxDistance = 1
++
++// Match reports whether query and word are the same or one edit apart.
++func Match(query, word string) bool {
++	if query == word {
++		return true
++	}
++	return distance(query, word) <= maxDistance
++}
++
++// Candidates returns the indexed words close to the query word.
++func Candidates(query string, index []string) []string {
++	var out []string
++	for _, word := range index {
++		if Match(query, word) {
++			out = append(out, word)
++		}
++	}
++	return out
++}

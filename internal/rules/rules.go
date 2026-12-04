@@ -1,0 +1,602 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Package rules derives meaning from facts: whose turn it is on a pull
+// request and on a task, what must merge first, where a task sits on the
+// board, and what is waiting for the owner. Every function is pure: the same
+// facts and the same moment always give the same answer, whatever the data
+// source is.
+package rules
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/vossforge/slackoff/internal/model"
+)
+
+// Turn says who has to act next.
+type Turn string
+
+const (
+	Mine       Turn = "mine"
+	Assistant  Turn = "assistant"
+	Colleagues Turn = "colleagues"
+	Decision   Turn = "decision"
+	Problem    Turn = "problem"
+	NotStarted Turn = "not_started"
+	Idle       Turn = "idle"
+	Done       Turn = "done"
+)
+
+// AnswerWindow is how long a question at the end of the assistant's latest
+// answer keeps the turn with the owner.
+const AnswerWindow = 48 * time.Hour
+
+// Groups of the "my pull requests" list, in display order.
+var PRGroups = []string{"problem", "mine", "merge", "waiting", "draft", "assistant", "local"}
+
+// PRView is what the rules say about one pull request.
+type PRView struct {
+	Turn         Turn       `json:"turn"`
+	Text         string     `json:"text"`
+	Since        *time.Time `json:"since,omitempty"`
+	MergeFirst   []string   `json:"mergeFirst"`
+	Mergeable    bool       `json:"mergeable"`
+	MergeBlock   string     `json:"mergeBlock,omitempty"`
+	UnfixedNotes int        `json:"unfixedNotes"`
+	Group        string     `json:"group"`
+}
+
+// Action is one thing the owner can do on a task.
+type Action struct {
+	Kind string `json:"kind"` // review, publish, reply, changes, merge, answer, send, plan, chat
+	Text string `json:"text"`
+	PR   string `json:"pr,omitempty"`
+	Ref  string `json:"ref,omitempty"`
+}
+
+// TaskView is what the rules say about one task.
+type TaskView struct {
+	Turn    Turn       `json:"turn"`
+	Text    string     `json:"text"`
+	Since   *time.Time `json:"since,omitempty"`
+	Actions []Action   `json:"actions"`
+	Problem string     `json:"problem,omitempty"`
+	Column  int        `json:"column"` // -1 not on the board, 0 not started, 1 to 5 the stage
+	Running bool       `json:"running"`
+}
+
+// Progress counts the tasks of one project.
+type Progress struct {
+	Done       int `json:"done"`
+	InReview   int `json:"inReview"`
+	InProgress int `json:"inProgress"`
+	NotStarted int `json:"notStarted"`
+	Mine       int `json:"mine"`
+}
+
+// Home lists, by id, everything that waits for the owner.
+type Home struct {
+	Chat      []string `json:"chat"`      // chat items that want a reply or answered the owner
+	Work      []string `json:"work"`      // chat items asking for work no task covers
+	Reviews   []string `json:"reviews"`   // review requests without the owner's verdict
+	Questions []string `json:"questions"` // the assistant's questions
+	Approvals []string `json:"approvals"` // tasks with changes ready for the owner's review
+	Messages  []string `json:"messages"`  // messages drafted for colleagues
+	Replies   []string `json:"replies"`   // reviewer threads with a drafted reply
+	Merges    []string `json:"merges"`    // pull requests ready to merge
+	Problems  []string `json:"problems"`  // open pull requests with failing checks or a conflict
+	Pulls     []string `json:"pulls"`     // pull requests no task holds that wait for the owner
+	Plans     []string `json:"plans"`     // tasks whose plan waits for the owner's yes
+	Count     int      `json:"count"`
+}
+
+// Live is the one always-visible line about the assistant.
+type Live struct {
+	State string     `json:"state"` // paused, free, working
+	Text  string     `json:"text,omitempty"`
+	Task  string     `json:"task,omitempty"`
+	Since *time.Time `json:"since,omitempty"`
+	Count int        `json:"count"`
+}
+
+// Derived is everything computed from one set of facts.
+type Derived struct {
+	PRs      map[string]PRView   `json:"prs"`
+	Tasks    map[string]TaskView `json:"tasks"`
+	Projects map[string]Progress `json:"projects"`
+	Home     Home                `json:"home"`
+	Live     Live                `json:"live"`
+}
+
+// Index prepares facts for the rules.
+type Index struct {
+	f            *model.Facts
+	now          time.Time
+	prs          map[string]*model.PullRequest
+	byTask       map[string][]*model.PullRequest
+	newNotes     map[string]int
+	draftThreads map[string][]*model.ReviewerThread
+	openThreads  map[string][]*model.ReviewerThread
+	running      map[string]*model.Agent
+	people       map[string]string
+}
+
+// NewIndex builds an index over facts as seen at the moment now.
+func NewIndex(f *model.Facts, now time.Time) *Index {
+	ix := &Index{
+		f: f, now: now,
+		prs:          map[string]*model.PullRequest{},
+		byTask:       map[string][]*model.PullRequest{},
+		newNotes:     map[string]int{},
+		draftThreads: map[string][]*model.ReviewerThread{},
+		openThreads:  map[string][]*model.ReviewerThread{},
+		running:      map[string]*model.Agent{},
+		people:       map[string]string{},
+	}
+	for i := range f.PullRequests {
+		pr := &f.PullRequests[i]
+		ix.prs[pr.ID] = pr
+		ix.byTask[pr.Task] = append(ix.byTask[pr.Task], pr)
+	}
+	for _, n := range f.LineNotes {
+		if n.Status == model.NoteNew {
+			ix.newNotes[n.PR]++
+		}
+	}
+	for i := range f.ReviewerThreads {
+		t := &f.ReviewerThreads[i]
+		if t.Status == model.ThreadOpen {
+			ix.openThreads[t.PR] = append(ix.openThreads[t.PR], t)
+			if t.DraftReply != "" {
+				ix.draftThreads[t.PR] = append(ix.draftThreads[t.PR], t)
+			}
+		}
+	}
+	if !f.Assistant.Paused {
+		for i := range f.Assistant.Agents {
+			a := &f.Assistant.Agents[i]
+			if a.Task != "" {
+				ix.running[a.Task] = a
+			}
+		}
+	}
+	for _, p := range f.People {
+		ix.people[p.ID] = p.Name
+	}
+	return ix
+}
+
+func (ix *Index) name(id string) string {
+	if n := ix.people[id]; n != "" {
+		return n
+	}
+	return id
+}
+
+// MergeFirst lists the pull requests that must merge before pr: every
+// unmerged one earlier in its chain and, for a pull request that is not
+// code, the unmerged code pull requests of the same task.
+func (ix *Index) MergeFirst(pr *model.PullRequest) []string {
+	out := []string{}
+	seen := map[string]bool{pr.ID: true}
+	for cur := ix.prs[pr.After]; cur != nil && !seen[cur.ID]; cur = ix.prs[cur.After] {
+		seen[cur.ID] = true
+		if cur.State != model.PRMerged {
+			out = append(out, cur.ID)
+		}
+	}
+	if pr.Kind != "code" {
+		for _, other := range ix.byTask[pr.Task] {
+			if other.Kind == "code" && other.State != model.PRMerged && !seen[other.ID] {
+				seen[other.ID] = true
+				out = append(out, other.ID)
+			}
+		}
+	}
+	return out
+}
+
+// waitingThreads lists the reviewer threads of a pull request that wait
+// for the owner: the ones with a drafted reply, or every open one when no
+// assistant looks after the pull request.
+func (ix *Index) waitingThreads(pr *model.PullRequest) []*model.ReviewerThread {
+	if pr.Yours {
+		return ix.openThreads[pr.ID]
+	}
+	return ix.draftThreads[pr.ID]
+}
+
+func ciPasses(pr *model.PullRequest) bool {
+	return pr.CI.State == model.CIOk || pr.CI.State == model.CINone || pr.CI.State == model.CIUnknown || pr.CI.State == ""
+}
+
+// PR applies the whose-turn rules to one pull request; the first match wins.
+func (ix *Index) PR(pr *model.PullRequest) PRView {
+	v := PRView{MergeFirst: ix.MergeFirst(pr), UnfixedNotes: ix.newNotes[pr.ID]}
+	v.Mergeable = pr.State == model.PRApproved && ciPasses(pr) && !pr.Conflict && len(v.MergeFirst) == 0 && pr.Unpublished == ""
+
+	if pr.State == model.PRApproved && !v.Mergeable {
+		switch {
+		case pr.Unpublished != "":
+			v.MergeBlock = "New commits are not published yet"
+		case len(v.MergeFirst) > 0:
+			v.MergeBlock = fmt.Sprintf("“%s” must merge first", ix.title(v.MergeFirst[0]))
+		case pr.CI.State == model.CIFail:
+			v.MergeBlock = "Checks are failing"
+		case pr.Conflict:
+			v.MergeBlock = "It conflicts with " + pr.Base
+		default:
+			v.MergeBlock = "Checks are still running"
+		}
+	}
+
+	threads := ix.waitingThreads(pr)
+	switch {
+	case pr.State == model.PRMerged:
+		v.Turn, v.Text = Done, "Merged"
+	case pr.Unpublished != "" && ix.running[pr.Task] != nil:
+		v.Turn, v.Text = Assistant, "The assistant is changing it"
+	case pr.Unpublished != "" && v.UnfixedNotes > 0:
+		v.Turn, v.Text = Assistant, "The assistant is fixing "+plural(v.UnfixedNotes, "your note", "your %d notes")
+	case pr.Unpublished == "ready" && pr.Approved:
+		v.Turn, v.Text = Mine, "Approved; publish the new commits with the command shown here"
+	case pr.Unpublished == "ready":
+		v.Turn, v.Text = Mine, "The assistant changed it: review and approve"
+	case pr.Unpublished != "":
+		v.Turn, v.Text = Problem, "The assistant's new changes are not ready for your review"
+	case pr.CI.State == model.CIFail:
+		v.Turn, v.Text = Problem, "Checks are failing"
+	case pr.Conflict:
+		v.Turn, v.Text = Problem, "It conflicts with "+pr.Base
+	case v.UnfixedNotes > 0:
+		v.Turn, v.Text = Assistant, "The assistant is fixing "+plural(v.UnfixedNotes, "your note", "your %d notes")
+	case pr.State == model.PRDraft && !pr.Yours:
+		v.Turn, v.Text = Assistant, "The assistant is still working on it"
+	case pr.State == model.PRReady && pr.Approved:
+		v.Turn, v.Text = Mine, "Approved; publish it with the command shown here"
+	case pr.State == model.PRReady:
+		v.Turn, v.Text = Mine, "Review and approve"
+	case len(threads) > 0:
+		v.Turn, v.Text = Mine, "Reply to "+ix.name(threads[0].Person)
+		if pr.Yours && len(threads) > 1 {
+			v.Text += plural(len(threads)-1, " and to one more comment", " and to %d more comments")
+		}
+		v.Since = &threads[0].Time
+	case pr.State == model.PRDraft:
+		v.Turn, v.Text = Idle, "A draft: nobody is asked to review it yet"
+	case pr.State == model.PRChanges && pr.Yours:
+		v.Turn, v.Text = Mine, ix.whoAskedForChanges(pr)+" asked for changes"
+	case pr.State == model.PRChanges:
+		v.Turn, v.Text = Assistant, ix.whoAskedForChanges(pr)+" asked for changes; it is back with the assistant"
+	case pr.State == model.PRPublished && pr.Number == 0:
+		// Only the owner opens a pull request; until then nobody can review it.
+		v.Turn, v.Text = Mine, "Published as a branch: open the pull request on the code host"
+	case pr.State == model.PRPublished && len(pr.Reviewers) == 0 && pr.Yours:
+		v.Turn, v.Text = Mine, "Nobody is asked to review it yet: ask someone"
+	case pr.State == model.PRPublished:
+		v.Turn = Colleagues
+		v.Text, v.Since = ix.waitingForReviewers(pr)
+	case pr.State == model.PRApproved && len(v.MergeFirst) > 0:
+		v.Turn, v.Text = Colleagues, "Approved; "+v.MergeBlock
+	case pr.State == model.PRApproved && pr.CI.State == model.CIRunning:
+		v.Turn, v.Text = Colleagues, "Approved; checks are still running"
+	case pr.State == model.PRApproved:
+		v.Turn, v.Text = Mine, "Approved; ready to merge"
+	default:
+		v.Turn, v.Text = Idle, "Nobody is on it"
+	}
+
+	switch v.Turn {
+	case Problem:
+		v.Group = "problem"
+	case Mine:
+		v.Group = "mine"
+		if v.Mergeable {
+			v.Group = "merge"
+		}
+	case Colleagues:
+		v.Group = "waiting"
+	case Assistant, Idle:
+		v.Group = "assistant"
+		switch {
+		case pr.Yours:
+			v.Group = "draft"
+		case pr.Number == 0 && ix.running[pr.Task] == nil:
+			v.Group = "local"
+		}
+	}
+	return v
+}
+
+func (ix *Index) title(prID string) string {
+	if pr := ix.prs[prID]; pr != nil {
+		return pr.Title
+	}
+	return prID
+}
+
+func (ix *Index) whoAskedForChanges(pr *model.PullRequest) string {
+	for _, r := range pr.Reviewers {
+		if r.Verdict == "changes" {
+			return ix.name(r.Person)
+		}
+	}
+	return "A reviewer"
+}
+
+func (ix *Index) waitingForReviewers(pr *model.PullRequest) (string, *time.Time) {
+	var silent []*model.Reviewer
+	for i := range pr.Reviewers {
+		if pr.Reviewers[i].Verdict == "silent" {
+			silent = append(silent, &pr.Reviewers[i])
+		}
+	}
+	switch {
+	case len(pr.Reviewers) == 0:
+		return "No reviewers yet", nil
+	case len(silent) == 0:
+		return "Waiting for the reviewers to finish", nil
+	case len(silent) == 1:
+		return "Waiting for " + ix.name(silent[0].Person), &silent[0].Since
+	default:
+		return fmt.Sprintf("Waiting for %s and %d more", ix.name(silent[0].Person), len(silent)-1), &silent[0].Since
+	}
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return fmt.Sprintf(many, n)
+}
+
+// QuestionIsOpen reports whether a question waits for the owner now: it is
+// open, or it was snoozed and the snooze time has passed.
+func QuestionIsOpen(q *model.Question, now time.Time) bool {
+	switch q.Status {
+	case model.QuestionOpen:
+		return true
+	case model.QuestionSnoozed:
+		return q.SnoozedUntil == nil || !q.SnoozedUntil.After(now)
+	}
+	return false
+}
+
+// Task applies the whose-turn rules to one task.
+func (ix *Index) Task(t *model.Task) TaskView {
+	agent := ix.running[t.Key]
+	v := TaskView{Actions: []Action{}, Running: agent != nil, Column: ix.column(t, agent != nil)}
+	if t.Closed {
+		v.Turn, v.Text = Done, "Done"
+		return v
+	}
+	if !t.Started {
+		v.Turn, v.Text = NotStarted, "Not started"
+		return v
+	}
+
+	prs := ix.byTask[t.Key]
+	views := make([]PRView, len(prs))
+	for i, pr := range prs {
+		views[i] = ix.PR(pr)
+	}
+
+	// Everything the owner can do, in the order it is offered on the task page.
+	for i, pr := range prs {
+		switch {
+		case pr.State != model.PRReady && pr.Unpublished != "ready" || views[i].UnfixedNotes > 0 || views[i].Turn != Mine:
+		case pr.Approved: // the owner's yes is given; publishing is the owner's too
+			v.Actions = append(v.Actions, Action{Kind: "publish", PR: pr.ID, Text: "Publish “" + pr.Title + "” with the command on its page"})
+		default:
+			v.Actions = append(v.Actions, Action{Kind: "review", PR: pr.ID, Text: "Review and approve “" + pr.Title + "”"})
+		}
+	}
+	for i, pr := range prs {
+		if pr.State == model.PRMerged {
+			continue
+		}
+		threads := ix.waitingThreads(pr)
+		for _, th := range threads {
+			v.Actions = append(v.Actions, Action{Kind: "reply", PR: pr.ID, Ref: th.ID, Text: "Reply to " + ix.name(th.Person) + " on “" + pr.Title + "”"})
+		}
+		if pr.Yours && pr.State == model.PRChanges && len(threads) == 0 && views[i].Turn == Mine {
+			v.Actions = append(v.Actions, Action{Kind: "changes", PR: pr.ID, Text: views[i].Text + " on “" + pr.Title + "”"})
+		}
+	}
+	for i, pr := range prs {
+		if views[i].Mergeable {
+			v.Actions = append(v.Actions, Action{Kind: "merge", PR: pr.ID, Text: "Merge “" + pr.Title + "”"})
+		}
+	}
+	for i := range ix.f.Questions {
+		q := &ix.f.Questions[i]
+		if q.Task == t.Key && QuestionIsOpen(q, ix.now) {
+			v.Actions = append(v.Actions, Action{Kind: "answer", Ref: q.ID, Text: "Answer: " + q.Text})
+		}
+	}
+	for _, m := range ix.f.OutgoingMessages {
+		if m.Task == t.Key && m.Status == "ready" {
+			v.Actions = append(v.Actions, Action{Kind: "send", Ref: m.ID, Text: "Send the prepared message to " + ix.name(m.Person)})
+		}
+	}
+	plan := t.Stage == 0 && t.Plan != "" && len(prs) == 0 // no code is written before the owner's yes, however long it takes
+	if a := t.LastAnswer; a != nil && a.Asks && agent == nil && (plan || ix.now.Sub(a.Time) < AnswerWindow) {
+		kind, text := "chat", "Answer the assistant in the chat"
+		if plan {
+			kind, text = "plan", "Read the plan: build it, or say what to change"
+		}
+		v.Actions = append(v.Actions, Action{Kind: kind, Text: text})
+	}
+
+	v.Problem = t.Problem
+	for i, pr := range prs {
+		if v.Problem == "" && views[i].Turn == Problem {
+			v.Problem = views[i].Text + " on “" + pr.Title + "”"
+		}
+	}
+
+	switch {
+	case len(v.Actions) > 0:
+		v.Turn, v.Text = Mine, v.Actions[0].Text
+	case v.Problem != "":
+		v.Turn, v.Text = Problem, v.Problem
+	case agent != nil:
+		v.Turn, v.Text, v.Since = Assistant, agent.Text, &agent.Since
+	case t.Awaiting != nil:
+		v.Turn, v.Since = Decision, &t.Awaiting.Since
+		v.Text = "Waiting for " + ix.name(t.Awaiting.Who) + " to decide " + t.Awaiting.About
+	default:
+		for i := range prs {
+			if views[i].Turn == Colleagues {
+				v.Turn, v.Text, v.Since = Colleagues, views[i].Text, views[i].Since
+				return v
+			}
+		}
+		v.Turn, v.Text = Idle, idleText(t, prs)
+	}
+	return v
+}
+
+func idleText(t *model.Task, prs []*model.PullRequest) string {
+	merged, paused := 0, false
+	for _, pr := range prs {
+		switch pr.State {
+		case model.PRMerged:
+			merged++
+		case model.PRDraft, model.PRChanges:
+			paused = true
+		}
+	}
+	switch {
+	case len(prs) > 0 && merged == len(prs):
+		return "Everything is merged; waiting for the release"
+	case t.Stage <= 1:
+		return "Waiting for a restart"
+	case paused:
+		return "Paused; the assistant is not working on it"
+	case t.LastAnswer != nil:
+		return "The assistant answered in the chat"
+	}
+	return "Nobody is on it"
+}
+
+// column places a task on the project board.
+func (ix *Index) column(t *model.Task, running bool) int {
+	switch {
+	case t.Closed:
+		return -1
+	case !t.Started, t.Stage == 0 && !running:
+		return 0
+	case t.Stage == 0:
+		return 1
+	case t.Stage == 1 && !running:
+		ready, notes := false, 0
+		for _, pr := range ix.byTask[t.Key] {
+			ready = ready || pr.State == model.PRReady
+			notes += ix.newNotes[pr.ID]
+		}
+		if ready && notes == 0 {
+			return 2
+		}
+	}
+	return t.Stage
+}
+
+// Derive computes everything the client shows from one set of facts.
+func Derive(f *model.Facts, now time.Time) Derived {
+	ix := NewIndex(f, now)
+	d := Derived{PRs: map[string]PRView{}, Tasks: map[string]TaskView{}, Projects: map[string]Progress{}}
+	h := Home{Chat: []string{}, Work: []string{}, Reviews: []string{}, Questions: []string{}, Approvals: []string{}, Messages: []string{}, Replies: []string{}, Merges: []string{}, Problems: []string{}, Pulls: []string{}, Plans: []string{}}
+
+	for _, p := range f.Projects {
+		d.Projects[p.ID] = Progress{}
+	}
+	for i := range f.PullRequests {
+		pr := &f.PullRequests[i]
+		d.PRs[pr.ID] = ix.PR(pr)
+		switch turn := d.PRs[pr.ID].Turn; {
+		case turn == Problem:
+			h.Problems = append(h.Problems, pr.ID)
+		case turn == Mine && pr.Task == "": // a task counts its own pull request through its actions
+			h.Pulls = append(h.Pulls, pr.ID)
+		}
+	}
+	for i := range f.Tasks {
+		t := &f.Tasks[i]
+		tv := ix.Task(t)
+		d.Tasks[t.Key] = tv
+
+		p := d.Projects[t.Project]
+		switch {
+		case t.Closed:
+			p.Done++
+		case !t.Started:
+			p.NotStarted++
+		case t.Stage >= 3:
+			p.InReview++
+		default:
+			p.InProgress++
+		}
+		if tv.Turn == Mine {
+			p.Mine++
+		}
+		d.Projects[t.Project] = p
+
+		approval := false
+		for _, a := range tv.Actions {
+			switch a.Kind {
+			case "review":
+				approval = true
+			case "reply":
+				h.Replies = append(h.Replies, a.Ref)
+			case "merge":
+				h.Merges = append(h.Merges, a.PR)
+			case "answer":
+				h.Questions = append(h.Questions, a.Ref)
+			case "send":
+				h.Messages = append(h.Messages, a.Ref)
+			case "plan":
+				h.Plans = append(h.Plans, t.Key)
+			}
+		}
+		if approval {
+			h.Approvals = append(h.Approvals, t.Key)
+		}
+	}
+	for _, c := range f.Chat.Items {
+		if c.HiddenAt != nil && !c.HiddenAt.Before(c.Time) { // put away by the owner; a newer message shows it again
+			continue
+		}
+		if c.Kind == "wants_work" {
+			if c.Task == "" { // once a task covers it, nothing is asked of the owner
+				h.Work = append(h.Work, c.ID)
+			}
+		} else if !answered(c.RepliedAt, c.Time) && !answered(c.ReactedAt, c.Time) { // a reply or a reaction from the app: nothing waits
+			h.Chat = append(h.Chat, c.ID)
+		}
+	}
+	for _, r := range f.ReviewRequests {
+		if r.Verdict == nil {
+			h.Reviews = append(h.Reviews, r.ID)
+		}
+	}
+	h.Count = len(h.Approvals) + len(h.Replies) + len(h.Questions) + len(h.Merges) + len(h.Messages) + len(h.Reviews) + len(h.Problems) + len(h.Pulls) + len(h.Plans)
+	d.Home = h
+
+	d.Live = Live{State: "free", Count: len(f.Assistant.Agents)}
+	switch {
+	case f.Assistant.Paused:
+		d.Live.State = "paused"
+	case len(f.Assistant.Agents) > 0:
+		a := f.Assistant.Agents[0]
+		d.Live = Live{State: "working", Text: a.Text, Task: a.Task, Since: &a.Since, Count: len(f.Assistant.Agents)}
+	}
+	return d
+}
+
+// answered says whether the owner's reply or reaction came after the message it belongs to.
+func answered(at *time.Time, message time.Time) bool {
+	return at != nil && at.After(message)
+}

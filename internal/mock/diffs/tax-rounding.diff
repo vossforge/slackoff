@@ -1,0 +1,17 @@
+diff --git a/pricing/tax.go b/pricing/tax.go
+--- a/pricing/tax.go
++++ b/pricing/tax.go
+@@ -12,11 +12,12 @@ import "math"
+ // Total returns what the buyer pays, in cents.
+ func Total(lines []Line, rate float64) int64 {
+ 	var net int64
++	var tax int64
+ 	for _, l := range lines {
+ 		net += l.Cents
++		tax += int64(math.Round(float64(l.Cents) * rate))
+ 	}
+-	tax := int64(math.Round(float64(net) * rate))
+ 	return net + tax
+ }
+ 
+ // Line is one position of an order.

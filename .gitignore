@@ -1,0 +1,23 @@
+# build output
+/dist/
+/build/
+/web/dist/
+node_modules/
+
+# local runtime data (database, keys, caches) never belongs in the repository
+/data/
+*.db
+*.db-wal
+*.db-shm
+*.key
+.env
+.env.*
+
+# editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# agent tooling
+.claude/

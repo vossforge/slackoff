@@ -1,0 +1,377 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package live
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/runner"
+	"github.com/vossforge/slackoff/internal/store"
+)
+
+// The owner is never kept waiting by long work. The agent that talks in a
+// conversation only reads and answers fast; what takes longer it hands to a
+// background agent with a brief (an errand). The conversation is free at
+// once, the errand's report arrives there as a message of its own, and the
+// talking agent is told about it with the owner's next message.
+//
+// Two things hold even when the talking agent misjudges: a message sent
+// while an answer is being written is never refused, it waits behind that
+// answer; and when the answer takes longer than Patience, it goes on in the
+// background like an errand and the new message is answered at once.
+
+const (
+	// Patience is how long a new message of the owner waits for the answer
+	// that is being written.
+	Patience = time.Minute
+	// MaxErrands is how many pieces of work run in the background at once;
+	// more wait for a free place.
+	MaxErrands = 3
+
+	backgroundHeading = "## In the background"
+	errandMark        = "#bg" // between a conversation's name and the number of its errand
+	metaErrands       = "errands"
+	titleLength       = 80
+	newsLength        = 3000 // characters of one report the talking agent is told
+)
+
+// errand is work for the background that waits for a free place.
+type errand struct {
+	key   string
+	title string
+	since time.Time
+	j     job
+}
+
+// errandNote is what is kept of an errand, so a restart can say it was lost.
+type errandNote struct {
+	Of    string `json:"of"`
+	Title string `json:"title"`
+}
+
+// handedOver splits the answer of the talking agent into what the owner
+// reads and the work it hands over: a short name and the brief.
+func handedOver(answer string) (shown, title, brief string, ok bool) {
+	before, after, found := cutAt(answer, backgroundHeading)
+	if brief = strings.TrimSpace(after); !found || brief == "" {
+		return answer, "", "", false
+	}
+	if title = strings.Trim(firstLine(brief, titleLength), "#*_`:. "); title == "" {
+		title = "Work in the background"
+	}
+	if shown = strings.TrimSpace(before); shown == "" {
+		shown = "Started in the background: " + title + "."
+	}
+	return shown, title, brief, true
+}
+
+// handOver gives a piece of work to a background agent. It starts at once
+// when a place is free, and never while another agent changes files in the
+// same folder.
+func (l *Live) handOver(j job, title, brief string) {
+	w := j
+	w.rules, w.access, w.prompt = j.workRules, j.workAccess, brief+attachedNote(j.files)
+	w.talker, w.shorten = false, false
+	l.mu.Lock()
+	key := l.errandKey(j.scope)
+	l.queued = append(l.queued, errand{key: key, title: title, since: l.o.Now().UTC(), j: w})
+	l.mu.Unlock()
+	l.noteErrand(key, j.scope, title)
+	l.startErrands()
+}
+
+// errandKey names the next errand of a conversation. The caller holds l.mu.
+func (l *Live) errandKey(scope string) string {
+	l.seq++
+	return scope + errandMark + strconv.Itoa(l.seq)
+}
+
+// inBackground counts the agents that work in the background and notes the
+// folders one of them changes. The caller holds l.mu.
+func (l *Live) inBackground() (running int, writing map[string]bool) {
+	writing = map[string]bool{}
+	for _, t := range l.talks {
+		if t.of != "" {
+			running++
+			writing[t.dir] = writing[t.dir] || t.writes
+		}
+	}
+	return running, writing
+}
+
+// startErrands starts the waiting errands that have a place now.
+func (l *Live) startErrands() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	running, writing := l.inBackground()
+	var wait []errand
+	for _, e := range l.queued {
+		writes := e.j.access == runner.Write
+		if running >= MaxErrands || writes && writing[e.j.dir] {
+			wait = append(wait, e)
+			continue
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		t := l.newTalk(e.key, "Starting", cancel)
+		t.of, t.title, t.dir, t.writes = e.j.scope, e.title, e.j.dir, writes
+		l.talks[e.key] = t
+		running++
+		writing[t.dir] = writing[t.dir] || writes
+		go l.errand(ctx, t, e.j)
+	}
+	l.queued = wait
+}
+
+// unqueue takes the waiting errands that match out of the line and returns
+// their names. The caller holds l.mu.
+func (l *Live) unqueue(match func(errand) bool) []string {
+	var gone []string
+	kept := l.queued[:0:0]
+	for _, e := range l.queued {
+		if match(e) {
+			gone = append(gone, e.key)
+		} else {
+			kept = append(kept, e)
+		}
+	}
+	l.queued = kept
+	return gone
+}
+
+// errand is one piece of work in the background from start to end.
+func (l *Live) errand(ctx context.Context, t *talk, j job) {
+	defer l.changed()
+	l.changed()
+	res, err := l.run(ctx, t, j, "", j.prompt)
+	l.report(t, j.engine.Name, res, err)
+	l.startErrands()
+}
+
+// report ends work in the background: what came of it is written into its
+// conversation as a message of its own, and kept for the talking agent.
+func (l *Live) report(t *talk, agent string, res runner.Result, err error) {
+	t.cancel()
+	l.mu.Lock()
+	wanted := l.talks[t.key] == t
+	if wanted {
+		delete(l.talks, t.key)
+	}
+	key, of, title := t.key, t.of, t.title
+	l.mu.Unlock()
+	if !wanted { // a new chat was started meanwhile: nothing is added behind the owner's back
+		return
+	}
+	l.dropErrands(key)
+	answer, _, _ := cutAt(res.Answer, backgroundHeading) // work in the background hands nothing on
+	answer = strings.TrimSpace(answer)
+	var news string
+	switch {
+	case err == nil && answer != "":
+		l.event(of, "Finished in the background: "+title)
+		_ = l.o.Store.AddTurn(of, store.Turn{Role: "assistant", Text: answer, Steps: res.Steps, Tokens: res.Tokens, Time: l.o.Now().UTC()})
+		news = "finished. Its report:\n\n" + cut(answer, newsLength)
+	case err == nil:
+		l.event(of, "Finished in the background without a report: "+title)
+		news = "finished without a report."
+	case errors.Is(err, context.Canceled):
+		l.event(of, "Stopped in the background: "+title)
+		news = "was stopped before it finished."
+	case errors.Is(err, runner.ErrSignIn):
+		l.event(of, "Not done in the background: "+title+". "+agent+" is not signed in on this machine. Sign in once in a terminal there, then ask again.")
+		news = "could not start: the agent is not signed in on this machine."
+	default:
+		l.event(of, "Not done in the background: "+title+". The assistant could not finish: "+err.Error()+".")
+		news = "did not finish: " + err.Error() + "."
+	}
+	_ = l.o.Store.AddNews(of, "- The work in the background “"+title+"” "+news+"\n\n")
+}
+
+// background lists the errands of a conversation that have not reported
+// yet: the running ones, oldest first, then the ones that wait for a place.
+func (l *Live) background(scope string) []model.Agent {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []model.Agent
+	for key, t := range l.talks {
+		if t.of == scope {
+			out = append(out, model.Agent{ID: key, Text: t.text, Since: t.since, About: t.title})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
+	for _, e := range l.queued {
+		if e.j.scope == scope {
+			out = append(out, model.Agent{ID: e.key, Text: "Waits for a free agent", Since: e.since, About: e.title})
+		}
+	}
+	return out
+}
+
+// --- the owner's messages while an answer is being written ---
+
+// queue puts a message of the owner behind the answer that is being written
+// in its conversation and returns that answer; nil when none is being
+// written any more.
+func (l *Live) queue(j job) *talk {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := l.talks[j.scope]
+	if t != nil {
+		l.waiting[j.scope] = append(l.waiting[j.scope], j)
+	}
+	return t
+}
+
+// together makes one request of the messages that waited: they are
+// answered like one message written in several parts, with what the owner
+// chose for the last of them.
+func together(list []job) job {
+	j := list[len(list)-1]
+	if len(list) > 1 {
+		var prompts, asked []string
+		for _, w := range list {
+			prompts, asked = append(prompts, w.prompt), append(asked, w.asked)
+			if w.skill != "" && !strings.Contains(j.rules, w.skill) { // a skill asked for earlier still has its rules
+				j.rules, j.workRules = j.rules+"\n"+w.skill, j.workRules+"\n"+w.skill
+			}
+		}
+		j.prompt, j.asked = strings.Join(prompts, "\n\n"), strings.Join(asked, " ")
+	}
+	return j
+}
+
+// next ends one answer in a conversation and takes the messages the owner
+// wrote meanwhile; the same place answers them. It reports whether there
+// is anything more to answer.
+func (l *Live) next(t *talk) (context.Context, *talk, job, bool) {
+	t.cancel()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.talks[t.key] != t || t.of != "" { // a new chat was started, or this answer went on in the background and has reported
+		return nil, nil, job{}, false
+	}
+	list := l.waiting[t.key]
+	delete(l.waiting, t.key)
+	if len(list) == 0 {
+		delete(l.talks, t.key)
+		return nil, nil, job{}, false
+	}
+	j := together(list)
+	ctx, cancel := context.WithCancel(context.Background())
+	nt := l.newTalk(t.key, "Reading your message", cancel)
+	nt.asked = j.asked
+	l.talks[t.key] = nt
+	return ctx, nt, j, true
+}
+
+// moved says whether an answer went on in the background.
+func (l *Live) moved(t *talk) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return t.of != ""
+}
+
+// impatient runs when a message of the owner has waited for Patience. If
+// the answer before it is still being written, that answer goes on in the
+// background and the conversation continues at once, from a summary: the
+// agent's own conversation is still busy with the earlier answer.
+func (l *Live) impatient(scope string, t *talk) {
+	l.mu.Lock()
+	list := l.waiting[scope]
+	running, _ := l.inBackground()
+	if l.talks[scope] != t || len(list) == 0 || running >= MaxErrands {
+		l.mu.Unlock()
+		return // answered meanwhile, or no place in the background: the message waits for the answer to end
+	}
+	key, title := l.errandKey(scope), firstLine(t.asked, titleLength)
+	if title == "" {
+		title = "The earlier answer"
+	}
+	delete(l.talks, scope)
+	t.key, t.of, t.title = key, scope, title
+	l.talks[key] = t
+	delete(l.waiting, scope)
+	j := together(list)
+	ctx, cancel := context.WithCancel(context.Background())
+	nt := l.newTalk(scope, "Reading your message", cancel)
+	nt.asked = j.asked
+	l.talks[scope] = nt
+	l.mu.Unlock()
+
+	l.noteErrand(key, scope, title)
+	conv, _, _ := l.o.Store.Conversation(scope)
+	conv.Name, conv.Session, conv.Answers, conv.Context, conv.Handover = scope, "", 0, 0, l.recap(scope)
+	conv.State, conv.Updated = model.ConvWorking, l.o.Now().UTC()
+	_ = l.o.Store.SaveConversation(conv)
+	_ = l.o.Store.AddNews(scope, "- The answer to “"+title+"” was still being written when the owner wrote again. Another agent finishes it in the background; it arrives here as a message of its own. Do not start that work again.\n\n")
+	l.event(scope, "This takes longer, so it goes on in the background: "+title)
+	go l.answer(ctx, nt, j)
+	l.changed()
+}
+
+// --- what is kept, so a restart can say what was lost ---
+
+func (l *Live) errandNotes() map[string]errandNote {
+	out := map[string]errandNote{}
+	if text, ok, _ := l.o.Store.Meta(metaErrands); ok {
+		_ = json.Unmarshal([]byte(text), &out)
+	}
+	return out
+}
+
+func (l *Live) saveErrandNotes(notes map[string]errandNote) {
+	if text, err := json.Marshal(notes); err == nil {
+		_ = l.o.Store.SetMeta(metaErrands, string(text))
+	}
+}
+
+func (l *Live) noteErrand(key, of, title string) {
+	l.emu.Lock()
+	defer l.emu.Unlock()
+	notes := l.errandNotes()
+	notes[key] = errandNote{Of: of, Title: title}
+	l.saveErrandNotes(notes)
+}
+
+func (l *Live) dropErrands(keys ...string) {
+	if len(keys) == 0 {
+		return
+	}
+	l.emu.Lock()
+	defer l.emu.Unlock()
+	notes := l.errandNotes()
+	for _, key := range keys {
+		delete(notes, key)
+	}
+	l.saveErrandNotes(notes)
+}
+
+// lostErrands runs once at the start: work in the background that was
+// under way when the app stopped will never report, so its conversation
+// says so.
+func (l *Live) lostErrands() {
+	l.emu.Lock()
+	defer l.emu.Unlock()
+	notes := l.errandNotes()
+	if len(notes) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(notes))
+	for key := range notes {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		n := notes[key]
+		l.event(n.Of, "The app was restarted while the assistant worked in the background on “"+n.Title+"”. Ask for it again.")
+		_ = l.o.Store.AddNews(n.Of, "- The work in the background “"+n.Title+"” was lost when the app was restarted. It has no result.\n\n")
+	}
+	l.saveErrandNotes(map[string]errandNote{})
+}

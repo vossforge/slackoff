@@ -1,0 +1,16 @@
+diff --git a/api/saved-cards.md b/api/saved-cards.md
+new file mode 100644
+--- /dev/null
++++ b/api/saved-cards.md
+@@ -0,0 +1,11 @@
++# Saved cards
++
++`GET /cards` lists the buyer's saved cards. Only the brand and the last
++four digits are returned.
++
++`POST /pay` accepts a `cardToken` from that list.
++
++| Answer | Meaning |
++| :-- | :-- |
++| 404 | The card does not belong to this buyer |
++| 422 | The card has expired |

@@ -1,0 +1,51 @@
+#!/bin/sh
+# Copyright (c) 2026 Adrian Voss
+# SPDX-License-Identifier: MIT
+#
+# record-screen FILE COMMAND [ARGUMENT...]
+#
+# Runs a command on a virtual display and records that display into FILE
+# (an .mp4), so a check of a screen can be watched afterwards. The command
+# sees the display in DISPLAY. Exits with the command's own exit code.
+#
+#   record-screen check.mp4 npx playwright test --headed
+#
+# SCREEN_SIZE changes the size of the display (default 1280x800).
+set -eu
+
+if [ "$#" -lt 2 ]; then
+  echo "usage: record-screen FILE COMMAND [ARGUMENT...]" >&2
+  exit 2
+fi
+out=$1
+shift
+size=${SCREEN_SIZE:-1280x800}
+number=${SCREEN_DISPLAY:-99}
+
+Xvfb ":$number" -screen 0 "${size}x24" -nolisten tcp >/dev/null 2>&1 &
+display=$!
+recorder=
+stop() {
+  [ -z "$recorder" ] || kill -INT "$recorder" 2>/dev/null || true
+  [ -z "$recorder" ] || wait "$recorder" 2>/dev/null || true
+  kill "$display" 2>/dev/null || true
+}
+trap stop EXIT
+
+tries=0
+while [ ! -e "/tmp/.X11-unix/X$number" ]; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 50 ]; then
+    echo "record-screen: the virtual display did not start" >&2
+    exit 1
+  fi
+  sleep 0.1
+done
+
+ffmpeg -loglevel error -y -f x11grab -video_size "$size" -framerate 15 -i ":$number" \
+  -c:v libx264 -preset veryfast -pix_fmt yuv420p "$out" &
+recorder=$!
+
+status=0
+DISPLAY=":$number" "$@" || status=$?
+exit "$status"

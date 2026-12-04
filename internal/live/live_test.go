@@ -1,0 +1,477 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package live
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/vossforge/slackoff/internal/action"
+	"github.com/vossforge/slackoff/internal/agents"
+	"github.com/vossforge/slackoff/internal/github"
+	"github.com/vossforge/slackoff/internal/host"
+	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/store"
+	"github.com/vossforge/slackoff/internal/vault"
+)
+
+const token = "test-token-0123456789abcdef"
+
+// fakeGitHub answers as told and remembers what it was asked.
+type fakeGitHub struct {
+	account github.Account
+	err     error
+	asked   []string
+
+	mu       sync.Mutex // the pull requests are asked for from the background too
+	pulls    github.Pulls
+	pullsErr error
+	readings int
+	diffs    []string // the pull requests whose changes were asked for
+	wait     chan struct{}
+
+	remarks    []host.Said // what was written in the reviews of a repository
+	remarksErr error
+	remarked   []string // the repositories whose review comments were asked for
+
+	head      string   // the commit a pull request stands on now; the reading's own when empty
+	changes   []string // every change the owner made, in plain words
+	changeErr error    // what the next change answers
+}
+
+// changed remembers one change and answers as told.
+func (f *fakeGitHub) changed(what string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.changeErr != nil {
+		return f.changeErr
+	}
+	f.changes = append(f.changes, what)
+	return nil
+}
+
+func (f *fakeGitHub) Head(_ context.Context, _ string, p host.Pull) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.head != "" {
+		return f.head, nil
+	}
+	return p.HeadCommit, nil
+}
+
+func (f *fakeGitHub) Reply(_ context.Context, _ string, p host.Pull, thread, text string) error {
+	return f.changed(fmt.Sprintf("reply on %s in %s: %s", hubID(p.Repo, p.Number), thread, text))
+}
+
+func (f *fakeGitHub) Comment(_ context.Context, _ string, p host.Pull, at host.Place, text string) error {
+	return f.changed(fmt.Sprintf("comment on %s at %s:%d old=%v on %s: %s", hubID(p.Repo, p.Number), at.File, at.Line, at.Old, p.HeadCommit, text))
+}
+
+func (f *fakeGitHub) Review(_ context.Context, _ string, p host.Pull, r host.NewReview) error {
+	what := fmt.Sprintf("review of %s on %s: %s %q", hubID(p.Repo, p.Number), p.HeadCommit, r.Verdict, r.Note)
+	for _, m := range r.Remarks {
+		what += fmt.Sprintf(" [%s:%d %s]", m.File, m.Line, m.Text)
+	}
+	return f.changed(what)
+}
+
+func (f *fakeGitHub) Merge(_ context.Context, _ string, p host.Pull) error {
+	return f.changed(fmt.Sprintf("merge %s at %s", hubID(p.Repo, p.Number), p.HeadCommit))
+}
+
+func (f *fakeGitHub) AskReviewers(_ context.Context, _ string, p host.Pull, logins []string) error {
+	return f.changed(fmt.Sprintf("ask %s on %s", strings.Join(logins, " "), hubID(p.Repo, p.Number)))
+}
+
+func (f *fakeGitHub) Whoami(_ context.Context, t string) (github.Account, error) {
+	f.asked = append(f.asked, t)
+	return f.account, f.err
+}
+
+func (f *fakeGitHub) Pulls(_ context.Context, _, _ string, _ time.Time) (github.Pulls, error) {
+	f.mu.Lock()
+	wait := f.wait
+	f.mu.Unlock()
+	if wait != nil {
+		<-wait
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.readings++
+	return f.pulls, f.pullsErr
+}
+
+func (f *fakeGitHub) Diff(_ context.Context, _, repo string, number int) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.diffs = append(f.diffs, hubID(repo, number))
+	return "diff --git a/price.txt b/price.txt\n--- a/price.txt\n+++ b/price.txt\n@@ -1 +1 @@\n-4.999\n+5.00\n", nil
+}
+
+// set changes what GitHub will answer next.
+func (f *fakeGitHub) set(p github.Pulls, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pulls, f.pullsErr = p, err
+}
+
+type fixture struct {
+	*Live
+	store   *store.Store
+	vault   *vault.Vault
+	gh      *fakeGitHub
+	gl      *fakeGitHub // GitLab answers through the same stand-in
+	glMu    sync.Mutex
+	glAt    []string // the addresses a GitLab was asked for at
+	clock   time.Time
+	found   []agents.Found
+	changes atomic.Int64 // counted from the agent's goroutines too
+}
+
+func newLive(t *testing.T) *fixture {
+	t.Helper()
+	s, err := store.Open(filepath.Join(t.TempDir(), "slackoff.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	key, _ := vault.NewKey()
+	v, _ := vault.New(key)
+	f := &fixture{store: s, vault: v, clock: time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)}
+	f.gh = &fakeGitHub{account: github.Account{Login: "example-login"}}
+	f.found = []agents.Found{
+		{ID: "claude-code", Name: "Claude Code", Command: "claude", Installed: true, Version: "2.0.0"},
+		{ID: "codex", Name: "Codex", Command: "codex"},
+	}
+	f.gl = &fakeGitHub{account: github.Account{Login: "example-login"}}
+	gitLab := func(address string) host.Client {
+		f.glMu.Lock()
+		defer f.glMu.Unlock()
+		f.glAt = append(f.glAt, address)
+		return f.gl
+	}
+	f.Live, err = New(Options{Store: s, Vault: v, KeyPlace: vault.PlaceFile, GitHub: f.gh, GitLab: gitLab,
+		Detect: func() []agents.Found { return f.found }, Now: func() time.Time { return f.clock }, DiskFree: func() int { return 42 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Subscribe(func() { f.changes.Add(1) })
+	return f
+}
+
+func (f *fixture) do(t *testing.T, a action.Action) error {
+	t.Helper()
+	_, err := f.Do(a)
+	return err
+}
+
+func access(f model.Facts, id string) model.Access {
+	for _, a := range f.Accesses {
+		if a.ID == id {
+			return a
+		}
+	}
+	return model.Access{}
+}
+
+func capability(f model.Facts, id string) model.Capability {
+	for _, c := range f.Capabilities {
+		if c.ID == id {
+			return c
+		}
+	}
+	return model.Capability{}
+}
+
+func TestAFreshStartShowsNothingItHasNotRead(t *testing.T) {
+	f := newLive(t).Facts()
+	if len(f.Tasks)+len(f.PullRequests)+len(f.Projects)+len(f.Questions)+len(f.ReviewRequests) != 0 {
+		t.Error("work data appeared from nowhere")
+	}
+	// Lists must be empty, not missing: the pages read them without asking.
+	if f.Tasks == nil || f.PullRequests == nil || f.Projects == nil || f.Chat.Items == nil || f.Errors.Groups == nil || f.Assistant.Agents == nil || f.Settings.Favourites == nil {
+		t.Error("a list is missing instead of empty")
+	}
+	if f.Server.FreeDiskGB != 42 || f.Server.Source == "" || f.Settings.Theme != "system" || f.Settings.Tracker != "none" {
+		t.Errorf("server = %+v, settings = %+v", f.Server, f.Settings)
+	}
+	if a := access(f, "claude-code"); a.Status != model.AccessOk || !strings.Contains(a.Note, "2.0.0") {
+		t.Errorf("claude = %+v", a)
+	}
+	if a := access(f, "codex"); a.Status != model.AccessMissing || a.Fix == "" {
+		t.Errorf("codex = %+v", a)
+	}
+	if a := access(f, "github"); a.Status != model.AccessMissing || a.SignIn != "token" {
+		t.Errorf("github = %+v", a)
+	}
+	if f.Setup == nil || f.Setup.Engine != "" || len(f.Setup.Engines) != 2 || f.Setup.KeyPlace != vault.PlaceFile {
+		t.Errorf("setup = %+v", f.Setup)
+	}
+}
+
+func TestChoosingTheAgent(t *testing.T) {
+	f := newLive(t)
+	if err := f.do(t, action.Action{Type: "setup.engine", ID: "something-else"}); err == nil {
+		t.Error("an unknown agent was accepted")
+	}
+	if err := f.do(t, action.Action{Type: "setup.engine", ID: "codex"}); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("an agent that is not installed was chosen: %v", err)
+	}
+	if f.Facts().Setup.Engine != "" {
+		t.Error("a refused choice was saved")
+	}
+	// Installed a moment ago: the choice looks again instead of trusting the start.
+	f.found[1].Installed = true
+	if err := f.do(t, action.Action{Type: "setup.engine", ID: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Facts(); got.Setup.Engine != "codex" || capability(got, "assistant").State != model.CapReady {
+		t.Errorf("setup = %+v", got.Setup)
+	}
+	if f.changes.Load() != 1 {
+		t.Errorf("the change was announced %d times", f.changes.Load())
+	}
+}
+
+func TestConnectingGitHub(t *testing.T) {
+	f := newLive(t)
+	ends := f.clock.Add(30 * 24 * time.Hour)
+	f.gh.account.Expires = &ends
+	if err := f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token}); err != nil {
+		t.Fatal(err)
+	}
+	facts := f.Facts()
+	a := access(facts, "github")
+	if a.Status != model.AccessOk || a.Account != "example-login" || !strings.Contains(a.Note, "example-login") || a.Expires == nil {
+		t.Errorf("github = %+v", a)
+	}
+	if facts.Owner.Name != "example-login" {
+		t.Errorf("owner = %+v", facts.Owner)
+	}
+	if capability(facts, "pulls").State != model.CapReady {
+		t.Error("pull requests still ask for GitHub")
+	}
+
+	sealed, ok, _ := f.store.Secret("github")
+	if !ok || strings.Contains(string(sealed), token) {
+		t.Fatal("the token is not saved, or saved as it is")
+	}
+	if plain, err := f.vault.Open("github", sealed); err != nil || string(plain) != token {
+		t.Errorf("the saved token does not open: %v", err)
+	}
+	list, _ := f.store.Integrations()
+	for _, i := range list {
+		if strings.Contains(i.Account+i.Note+i.Status, token) {
+			t.Error("the token leaked into the connection record")
+		}
+	}
+
+	if err := f.do(t, action.Action{Type: "integration.disconnect", ID: "github"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := f.store.Secret("github"); ok {
+		t.Error("the token stayed after disconnecting")
+	}
+	if a := access(f.Facts(), "github"); a.Status != model.AccessMissing || a.Account != "" {
+		t.Errorf("after disconnecting: %+v", a)
+	}
+}
+
+func TestATokenIsSavedOnlyWhenGitHubAcceptsIt(t *testing.T) {
+	cases := []struct {
+		name string
+		prep func(f *fixture)
+		want string
+	}{
+		{"rejected", func(f *fixture) { f.gh.err = github.ErrRejected }, "did not accept"},
+		{"unreachable", func(f *fixture) { f.gh.err = github.ErrUnreachable }, "could not be reached"},
+		{"already ended", func(f *fixture) { past := f.clock.Add(-time.Hour); f.gh.account.Expires = &past }, "already ended"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newLive(t)
+			c.prep(f)
+			err := f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token})
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "nothing was saved") {
+				t.Fatalf("err = %v", err)
+			}
+			if strings.Contains(err.Error(), token) {
+				t.Error("the refusal quotes the token")
+			}
+			if _, ok, _ := f.store.Secret("github"); ok {
+				t.Error("a token GitHub did not accept was saved")
+			}
+			if access(f.Facts(), "github").Status != model.AccessMissing {
+				t.Error("GitHub is shown as connected")
+			}
+		})
+	}
+	f := newLive(t)
+	if err := f.do(t, action.Action{Type: "integration.connect", ID: "team-chat", Secret: token}); err == nil {
+		t.Error("a token was accepted for something the app does not connect itself")
+	}
+	if len(f.gh.asked) != 0 {
+		t.Error("the token was sent to GitHub although it was meant for something else")
+	}
+}
+
+func TestGitHubStatusFollowsTheTokensEnd(t *testing.T) {
+	f := newLive(t)
+	ends := f.clock.Add(10 * 24 * time.Hour)
+	f.gh.account.Expires = &ends
+	f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token})
+
+	status := func() string { return access(f.Facts(), "github").Status }
+	if status() != model.AccessOk {
+		t.Fatalf("ten days before the end: %s", status())
+	}
+	f.clock = ends.Add(-ExpiringWithin - time.Second)
+	if status() != model.AccessOk {
+		t.Errorf("just over three days before the end: %s", status())
+	}
+	f.clock = ends.Add(-ExpiringWithin)
+	if status() != model.AccessExpiring {
+		t.Errorf("three days before the end: %s", status())
+	}
+	f.clock = ends
+	if status() != model.AccessExpired {
+		t.Errorf("at the end: %s", status())
+	}
+	if capability(f.Facts(), "pulls").State != model.CapNeeds {
+		t.Error("an ended sign-in still counts as connected")
+	}
+}
+
+func TestCheckingAgain(t *testing.T) {
+	f := newLive(t)
+	f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token})
+
+	// No answer is not a refusal: the connection stays as it was.
+	f.gh.err = github.ErrUnreachable
+	f.do(t, action.Action{Type: "integration.check"})
+	if access(f.Facts(), "github").Status != model.AccessOk {
+		t.Error("the connection was dropped because GitHub could not be reached")
+	}
+	if last := f.gh.asked[len(f.gh.asked)-1]; last != token {
+		t.Error("the check did not use the saved token")
+	}
+
+	f.gh.err = github.ErrRejected
+	f.do(t, action.Action{Type: "integration.check"})
+	if a := access(f.Facts(), "github"); a.Status != model.AccessExpired || !strings.Contains(a.Note, "no longer accepts") {
+		t.Errorf("after GitHub refused the saved token: %+v", a)
+	}
+
+	f.gh.err = nil
+	f.found[1].Installed, f.found[1].Version = true, "0.9.0"
+	f.do(t, action.Action{Type: "integration.check"})
+	got := f.Facts()
+	if access(got, "github").Status != model.AccessOk || access(got, "codex").Status != model.AccessOk {
+		t.Errorf("after everything works again: %+v", got.Accesses)
+	}
+}
+
+func TestSettingsAreKept(t *testing.T) {
+	f := newLive(t)
+	theme, tracker, from := "dark", "github", "#alerts"
+	if err := f.do(t, action.Action{Type: "settings.update", Settings: &action.SettingsPatch{Theme: &theme, Tracker: &tracker, ErrorsFrom: &from}}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := New(f.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := again.Facts().Settings
+	if s.Theme != "dark" || s.Tracker != "github" || s.ErrorsFrom != "#alerts" || s.PingAfterDays != 2 {
+		t.Errorf("settings = %+v", s)
+	}
+	if err := f.do(t, action.Action{Type: "settings.update"}); err == nil {
+		t.Error("an empty change was accepted")
+	}
+}
+
+func TestWhatIsNotBuiltIsRefusedNotPretended(t *testing.T) {
+	f := newLive(t)
+	for _, typ := range []string{"task.start", "pr.merge", "task.approve", "thread.publish", "review.submit", "demo.reset", "access.signIn"} {
+		if err := f.do(t, action.Action{Type: typ, Task: "T-1", PR: "p", ID: "x"}); err == nil {
+			t.Errorf("%s pretended to work", typ)
+		}
+	}
+	if f.changes.Load() != 0 {
+		t.Error("a refused action announced a change")
+	}
+	if _, ok := f.Diff("x"); ok {
+		t.Error("a diff appeared from nowhere")
+	}
+}
+
+// The rule the owner asked for: the app reads only what a connection exists
+// for. Without a tracker no tasks are read; without a place for alerts no
+// errors are read.
+func TestCapabilitiesFollowConnections(t *testing.T) {
+	state := func(in Inputs, id string) (string, string) {
+		for _, c := range Capabilities(in) {
+			if c.ID == id {
+				return c.State, c.Text
+			}
+		}
+		t.Fatalf("no capability %q", id)
+		return "", ""
+	}
+	cases := []struct {
+		name  string
+		in    Inputs
+		id    string
+		state string
+		text  string
+	}{
+		{"nothing chosen: no assistant", Inputs{}, "assistant", model.CapNeeds, "Choose Claude Code or Codex"},
+		{"agent chosen but missing", Inputs{Engine: "Codex"}, "assistant", model.CapNeeds, "Codex was not found"},
+		{"agent found", Inputs{Engine: "Codex", EngineOK: true}, "assistant", model.CapReady, "Codex answers"},
+		{"the app's code is not named", Inputs{Engine: "Codex", EngineOK: true}, "app", model.CapNeeds, "-source"},
+		{"the app's code is named", Inputs{Engine: "Codex", EngineOK: true, Source: true}, "app", model.CapReady, "never publishes"},
+		{"no agent, no changing the app", Inputs{Source: true}, "app", model.CapNeeds, "Choose Claude Code or Codex"},
+		{"no code host: no pull requests", Inputs{}, "pulls", model.CapNeeds, "Connect GitHub or GitLab"},
+		{"two code hosts", Inputs{Hosts: []string{"GitHub", "GitLab"}}, "pulls", model.CapReady, "read from GitHub and GitLab"},
+		{"GitHub connected", Inputs{Hosts: []string{"GitHub"}}, "pulls", model.CapReady, "read from GitHub"},
+		{"a token that may not read them", Inputs{Hosts: []string{"GitHub"}, PullsRefused: sites[0].noAccess()}, "pulls", model.CapNeeds, "may not read pull requests"},
+		{"tasks need an agent", Inputs{ReposNamed: true, Repos: 2}, "tasks", model.CapNeeds, "Choose Claude Code or Codex"},
+		{"tasks need the folder of the repositories", Inputs{Engine: "Codex", EngineOK: true}, "tasks", model.CapNeeds, "-repos"},
+		{"tasks need a repository in that folder", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true}, "tasks", model.CapNeeds, "No git repository"},
+		{"tasks the owner writes work", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "a second agent reviews"},
+		{"a tracker is said to come later", Inputs{Tracker: "agent", Engine: "Claude Code", EngineOK: true, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "connected in Claude Code arrives in a later version"},
+		{"no place for alerts: errors are not read", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "errors are not read"},
+		{"alerts named, no agent", Inputs{ErrorsFrom: "#alerts"}, "errors", model.CapNeeds, "#alerts"},
+		{"alerts named, agent found", Inputs{ErrorsFrom: "#alerts", Engine: "Codex", EngineOK: true}, "errors", model.CapLater, "#alerts"},
+		{"chat needs an agent", Inputs{}, "chat", model.CapNeeds, "team chat"},
+		{"overnight needs an agent", Inputs{Hosts: []string{"GitHub"}}, "overnight", model.CapNeeds, "Choose"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, text := state(c.in, c.id)
+			if got != c.state || !strings.Contains(text, c.text) {
+				t.Errorf("state = %s, text = %q; want %s with %q", got, text, c.state, c.text)
+			}
+		})
+	}
+	// Only what the app does itself or really reads is ready; nothing else claims to be.
+	for _, c := range Capabilities(Inputs{Engine: "Codex", EngineOK: true, Hosts: []string{"GitHub"}, Tracker: "github", ErrorsFrom: "#alerts", ReposNamed: true, Repos: 1}) {
+		if c.State == model.CapReady && c.ID != "assistant" && c.ID != "tasks" && c.ID != "pulls" {
+			t.Errorf("%s claims to be ready", c.ID)
+		}
+	}
+}
+
+func TestNewNeedsItsParts(t *testing.T) {
+	if _, err := New(Options{}); err == nil || errors.Is(err, context.Canceled) {
+		t.Errorf("a source was built from nothing: %v", err)
+	}
+}

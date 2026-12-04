@@ -1,0 +1,531 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Package action validates the requests the client sends to change
+// something. One action is one JSON object with a known type.
+package action
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+// Limits, in characters.
+const (
+	MaxBody        = 1_000_000 // the whole request
+	MaxText        = 10_000    // any text field, unless said otherwise
+	MaxAttachments = 8         // pictures, voice messages and videos of one message
+
+	maxAttachmentName = 64
+	CutMessage        = 4_000  // questions and chat messages are cut to this
+	MaxPlan           = 20_000 // a plan the owner wrote or changed
+	MaxLearned        = 4_000  // one note about a repository or about how the owner writes
+	CutLineNote       = 5_000
+	CutThreadReply    = 20_000
+	MaxTitle          = 200   // the title of a new task
+	MaxAnswerStyle    = 2_000 // the owner's words on how to talk to them
+	MaxReviewers      = 300
+	MaxScenario       = 1_000
+	MaxName           = 120
+	MaxSkill          = 40 // letters of a skill's name
+	MaxSnoozeDays     = 365
+	MaxListEntries    = 2_000
+	MinSecret         = 20 // a sign-in pasted by the owner, such as a token
+	MaxSecret         = 400
+)
+
+var models = set("", "auto", "opus", "fable", "sonnet", "haiku", "codex", "gemini")
+var efforts = set("", "auto", "low", "medium", "high", "xhigh", "max")
+var themes = set("system", "light", "dark")
+var marks = set("", "on_it", "checked", "fine")
+var modes = set("demo", "real")
+
+// The three ways the owner hands a reviewer's comment to the assistant.
+const (
+	WorkDiscuss = "discuss" // read it and answer; change nothing
+	WorkQuick   = "quick"   // change it and commit; no second review
+	WorkFull    = "full"    // change it, test it, have it reviewed again
+)
+
+var threadWork = set(WorkDiscuss, WorkQuick, WorkFull)
+var trackers = set("none", "github", "agent")
+
+func set(v ...string) map[string]bool {
+	m := map[string]bool{}
+	for _, s := range v {
+		m[s] = true
+	}
+	return m
+}
+
+// SettingsPatch changes only the keys that are present.
+type SettingsPatch struct {
+	Theme         *string   `json:"theme"`
+	PingAfterDays *int      `json:"pingAfterDays"`
+	QuietFrom     *string   `json:"quietFrom"`
+	QuietTo       *string   `json:"quietTo"`
+	DoNotPing     *[]string `json:"doNotPing"`
+	TrackerSync   *bool     `json:"trackerSync"`
+	Overnight     *bool     `json:"overnight"`
+	Cleanup       *bool     `json:"cleanup"`
+	AnswerStyle   *string   `json:"answerStyle"`
+	Favourites    *[]string `json:"favourites"`
+	TaskOrder     *[]string `json:"taskOrder"`
+	Tracker       *string   `json:"tracker"`
+	ErrorsFrom    *string   `json:"errorsFrom"`
+}
+
+// Action is one validated request.
+type Action struct {
+	Type          string         `json:"type"`
+	Task          string         `json:"task"`
+	PR            string         `json:"pr"`
+	ID            string         `json:"id"`
+	Draft         string         `json:"draft"`
+	Scope         string         `json:"scope"`
+	Page          string         `json:"page"`
+	Skill         string         `json:"skill"`
+	About         string         `json:"about"`
+	Text          string         `json:"text"`
+	File          string         `json:"file"`
+	Line          int            `json:"line"`
+	Side          string         `json:"side"`
+	Answer        string         `json:"answer"`
+	Days          float64        `json:"days"`
+	Mark          string         `json:"mark"`
+	Verdict       string         `json:"verdict"`
+	IncludeDrafts bool           `json:"includeDrafts"`
+	Model         string         `json:"model"`
+	Effort        string         `json:"effort"`
+	Mode          string         `json:"mode"`
+	Settings      *SettingsPatch `json:"settings"`
+	// Secret is a sign-in the owner pasted. It is handed to the vault and
+	// must never be logged, shown or put into an error text.
+	Secret string `json:"secret"`
+	// Address is where a code host with an address of its own lives.
+	Address string `json:"address"`
+	// Attachments names the pictures, voice messages and videos sent with
+	// a message, by the names the app gave them when they were uploaded.
+	Attachments []string `json:"attachments"`
+	// Bytes is the size of a file the owner chose while looking at the
+	// test data, where the file itself is not sent.
+	Bytes int64 `json:"bytes"`
+}
+
+// spec says what one action type needs.
+type spec struct {
+	need    []string // fields that must not be empty
+	cut     int      // text is cut to this many characters
+	max     int      // text longer than this is refused (default MaxText)
+	picker  bool     // accepts model and effort
+	files   bool     // accepts attachments; with one, the text may be empty
+	special func(*Action) error
+}
+
+var specs = map[string]spec{
+	// a task the owner writes in the app: the project it belongs to and what should be done
+	"task.add":   {need: []string{"scope", "text"}, cut: CutMessage, max: MaxBody},
+	"task.start": {need: []string{"task"}, picker: true},
+	// the owner agrees with the plan: the assistant may write code now
+	"task.build": {need: []string{"task"}, picker: true},
+	// the owner rewrites the plan with their own hands, before agreeing with it
+	"task.plan":         {need: []string{"task", "text"}, max: MaxPlan},
+	"task.message":      {need: []string{"task", "text"}, cut: CutMessage, max: MaxBody, picker: true, files: true},
+	"task.approve":      {need: []string{"task"}},
+	"task.close":        {need: []string{"task"}, special: checkClose},
+	"task.fixConflicts": {need: []string{"task"}},
+	"task.release":      {need: []string{"task"}, picker: true},
+	"ask":               {need: []string{"scope", "text"}, cut: CutMessage, max: MaxBody, picker: true, files: true, special: checkAsk},
+	// what the owner gave the assistant to know: remove one archive, or have it read and summed up
+	"knowledge.try":    {need: []string{"text"}, cut: 200}, // the test data's stand-in for giving a file: its name, and its size in bytes
+	"knowledge.remove": {need: []string{"id"}},
+	"knowledge.read":   {},
+	// study the repositories and the reviews in them; with an id, one note again
+	"learn.study": {},
+	// the owner's own wording of one note; an empty text removes it
+	"learn.edit":       {need: []string{"id"}, max: MaxLearned},
+	"assistant.stop":   {},
+	"assistant.resume": {},
+	"queue.remove":     {need: []string{"text"}},
+	"conversation.new": {need: []string{"scope"}, special: checkScope},
+	"note.add":         {need: []string{"pr", "file", "text"}, cut: CutLineNote, max: MaxBody, special: checkLine},
+	// the dialogue under a line: the owner replies, closes it, opens it again
+	"note.reply":     {need: []string{"id", "text"}, cut: CutLineNote, max: MaxBody},
+	"note.resolve":   {need: []string{"id"}},
+	"note.reopen":    {need: []string{"id"}},
+	"line.comment":   {need: []string{"pr", "file", "text"}, cut: CutThreadReply, max: MaxBody, special: checkLine},
+	"thread.publish": {need: []string{"id"}, cut: CutThreadReply, max: MaxBody},
+	"ticket.comment": {need: []string{"task", "text"}, cut: CutThreadReply, max: MaxBody},
+	"chat.reply":     {need: []string{"id", "text"}, max: CutMessage},
+	// a reminder to someone the owner waits for: the project, the person, what it is about, the owner's words
+	"remind": {need: []string{"scope", "id", "about", "text"}, max: CutMessage},
+	// a document for a project, written by the assistant: the project, the kind, optionally the task and the owner's wishes
+	"document.write": {need: []string{"scope", "mode"}, cut: CutMessage, max: MaxBody, picker: true, special: checkDocument},
+	// a reply written by the assistant for the owner to edit (text: a hint, optional), and an emoji on the message
+	"chat.draft":  {need: []string{"id"}, cut: CutMessage, max: MaxBody, picker: true},
+	"chat.react":  {need: []string{"id", "text"}, special: checkReaction},
+	"chat.hide":   {need: []string{"id"}},
+	"chat.unhide": {need: []string{"id"}},
+	"chat.task":   {need: []string{"id", "text"}, max: MaxTitle},
+	"thread.skip": {need: []string{"id"}},
+	// a reviewer's comment handed to the assistant of the task: talk it over, fix it quickly, or fix it and check it
+	"thread.work":      {need: []string{"id", "mode"}, cut: CutMessage, max: MaxBody, picker: true, special: checkThreadWork},
+	"pr.merge":         {need: []string{"pr"}},
+	"pr.addReviewers":  {need: []string{"pr", "text"}, max: MaxReviewers},
+	"review.start":     {need: []string{"id"}, picker: true},
+	"review.ask":       {need: []string{"id", "text"}, cut: CutMessage, max: MaxBody, picker: true, files: true},
+	"review.dropDraft": {need: []string{"id", "draft"}},
+	"review.comment":   {need: []string{"id", "file", "text"}, cut: CutThreadReply, max: MaxBody, special: checkLine},
+	"review.editDraft": {need: []string{"id", "draft", "text"}, cut: CutThreadReply, max: MaxBody},
+	"review.submit":    {need: []string{"id", "verdict"}, special: checkVerdict},
+	"question.answer":  {need: []string{"id", "answer"}, special: cutAnswer},
+	"question.snooze":  {need: []string{"id"}, special: checkSnooze},
+	"message.sent":     {need: []string{"id"}},
+	"access.signIn":    {need: []string{"id"}},
+	"error.mark":       {need: []string{"id"}, special: checkMark},
+	"settings.update":  {},
+	"context.refresh":  {},
+	"cleanup.run":      {},
+	"demo.reset":       {},
+
+	"mode.set":               {need: []string{"mode"}, special: checkMode},
+	"setup.engine":           {need: []string{"id"}},
+	"setup.finish":           {},
+	"integration.connect":    {need: []string{"id", "secret"}, special: checkSecret},
+	"integration.disconnect": {need: []string{"id"}},
+	"integration.check":      {},
+}
+
+// Types lists every known action type.
+func Types() []string {
+	out := make([]string, 0, len(specs))
+	for t := range specs {
+		out = append(out, t)
+	}
+	return out
+}
+
+// Parse validates one request body. The error text is safe to show.
+func Parse(body []byte) (Action, error) {
+	var a Action
+	if utf8.RuneCount(body) > MaxBody {
+		return a, errors.New("the request is too large")
+	}
+	trimmed := strings.TrimSpace(string(body))
+	if !strings.HasPrefix(trimmed, "{") {
+		return a, errors.New("an action must be a JSON object")
+	}
+	if err := json.Unmarshal(body, &a); err != nil {
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) {
+			return a, fmt.Errorf("the field %q has the wrong type", te.Field)
+		}
+		return a, errors.New("the request is not valid JSON")
+	}
+	sp, ok := specs[a.Type]
+	if !ok {
+		return a, fmt.Errorf("unknown action %q", a.Type)
+	}
+	if !sp.files {
+		a.Attachments = nil
+	}
+	if len(a.Attachments) > MaxAttachments {
+		return a, fmt.Errorf("a message takes at most %d attachments", MaxAttachments)
+	}
+	for _, id := range a.Attachments {
+		if id == "" || len(id) > maxAttachmentName {
+			return a, errors.New("an attachment has no valid name")
+		}
+	}
+	for _, name := range sp.need {
+		if name == "text" && len(a.Attachments) > 0 {
+			continue // what is attached is the message
+		}
+		if strings.TrimSpace(a.field(name)) == "" {
+			return a, fmt.Errorf("%q is missing", name)
+		}
+	}
+	for _, name := range []string{"task", "pr", "id", "draft", "scope", "page", "about", "file", "answer"} {
+		if utf8.RuneCountInString(a.field(name)) > MaxText {
+			return a, fmt.Errorf("%q is too long", name)
+		}
+	}
+	max := sp.max
+	if max == 0 {
+		max = MaxText
+	}
+	if n := utf8.RuneCountInString(a.Text); n > max {
+		return a, fmt.Errorf("the text is too long: %d characters, the limit is %d", n, max)
+	}
+	if sp.cut > 0 {
+		a.Text = Cut(a.Text, sp.cut)
+	}
+	if !sp.picker {
+		a.Model, a.Effort = "", ""
+	}
+	if a.Type != "ask" {
+		a.Skill = ""
+	}
+	if a.Type != "integration.connect" {
+		a.Secret = "" // a secret sent with anything else is dropped at once
+	}
+	if !models[a.Model] {
+		return a, fmt.Errorf("unknown model %q", a.Model)
+	}
+	if !efforts[a.Effort] {
+		return a, fmt.Errorf("unknown effort %q", a.Effort)
+	}
+	if sp.special != nil {
+		if err := sp.special(&a); err != nil {
+			return a, err
+		}
+	}
+	if a.Type == "settings.update" {
+		patch, err := ParseSettings(body)
+		if err != nil {
+			return a, err
+		}
+		a.Settings = patch
+	}
+	return a, nil
+}
+
+func (a *Action) field(name string) string {
+	switch name {
+	case "task":
+		return a.Task
+	case "pr":
+		return a.PR
+	case "id":
+		return a.ID
+	case "draft":
+		return a.Draft
+	case "scope":
+		return a.Scope
+	case "page":
+		return a.Page
+	case "about":
+		return a.About
+	case "text":
+		return a.Text
+	case "file":
+		return a.File
+	case "answer":
+		return a.Answer
+	case "verdict":
+		return a.Verdict
+	case "mode":
+		return a.Mode
+	case "secret":
+		return a.Secret
+	}
+	return ""
+}
+
+// Cut shortens s to at most n characters.
+func Cut(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
+}
+
+// checkAsk also looks at the skill a question names: only the general
+// conversation uses one, and its name is a plain word.
+func checkAsk(a *Action) error {
+	if err := checkScope(a); err != nil {
+		return err
+	}
+	if a.Skill == "" {
+		return nil
+	}
+	if a.Scope != "general" {
+		return errors.New("a skill is used in the general conversation")
+	}
+	if len(a.Skill) > MaxSkill || strings.Trim(a.Skill, "abcdefghijklmnopqrstuvwxyz-") != "" {
+		return errors.New("unknown skill")
+	}
+	return nil
+}
+
+func checkScope(a *Action) error {
+	if a.Scope != "general" && a.Scope != "app" && !strings.HasPrefix(a.Scope, "project:") {
+		return errors.New("a question goes to the general conversation, to a project's one, or to the one that changes the app")
+	}
+	if utf8.RuneCountInString(a.Scope) > MaxName {
+		return errors.New("the conversation name is too long")
+	}
+	return nil
+}
+
+// Reactions are the emoji the owner can put on a chat message from the app.
+var Reactions = []string{"👍", "✅", "👀", "🙏", "❤️"}
+
+func checkReaction(a *Action) error {
+	a.Text = strings.TrimSpace(a.Text)
+	if !slices.Contains(Reactions, a.Text) {
+		return errors.New("unknown reaction")
+	}
+	return nil
+}
+
+// DocumentKinds are the documents the owner can ask for, with the words used as their titles.
+var DocumentKinds = map[string]string{
+	"summary":  "Summary",
+	"design":   "Design note",
+	"release":  "Release notes",
+	"handover": "Handover",
+	"other":    "Document",
+}
+
+func checkDocument(a *Action) error {
+	if _, ok := DocumentKinds[a.Mode]; !ok {
+		return errors.New("unknown kind of document")
+	}
+	if a.Mode == "other" && strings.TrimSpace(a.Text) == "" {
+		return errors.New("say what the document should be about")
+	}
+	return nil
+}
+
+func checkLine(a *Action) error {
+	if a.Line < 0 {
+		return errors.New("the line number is wrong")
+	}
+	if a.Side == "" {
+		a.Side = "new"
+	}
+	if a.Side != "new" && a.Side != "old" {
+		return errors.New("the side must be new or old")
+	}
+	return nil
+}
+
+func checkVerdict(a *Action) error {
+	if a.Verdict != "approve" && a.Verdict != "changes" && a.Verdict != "comment" {
+		return errors.New("a review approves or requests changes, or only comments")
+	}
+	return nil
+}
+
+func cutAnswer(a *Action) error {
+	a.Answer = Cut(a.Answer, CutMessage)
+	return nil
+}
+
+func checkSnooze(a *Action) error {
+	if !(a.Days > 0) || a.Days > MaxSnoozeDays {
+		return fmt.Errorf("snooze for more than 0 and at most %d days", MaxSnoozeDays)
+	}
+	return nil
+}
+
+func checkThreadWork(a *Action) error {
+	if !threadWork[a.Mode] {
+		return errors.New("say whether to discuss it, fix it quickly, or fix it and check it")
+	}
+	return nil
+}
+
+// CloseLose is the owner's word that work kept nowhere else may go.
+const CloseLose = "lose"
+
+func checkClose(a *Action) error {
+	if a.Mode != "" && a.Mode != CloseLose {
+		return errors.New("a task is closed, or closed although work would be lost")
+	}
+	return nil
+}
+
+func checkMode(a *Action) error {
+	if !modes[a.Mode] {
+		return errors.New("the mode is either demo or real")
+	}
+	return nil
+}
+
+// checkSecret accepts what a token can be: plain visible characters without
+// spaces. Its errors never quote the value.
+func checkSecret(a *Action) error {
+	a.Secret = strings.TrimSpace(a.Secret)
+	if n := len(a.Secret); n < MinSecret || n > MaxSecret {
+		return fmt.Errorf("this does not look like a token: it should have between %d and %d characters", MinSecret, MaxSecret)
+	}
+	for _, r := range a.Secret {
+		if r <= ' ' || r > '~' {
+			return errors.New("this does not look like a token: it has spaces or unusual characters")
+		}
+	}
+	if utf8.RuneCountInString(a.ID) > MaxName {
+		return errors.New("\"id\" is too long")
+	}
+	a.Address = strings.TrimSpace(a.Address)
+	if len(a.Address) > MaxAddress || strings.ContainsFunc(a.Address, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return errors.New("this does not look like an address")
+	}
+	return nil
+}
+
+// MaxAddress is how long the address of a code host may be.
+const MaxAddress = 200
+
+func checkMark(a *Action) error {
+	if !marks[a.Mark] {
+		return fmt.Errorf("unknown mark %q", a.Mark)
+	}
+	return nil
+}
+
+// ParseSettings validates the settings patch inside a raw action body. It
+// is decoded separately because, unlike the rest of an action, unknown keys
+// are an error here.
+func ParseSettings(body []byte) (*SettingsPatch, error) {
+	var raw struct {
+		Settings json.RawMessage `json:"settings"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil || len(raw.Settings) == 0 {
+		return nil, errors.New("\"settings\" is missing")
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw.Settings)))
+	dec.DisallowUnknownFields()
+	var p SettingsPatch
+	if err := dec.Decode(&p); err != nil {
+		if strings.Contains(err.Error(), "unknown field") {
+			return nil, errors.New("unknown setting: " + strings.TrimPrefix(err.Error(), "json: unknown field "))
+		}
+		return nil, errors.New("a setting has the wrong type")
+	}
+	if p.Theme != nil && !themes[*p.Theme] {
+		return nil, fmt.Errorf("unknown theme %q", *p.Theme)
+	}
+	if p.PingAfterDays != nil && (*p.PingAfterDays < 0 || *p.PingAfterDays > MaxSnoozeDays) {
+		return nil, errors.New("\"pingAfterDays\" is out of range")
+	}
+	if p.Tracker != nil && !trackers[*p.Tracker] {
+		return nil, fmt.Errorf("unknown tracker %q", *p.Tracker)
+	}
+	if p.ErrorsFrom != nil {
+		v := strings.TrimSpace(*p.ErrorsFrom)
+		if utf8.RuneCountInString(v) > MaxName || strings.ContainsAny(v, "\n\r") {
+			return nil, errors.New("the place errors are read from is one short line")
+		}
+		p.ErrorsFrom = &v
+	}
+	if p.AnswerStyle != nil {
+		v := strings.TrimSpace(*p.AnswerStyle)
+		if utf8.RuneCountInString(v) > MaxAnswerStyle {
+			return nil, fmt.Errorf("how the assistant should talk to you is at most %d characters", MaxAnswerStyle)
+		}
+		p.AnswerStyle = &v
+	}
+	for _, list := range []*[]string{p.DoNotPing, p.Favourites, p.TaskOrder} {
+		if list != nil && len(*list) > MaxListEntries {
+			return nil, fmt.Errorf("a list has more than %d entries", MaxListEntries)
+		}
+	}
+	return &p, nil
+}

@@ -1,0 +1,277 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package action
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func body(t *testing.T, v map[string]any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestShapeErrors(t *testing.T) {
+	cases := map[string]struct{ body, want string }{
+		"not json":           {`{"type":`, "not valid JSON"},
+		"an array":           {`[1,2]`, "must be a JSON object"},
+		"a string":           {`"task.start"`, "must be a JSON object"},
+		"unknown type":       {`{"type":"rm -rf"}`, "unknown action"},
+		"no type":            {`{}`, "unknown action"},
+		"wrong field type":   {`{"type":"task.start","task":5}`, "wrong type"},
+		"missing field":      {`{"type":"task.start"}`, `"task" is missing`},
+		"blank field":        {`{"type":"task.message","task":"T-1","text":"   "}`, `"text" is missing`},
+		"unknown model":      {`{"type":"task.start","task":"T-1","model":"gpt"}`, "unknown model"},
+		"unknown effort":     {`{"type":"task.start","task":"T-1","effort":"extreme"}`, "unknown effort"},
+		"wrong verdict":      {`{"type":"review.submit","id":"r","verdict":"maybe"}`, "approves or requests changes"},
+		"wrong mark":         {`{"type":"error.mark","id":"e","mark":"ignored"}`, "unknown mark"},
+		"wrong side":         {`{"type":"note.add","pr":"p","file":"f","text":"x","side":"left"}`, "new or old"},
+		"long task title":    {`{"type":"chat.task","id":"c","text":"` + strings.Repeat("x", MaxTitle+1) + `"}`, "too long"},
+		"unknown document":   {`{"type":"document.write","scope":"p","mode":"novel"}`, "unknown kind"},
+		"document of what":   {`{"type":"document.write","scope":"p","mode":"other","text":" "}`, "what the document should be about"},
+		"unknown reaction":   {`{"type":"chat.react","id":"c","text":"💩"}`, "unknown reaction"},
+		"review side":        {`{"type":"review.comment","id":"r","file":"f","text":"x","side":"left"}`, "new or old"},
+		"wrong ask scope":    {`{"type":"ask","scope":"task:T-1","text":"hi"}`, "general conversation"},
+		"skill elsewhere":    {`{"type":"ask","scope":"app","skill":"meeting","text":"hi"}`, "a skill is used in the general conversation"},
+		"skill as a path":    {`{"type":"ask","scope":"general","skill":"../rules/always","text":"hi"}`, "unknown skill"},
+		"snooze zero":        {`{"type":"question.snooze","id":"q","days":0}`, "more than 0"},
+		"snooze negative":    {`{"type":"question.snooze","id":"q","days":-1}`, "more than 0"},
+		"snooze over a year": {`{"type":"question.snooze","id":"q","days":366}`, "at most 365"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte(c.body))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error = %v, want it to contain %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestUnknownExtraFieldsAreIgnored(t *testing.T) {
+	a, err := Parse([]byte(`{"type":"task.start","task":"T-1","surprise":{"a":1}}`))
+	if err != nil || a.Task != "T-1" {
+		t.Fatalf("a=%+v err=%v", a, err)
+	}
+}
+
+func TestSnoozeBounds(t *testing.T) {
+	for _, days := range []float64{0.5, 1, 365} {
+		if _, err := Parse(body(t, map[string]any{"type": "question.snooze", "id": "q", "days": days})); err != nil {
+			t.Fatalf("%v days: %v", days, err)
+		}
+	}
+}
+
+func TestEveryModelAndEffortOfThePickerIsAccepted(t *testing.T) {
+	for _, m := range []string{"", "auto", "opus", "fable", "sonnet", "haiku", "codex"} {
+		for _, e := range []string{"", "auto", "low", "medium", "high", "xhigh", "max"} {
+			if _, err := Parse(body(t, map[string]any{"type": "task.start", "task": "T-1", "model": m, "effort": e})); err != nil {
+				t.Fatalf("model %q effort %q: %v", m, e, err)
+			}
+		}
+	}
+}
+
+func TestModelIsDroppedWhereThereIsNoPicker(t *testing.T) {
+	a, err := Parse([]byte(`{"type":"note.add","pr":"p","file":"f","text":"x","model":"nonsense"}`))
+	if err != nil || a.Model != "" {
+		t.Fatalf("model=%q err=%v: line notes always run on automatic", a.Model, err)
+	}
+}
+
+func TestTextLimits(t *testing.T) {
+	long := func(n int) string { return strings.Repeat("é", n) } // multi-byte: limits count characters
+	cases := []struct {
+		name    string
+		action  map[string]any
+		wantLen int  // length of the text after parsing
+		refused bool // or the action is refused
+	}{
+		{name: "a chat message is cut to 4,000", action: map[string]any{"type": "task.message", "task": "T", "text": long(4_500)}, wantLen: 4_000},
+		{name: "a long chat message is cut, not refused", action: map[string]any{"type": "task.message", "task": "T", "text": long(50_000)}, wantLen: 4_000},
+		{name: "a page question is cut to 4,000", action: map[string]any{"type": "ask", "scope": "general", "text": long(4_001)}, wantLen: 4_000},
+		{name: "a review question is cut to 4,000", action: map[string]any{"type": "review.ask", "id": "r", "text": long(9_000)}, wantLen: 4_000},
+		{name: "a line note is cut to 5,000", action: map[string]any{"type": "note.add", "pr": "p", "file": "f", "text": long(5_100)}, wantLen: 5_000},
+		{name: "a short line note is kept", action: map[string]any{"type": "note.add", "pr": "p", "file": "f", "text": long(4_999)}, wantLen: 4_999},
+		{name: "a reviewer reply is cut to 20,000", action: map[string]any{"type": "thread.publish", "id": "t", "text": long(20_500)}, wantLen: 20_000},
+		{name: "reviewer names up to 300", action: map[string]any{"type": "pr.addReviewers", "pr": "p", "text": long(300)}, wantLen: 300},
+		{name: "reviewer names over 300 are refused", action: map[string]any{"type": "pr.addReviewers", "pr": "p", "text": long(301)}, refused: true},
+		{name: "any other text over 10,000 is refused", action: map[string]any{"type": "review.submit", "id": "r", "verdict": "changes", "text": long(10_001)}, refused: true},
+		{name: "other text of exactly 10,000 passes", action: map[string]any{"type": "review.submit", "id": "r", "verdict": "changes", "text": long(10_000)}, wantLen: 10_000},
+		{name: "an identifier over 10,000 is refused", action: map[string]any{"type": "task.start", "task": long(10_001)}, refused: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a, err := Parse(body(t, c.action))
+			if c.refused {
+				if err == nil {
+					t.Fatal("accepted, want refused")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := utf8.RuneCountInString(a.Text); got != c.wantLen {
+				t.Fatalf("text length = %d, want %d", got, c.wantLen)
+			}
+		})
+	}
+}
+
+func TestAnswerIsCutTo4000(t *testing.T) {
+	a, err := Parse(body(t, map[string]any{"type": "question.answer", "id": "q", "answer": strings.Repeat("a", 4_100)}))
+	if err != nil || len(a.Answer) != 4_000 {
+		t.Fatalf("len=%d err=%v", len(a.Answer), err)
+	}
+}
+
+func TestBodyLimit(t *testing.T) {
+	ok := `{"type":"task.message","task":"T","text":"` + strings.Repeat("a", MaxBody-60) + `"}`
+	if _, err := Parse([]byte(ok)); err != nil {
+		t.Fatalf("a body under the limit: %v", err)
+	}
+	tooBig := `{"type":"task.message","task":"T","text":"` + strings.Repeat("a", MaxBody) + `"}`
+	if _, err := Parse([]byte(tooBig)); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err = %v, want too large", err)
+	}
+}
+
+func TestSettingsPatch(t *testing.T) {
+	p, err := ParseSettings([]byte(`{"type":"settings.update","settings":{"theme":"dark","favourites":["a","b"]}}`))
+	if err != nil || *p.Theme != "dark" || len(*p.Favourites) != 2 || p.TaskOrder != nil {
+		t.Fatalf("p=%+v err=%v", p, err)
+	}
+	many := make([]string, MaxListEntries+1)
+	tooMany, _ := json.Marshal(map[string]any{"settings": map[string]any{"taskOrder": many}})
+	atLimit, _ := json.Marshal(map[string]any{"settings": map[string]any{"taskOrder": many[:MaxListEntries]}})
+	if _, err := ParseSettings(atLimit); err != nil {
+		t.Fatalf("2,000 entries: %v", err)
+	}
+	bad := map[string]string{
+		"unknown key":      `{"settings":{"theme":"dark","admin":true}}`,
+		"unknown theme":    `{"settings":{"theme":"pink"}}`,
+		"wrong type":       `{"settings":{"favourites":"all"}}`,
+		"no settings":      `{"type":"settings.update"}`,
+		"too many entries": string(tooMany),
+	}
+	for name, b := range bad {
+		if _, err := ParseSettings([]byte(b)); err == nil {
+			t.Errorf("%s: accepted, want refused", name)
+		}
+	}
+}
+
+func TestSettingsActionCarriesTheValidatedPatch(t *testing.T) {
+	a, err := Parse([]byte(`{"type":"settings.update","settings":{"theme":"light"}}`))
+	if err != nil || a.Settings == nil || *a.Settings.Theme != "light" {
+		t.Fatalf("a=%+v err=%v", a, err)
+	}
+	if _, err := Parse([]byte(`{"type":"settings.update","settings":{"root":true}}`)); err == nil {
+		t.Fatal("an unknown setting was accepted")
+	}
+}
+
+func TestModeSetupAndIntegrationActions(t *testing.T) {
+	token := strings.Repeat("a", 40)
+	ok := []string{
+		`{"type":"mode.set","mode":"demo"}`,
+		`{"type":"mode.set","mode":"real"}`,
+		`{"type":"setup.engine","id":"codex"}`,
+		`{"type":"setup.finish"}`,
+		`{"type":"integration.connect","id":"github","secret":"` + token + `"}`,
+		`{"type":"integration.connect","id":"github","secret":"  ` + token + `\n"}`,
+		`{"type":"integration.disconnect","id":"github"}`,
+		`{"type":"integration.check"}`,
+		`{"type":"settings.update","settings":{"tracker":"github","errorsFrom":"  #alerts "}}`,
+	}
+	for _, body := range ok {
+		if _, err := Parse([]byte(body)); err != nil {
+			t.Errorf("%s: %v", body[:40], err)
+		}
+	}
+	bad := []string{
+		`{"type":"mode.set"}`,
+		`{"type":"mode.set","mode":"public"}`,
+		`{"type":"setup.engine"}`,
+		`{"type":"integration.connect","id":"github"}`,
+		`{"type":"integration.connect","secret":"` + token + `"}`,
+		`{"type":"integration.connect","id":"github","secret":"too-short"}`,
+		`{"type":"integration.connect","id":"github","secret":"` + strings.Repeat("a", MaxSecret+1) + `"}`,
+		`{"type":"integration.connect","id":"github","secret":"` + strings.Repeat("a", 20) + ` ` + strings.Repeat("b", 20) + `"}`,
+		`{"type":"integration.connect","id":"github","secret":"` + strings.Repeat("\u00e9", 30) + `"}`,
+		`{"type":"integration.disconnect"}`,
+		`{"type":"settings.update","settings":{"tracker":"somewhere"}}`,
+		`{"type":"settings.update","settings":{"errorsFrom":"` + strings.Repeat("x", MaxName+1) + `"}}`,
+		`{"type":"settings.update","settings":{"errorsFrom":"one\ntwo"}}`,
+	}
+	for _, body := range bad {
+		if _, err := Parse([]byte(body)); err == nil {
+			t.Errorf("accepted: %.60s", body)
+		}
+	}
+}
+
+func TestASecretIsTrimmedNeverQuotedAndDroppedElsewhere(t *testing.T) {
+	token := strings.Repeat("s3cr3t", 6)
+	a, err := Parse([]byte(`{"type":"integration.connect","id":"github","secret":" ` + token + ` "}`))
+	if err != nil || a.Secret != token {
+		t.Fatalf("secret = %q, %v", a.Secret, err)
+	}
+	a, err = Parse([]byte(`{"type":"task.start","task":"T-1","secret":"` + token + `"}`))
+	if err != nil || a.Secret != "" {
+		t.Errorf("a secret sent with another action was kept: %v", err)
+	}
+	withSpace := token + " " + token
+	for _, body := range []string{
+		`{"type":"integration.connect","id":"github","secret":"` + withSpace + `"}`,
+		`{"type":"integration.connect","id":"github","secret":"` + strings.Repeat(token, 20) + `"}`,
+	} {
+		_, err := Parse([]byte(body))
+		if err == nil || strings.Contains(err.Error(), token) {
+			t.Errorf("the refusal quotes the secret or is missing: %v", err)
+		}
+	}
+	p, err := ParseSettings([]byte(`{"settings":{"errorsFrom":"  #alerts  "}}`))
+	if err != nil || *p.ErrorsFrom != "#alerts" {
+		t.Errorf("errorsFrom was not trimmed: %v", err)
+	}
+}
+
+func TestAttachmentsGoWithMessagesOnly(t *testing.T) {
+	const id = "0123456789abcdef-0123456789abcdef"
+	// What is attached is a message of its own: the text may be empty.
+	for _, body := range []string{
+		`{"type":"ask","scope":"general","attachments":["` + id + `"]}`,
+		`{"type":"task.message","task":"T-1","text":" ","attachments":["` + id + `"]}`,
+		`{"type":"review.ask","id":"r","text":"Look.","attachments":["` + id + `"]}`,
+	} {
+		if a, err := Parse([]byte(body)); err != nil || len(a.Attachments) != 1 {
+			t.Errorf("%s: %v %v", body, a.Attachments, err)
+		}
+	}
+	if a, err := Parse([]byte(`{"type":"task.start","task":"T-1","attachments":["` + id + `"]}`)); err != nil || a.Attachments != nil {
+		t.Errorf("attachments were kept where no message is written: %v %v", a.Attachments, err)
+	}
+	many := strings.Repeat(`"`+id+`",`, MaxAttachments) + `"` + id + `"`
+	for body, want := range map[string]string{
+		`{"type":"ask","scope":"general","text":"x","attachments":[` + many + `]}`:                      "at most",
+		`{"type":"ask","scope":"general","text":"x","attachments":[""]}`:                                "no valid name",
+		`{"type":"ask","scope":"general","text":"x","attachments":["` + strings.Repeat("a", 65) + `"]}`: "no valid name",
+		`{"type":"ask","scope":"general","attachments":[]}`:                                             `"text" is missing`,
+		`{"type":"ask","scope":"general","text":"x","attachments":"` + id + `"}`:                        "wrong type",
+	} {
+		if _, err := Parse([]byte(body)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error = %v, want it to contain %q", body, err, want)
+		}
+	}
+}

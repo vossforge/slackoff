@@ -1,0 +1,31 @@
+diff --git a/shop/currency.ts b/shop/currency.ts
+new file mode 100644
+--- /dev/null
++++ b/shop/currency.ts
+@@ -0,0 +1,14 @@
++const KEY = "currency";
++const KNOWN = ["EUR", "USD", "GBP"];
++
++// The buyer's choice wins; without one the shop's own currency is used.
++export function currentCurrency(fallback = "EUR"): string {
++  const saved = window.localStorage.getItem(KEY);
++  return saved && KNOWN.includes(saved) ? saved : fallback;
++}
++
++export function chooseCurrency(code: string) {
++  if (!KNOWN.includes(code)) return;
++  window.localStorage.setItem(KEY, code);
++  window.dispatchEvent(new CustomEvent("currency", { detail: code }));
++}
+diff --git a/shop/price.ts b/shop/price.ts
+--- a/shop/price.ts
++++ b/shop/price.ts
+@@ -1,5 +1,7 @@
+-export function formatPrice(cents: number): string {
+-  return (cents / 100).toFixed(2) + " EUR";
++import { currentCurrency } from "./currency";
++
++export function formatPrice(cents: number, rate = 1): string {
++  const amount = (cents * rate) / 100;
++  return new Intl.NumberFormat(undefined, { style: "currency", currency: currentCurrency() }).format(amount);
+ }

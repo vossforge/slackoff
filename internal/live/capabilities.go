@@ -1,0 +1,148 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package live
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/vossforge/slackoff/internal/model"
+)
+
+// Inputs is what decides which parts of the app can work.
+type Inputs struct {
+	Engine   string   // the chosen agent's name, or empty when none is chosen
+	EngineOK bool     // the chosen agent is installed on this machine
+	Hosts    []string // the code hosts connected in the app, by name
+	// PullsRefused says what to do when no connected code host lets the
+	// saved token read pull requests; empty when one does.
+	PullsRefused string
+	Tracker      string // none, github, agent, or empty when not chosen yet
+	ErrorsFrom   string // where alerts are read from, or empty
+	Source       bool   // the folder of the app's own code is known
+	ReposNamed   bool   // a folder with the owner's repositories was named
+	Repos        int    // how many repositories were found there
+	Knowledge    bool   // the app can keep what the owner gives the assistant to know
+	Archives     int    // how many archives the owner gave
+	Attachments  bool   // the app can keep what the owner attaches to a message
+	NoVoice      string // what is missing to turn speech into text; empty when nothing is
+	NoVideo      string // what is missing to take pictures out of a video; empty when nothing is
+}
+
+// Capabilities says, for each thing the app can do, what it still needs.
+// The rule behind it: the app reads only what a connection exists for.
+// Without a tracker no tasks are read; without a place for alerts no
+// errors are read; nothing is guessed.
+func Capabilities(in Inputs) []model.Capability {
+	agent := in.Engine
+	if agent == "" {
+		agent = "your agent"
+	}
+	needs := func(id, name, text string) model.Capability {
+		return model.Capability{ID: id, Name: name, State: model.CapNeeds, Text: text}
+	}
+	later := func(id, name, text string) model.Capability {
+		return model.Capability{ID: id, Name: name, State: model.CapLater, Text: text}
+	}
+	noEngine := "Choose Claude Code or Codex first."
+	if in.Engine != "" && !in.EngineOK {
+		noEngine = in.Engine + " was not found on this machine."
+	}
+	engineReady := in.Engine != "" && in.EngineOK
+	const soon = " Reading it arrives in a later version."
+
+	var out []model.Capability
+
+	ready := func(id, name, text string) model.Capability {
+		return model.Capability{ID: id, Name: name, State: model.CapReady, Text: text}
+	}
+	if engineReady {
+		out = append(out, ready("assistant", "Questions to the assistant", in.Engine+" answers on the Assistant page and in Ask."))
+	} else {
+		out = append(out, needs("assistant", "Questions to the assistant", noEngine))
+	}
+	switch {
+	case !engineReady:
+		out = append(out, needs("app", "Changing this app from inside", noEngine))
+	case !in.Source:
+		out = append(out, needs("app", "Changing this app from inside", "Start the app with -source and the folder of its code."))
+	default:
+		out = append(out, ready("app", "Changing this app from inside", in.Engine+" edits the app's code in the folder you named, runs its tests and saves the change on this machine. It never publishes."))
+	}
+
+	switch {
+	case len(in.Hosts) == 0:
+		out = append(out, needs("pulls", "Your pull requests and reviews", "Connect GitHub or GitLab."))
+	case in.PullsRefused != "":
+		out = append(out, needs("pulls", "Your pull requests and reviews", in.PullsRefused))
+	default:
+		out = append(out, ready("pulls", "Your pull requests and reviews", "Your open pull requests and the reviews asked of you are read from "+strings.Join(in.Hosts, " and ")+": checks, reviewers, comments that wait for you. You reply, review, ask for reviewers and merge from here; nothing is sent there without your click."))
+	}
+
+	// Tasks the owner writes in the app need an agent and a repository;
+	// tasks from a tracker come later and join the same list.
+	fromTracker := ""
+	switch in.Tracker {
+	case "github":
+		fromTracker = " Reading tasks from GitHub issues arrives in a later version."
+	case "agent":
+		fromTracker = " Reading tasks from the tracker connected in " + agent + " arrives in a later version."
+	}
+	switch {
+	case !engineReady:
+		out = append(out, needs("tasks", "Tasks", noEngine))
+	case !in.ReposNamed:
+		out = append(out, needs("tasks", "Tasks", "Start the app with -repos and the folder that holds your repositories."))
+	case in.Repos == 0:
+		out = append(out, needs("tasks", "Tasks", "No git repository was found in the folder named with -repos."))
+	default:
+		out = append(out, ready("tasks", "Tasks", "Write a task on a project's page. "+in.Engine+" plans it, builds it in the task's own folder and branch, and a second agent reviews it before you do. Nothing is published."+fromTracker))
+	}
+
+	switch {
+	case !in.Knowledge:
+	case in.Archives == 0:
+		out = append(out, needs("knowledge", "What the assistant knows about your work", "Give it a .zip of your notes or exports on the System page. It stays on this machine."))
+	case in.Archives == 1:
+		out = append(out, ready("knowledge", "What the assistant knows about your work", "One archive of your notes is on this machine; "+agent+" searches it when it answers."))
+	default:
+		out = append(out, ready("knowledge", "What the assistant knows about your work", fmt.Sprintf("%d archives of your notes are on this machine; %s searches them when it answers.", in.Archives, agent)))
+	}
+
+	if in.Attachments {
+		const voice, video = "Voice messages to the assistant", "Videos for the assistant"
+		if in.NoVoice == "" {
+			out = append(out, ready("voice", voice, "Record a voice message in any chat. It is turned into text on this machine; the sound goes nowhere else."))
+		} else {
+			out = append(out, needs("voice", voice, "Speech is turned into text on this machine, by whisper.cpp. Missing: "+in.NoVoice+"."))
+		}
+		if in.NoVideo == "" {
+			out = append(out, ready("video", video, "Attach a video or record your screen. The assistant gets still pictures taken from it, and the words said in it when voice messages work."))
+		} else {
+			out = append(out, needs("video", video, "Pictures are taken out of a video on this machine, by ffmpeg. Missing: "+in.NoVideo+"."))
+		}
+	}
+
+	if engineReady {
+		out = append(out, later("chat", "Messages that wait for you", "Read through the team chat connected in "+agent+"."+soon))
+	} else {
+		out = append(out, needs("chat", "Messages that wait for you", "Needs a team chat connected in your agent. "+noEngine))
+	}
+
+	switch {
+	case in.ErrorsFrom == "":
+		out = append(out, needs("errors", "Errors", "No place for alerts is named, so errors are not read."))
+	case !engineReady:
+		out = append(out, needs("errors", "Errors", "Alerts are read from "+in.ErrorsFrom+" through your agent. "+noEngine))
+	default:
+		out = append(out, later("errors", "Errors", "Alerts are read from "+in.ErrorsFrom+"."+soon))
+	}
+
+	if engineReady {
+		out = append(out, later("overnight", "Overnight and repeating work", "Runs on "+agent+". Arrives in a later version."))
+	} else {
+		out = append(out, needs("overnight", "Overnight and repeating work", noEngine))
+	}
+	return out
+}

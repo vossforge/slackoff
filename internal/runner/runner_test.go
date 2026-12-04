@@ -1,0 +1,235 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package runner
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fake writes a stand-in for an agent's program: it records how it was
+// called and what it was told, prints the given lines and ends with code.
+type fake struct{ path string }
+
+func newFake(t *testing.T, name, output string, code int, sleep bool) fake {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, name)
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\ncat > \"$0.in\"\ncat \"$0.out\"\n"
+	if sleep {
+		script += "sleep 30\n"
+	}
+	if code != 0 {
+		script += "echo 'something broke --token=hidden' >&2\necho 'the last line' >&2\n"
+	}
+	script += "exit " + strconv.Itoa(code) + "\n"
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".out", []byte(output), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return fake{path}
+}
+
+func (f fake) read(t *testing.T, suffix string) string {
+	t.Helper()
+	b, err := os.ReadFile(f.path + suffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+const claudeAnswer = `{"type":"system","subtype":"init","session_id":"s-1","tools":["Read"]}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Let me look."},{"type":"tool_use","name":"Read","input":{"file_path":"/work/app/main.go"}}],"usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":2000}}}
+{"type":"user","message":{"content":[{"type":"tool_result","content":"package main"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"go test ./... -token=secret","description":"Run the tests"}},{"type":"tool_use","name":"TodoWrite","input":{}},{"type":"tool_use","name":"mcp__team_chat__search","input":{}}],"usage":{"input_tokens":20,"output_tokens":30,"cache_creation_input_tokens":50,"cache_read_input_tokens":2100}}}
+not json at all
+{"type":"result","subtype":"success","is_error":false,"result":"  The tests pass.  ","session_id":"s-1","usage":{"input_tokens":30,"output_tokens":35,"cache_creation_input_tokens":150,"cache_read_input_tokens":4100}}
+`
+
+func TestClaudeCodeAnswerStepsAndHowItIsAsked(t *testing.T) {
+	f := newFake(t, "claude", claudeAnswer, 0, false)
+	var live []string
+	res, err := Run(context.Background(), Request{
+		Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Session: "s-0", Prompt: "Do the tests pass? my-secret-words",
+		Rules: "Never push.", Model: "opus", Effort: "high", Access: ReadOnly,
+	}, func(s string) { live = append(live, s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Answer != "The tests pass." || res.Session != "s-1" {
+		t.Errorf("answer %q, session %q", res.Answer, res.Session)
+	}
+	want := []string{"Read main.go", "Run the tests", "Used team chat"}
+	if strings.Join(res.Steps, "|") != strings.Join(want, "|") || strings.Join(live, "|") != strings.Join(want, "|") {
+		t.Errorf("steps %q, shown while working %q, want %q", res.Steps, live, want)
+	}
+	if res.Tokens != 30+35+150 || res.Context != 20+30+50+2100 {
+		t.Errorf("tokens %d, context %d", res.Tokens, res.Context)
+	}
+	args := f.read(t, ".args")
+	for _, must := range []string{"-p\n", "stream-json", "--resume\ns-0\n", "--model\nopus\n", "--effort\nhigh\n", "--append-system-prompt\nNever push.\n", "dontAsk", "Bash(git push:*)"} {
+		if !strings.Contains(args, must) {
+			t.Errorf("the program was not started with %q:\n%s", must, args)
+		}
+	}
+	if strings.Contains(args, "my-secret-words") || strings.Contains(args, "acceptEdits") {
+		t.Errorf("the request showed in the arguments, or a read-only run could edit:\n%s", args)
+	}
+	if got := f.read(t, ".in"); got != "Do the tests pass? my-secret-words" {
+		t.Errorf("the request on standard input was %q", got)
+	}
+}
+
+func TestMoreFoldersAnAgentMayRead(t *testing.T) {
+	notes := t.TempDir()
+	claude := newFake(t, "claude", claudeAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: claude.path, Dir: t.TempDir(), Prompt: "Who decides?", Also: []string{notes}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if args := claude.read(t, ".args"); !strings.Contains(args, "--add-dir\n"+notes+"\n--disallowedTools") || strings.Contains(args, "acceptEdits") {
+		t.Errorf("the folder was not named, or the run could edit:\n%s", args)
+	}
+	// Codex reads any folder in its read-only sandbox, so nothing is added and nothing becomes writable.
+	cx := newFake(t, "codex", codexAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "codex", Program: cx.path, Dir: t.TempDir(), Prompt: "Who decides?", Also: []string{notes}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if args := cx.read(t, ".args"); strings.Contains(args, "add-dir") || !strings.Contains(args, "read-only") {
+		t.Errorf("codex was started with:\n%s", args)
+	}
+}
+
+func TestAWritingRunMayEditButNeverPush(t *testing.T) {
+	f := newFake(t, "claude", claudeAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Fix it", Access: Write}, nil); err != nil {
+		t.Fatal(err)
+	}
+	args := f.read(t, ".args")
+	if !strings.Contains(args, "acceptEdits") || !strings.Contains(args, "Bash(git push:*)") || strings.Contains(args, "--resume") {
+		t.Errorf("wrong arguments for a new writing run:\n%s", args)
+	}
+}
+
+const codexAnswer = `{"type":"thread.started","thread_id":"t-9"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"i1","type":"reasoning","text":"thinking"}}
+{"type":"item.completed","item":{"id":"i2","type":"command_execution","command":"bash -lc 'git status --short'","exit_code":0}}
+{"type":"item.completed","item":{"id":"i3","type":"file_change"}}
+{"type":"item.completed","item":{"id":"i4","type":"agent_message","text":"Working on it."}}
+{"type":"item.completed","item":{"id":"i5","type":"agent_message","text":"Done: one file changed."}}
+{"type":"turn.completed","usage":{"input_tokens":900,"cached_input_tokens":600,"output_tokens":40}}
+`
+
+func TestCodexAnswerAndRulesOnlyInANewConversation(t *testing.T) {
+	f := newFake(t, "codex", codexAnswer, 0, false)
+	res, err := Run(context.Background(), Request{Engine: "codex", Program: f.path, Dir: t.TempDir(), Prompt: "Change it", Rules: "Never push.", Access: Write, Effort: "low"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Answer != "Done: one file changed." || res.Session != "t-9" || strings.Join(res.Steps, "|") != "Ran git|Edited files" {
+		t.Errorf("answer %q, session %q, steps %q", res.Answer, res.Session, res.Steps)
+	}
+	if res.Tokens != 340 || res.Context != 940 {
+		t.Errorf("tokens %d, context %d", res.Tokens, res.Context)
+	}
+	if args := f.read(t, ".args"); !strings.Contains(args, "exec\n--json\n") || !strings.Contains(args, "workspace-write") || !strings.Contains(args, `model_reasoning_effort="low"`) || strings.Contains(args, "resume") {
+		t.Errorf("wrong arguments for a new conversation:\n%s", args)
+	}
+	if in := f.read(t, ".in"); !strings.HasPrefix(in, "Never push.") || !strings.HasSuffix(in, "Change it") {
+		t.Errorf("a new conversation did not start with the rules: %q", in)
+	}
+
+	if _, err := Run(context.Background(), Request{Engine: "codex", Program: f.path, Dir: t.TempDir(), Session: "t-9", Prompt: "And now?", Rules: "Never push."}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if args := f.read(t, ".args"); !strings.Contains(args, "exec\nresume\n") || !strings.Contains(args, "\nt-9\n-\n") || !strings.Contains(args, "read-only") {
+		t.Errorf("wrong arguments for a continued conversation:\n%s", args)
+	}
+	if in := f.read(t, ".in"); in != "And now?" {
+		t.Errorf("a continued conversation got the rules again: %q", in)
+	}
+}
+
+func TestAnAgentThatIsNotSignedIn(t *testing.T) {
+	claude := newFake(t, "claude", `{"type":"system","subtype":"init","session_id":"s-1"}`+"\n"+`{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}`+"\n", 1, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: claude.path, Dir: t.TempDir(), Prompt: "Hi"}, nil); !errors.Is(err, ErrSignIn) {
+		t.Errorf("Claude Code: got %v", err)
+	}
+	cdx := newFake(t, "codex", `{"type":"thread.started","thread_id":"t"}`+"\n"+`{"type":"error","message":"unexpected status 401 Unauthorized: Missing bearer"}`+"\n"+`{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized"}}`+"\n", 1, false)
+	if _, err := Run(context.Background(), Request{Engine: "codex", Program: cdx.path, Dir: t.TempDir(), Prompt: "Hi"}, nil); !errors.Is(err, ErrSignIn) {
+		t.Errorf("Codex: got %v", err)
+	}
+}
+
+func TestAFailureNamesTheProgramAndNeverItsArguments(t *testing.T) {
+	f := newFake(t, "claude", "", 3, false)
+	_, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Hi", Rules: "private rules"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "claude stopped with code 3") || !strings.Contains(err.Error(), "the last line") {
+		t.Fatalf("got %v", err)
+	}
+	if strings.Contains(err.Error(), "private rules") || strings.Contains(err.Error(), "stream-json") {
+		t.Errorf("the arguments leaked into the error: %v", err)
+	}
+
+	said := newFake(t, "claude", `{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}`+"\n", 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: said.path, Dir: t.TempDir(), Prompt: "Hi"}, nil); err == nil || !strings.Contains(err.Error(), "error max turns") {
+		t.Errorf("the agent's own reason was lost: %v", err)
+	}
+	silent := newFake(t, "claude", `{"type":"system","subtype":"init","session_id":"s"}`+"\n", 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: silent.path, Dir: t.TempDir(), Prompt: "Hi"}, nil); err == nil {
+		t.Error("a run without an answer counted as a success")
+	}
+}
+
+func TestStoppingARunStopsTheAgent(t *testing.T) {
+	f := newFake(t, "claude", `{"type":"system","subtype":"init","session_id":"s-1"}`+"\n", 0, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := Run(ctx, Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Hi"}, nil)
+		done <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the run did not stop")
+	}
+
+	slow := newFake(t, "claude", "", 0, true)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: slow.path, Dir: t.TempDir(), Prompt: "Hi", Timeout: 300 * time.Millisecond}, nil); err == nil || !strings.Contains(err.Error(), "did not finish") {
+		t.Errorf("a run past its time: got %v", err)
+	}
+}
+
+func TestWhatARunNeeds(t *testing.T) {
+	if _, err := Run(context.Background(), Request{Engine: "abacus", Program: "/bin/true", Dir: "/", Prompt: "Hi"}, nil); err == nil {
+		t.Error("an unknown agent was started")
+	}
+	if _, err := Run(context.Background(), Request{Engine: "codex", Program: "/bin/true", Dir: "/", Prompt: "  "}, nil); err == nil {
+		t.Error("an empty request was sent")
+	}
+	wrapped := newFake(t, "codex", codexAnswer, 0, false)
+	var got []string
+	_, err := Run(context.Background(), Request{Engine: "codex", Program: "codex", Dir: t.TempDir(), Prompt: "Hi", Wrap: func(dir string, argv []string) []string {
+		got = argv
+		return append([]string{wrapped.path}, argv[1:]...)
+	}}, nil)
+	if err != nil || len(got) == 0 || got[0] != "codex" {
+		t.Errorf("the wrapper was not used: %v, %v", got, err)
+	}
+}

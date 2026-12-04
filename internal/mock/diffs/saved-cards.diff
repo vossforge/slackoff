@@ -1,0 +1,80 @@
+diff --git a/payments/cards.go b/payments/cards.go
+new file mode 100644
+--- /dev/null
++++ b/payments/cards.go
+@@ -0,0 +1,30 @@
++package payments
++
++import (
++	"errors"
++	"strings"
++	"time"
++)
++
++// ErrCardExpired is returned before the provider is called.
++var ErrCardExpired = errors.New("this card has expired")
++
++type Brand string
++
++func NormaliseBrand(s string) Brand {
++	return Brand(strings.ToLower(strings.TrimSpace(s)))
++}
++
++// SavedCard is a provider token plus what may be shown to the buyer.
++type SavedCard struct {
++	Token    string
++	Brand    Brand
++	LastFour string
++	ExpMonth time.Month
++	ExpYear  int
++}
++
++func (c SavedCard) Expired(now time.Time) bool {
++	end := time.Date(c.ExpYear, c.ExpMonth+1, 1, 0, 0, 0, 0, time.UTC)
++	return !now.Before(end)
++}
+diff --git a/payments/handler.go b/payments/handler.go
+--- a/payments/handler.go
++++ b/payments/handler.go
+@@ -41,9 +41,18 @@ func (h *Handler) Pay(w http.ResponseWriter, r *http.Request) {
+ 	order, err := h.orders.Find(r.Context(), req.OrderID)
+ 	if err != nil {
+ 		writeError(w, http.StatusNotFound, "order not found")
+ 		return
+ 	}
+-	charge, err := h.provider.Charge(r.Context(), order.Total, req.CardNumber)
++	card, err := h.cards.Find(r.Context(), order.BuyerID, req.CardToken)
++	if err != nil {
++		writeError(w, http.StatusNotFound, "saved card not found")
++		return
++	}
++	if card.Expired(h.now()) {
++		writeError(w, http.StatusUnprocessableEntity, ErrCardExpired.Error())
++		return
++	}
++	charge, err := h.provider.ChargeToken(r.Context(), order.Total, card.Token)
+ 	if err != nil {
+ 		writeError(w, http.StatusPaymentRequired, plainReason(err))
+ 		return
+diff --git a/payments/cards_test.go b/payments/cards_test.go
+new file mode 100644
+--- /dev/null
++++ b/payments/cards_test.go
+@@ -0,0 +1,17 @@
++package payments
++
++import (
++	"testing"
++	"time"
++)
++
++func TestCardIsValidThroughItsLastDay(t *testing.T) {
++	card := SavedCard{ExpMonth: time.March, ExpYear: 2031}
++	lastDay := time.Date(2031, time.March, 31, 23, 59, 0, 0, time.UTC)
++	if card.Expired(lastDay) {
++		t.Fatal("card expired a day early")
++	}
++	if !card.Expired(lastDay.Add(time.Hour)) {
++		t.Fatal("card still valid after its month")
++	}
++}

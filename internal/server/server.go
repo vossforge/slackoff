@@ -1,0 +1,682 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Package server serves the client and a JSON API from one origin.
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vossforge/slackoff/internal/action"
+	"github.com/vossforge/slackoff/internal/app"
+	"github.com/vossforge/slackoff/internal/auth"
+	"github.com/vossforge/slackoff/internal/media"
+	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/rules"
+	"github.com/vossforge/slackoff/internal/source"
+)
+
+const (
+	// CheckEvery is how often the server looks for changes nobody announced,
+	// such as a snooze running out.
+	CheckEvery = 10 * time.Second
+	// KeepAlive is how often an idle event stream gets a comment line.
+	KeepAlive = 25 * time.Second
+	// RetryHint tells the browser when to reconnect a broken stream.
+	RetryHint = 5 * time.Second
+	// maxBodyBytes bounds what is read at all; the limit that matters to
+	// the owner is counted in characters by package action.
+	maxBodyBytes = 4*action.MaxBody + 1024
+	// maxLoginBytes bounds a login or set-up request.
+	maxLoginBytes = 4096
+	cookieName    = "slackoff_session"
+	modeDemo      = "demo"
+	modeReal      = "real"
+)
+
+// Gate tells the server which data is shown. The owner's own data is
+// served only to a signed-in browser.
+type Gate interface {
+	Mode() string
+	Onboarded() bool
+}
+
+// Snapshot is the complete state the client renders.
+type Snapshot struct {
+	model.Facts
+	Derived rules.Derived `json:"derived"`
+	Stages  [6]string     `json:"stages"`
+	App     appInfo       `json:"app"`
+}
+
+type appInfo struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// Mode is "demo" (invented data) or "real" (the owner's own).
+	Mode string `json:"mode"`
+}
+
+// Server is the HTTP side of the app.
+type Server struct {
+	src     source.Source
+	static  fs.FS
+	started time.Time
+	now     func() time.Time
+
+	// auth and gate are set by Protect; without them the server shows one
+	// source to everybody on this machine, which is right for the demo.
+	auth *auth.Auth
+	gate Gate
+	// shelf takes what the owner gives the assistant to know; see Knowledge.
+	shelf     Shelf
+	maxUpload int64
+	// box keeps what the owner attaches to a message; see Attachments.
+	box Box
+
+	// pushing lets one snapshot at a time be read and sent, so that an older
+	// one never reaches a client after a newer one.
+	pushing sync.Mutex
+	mu      sync.Mutex
+	clients map[chan []byte]bool
+	last    [sha256.Size]byte
+}
+
+// Shelf takes one uploaded file for the assistant to know. A refusal's text
+// is shown to the owner as it is.
+type Shelf interface {
+	AddKnowledge(name string, body io.Reader) error
+}
+
+// Box keeps the pictures, voice messages and videos the owner sends with a
+// message. A refusal's text is shown to the owner as it is.
+type Box interface {
+	AddAttachment(ctx context.Context, scope, name string, body io.Reader) (media.File, error)
+	Attachment(id string) (media.Kept, bool)
+	RemoveAttachment(id string)
+}
+
+// Attachments lets the owner send files along with a message.
+func (s *Server) Attachments(box Box) { s.box = box }
+
+// MaxUploadName is how long the name of an uploaded file may be.
+const MaxUploadName = 200
+
+// Knowledge lets the owner upload files of at most max bytes to the shelf.
+func (s *Server) Knowledge(shelf Shelf, max int64) { s.shelf, s.maxUpload = shelf, max }
+
+// Protect puts the owner's own data behind the login.
+func (s *Server) Protect(a *auth.Auth, g Gate) { s.auth, s.gate = a, g }
+
+func (s *Server) mode() string {
+	if s.gate != nil && s.gate.Mode() == modeReal {
+		return modeReal
+	}
+	return modeDemo
+}
+
+// signedIn says whether the request carries the cookie of a live session.
+func (s *Server) signedIn(r *http.Request) bool {
+	if s.auth == nil {
+		return false
+	}
+	c, err := r.Cookie(cookieName)
+	return err == nil && s.auth.Valid(c.Value)
+}
+
+// private wraps a read so that the owner's own data needs a login.
+func (s *Server) private(h http.HandlerFunc) http.HandlerFunc {
+	return s.get(func(w http.ResponseWriter, r *http.Request) {
+		if s.mode() == modeReal && !s.signedIn(r) {
+			loginNeeded(w)
+			return
+		}
+		h(w, r)
+	})
+}
+
+func loginNeeded(w http.ResponseWriter) {
+	fail(w, http.StatusUnauthorized, "login_needed", "Sign in to the app first")
+}
+
+// New builds a server over a data source and the client's files.
+func New(src source.Source, static fs.FS) *Server {
+	s := &Server{src: src, static: static, started: time.Now(), now: time.Now, clients: map[chan []byte]bool{}}
+	src.Subscribe(func() { s.push(true) })
+	return s
+}
+
+// Watch pushes a snapshot to the clients whenever something changed without
+// an announcement. It returns when stop is closed.
+func (s *Server) Watch(stop <-chan struct{}) {
+	t := time.NewTicker(CheckEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			s.push(false)
+		}
+	}
+}
+
+func (s *Server) snapshot() Snapshot {
+	f := s.src.Facts()
+	return Snapshot{Facts: f, Derived: rules.Derive(&f, s.now()), Stages: model.Stages, App: appInfo{app.Name, app.Version, s.mode()}}
+}
+
+// push sends the snapshot to every connected client; when force is false
+// only if it differs from the last one sent.
+func (s *Server) push(force bool) {
+	s.mu.Lock()
+	idle := len(s.clients) == 0
+	s.mu.Unlock()
+	if idle {
+		return
+	}
+	s.pushing.Lock()
+	defer s.pushing.Unlock()
+	snap := s.snapshot()
+	data, err := json.Marshal(snap)
+	if err != nil {
+		return
+	}
+	snap.FetchedAt = time.Time{}
+	comparable, _ := json.Marshal(snap)
+	sum := sha256.Sum256(comparable)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !force && sum == s.last {
+		return
+	}
+	s.last = sum
+	for c := range s.clients {
+		select {
+		case c <- data:
+		default: // the client is behind: replace what it has not read yet
+			select {
+			case <-c:
+			default:
+			}
+			select {
+			case c <- data:
+			default:
+			}
+		}
+	}
+}
+
+// Handler returns the routes behind the security checks.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/health", s.get(s.health))
+	mux.HandleFunc("/api/session", s.get(s.session))
+	mux.HandleFunc("/api/setup", s.setup)
+	mux.HandleFunc("/api/login", s.login)
+	mux.HandleFunc("/api/logout", s.logout)
+	mux.HandleFunc("/api/snapshot", s.private(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, http.StatusOK, s.snapshot()) }))
+	mux.HandleFunc("/api/events", s.private(s.events))
+	mux.HandleFunc("/api/diff", s.private(s.diff))
+	mux.HandleFunc("/api/code", s.private(s.code))
+	mux.HandleFunc("/api/task", s.private(s.task))
+	mux.HandleFunc("/api/conversation", s.private(s.conversation))
+	mux.HandleFunc("/api/note", s.private(s.note))
+	mux.HandleFunc("/api/action", s.action)
+	mux.HandleFunc("/api/knowledge", s.upload)
+	mux.HandleFunc("/api/attachment", s.attachment)
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		fail(w, http.StatusNotFound, "not_found", "There is no such address")
+	})
+	mux.Handle("/", http.FileServerFS(s.static))
+	return guard(mux)
+}
+
+// guard sets the headers every answer carries and turns away requests that
+// did not come from the app's own page: a wrong Host (a rebound DNS name)
+// or a foreign Origin.
+func guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		api := strings.HasPrefix(r.URL.Path, "/api/")
+		if api {
+			h.Set("Cache-Control", "no-store")
+		} else {
+			// The client is checked against the server on every load, so a
+			// new version of the app never runs with an old page.
+			h.Set("Cache-Control", "no-cache")
+		}
+		if !loopbackHost(r.Host) {
+			fail(w, http.StatusForbidden, "invalid", "This address is not the app's own")
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			if u, err := url.Parse(origin); err != nil || u.Host != r.Host {
+				fail(w, http.StatusForbidden, "invalid", "This request came from another site")
+				return
+			}
+		}
+		if site := r.Header.Get("Sec-Fetch-Site"); api && site != "" && site != "same-origin" && site != "none" {
+			fail(w, http.StatusForbidden, "invalid", "This request came from another site")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func loopbackHost(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (s *Server) get(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET")
+			fail(w, http.StatusMethodNotAllowed, "method", "This address only answers to reading")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]string{"error": code, "message": message})
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "uptimeSeconds": int(time.Since(s.started).Seconds())})
+}
+
+func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
+	files, ok := s.src.Diff(r.URL.Query().Get("id"))
+	if !ok {
+		fail(w, http.StatusNotFound, "not_found", "These changes no longer exist")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": files})
+}
+
+// code answers with the files of a pull request, one of them, or the lines
+// on which a name stands. It only reads.
+func (s *Server) code(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	found, err := s.src.Code(q.Get("id"), model.CodeAsk{File: q.Get("file"), Word: q.Get("word")})
+	if err != nil {
+		fail(w, http.StatusNotFound, "not_found", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, found)
+}
+
+func (s *Server) task(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.src.TaskExtras(r.URL.Query().Get("key"))
+	if !ok {
+		fail(w, http.StatusNotFound, "not_found", "This task no longer exists")
+		return
+	}
+	writeJSON(w, http.StatusOK, x)
+}
+
+func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
+	scope := r.URL.Query().Get("scope")
+	okScope := scope == "general" || scope == "app" || strings.HasPrefix(scope, "project:") || strings.HasPrefix(scope, "review:")
+	if !okScope || len(scope) > action.MaxName {
+		fail(w, http.StatusBadRequest, "invalid", "Unknown conversation")
+		return
+	}
+	c, ok := s.src.Conversation(scope)
+	if !ok {
+		fail(w, http.StatusNotFound, "not_found", "This conversation no longer exists")
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+func (s *Server) note(w http.ResponseWriter, r *http.Request) {
+	n, ok := s.src.Note(r.URL.Query().Get("project"), r.URL.Query().Get("note"))
+	if !ok {
+		fail(w, http.StatusNotFound, "not_found", "This note could not be read")
+		return
+	}
+	writeJSON(w, http.StatusOK, n)
+}
+
+func (s *Server) action(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		fail(w, http.StatusMethodNotAllowed, "method", "An action must be posted")
+		return
+	}
+	// A form or plain-text post can be sent by any web page without asking;
+	// JSON cannot, so anything else is turned away.
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(strings.ToLower(ct), "application/json") {
+		fail(w, http.StatusBadRequest, "not_json", "An action must be sent as JSON")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			fail(w, http.StatusRequestEntityTooLarge, "too_large", "The request is too large")
+			return
+		}
+		fail(w, http.StatusBadRequest, "invalid", "The request could not be read")
+		return
+	}
+	a, err := action.Parse(body)
+	if err != nil {
+		code, status := "invalid", http.StatusBadRequest
+		switch {
+		case strings.Contains(err.Error(), "too large"):
+			code, status = "too_large", http.StatusRequestEntityTooLarge
+		case strings.Contains(err.Error(), "not valid JSON"), !bytes.HasPrefix(bytes.TrimSpace(body), []byte("{")):
+			code = "not_json"
+		}
+		fail(w, status, code, sentence(err))
+		return
+	}
+	// One's own data, and everything that leads to it, needs the login.
+	guarded := s.mode() == modeReal || a.Type == "mode.set" && a.Mode == modeReal ||
+		strings.HasPrefix(a.Type, "setup.") || strings.HasPrefix(a.Type, "integration.")
+	if guarded && (s.gate == nil || !s.signedIn(r)) {
+		if s.gate == nil {
+			fail(w, http.StatusConflict, "refused", "This run of the app keeps nothing, so it shows the demo only")
+			return
+		}
+		loginNeeded(w)
+		return
+	}
+	res, err := s.src.Do(a)
+	if err != nil {
+		fail(w, http.StatusConflict, "refused", sentence(err))
+		return
+	}
+	out := map[string]any{"snapshot": s.snapshot()}
+	if strings.HasPrefix(res.Open, "https://") {
+		out["open"] = res.Open
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// upload takes one file for the assistant to know. It belongs to the
+// owner's own data, so it always needs the login. The body is the file
+// itself, with a content type no form on another site can send.
+func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.Method != http.MethodPost:
+		w.Header().Set("Allow", "POST")
+		fail(w, http.StatusMethodNotAllowed, "method", "This address only takes a file")
+		return
+	case s.shelf == nil || s.gate == nil || s.mode() != modeReal:
+		fail(w, http.StatusConflict, "refused", "Files for the assistant are kept with your own data only")
+		return
+	case !s.signedIn(r):
+		loginNeeded(w)
+		return
+	case r.Header.Get("Content-Type") != "application/octet-stream":
+		fail(w, http.StatusUnsupportedMediaType, "invalid", "The file must be sent as it is")
+		return
+	}
+	name, err := url.PathUnescape(r.Header.Get("X-File-Name")) // a header, so the name is in no address and no log
+	if err != nil || len(name) > MaxUploadName {
+		name = ""
+	}
+	// One byte more than allowed may arrive, so the shelf itself can say how large a file may be.
+	if err := s.shelf.AddKnowledge(name, http.MaxBytesReader(w, r.Body, s.maxUpload+1)); err != nil {
+		fail(w, http.StatusConflict, "refused", sentence(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"snapshot": s.snapshot()})
+}
+
+// attachment takes a picture, a voice message or a video for a message the
+// owner is writing (POST), shows one again (GET), or forgets one that will
+// not be sent (DELETE). The files stay on this machine.
+func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case s.box == nil || s.gate == nil || s.mode() != modeReal:
+		fail(w, http.StatusConflict, "refused", "Files are sent to the assistant with your own data only")
+		return
+	case !s.signedIn(r):
+		loginNeeded(w)
+		return
+	}
+	id := r.URL.Query().Get("id")
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		kept, ok := s.box.Attachment(id)
+		file, err := os.Open(kept.Path)
+		if !ok || err != nil {
+			fail(w, http.StatusNotFound, "not_found", "This file no longer exists")
+			return
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			fail(w, http.StatusNotFound, "not_found", "This file no longer exists")
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Type", kept.Type) // one of the few kinds the app keeps, decided from the file itself
+		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		http.ServeContent(w, r, "", info.ModTime(), file) // a player asks for parts of a recording
+	case http.MethodDelete:
+		s.box.RemoveAttachment(id)
+		writeJSON(w, http.StatusOK, map[string]any{})
+	case http.MethodPost:
+		if r.Header.Get("Content-Type") != "application/octet-stream" {
+			fail(w, http.StatusUnsupportedMediaType, "invalid", "The file must be sent as it is")
+			return
+		}
+		// Headers, so neither the name nor the conversation is in an address or a log.
+		name, err := url.PathUnescape(r.Header.Get("X-File-Name"))
+		if err != nil || len(name) > MaxUploadName {
+			name = ""
+		}
+		scope, err := url.PathUnescape(r.Header.Get("X-Conversation"))
+		if err != nil || scope == "" || len(scope) > MaxUploadName*2 {
+			fail(w, http.StatusBadRequest, "invalid", "Unknown conversation")
+			return
+		}
+		f, err := s.box.AddAttachment(r.Context(), scope, name, http.MaxBytesReader(w, r.Body, media.MaxVideo+1))
+		if err != nil {
+			fail(w, http.StatusConflict, "refused", sentence(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"file": f})
+	default:
+		w.Header().Set("Allow", "GET, POST, DELETE")
+		fail(w, http.StatusMethodNotAllowed, "method", "This address takes, shows or forgets a file")
+	}
+}
+
+// sentence makes an error readable: a capital letter, no trailing dot.
+func sentence(err error) string {
+	msg := strings.TrimSuffix(err.Error(), ".")
+	if msg == "" {
+		return "Something went wrong"
+	}
+	return strings.ToUpper(msg[:1]) + msg[1:]
+}
+
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		fail(w, http.StatusInternalServerError, "server", "Live updates are not possible on this connection")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("X-Accel-Buffering", "no") // proxies must not hold the stream back
+	w.WriteHeader(http.StatusOK)
+
+	c := make(chan []byte, 1)
+	s.mu.Lock()
+	s.clients[c] = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.clients, c)
+		s.mu.Unlock()
+	}()
+
+	first, _ := json.Marshal(s.snapshot())
+	fmt.Fprintf(w, "retry: %d\n\n", RetryHint.Milliseconds())
+	writeEvent(w, first)
+	flusher.Flush()
+
+	keep := time.NewTicker(KeepAlive)
+	defer keep.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case data := <-c:
+			// The mode may have changed since this stream was opened, and a
+			// session may have ended: check again before every delivery.
+			if s.mode() == modeReal && !s.signedIn(r) {
+				return
+			}
+			writeEvent(w, data)
+		case <-keep.C:
+			fmt.Fprint(w, ": still here\n\n")
+		}
+		flusher.Flush()
+	}
+}
+
+func writeEvent(w io.Writer, data []byte) {
+	fmt.Fprintf(w, "event: snapshot\ndata: %s\n\n", data)
+}
+
+// --- the app's own login ---
+
+// session tells the client where it stands; it gives nothing else away.
+func (s *Server) session(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{"mode": s.mode(), "onboarded": true, "canConnect": false, "passphraseSet": false, "signedIn": false}
+	if s.gate != nil && s.auth != nil {
+		out["onboarded"] = s.gate.Onboarded()
+		out["canConnect"] = true
+		out["passphraseSet"] = s.auth.HasPassphrase()
+		out["signedIn"] = s.signedIn(r)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// passphrase reads the one field a login or set-up request has.
+func (s *Server) passphrase(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		fail(w, http.StatusMethodNotAllowed, "method", "This must be posted")
+		return "", false
+	}
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(strings.ToLower(ct), "application/json") {
+		fail(w, http.StatusBadRequest, "not_json", "This must be sent as JSON")
+		return "", false
+	}
+	if s.auth == nil {
+		fail(w, http.StatusConflict, "refused", "This run of the app keeps nothing, so it has no login")
+		return "", false
+	}
+	var body struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLoginBytes)).Decode(&body); err != nil {
+		fail(w, http.StatusBadRequest, "invalid", "The request could not be read")
+		return "", false
+	}
+	return body.Passphrase, true
+}
+
+func (s *Server) open(w http.ResponseWriter, r *http.Request, passphrase string) {
+	token, expires, err := s.auth.Login(passphrase)
+	var locked auth.LockedError
+	switch {
+	case errors.As(err, &locked):
+		fail(w, http.StatusTooManyRequests, "locked", sentence(err))
+		return
+	case errors.Is(err, auth.ErrWrong):
+		fail(w, http.StatusUnauthorized, "wrong", "That is not the passphrase")
+		return
+	case err != nil:
+		fail(w, http.StatusConflict, "refused", sentence(err))
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieName, Value: token, Path: "/", Expires: expires,
+		HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// setup saves the first passphrase and signs the browser in. Once a
+// passphrase exists this address refuses: changing it needs the machine.
+func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.passphrase(w, r)
+	if !ok {
+		return
+	}
+	if err := s.auth.SetPassphrase(p); err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, auth.ErrAlreadySet) {
+			status = http.StatusConflict
+		}
+		fail(w, status, "refused", sentence(err))
+		return
+	}
+	s.open(w, r, p)
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.passphrase(w, r)
+	if !ok {
+		return
+	}
+	s.open(w, r, p)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		fail(w, http.StatusMethodNotAllowed, "method", "This must be posted")
+		return
+	}
+	if c, err := r.Cookie(cookieName); err == nil && s.auth != nil {
+		s.auth.Logout(c.Value)
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}

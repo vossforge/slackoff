@@ -1,0 +1,24 @@
+diff --git a/orders/receipt.go b/orders/receipt.go
+--- a/orders/receipt.go
++++ b/orders/receipt.go
+@@ -14,6 +14,19 @@ type Receipt struct {
+ 	Total  Money
+ }
+ 
++// FileName is the name the receipt is downloaded under.
++func (r Receipt) FileName() string {
++	return "receipt-" + r.Order + ".pdf"
++}
++
++// PDF renders the receipt with the same lines the page shows.
++func (r Receipt) PDF(w io.Writer) error {
++	doc := pdf.New(pdf.A4)
++	for _, line := range r.Lines {
++		doc.Row(line.Name, line.Price.String())
++	}
++	return doc.Write(w)
++}
++
+ // Lines are the things the buyer paid for, in the order of the basket.
+ func (r Receipt) sorted() []Line {
+ 	return r.Lines

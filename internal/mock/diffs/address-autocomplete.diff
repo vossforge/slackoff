@@ -1,0 +1,53 @@
+diff --git a/checkout/address-form.ts b/checkout/address-form.ts
+new file mode 100644
+--- /dev/null
++++ b/checkout/address-form.ts
+@@ -0,0 +1,36 @@
++import { suggestAddresses } from "../api/addresses";
++
++const DELAY_MS = 250;
++const MIN_LENGTH = 3;
++
++export function attachAutocomplete(input: HTMLInputElement, list: HTMLElement) {
++  let timer: number | undefined;
++
++  input.addEventListener("input", () => {
++    window.clearTimeout(timer);
++    const text = input.value.trim();
++    if (text.length < MIN_LENGTH) return hide(list);
++    // wait until the buyer pauses before asking the provider
++    timer = window.setTimeout(() => load(text, list), DELAY_MS);
++  });
++
++  input.addEventListener("keydown", (event) => {
++    if (event.key === "ArrowDown") {
++      event.preventDefault();
++      focusFirst(list);
++    }
++  });
++
++  list.addEventListener("keydown", (event) => {
++    if (event.key === "ArrowDown") focusNext(list);
++    if (event.key === "ArrowUp") focusPrevious(list);
++    if (event.key === "Enter") choose(input, list);
++  });
++
++  document.addEventListener("keydown", (event) => {
++    if (event.key === "Escape") {
++      hide(list);
++      input.focus();
++    }
++  });
++}
+diff --git a/checkout/checkout-page.ts b/checkout/checkout-page.ts
+--- a/checkout/checkout-page.ts
++++ b/checkout/checkout-page.ts
+@@ -8,6 +8,8 @@ export function mountCheckout(root: HTMLElement) {
+   const form = root.querySelector("form")!;
+   const address = form.querySelector<HTMLInputElement>("#address")!;
++  const suggestions = form.querySelector<HTMLElement>("#address-suggestions")!;
+ 
++  attachAutocomplete(address, suggestions);
+   form.addEventListener("submit", submitOrder);
+   restoreDraft(form);
+ }

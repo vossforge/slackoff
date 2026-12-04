@@ -1,0 +1,12 @@
+diff --git a/pricing/totals.md b/pricing/totals.md
+--- a/pricing/totals.md
++++ b/pricing/totals.md
+@@ -8,3 +8,8 @@ The total is the sum of all lines plus tax.
+ 
+ Prices are kept in cents, never as fractions.
+ 
++## Rounding
++
++Tax is rounded for each line and then added up. An order of three lines
++can therefore differ by a cent from the tax on the whole sum; the per-line
++figure is the one shown to the buyer and the one that is charged.

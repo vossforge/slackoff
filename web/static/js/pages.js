@@ -1,0 +1,600 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The pages: Home, My pull requests, Projects, Assistant, Errors, System.
+import { h, ago, span, day, link, md, icon } from "./dom.js";
+import { knowledge } from "./knowing.js";
+import { learned } from "./learning.js";
+import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
+import { turnLine, turnMark, section, empty, fold, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
+import { openOwnData, openTour } from "./setup.js";
+import { skillBox } from "./skills.js";
+
+const go = (href, label, cls = "") => h("a", { class: "button " + cls, href }, label);
+/** The way into a thing, as an arrow: the card says in words what it is, the arrow says on hover where it leads. */
+const way = (href, label) => h("a", { class: "open-link", href, title: label, "aria-label": label }, icon("arrow"));
+const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
+
+// --- Home ---
+
+// One thing that waits: what it is in words first, then the thing itself, then its buttons.
+function card(kind, what, facts, ...body) {
+  return h("article", { class: "row-item" }, typeof kind === "string" ? source(kind) : kind, h("div", { class: "grow" },
+    h("div", { class: "meta" }, h("strong", { class: "what" }, what), facts), body));
+}
+
+/** A card that is read and acted on elsewhere: its arrow leads there. */
+function leading(el, href, label) {
+  el.append(way(href, label));
+  return el;
+}
+
+const REACTIONS = ["👍", "✅", "👀", "🙏", "❤️"]; // the same list the server accepts
+const CHAT_KIND = { answered_me: " answered you", wants_work: " asks for work no task covers" };
+
+function chatCard(c) {
+  const s = state.snap;
+  const ownPR = c.pr && pr(c.pr);
+  const thread = c.prThread && byId(s.reviewerThreads, c.prThread);
+  const key = "chat-reply:" + c.id, taskKey = "chat-task:" + c.id;
+  const demo = s.app.mode === "demo";
+  const sent = demo ? "With the test data nothing is really sent" : "Your reply is sent";
+  const wantsWork = c.kind === "wants_work";
+  const makeTask = async () => {
+    const title = (state.drafts[taskKey] ?? c.taskTitle ?? "").trim();
+    if (title && await act({ type: "chat.task", id: c.id, text: title }, demo ? "The task is created in the test data" : "The task is created")) closeReply(taskKey);
+  };
+  // The magic button: the assistant writes the reply into the box (around the owner's words, if there are some); the owner edits and sends.
+  const wantKey = key + ":want";
+  const draft = () => { state.open[key] = true; state.open[wantKey] = true; act({ type: "chat.draft", id: c.id, text: (state.drafts[key] || "").trim() }); };
+  if (state.open[wantKey] && c.draft && !c.drafting) { state.drafts[key] = c.draft; delete state.open[wantKey]; }
+  const magic = () => h("button", { class: "icon-button round magic" + (c.drafting ? " spinning" : ""), disabled: !!c.drafting, title: c.drafting ? "The assistant is writing the reply…" : "The assistant writes the reply; you read it, change it and send it", "aria-label": "Reply with the assistant's help", onclick: draft }, icon("spark"));
+  const react = popup("react:" + c.id, { class: "icon-button round", title: "Put a reaction on the message", "aria-label": "React to the message" }, c.reaction || "☺",
+    () => h("div", { class: "reactions" }, REACTIONS.map((r) => h("button", { class: "reaction", "aria-label": "React with " + r, onclick: () => { state.open.popup = null; act({ type: "chat.react", id: c.id, text: r }, `${r} is on ${c.who.split(" ")[0]}'s message`); } }, r))));
+  const hide = async () => { // put away: nothing is needed, or it is dealt with elsewhere; a new message brings the card back
+    if (await act({ type: "chat.hide", id: c.id })) notice("Hidden. It comes back if " + c.who.split(" ")[0] + " writes again", "info", { label: "Undo", run: () => act({ type: "chat.unhide", id: c.id }) });
+  };
+  return card("chat", c.who + (CHAT_KIND[c.kind] || " wrote to you"), [h("span", {}, c.where), h("span", {}, ago(c.time))],
+    h("button", { class: "hide-card", title: "Hide: nothing is needed here", "aria-label": "Hide this message", onclick: hide }, "×"),
+    // the person's own words say what there is to answer; the summary stands in when they are not known.
+    // The message is also the way to the original: a click opens it in the chat.
+    link(c.link, c.quote ? h("blockquote", {}, c.quote) : h("p", {}, c.text), { class: "message-link", title: "Open in the chat" }),
+    c.reply ? h("p", { class: "muted" }, "You replied: " + c.reply) : null,
+    c.reaction ? h("p", { class: "muted" }, "You reacted " + c.reaction) : null,
+    state.open[key] ? replyBox(key, {
+      placeholder: "Your reply to " + c.who.split(" ")[0], label: "Send", note: `Goes to ${c.where} as your own message.`,
+      onSend: (text) => act({ type: "chat.reply", id: c.id, text }, sent), extra: magic(),
+    }) : state.open[taskKey] ? h("div", { class: "reply-box" },
+      input(taskKey, { value: c.taskTitle || "", "aria-label": "Title of the new task", placeholder: "Title of the new task", autofocus: true,
+        onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) makeTask(); else if (e.key === "Escape") closeReply(taskKey); } }, "input"),
+      h("div", { class: "row" }, h("button", { class: "primary", onclick: makeTask }, "Create the task"), h("button", { onclick: () => closeReply(taskKey) }, "Cancel"),
+        h("span", { class: "muted small" }, "A new task in your tracker, with this message as its description.")))
+      : h("div", { class: "row" },
+        wantsWork ? h("button", { class: "primary", onclick: () => { state.open[taskKey] = true; changed(); } }, "Create a task") : null,
+        replyButton(key, c.reply ? "Reply again" : "Reply", c.kind === "wants_reply" ? "button" : "quiet"),
+        magic(), react,
+        // the card holds the person's words alone; the pull request they are about opens beside them,
+        // at the place of the review the message belongs to when that is known
+        ownPR ? h("a", { class: "button icon-button round", href: changesOf(ownPR.id, thread && thread.id), title: "Open the pull request", "aria-label": "Open the pull request" }, icon("pr")) : null));
+}
+
+/**
+ * Someone the owner waits for: who, about what, and a way to remind them in one's own words.
+ * `w` = { who (as the data names them), name, about, meta, href, reminded }.
+ */
+function waitRow(project, w) {
+  const key = `remind:${project}:${w.who}:${w.about}`, first = w.name.split(" ")[0];
+  const demo = state.snap.app.mode === "demo";
+  if (state.open[key]) {
+    return h("div", { class: "line-item" }, h("p", {}, h("strong", {}, w.name), ": ", w.about),
+      replyBox(key, { placeholder: "Your reminder to " + first, label: "Send the reminder", note: `Goes to ${first} as your own message.`,
+        onSend: (text) => act({ type: "remind", scope: project, id: w.who, about: w.about, text }, demo ? "With the test data nothing is really sent" : "The reminder is sent") }));
+  }
+  const open = () => { state.drafts[key] ??= `Hi ${first}, a reminder: ${w.about}. Is there any news?`; state.open[key] = true; changed(); };
+  return h("p", { class: "line-item go-row" },
+    h(w.href ? "a" : "span", { class: "grow", href: w.href || null }, h("strong", {}, w.name), ": ", w.about),
+    h("span", { class: "muted small" }, w.reminded ? "reminded " + ago(w.reminded) : w.meta),
+    h("button", { class: "quiet with-icon", onclick: open }, icon("reply"), w.reminded ? "Remind again" : "Remind"));
+}
+
+function questionCard(q) {
+  const key = "answer:" + q.id;
+  const old = Date.now() - new Date(q.asked) > 86400000;
+  const answer = (a) => act({ type: "question.answer", id: q.id, answer: a });
+  return card("spark", "A question", [h("a", { href: "#/task/" + q.task }, q.task), old ? h("span", {}, "open for " + span(q.asked)) : null],
+    h("p", { class: "title" }, q.text),
+    q.recommendation ? fold("why:" + q.id, `The assistant suggests: ${q.recommendation}`, () => h("p", { class: "muted" }, q.reasoning)) : null,
+    h("div", { class: "row" },
+      h("button", { class: q.recommendation === "yes" ? "primary" : "", onclick: () => answer("yes") }, "Yes"),
+      h("button", { class: q.recommendation === "no" ? "primary" : "", onclick: () => answer("no") }, "No"),
+      h("button", { class: "quiet", "aria-expanded": String(!!state.open[key]), onclick: () => { state.open[key] = !state.open[key]; changed(); } }, "Another answer")),
+    state.open[key] ? h("div", { class: "row" },
+      input(key, { "aria-label": "Your answer", placeholder: "Your answer", autofocus: true, onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) { const a = taken(key); if (a) answer(a); } } }, "input"),
+      h("button", { class: "primary", onclick: () => { const a = taken(key); if (a) answer(a); } }, "Send"),
+      h("button", { class: "quiet", onclick: () => act({ type: "question.snooze", id: q.id, days: 1 }) }, "Ask me tomorrow")) : null);
+}
+
+function approvalCard(key) {
+  const t = task(key), first = prsOf(key).find((p) => p.state === "ready");
+  const el = card("spark", "Ready for your review", h("a", { href: "#/task/" + key }, key),
+    first ? h("a", { class: "title", href: changesOf(first.id) }, t.title) : h("p", { class: "title" }, t.title), checksLine(t));
+  return first ? leading(el, changesOf(first.id), "See the changes") : el;
+}
+
+/** A plan the assistant wrote and builds only on the owner's yes. The yes is given on the task's page, where the whole plan is. */
+function planCard(key) {
+  const t = task(key), steps = (t.plan || "").split("\n").filter((l) => l.trim());
+  return leading(card("spark", "A plan to approve", h("a", { href: "#/task/" + key }, key),
+    h("a", { class: "title", href: "#/task/" + key }, t.title),
+    steps.length ? h("p", { class: "muted one-line" }, steps.length === 1 ? "" : `${steps.length} steps, first: `, steps[0].replace(/^\s*\d+[.)]\s*/, "")) : null),
+  "#/task/" + key, "Read the plan");
+}
+
+function messageCard(m) {
+  const chat = m.channel === "chat";
+  return card(chat ? "chat" : "pr", "A message for " + person(m.person),
+    [h("span", {}, chat ? "to send in the chat" : "to send on the code host"), h("a", { href: "#/task/" + m.task }, m.task)],
+    h("blockquote", {}, m.text),
+    h("div", { class: "row" },
+      h("button", { onclick: () => navigator.clipboard.writeText(m.text).then(() => notice("Copied"), () => notice("Could not copy; select the text instead", "error")) }, "Copy"),
+      h("button", { class: "primary", onclick: () => act({ type: "message.sent", id: m.id }) }, "I sent it")));
+}
+
+function reviewCard(r) {
+  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [h("span", {}, prName(r)), h("span", {}, ago(r.time))],
+    h("a", { class: "title", href: "#/review/" + r.id }, r.title), h("p", { class: "muted" }, r.explanation)),
+  "#/review/" + r.id, "Open the review");
+}
+
+// One card for a pull request, however many comments wait on it.
+function repliesCard(p, threads) {
+  const n = threads.length, first = changesOf(p.id, threads[0].id);
+  return leading(card(source("pr", p.host), "Needs your reply", [h("span", {}, n === 1 ? "1 comment from a reviewer" : `${n} comments from reviewers`), h("span", {}, n === 1 ? "a reply is drafted" : "replies are drafted")],
+    h("a", { class: "title", href: first }, p.title),
+    threads.slice(0, 2).map((th) => h("p", { class: "one-line" }, h("strong", {}, person(th.person)), ": ", th.text)),
+    n > 2 ? h("p", { class: "muted small" }, `and ${n - 2} more ${n - 2 === 1 ? "comment" : "comments"}`) : null),
+  first, n === 1 ? "Open the reply" : "Open the replies");
+}
+
+// A pull request that cannot go on as it is: failing checks or a conflict.
+function problemCard(p, threads) {
+  const failed = (p.ci?.checks || []).filter((c) => c.state === "fail"), fix = conflictControl(p);
+  const el = card(source("pr", p.host), prView(p.id).text, [h("a", { href: "#/task/" + p.task }, p.task), h("span", {}, prName(p))],
+    h("a", { class: "title", href: changesOf(p.id) }, p.title),
+    failed.length ? h("p", { class: "muted" }, "Failed: ", failed.map((c, i) => [i ? ", " : "", link(c.link, c.name)])) : null,
+    threads ? h("p", { class: "muted" }, threads.length === 1 ? "1 comment from a reviewer also waits for your reply." : `${threads.length} comments from reviewers also wait for your reply.`) : null,
+    fix ? h("div", { class: "row" }, fix) : null);
+  el.classList.add("problem");
+  return leading(el, changesOf(p.id), "Open the pull request");
+}
+
+function mergeCard(p) {
+  return card(source("pr", p.host), "Ready to merge", [h("a", { href: "#/task/" + p.task }, p.task), h("span", {}, prName(p))],
+    h("a", { class: "title", href: changesOf(p.id) }, p.title),
+    reviewersLine(p),
+    h("div", { class: "row" }, mergeControl(p), conflictControl(p)));
+}
+
+// What people talked about in the owner's channels: for reading, nothing to answer.
+function refresh(chat) {
+  const text = chat.looking ? "Looking, about a minute…" : chat.error ? "The last look failed: " + chat.error : chat.lookedAt ? "Last checked " + ago(chat.lookedAt) : "";
+  return h("div", { class: "head-side" }, h("span", { class: chat.error && !chat.looking ? "small warn-text" : "small muted" }, text), refreshButton());
+}
+
+export function home() {
+  const s = state.snap, d = s.derived.home;
+  const colleagues = [...d.chat, ...d.work].map((id) => chatCard(byId(s.chat.items, id)));
+  const reviews = d.reviews.map((id) => reviewCard(byId(s.reviewRequests, id)));
+  const assistant = [
+    ...d.questions.map((id) => questionCard(byId(s.questions, id))),
+    ...(d.plans || []).map(planCard),
+    ...d.approvals.map(approvalCard),
+    ...d.messages.map((id) => messageCard(byId(s.outgoingMessages, id))),
+  ];
+  const waiting = new Map(); // pull request -> its comments that wait for a reply
+  for (const th of d.replies.map((id) => byId(s.reviewerThreads, id))) waiting.set(th.pr, [...(waiting.get(th.pr) || []), th]);
+  const mine = [
+    ...(d.problems || []).map((id) => { const threads = waiting.get(id); waiting.delete(id); return problemCard(pr(id), threads); }),
+    ...[...waiting].map(([id, threads]) => repliesCard(pr(id), threads)),
+    ...d.merges.map((id) => mergeCard(pr(id))),
+  ];
+  // The line under the heading names every block, so nothing hides behind "more".
+  const summary = [
+    [assistant.length, "from the assistant"],
+    [mine.length, "on my pull requests"],
+    [reviews.length, reviews.length === 1 ? "review request" : "review requests"],
+    [colleagues.length, colleagues.length === 1 ? "message from colleagues" : "messages from colleagues"],
+  ].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(" · ");
+  const live = s.derived.live;
+  const errors = (s.errors?.groups || []).filter((g) => g.mark !== "fine").length;
+
+  return h("div", {},
+    h("header", { class: "page-head" },
+      h("div", { class: "head-line" }, h("h1", {}, "Waiting for you"), refresh(s.chat)),
+      summary ? h("p", { class: "muted" }, summary) : null),
+    errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} errors this week`)) : null,
+    summary ? null : empty("Nothing needs you right now. " + (live.state === "working" ? "The assistant is busy: " + live.text + "." : live.state === "paused" ? "The assistant is paused." : "The assistant is free.")),
+    h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
+      assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
+      mine.length || reviews.length ? h("div", {},
+        mine.length ? section("My pull requests", mine) : null,
+        reviews.length ? section("Your review is asked", reviews) : null) : null,
+      colleagues.length ? h("div", {}, section("Colleagues ask", colleagues)) : null));
+}
+
+// --- My pull requests ---
+
+const GROUPS = [["problem", "Failing checks or a conflict"], ["mine", "Needs you"], ["merge", "Ready to merge"], ["waiting", "Waiting for others"], ["draft", "Drafts"], ["assistant", "The assistant is on it"], ["local", "Local, not published yet"]];
+const NEEDS_ME = new Set(["problem", "mine", "merge"]); // these groups are open from the start
+const REVIEW_STATE = { new: "not started", starting: "the assistant is starting", working: "the assistant is working", ready: "the assistant's review is ready", error: "stopped with an error" };
+
+function requestRow(r) {
+  return h("article", { class: "pr-row" }, source("pr", r.host),
+    h("div", { class: "grow" },
+      h("a", { class: "title", href: "#/review/" + r.id }, r.title),
+      h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time))),
+      h("p", { class: "next" }, r.verdict ? (r.verdict.kind === "approve" ? "You approved it " : "You asked for changes ") + ago(r.verdict.time)
+        : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : isOwn() ? "Waits for your review" : REVIEW_STATE[r.status] || r.status)),
+    r.verdict ? null : way("#/review/" + r.id, "Open the review"));
+}
+
+export function pulls() {
+  const s = state.snap;
+  const open = s.pullRequests.filter((p) => p.state !== "merged");
+  let mine = 0;
+  const blocks = GROUPS.map(([group, label]) => {
+    const list = open.filter((p) => prView(p.id).group === group);
+    if (!list.length) return null;
+    const tasks = [...new Set(list.map((p) => p.task))]; // pull requests of one task stay next to each other
+    list.sort((a, b) => tasks.indexOf(a.task) - tasks.indexOf(b.task));
+    const needsMe = NEEDS_ME.has(group);
+    if (needsMe) mine += list.length;
+    return box(label, list.map((p) => prRow(p)), { key: "prs:" + group, open: needsMe, count: list.length, tone: group === "problem" ? "warn" : needsMe ? "mine" : "", note: needsMe ? "waits for you" : "" });
+  });
+  const requests = s.reviewRequests, asked = requests.filter((r) => !r.verdict).length;
+  const host = s.codeHost, from = host?.names || "the code host"; // one's own data: how fresh the reading of the code host is
+  return h("div", {},
+    h("header", { class: "page-head" }, h("div", { class: "head-line" }, h("h1", {}, "My pull requests"),
+      host ? h("div", { class: "head-side" }, h("span", { class: "small muted" }, host.readAt ? `Read from ${from} ` + ago(host.readAt) : host.reading ? `Reading ${from}…` : ""), refreshButton("", `Read ${from} again`)) : null),
+      host?.problem ? h("p", { class: "warn" }, host.problem) : null,
+      open.length ? h("p", { class: "muted" }, mine ? `${mine} of ${open.length} wait for you.` : "None of them waits for you.", " The rest is with reviewers or the assistant.") : null),
+    !open.length && !requests.length ? empty(host?.reading ? `Reading your pull requests from ${from}…` : "No open pull requests and nobody is asking for your review.") : null,
+    blocks,
+    requests.length ? box("Asked for your review", requests.map(requestRow), { key: "prs:requests", open: true, count: requests.length, tone: asked ? "mine" : "", note: asked ? "waits for you" : "" }) : null);
+}
+
+// --- Projects ---
+
+function progressBar(p) {
+  const total = p.done + p.inReview + p.inProgress + p.notStarted || 1;
+  const part = (n, cls) => n ? h("span", { class: "seg " + cls, style: null, data: { w: String(n / total) } }) : null;
+  const bar = h("div", { class: "bar", role: "img", "aria-label": `${p.done} done, ${p.inReview} in review, ${p.inProgress} in progress, ${p.notStarted} not started` },
+    part(p.done, "done"), part(p.inReview, "review"), part(p.inProgress, "progress"), part(p.notStarted, "todo"));
+  for (const seg of bar.children) seg.style.flexGrow = seg.dataset.w;
+  return h("div", {}, bar, h("p", { class: "muted small" }, `${p.done} done · ${p.inReview} in review · ${p.inProgress} in progress · ${p.notStarted} not started`));
+}
+
+// The star next to a project's name: filled when it is one of the favourites.
+function star(id) {
+  const on = state.snap.settings.favourites.includes(id), what = on ? "In your favourites. Press to remove." : "Add to your favourites";
+  return h("button", { class: "star", "aria-pressed": String(on), "aria-label": what, title: what, onclick: () => toggleFavourite(id) }, on ? "★" : "☆");
+}
+
+function toggleFavourite(id) {
+  const fav = state.snap.settings.favourites;
+  return act({ type: "settings.update", settings: { favourites: fav.includes(id) ? fav.filter((x) => x !== id) : [...fav, id] } });
+}
+
+export function projects(all) {
+  const s = state.snap, fav = s.settings.favourites;
+  if (all) {
+    return h("div", {},
+      h("header", { class: "page-head" }, h("h1", {}, "All projects"), go("#/projects", "Back to my projects")),
+      s.projects.map((p) => {
+        const g = s.derived.projects[p.id];
+        return h("article", { class: "row-item" },
+          h("div", { class: "grow" }, h("div", { class: "title-row" }, h("a", { class: "title", href: "#/project/" + p.id }, p.name), star(p.id)),
+            h("p", { class: "muted" }, `${g.done + g.inReview + g.inProgress + g.notStarted} tasks · ${g.mine} waiting for you`)));
+      }));
+  }
+  const starred = s.projects.filter((p) => fav.includes(p.id)), mine = starred.length ? starred : s.projects; // nothing starred yet: show them all rather than an empty page
+  return h("div", {},
+    h("header", { class: "page-head" }, h("h1", {}, starred.length ? "My projects" : "Projects"), starred.length ? go("#/projects/all", "All projects") : null),
+    !mine.length ? empty("No projects yet.") : null,
+    h("div", { class: "cards" }, mine.map((p) => {
+      const g = s.derived.projects[p.id];
+      return h("a", { class: "card", href: "#/project/" + p.id },
+        h("h2", {}, p.name), h("p", {}, p.focus),
+        h("p", {}, g.mine ? h("strong", {}, `${g.mine} waiting for you`) : h("span", { class: "muted" }, "Nothing waits for you")),
+        progressBar(g),
+        p.nextMeeting ? h("p", { class: "muted small" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null);
+    })));
+}
+
+function ordered(tasks) {
+  const order = state.snap.settings.taskOrder;
+  const at = (k) => { const i = order.indexOf(k); return i < 0 ? 1e9 : i; };
+  return [...tasks].sort((a, b) => at(a.key) - at(b.key));
+}
+
+// The parent ticket is worth showing only when it says more than the project name does.
+function parent(t) {
+  const p = byId(state.snap.projects, t.project);
+  return t.parentTitle && t.parentTitle !== p?.name ? h("span", {}, t.parentTitle) : null;
+}
+
+/** A mark that says more when pointed at: the board stays a board, the words are one hover away. */
+function tip(cls, glyph, text) {
+  return h("span", { class: "tip " + cls, role: "img", "aria-label": text }, glyph, h("span", { class: "tip-pop" }, text));
+}
+
+// On the board a task is its key and its name; a red mark only where something is wrong.
+function taskCard(t) {
+  const v = taskView(t.key), wrong = v.turn === "problem" ? v.text : v.problem;
+  return h("a", { class: "card small-card", href: "#/task/" + t.key },
+    h("div", { class: "card-top" }, h("span", { class: "key" }, t.key),
+      wrong ? tip("wrong", "▲", wrong) : v.turn === "mine" ? tip("mine", "●", "Your turn: " + v.text) : null),
+    h("p", { class: "title" }, t.title));
+}
+
+const LIST_ORDER = ["mine", "problem", "assistant", "decision", "colleagues", "idle", "not_started"];
+
+function brief(p) {
+  const b = p.brief;
+  if (!b) return empty(p.notes.length ? "No overview has been written yet." : "No overview yet. With your agents connected, one can be written from this project's tasks.");
+  return h("div", {},
+    section("What it is", h("p", {}, b.about), h("p", {}, b.ownerPart)),
+    // What others owe comes first and in full: what the owner owes is already on Home and on every other board.
+    b.blockers?.length ? box("Waiting for others", b.blockers.map((x) => waitRow(p.id, { who: x.who, name: x.who, about: x.text, reminded: x.reminded, meta: x.since ? "since " + day(x.since) : "" })),
+      { count: b.blockers.length, pad: true }) : null,
+    b.needs?.length ? box("Needs you", b.needs.map((n) => h(n.where?.startsWith("#/") ? "a" : "p", { class: "line-item go-row", href: n.where?.startsWith("#/") ? n.where : null, title: [n.context, ...(n.points || []), n.afterwards ? "Afterwards: " + n.afterwards : ""].filter(Boolean).join("\n") },
+      h("span", { class: "grow" }, n.text), n.who ? h("span", { class: "muted small" }, n.who + " is waiting") : null,
+      n.where?.startsWith("#/") ? h("span", { class: "muted", "aria-hidden": "true" }, "›") : null)), { count: b.needs.length, pad: true }) : null,
+    b.areas?.length ? section("Parts of the project", b.areas.map((a) => h("div", {}, h("h3", {}, a.name),
+      a.parts.map((x) => h("p", { class: "line-item" }, h("strong", {}, x.name), " — ", x.what, " ", h("span", { class: "muted" }, "· " + x.state.replace("_", " "))))))) : null,
+    b.decisions?.length ? section("Decisions", b.decisions.map((x) => h("p", { class: "line-item" }, x.text, h("span", { class: "muted" }, x.reason ? " — " + x.reason : "", x.source ? " · " + x.source : "")))) : null,
+    h("p", { class: "muted small" }, "Written " + ago(b.generatedAt)));
+}
+
+/** The deadline of a project: one line with the date as a tag, red when it is two weeks away or closer. */
+function deadline(d) {
+  const soon = (new Date(d.date) - Date.now()) / 86400000 <= 14;
+  return h("p", { class: soon ? "deadline soon" : "deadline" }, h("span", { class: "date" }, day(d.date)), h("span", {}, "Deadline: ", h("strong", {}, d.what)), h("span", { class: "left" }, ago(d.date)));
+}
+
+
+/** A task the owner writes here: the first line is its title. Nothing starts until the owner starts it. */
+function newTask(project) {
+  const key = "newtask:" + project;
+  if (!state.open[key]) return replyButton(key, "New task", "primary", "plus");
+  return replyBox(key, { placeholder: "What should be done? The first line becomes the title.", label: "Add the task",
+    note: "Nothing starts yet: you start it from the task, and the assistant begins with a plan.",
+    onSend: (text) => act({ type: "task.add", scope: project, text }, "The task is added") });
+}
+
+export function project(id) {
+  const s = state.snap, p = byId(s.projects, id);
+  if (!p) return empty("This project no longer exists.");
+  const written = !isOwn() || !!p.brief; // one's own projects have no overview and no documents until something writes them
+  const view = written ? prefs.get("projectView", "board") : prefs.get("projectView", "board") === "list" ? "list" : "board";
+  const tasks = ordered(s.tasks.filter((t) => t.project === id));
+  const tab = (name, label) => h("button", { role: "tab", "aria-selected": String(view === name), class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
+
+  let body;
+  if (view === "overview") body = brief(p);
+  else if (view === "list") {
+    body = LIST_ORDER.map((turn) => {
+      const list = tasks.filter((t) => taskView(t.key).turn === turn);
+      if (!list.length) return null;
+      const key = "group:" + turn, folded = prefs.get(key, false);
+      const d = h("details", { class: "issue-group", open: !folded }, h("summary", {}, turnMark(turn), h("span", { class: "muted" }, " " + list.length)), list.map((t) => {
+        const v = taskView(t.key);
+        return h("a", { class: "issue", href: "#/task/" + t.key },
+          stageIcon(v.column, v.turn), h("span", { class: "key" }, t.key), h("span", { class: "issue-title" }, t.title),
+          h("span", { class: "issue-meta" }, t.started ? h("span", { class: "chip" }, s.stages[t.stage]) : null, h("span", { class: "muted" }, v.text, v.since ? " · " + span(v.since) : "")));
+      }));
+      d.addEventListener("toggle", () => { if (d.open === folded) prefs.set(key, !d.open); });
+      return d;
+    });
+  } else {
+    const cols = ["Not started", ...s.stages.slice(1)];
+    body = h("div", { class: "board" }, cols.map((name, i) => {
+      const list = tasks.filter((t) => taskView(t.key).column === i);
+      return h("section", { class: "column", "aria-label": name }, h("h3", {}, name, " ", h("span", { class: "muted" }, list.length || "")), list.map(taskCard));
+    }));
+  }
+
+  const waiting = s.waitingAnswers.filter((w) => w.project === id);
+  return h("div", {},
+    h("header", { class: "page-head" },
+      h("div", { class: "head-line" }, h("div", { class: "title-row" }, h("h1", {}, p.name), star(id)),
+        written && !documentOpen(id) ? h("span", { class: "row head-actions" }, writeDocument(id)) : null), // a page action; its form opens under the head
+      written && documentOpen(id) ? writeDocument(id) : null,
+      h("p", {}, p.focus),
+      p.brief?.deadline ? deadline(p.brief.deadline) : null,
+      h("div", { class: "row" },
+        p.nextMeeting ? h("span", { class: "muted" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null,
+        p.notes.length ? h("span", { class: "muted" }, p.notes.length + " knowledge notes") : null),
+      h("div", { class: "tabs", role: "tablist" }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
+    view !== "overview" ? h("div", { class: "row new-task" }, newTask(id)) : null,
+    view !== "overview" && !tasks.length ? empty("No tasks yet. Write the first one: say what should be done, in your own words.") : null,
+    body,
+    view !== "overview" && waiting.length ? section("Waiting for answers", waiting.map((w) => waitRow(id, {
+      who: w.person, name: person(w.person), about: w.about, reminded: w.reminded, href: w.task ? "#/task/" + w.task : null,
+      meta: `${w.task ? w.task + " · " : ""}${span(w.since)} · ${w.sent ? "asked" : "not asked yet"}` }))) : null,
+    view !== "overview" && p.decisionsThisWeek.length ? section("Decisions this week", p.decisionsThisWeek.slice(0, 3).map((x) => h("p", { class: "line-item" }, x.text, h("span", { class: "muted" }, x.source ? " · " + x.source : "")))) : null,
+    // one list of what there is to read: the documents the overview names, then the notes written here
+    !written || !(p.brief?.documents?.length || p.notes.length) ? null : section("Documents",
+      (p.brief?.documents || []).map((x) => h("p", { class: "line-item" }, link(x.link, x.label))),
+      p.notes.map((n) => n.writing ? h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…"))
+        : h("p", { class: "line-item" }, h("a", { href: `#/note/${id}/${n.id}` }, n.title), h("span", { class: "muted" }, (n.task ? " · " + n.task : "") + " · updated " + day(n.updated))))));
+}
+
+export function note(projectId, noteId) {
+  const key = projectId + "/" + noteId, n = state.notes[key];
+  if (n === undefined) { state.notes[key] = null; loadNote(projectId, noteId); }
+  return h("div", {},
+    h("header", { class: "page-head" }, go("#/project/" + projectId, "Back to the project")),
+    !n ? h("p", { class: "loading", role: "status" }, "Opening…") : n === "failed" ? empty("This note could not be read.")
+      : h("article", { class: "block" }, h("p", { class: "muted small" }, "Updated " + day(n.updated)), md(n.markdown)));
+}
+
+// --- Assistant ---
+
+const WHEN = { now: "Now", background: "In the background", overnight: "Overnight" };
+
+const TOKENS = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n));
+
+/** What the agents spent today, and how full each limit is where the agent reports one. */
+function usageBox(u) {
+  if (!u?.today && !u?.limits?.length) return null;
+  return box("Tokens and limits", [
+    h("p", { class: "fact" }, h("strong", {}, TOKENS(u.today)), " tokens used today"),
+    (u.limits || []).map((l) => h("div", { class: "limit" },
+      h("div", { class: "row between" }, h("span", {}, l.name), h("strong", { class: l.used >= 85 ? "warn" : "" }, l.used + "%")),
+      h("progress", { max: 100, value: l.used, class: l.used >= 85 ? "full" : "", "aria-label": `${l.name}: ${l.used}% used` }),
+      l.resets ? h("p", { class: "muted small" }, "starts again " + ago(l.resets)) : null)),
+    u.limits?.length ? null : h("p", { class: "muted small" }, "The agent reports no limits.")], { pad: true });
+}
+
+// The chat is the page; what runs, what waits and what it costs stay in sight beside it.
+export function assistant() {
+  const s = state.snap, a = s.assistant;
+  followConversation("general");
+  const dayAgo = Date.now() - 86400000;
+  const done = s.activity.filter((x) => new Date(x.time) > dayAgo);
+  const line = (x, ...rest) => h("div", { class: "pr-row" }, h("div", { class: "grow" }, x.task ? [h("a", { class: "key", href: "#/task/" + x.task }, x.task), " "] : null, x.text, rest));
+  return h("div", {},
+    h("header", { class: "page-head" }, h("h1", {}, "Assistant")),
+    h("div", { class: "assistant-layout" },
+      h("div", { class: "assistant-chat" },
+        h("div", { class: "row end" }, chatTools("general", true)),
+        chat("general", (text) => ({ type: "ask", scope: "general", page: "Assistant", text }), { placeholder: "Ask about your work or about this app" })),
+      h("aside", { class: "assistant-side" },
+        skillBox(),
+        box("Working now", !a.agents.length ? h("p", { class: "fact muted pad" }, "Nothing. The assistant is free.")
+          : a.agents.map((g) => h("div", { class: "pr-row" }, h("span", { class: "dot working" }),
+            h("div", { class: "grow" }, g.task ? [h("a", { class: "key", href: "#/task/" + g.task }, g.task), " "] : null, g.about ? [h("strong", {}, g.about), " · "] : null, g.text, h("span", { class: "muted" }, " · " + span(g.since))),
+            h("button", { onclick: () => act({ type: "assistant.stop", id: g.id }) }, "Stop"))),
+          { count: a.agents.length || null }),
+        s.queue.length ? box("Waiting in the queue", s.queue.map((q) => h("div", { class: "pr-row" }, h("div", { class: "grow" }, q.task ? [h("a", { class: "key", href: "#/task/" + q.task }, q.task), " "] : null, q.text, " ", h("span", { class: q.when === "now" ? "chip on" : "chip" }, WHEN[q.when])),
+          h("button", { class: "quiet", title: "The assistant will not start this", onclick: () => act({ type: "queue.remove", task: q.task || "", text: q.text }) }, "Remove"))), { count: s.queue.length }) : null,
+        usageBox(s.usage),
+        done.length ? box("Done in the last 24 hours", done.map((x) => line(x, h("span", { class: "muted" }, " · " + ago(x.time), x.kind === "sandbox" ? " · sandbox test" : ""))), { key: "done-today", open: false, count: done.length }) : null)));
+}
+
+// --- Errors ---
+
+const MARKS = [["on_it", "I am on it"], ["checked", "Checked"], ["fine", "Fine, hide"]];
+const MARK_BUTTONS = [["on_it", "On it", "I am looking into this"], ["checked", "Checked", "I looked: nothing to do"], ["fine", "Hide", "It is fine: do not show it"]];
+
+const ERROR_FILTERS = [["open", "All"], ["new", "Nobody reacted"], ["reacted", "Somebody reacted"], ["mine", "With my mark"], ["hidden", "Hidden"]];
+const ERROR_STATE = { new: ["Nobody reacted", "pill pill-changes"], reacted: ["Somebody reacted", "pill"], mine: ["", "pill pill-open"], hidden: ["Hidden", "pill"] };
+const errorState = (g) => g.mark === "fine" ? "hidden" : g.mark ? "mine" : g.reacted ? "reacted" : "new";
+
+// Errors come by the hundred: a dense table with filters, not cards.
+export function errors() {
+  const e = state.snap.errors, groups = e.groups || [];
+  const latest = (g) => Math.max(...g.alerts.map((a) => new Date(a.time).getTime()));
+  const filter = state.open.errorFilter || "open", words = (state.drafts["errors:words"] || "").trim().toLowerCase();
+  const fits = (g, f) => f === "open" ? errorState(g) !== "hidden" : errorState(g) === f;
+  const list = groups.filter((g) => fits(g, filter) && (!words || (g.title + " " + g.text).toLowerCase().includes(words)))
+    .sort((a, b) => (a.reacted - b.reacted) || (latest(b) - latest(a)));
+  const row = (g) => {
+    const st = errorState(g), [word, cls] = ERROR_STATE[st];
+    return h("div", { class: "err-row" },
+      fold("alert:" + g.id, g.title, () => h("pre", {}, g.text), false, "err-main"),
+      h("span", { class: "muted" }, g.alerts.length + "×"),
+      h("span", { class: "muted" }, ago(new Date(latest(g)).toISOString())),
+      h("span", {}, h("span", { class: cls }, st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : word)),
+      h("span", { class: "err-links" }, link(g.logs, "Logs"), link(g.alerts[0]?.link, "Alert")),
+      g.mark === "fine" ? h("button", { class: "quiet", onclick: () => act({ type: "error.mark", id: g.id, mark: "" }) }, "Show again")
+        // one press sets a mark, pressing the same one again takes it off
+        : h("span", { class: "mark-buttons", role: "group", "aria-label": "Your mark for " + g.title }, MARK_BUTTONS.map(([v, text, tip]) =>
+          h("button", { class: g.mark === v ? "tab on" : "tab", "aria-pressed": String(g.mark === v), title: tip, onclick: () => act({ type: "error.mark", id: g.id, mark: g.mark === v ? "" : v }) }, text))));
+  };
+  return h("div", {},
+    h("header", { class: "page-head" }, h("h1", {}, "Errors"),
+      h("p", { class: "muted" }, e.error ? "The alert channel could not be read: " + e.error : e.readAt ? "Alerts of the last 7 days, read " + ago(e.readAt) : "", e.partial ? " Only the newest alerts are shown." : "")),
+    !groups.length ? empty("No errors this week.") : [
+      h("div", { class: "filters" },
+        radios("Which errors to show", ERROR_FILTERS.map(([f, label]) => [f, `${label} ${groups.filter((g) => fits(g, f)).length}`]), filter, (f) => { state.open.errorFilter = f; changed(); }),
+        input("errors:words", { placeholder: "Filter by words", "aria-label": "Filter by words", oninput: changed }, "input")),
+      h("div", { class: "group" },
+        h("div", { class: "err-row err-head" }, h("span", {}, "Error"), h("span", {}, "Times"), h("span", {}, "Last"), h("span", {}, "State"), h("span", {}, "Open"), h("span", {}, "What you do")),
+        list.length ? list.map(row) : h("p", { class: "fact muted pad" }, "Nothing fits this filter."))]);
+}
+
+// --- System ---
+
+const ACCESS = { ok: "Connected", expiring: "Expires soon", expired: "Sign-in needed" };
+const RANK = { expired: 0, expiring: 1, ok: 2 };
+
+export function accessButton(a) {
+  if (a.status === "ok") return null;
+  return h("button", { class: "primary", onclick: () => act({ type: "access.signIn", id: a.id }, "Signed in to " + a.name) }, "Sign in to " + a.name);
+}
+
+// The owner says once, in their own words, how the assistant should talk to them; it goes along with every request.
+/** How the assistant answers: one line that opens both the length of its answers and the owner's own words. */
+export function answerStyle(st) {
+  const key = "answerStyle", typed = state.drafts[key], changedText = typed !== undefined && typed.trim() !== (st.answerStyle || "");
+  const full = prefs.get("fullAnswers", true), own = (st.answerStyle || "").trim();
+  const save = async () => { if (await act({ type: "settings.update", settings: { answerStyle: (state.drafts[key] || "").trim() } }, "Saved")) delete state.drafts[key]; };
+  const toggle = () => { state.open.answers = !state.open.answers; changed(); };
+  if (!state.open.answers && !changedText) {
+    return setting("How the assistant answers", (full ? "Detailed answers" : "Short answers") + (own ? ` · in your words: “${own.length > 70 ? own.slice(0, 70) + "…" : own}”` : " · nothing in your own words yet"),
+      h("button", { "aria-expanded": "false", onclick: toggle }, "Change"));
+  }
+  return h("div", { class: "setting tall" },
+    h("div", { class: "grow" },
+      h("div", { class: "row between" }, h("p", { class: "setting-title" }, "How the assistant answers"), h("button", { class: "quiet", "aria-expanded": "true", onclick: toggle }, "Done")),
+      h("div", { class: "row" }, radios("The length of the answers", [["short", "Short"], ["long", "Detailed"]], full ? "long" : "short", (v) => prefs.set("fullAnswers", v === "long")),
+        h("span", { class: "muted small" }, "Short shows the first paragraph; the rest is one click away. Kept on this device.")),
+      input(key, { rows: 4, value: st.answerStyle || "", maxlength: 2000, "aria-label": "How the assistant talks to you, in your own words", placeholder: "In your own words. For example: the answer first, in plain words, details after. Do not ask yes-or-no questions: recommend and carry on.",
+        onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); save(); } } }),
+      changedText ? h("div", { class: "row" }, h("button", { class: "primary", onclick: save }, "Save ", sendKeys()), h("button", { onclick: () => { delete state.drafts[key]; changed(); } }, "Discard")) : null));
+}
+
+export function system() {
+  const s = state.snap, st = s.settings, se = state.session;
+  const accesses = [...s.accesses].sort((a, b) => RANK[a.status] - RANK[b.status]);
+  const allOk = accesses.every((a) => a.status === "ok");
+  const sw = (key, on, label) => h("input", { type: "checkbox", class: "toggle", checked: on, "aria-label": label, onchange: (e) => act({ type: "settings.update", settings: { [key]: e.target.checked } }) });
+  // green when it works, amber when it is about to end, red when it does not work
+  const integrations = () => h("div", { class: "group" }, accesses.map((a) => h("div", { class: "pr-row" },
+    h("span", { class: "dot state-" + a.status, "aria-hidden": "true" }),
+    h("div", { class: "grow" }, h("p", { class: "title" }, a.name),
+      h("p", { class: "next" }, h("strong", { class: "state-" + a.status }, ACCESS[a.status]), a.status === "expiring" && a.expires ? " · " + span(a.expires) + " left" : "", a.note ? " · " + a.note : "")),
+    h("div", { class: "actions" }, accessButton(a)))));
+  followConversation("app");
+  return h("div", {},
+    h("header", { class: "page-head" }, h("h1", {}, "System")),
+    // first, because it is how everything else on this page (and in the app) gets changed
+    // a chat and nothing else: its tools sit in the head, and what it is for is said only while it is empty
+    box("Change this app", chat("app", (text) => ({ type: "ask", scope: "app", page: "System", text }), { last: 12, placeholder: "What should be different in this app?",
+      welcome: "Say what should look or work differently. The assistant edits the app, runs its tests and saves the change on this machine. It never publishes anything." }),
+    { pad: true, note: chatTools("app") }),
+    section("Integrations", allOk ? fold("integrations", "Everything is connected", integrations) : integrations()),
+    s.knowledge ? section("What the assistant knows about your work", knowledge()) : null,
+    s.learned ? section("What the assistant learned from your repositories", learned()) : null,
+    section("Server",
+      setting(state.offline ? "Not reachable" : "Running", `${s.server.freeDiskGb} GB free · data: ${s.server.source}`, h("span", { class: "dot state-" + (state.offline ? "expired" : "ok"), "aria-hidden": "true" })),
+      s.server.lastOvernight ? setting("Last overnight run", ago(s.server.lastOvernight.time) + (s.server.lastOvernight.ok ? ": " : ", failed: ") + s.server.lastOvernight.text, null) : null,
+      setting("Conversation cleanup", "Long chats with the assistant are replaced by a short summary, so answers stay quick and cost fewer tokens. Code and tickets are not touched. " + (s.cleanup.lastRun ? "Last ran " + ago(s.cleanup.lastRun) : "Has not run yet") + ` · ${s.cleanup.compacted} made shorter · ${s.cleanup.stillLong} still long`,
+        h("button", { disabled: s.cleanup.running, onclick: () => act({ type: "cleanup.run" }) }, s.cleanup.running ? "Cleaning…" : "Clean now"))),
+    section("Schedule",
+      setting("Sync with the tracker", "Tasks and their states are read again on a schedule.", sw("trackerSync", st.schedule.trackerSync, "Sync with the tracker")),
+      setting("Overnight work", "Tasks you marked for the night are taken while you are away.", sw("overnight", st.schedule.overnight, "Overnight work")),
+      setting("Nightly conversation cleanup", "Long chats with the assistant are replaced by a short summary every night.", sw("cleanup", !st.schedule.noCleanup, "Nightly conversation cleanup"))),
+    section("Settings",
+      answerStyle(st),
+      h("div", { class: "phone-only" }, setting("Theme", "Light, dark, or whatever the device uses.", themeSwitch()))), // the theme: on a wide screen it sits in the side panel
+    section("Your own data", se?.canConnect
+      ? [h("p", { class: "muted" }, se.passphraseSet ? "Your connections are kept behind your passphrase." : "Connect the agent your work runs on and your own accounts. The test data stays available."),
+        h("div", { class: "row" }, h("button", { class: "primary", onclick: openOwnData }, se.passphraseSet ? "Switch to your own data" : "Set up your own data"),
+          se.signedIn ? h("button", { onclick: signOut }, "Sign out") : null)]
+      : h("p", { class: "muted" }, "This run of the app keeps nothing, so it shows the test data only. Start it without -memory to connect your own accounts.")));
+}
+
+export { TURN, mergeControl, prName };

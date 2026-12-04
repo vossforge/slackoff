@@ -1,0 +1,501 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Pieces shared by several pages.
+import { h, ago, span, clock, dayName, link, firstParagraph, md, icon, mark, MAC } from "./dom.js";
+import { state, act, send, changed, prefs, person, pr as prById, prView, task, taskView, dialog, notice, pendingFor, conversationOf, isOwn } from "./store.js";
+import { attachTools, attachedRow, takeAttached, giveBack, takeFiles, sentFiles } from "./attach.js";
+import { selectedName, openCode } from "./code.js";
+
+/** The name as a logo: "SlackOFF", the ending in round orange capitals. */
+export function logo(name) {
+  const off = /off$/i.test(name) ? 3 : 0;
+  return h("a", { class: "brand", href: "#/", "aria-label": name }, name.slice(0, name.length - off), off ? h("span", { class: "off" }, name.slice(-off).toUpperCase()) : null);
+}
+
+export const TURN = {
+  mine: ["●", "Your turn"],
+  assistant: ["◐", "Assistant"],
+  colleagues: ["○", "Colleagues"],
+  decision: ["◇", "Decision"],
+  problem: ["▲", "Problem"],
+  not_started: ["·", "Not started"],
+  idle: ["–", "Idle"],
+  done: ["✓", "Done"],
+};
+
+// The order of a list sorted by state: what is broken or waits for the owner first, what nobody has to touch last.
+const TURN_ORDER = ["problem", "mine", "decision", "assistant", "colleagues", "not_started", "idle", "done"];
+/** A comparison for `sort`: `turnOf` gives the turn of one item. Items of one state keep their order. */
+export const byTurn = (turnOf) => (a, b) => TURN_ORDER.indexOf(turnOf(a)) - TURN_ORDER.indexOf(turnOf(b));
+
+export function turnMark(turn) {
+  const [glyph, word] = TURN[turn] || TURN.idle;
+  return h("span", { class: "turn turn-" + turn }, h("span", { class: "glyph", "aria-hidden": "true" }, glyph), " ", word);
+}
+
+/**
+ * Stages as a line with a stop for each: what is behind is filled, a dot stands where things are.
+ * `stops` are [name, note]; `at` is the stop reached, or null for a picture in which the dot travels.
+ */
+export function rail(stops, at = null) {
+  const el = h("ol", { class: "track" + (at === null ? " travelling" : ""), "aria-label": "Stages" },
+    h("span", { class: "track-passed", "aria-hidden": "true" }), at === null ? h("span", { class: "runner", "aria-hidden": "true" }) : null,
+    stops.map(([name, note], i) => h("li", { class: "stop" + (at === null ? " s" + i : i < at ? " past" : i === at ? " now" : ""), "aria-current": i === at ? "step" : null },
+      h("span", { class: "stop-name" }, name), note ? h("span", { class: "muted small" }, note) : null)));
+  el.style.setProperty("--n", stops.length); // set from the script: the page allows no inline styles
+  el.style.setProperty("--at", at ?? 0);
+  return el;
+}
+
+/** "Waiting for Tomas Lind · 2 days" */
+export function turnLine(view) {
+  const word = (TURN[view.turn] || TURN.idle)[1];
+  return h("span", { class: "turn-line" }, turnMark(view.turn), " ", h("span", { class: "muted" }, view.text === word ? "" : view.text, view.since ? " · " + span(view.since) : ""));
+}
+
+/** "main ← feature": the branch it merges into first, as the code host shows it. */
+export const branches = (p) => `${p.base} ← ${p.head}`;
+
+export function section(title, ...children) {
+  return h("section", { class: "block" }, title ? h("h2", {}, title) : null, children);
+}
+
+/** One choice out of a few, as a row of pills. */
+export function radios(label, options, current, onPick) {
+  return h("div", { class: "segments", role: "radiogroup", "aria-label": label },
+    options.map(([v, text]) => h("button", { role: "radio", "aria-checked": String(current === v), class: current === v ? "tab on" : "tab", onclick: () => onPick(v) }, text)));
+}
+
+/** One setting: what it is on the left, its control on the right. */
+const THEMES = [["system", "auto", "Same as the device"], ["light", "sun", "Light"], ["dark", "moon", "Dark"]];
+
+/** Three small buttons: the device's theme, light, dark. */
+export function themeSwitch() {
+  const now = state.snap.settings.theme;
+  return h("div", { class: "segments theme-switch", role: "radiogroup", "aria-label": "Theme" }, THEMES.map(([v, picture, label]) =>
+    h("button", { role: "radio", "aria-checked": String(now === v), class: now === v ? "tab on" : "tab", title: label, "aria-label": label, onclick: () => act({ type: "settings.update", settings: { theme: v } }) }, icon(picture))));
+}
+
+export function setting(title, text, control) {
+  return h("div", { class: "setting" }, h("div", { class: "grow" }, h("p", { class: "setting-title" }, title), text ? h("p", { class: "muted small" }, text) : null), h("div", { class: "setting-control" }, control));
+}
+
+/** A small circle that fills up as a task moves through its stages (0 to 5). */
+export function stageIcon(column, turn) {
+  const n = Math.max(0, Math.min(5, column || 0));
+  return h("span", { class: `stage-ic st${n}` + (turn === "problem" ? " bad" : turn === "mine" ? " mine" : ""), "aria-hidden": "true" });
+}
+
+const SOURCES = { chat: "From Slack", pr: "From GitHub", spark: "From the assistant", local: "Only on this machine, not published yet" };
+// The test data's chat is Slack and its code host is GitHub; another connector brings its own mark.
+const MARK_OF = { chat: "slack", pr: "github" };
+const HOST_MARK = { GitLab: "gitlab" };
+
+/** A small mark saying where a card came from; a pull request names its code host. */
+export function source(kind, host) {
+  const from = kind === "pr" && host ? "From " + host : SOURCES[kind], drawn = kind === "pr" && HOST_MARK[host] || MARK_OF[kind];
+  return h("span", { class: "src src-" + kind, role: "img", "aria-label": from, title: from }, drawn ? mark(drawn) : icon(kind));
+}
+
+/** The way to the same thing on its code host: the host's own mark, with the words kept for a screen reader and the pointer. */
+export function hostLink(href, host) {
+  if (typeof href !== "string" || !href.startsWith("https://")) return null;
+  const where = "Open on " + (host || "the code host");
+  return link(href, mark(HOST_MARK[host] || MARK_OF.pr), { class: "button icon-button round", title: where, "aria-label": where });
+}
+
+export function empty(text) {
+  return h("p", { class: "empty" }, text);
+}
+
+export function fold(key, summary, body, openByDefault = false, cls = null) {
+  const open = state.open[key] ?? openByDefault;
+  const d = h("details", { open, class: cls }, h("summary", {}, summary), open ? body() : null);
+  d.addEventListener("toggle", () => {
+    if (d.open !== open) { state.open[key] = d.open; changed(); }
+  });
+  return d;
+}
+
+/** A framed block with a heading bar. With a key it folds. tone: "warn" or "mine". */
+export function box(title, body, { key, open = true, tone = "", count = null, note = "", pad = false } = {}) {
+  const head = [h("span", {}, title), count === null ? null : h("span", { class: "muted" }, count), note ? h("span", { class: "box-note" }, note) : null];
+  const inside = () => h("div", { class: pad ? "box-body pad" : "box-body" }, body);
+  const cls = tone ? "group tone-" + tone : "group";
+  return key ? fold(key, head, inside, open, cls) : h("section", { class: cls }, h("div", { class: "box-head" }, head), inside());
+}
+
+/** A text box whose content survives re-rendering. */
+export function input(key, attrs = {}, tag = "textarea") {
+  return h(tag, {
+    ...attrs,
+    data: { key },
+    value: state.drafts[key] ?? attrs.value ?? "",
+    oninput: (e) => { state.drafts[key] = e.target.value; attrs.oninput?.(e); },
+  });
+}
+
+export function taken(key) {
+  const v = (state.drafts[key] || "").trim();
+  delete state.drafts[key];
+  return v;
+}
+
+// --- the owner's own words ---
+
+/** Ctrl/Cmd+Enter sends whatever the owner is writing, everywhere. */
+export const isSend = (e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing;
+export const sendKeys = () => h("kbd", {}, MAC ? "⌘↵" : "Ctrl ↵");
+
+export function closeReply(key) {
+  delete state.drafts[key];
+  state.open[key] = false;
+  changed();
+}
+
+/** A command to run in a terminal, with a button that copies it. */
+export function command(text) {
+  return h("div", { class: "cmd" }, h("code", {}, text),
+    h("button", { type: "button", class: "quiet", onclick: () => navigator.clipboard?.writeText(text).then(() => notice("Copied"), () => notice("Copying is not allowed here; select the text instead", "error")) }, "Copy"));
+}
+
+/** A quiet way in: the owner answers in person instead of asking the assistant. */
+export function replyButton(key, label = "Reply", cls = "", mark = "reply") {
+  return h("button", { class: "with-icon " + cls, onclick: () => { state.open[key] = true; changed(); } }, icon(mark), label);
+}
+
+/**
+ * Where the owner writes in their own words: a box, the button that sends and a way out.
+ * `onSend(text)` returns false to keep the box open (a confirmation follows).
+ */
+export function replyBox(key, { placeholder, label, note = "", onSend, extra = null }) {
+  const go = async () => {
+    const text = (state.drafts[key] || "").trim();
+    if (text && (await onSend(text)) !== false) closeReply(key);
+  };
+  return h("div", { class: "reply-box" },
+    input(key, {
+      rows: 3, placeholder, "aria-label": placeholder, autofocus: true,
+      onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); go(); } else if (e.key === "Escape") closeReply(key); },
+    }),
+    h("div", { class: "row" }, h("button", { class: "primary", onclick: go }, label, " ", sendKeys()), extra, h("button", { onclick: () => closeReply(key) }, "Cancel"),
+      note ? h("span", { class: "muted small" }, note) : null));
+}
+
+const DOC_KINDS = [["summary", "Summary"], ["design", "Design note"], ["release", "Release notes"], ["handover", "Handover"], ["other", "Something else"]];
+const DOC_HINT = { summary: "Who is it for, and how long?", design: "What should it explain or decide?", release: "Since when, and for whom?", handover: "Who takes it over?", other: "What should the document be about?" };
+
+/**
+ * Asks the assistant for a document about a project or one of its tasks.
+ * The document lands in the project's notes; nothing is published.
+ */
+const documentKey = (project, taskKey) => `doc:${project}:${taskKey}`;
+/** Whether the form of `writeDocument` is open, for a page that keeps the button and the form in different places. */
+export const documentOpen = (project, taskKey = "") => !!state.open[documentKey(project, taskKey)];
+
+export function writeDocument(project, taskKey = "") {
+  const key = documentKey(project, taskKey), kindKey = key + ":kind";
+  if (!state.open[key]) return h("button", { class: "icon-button round", title: "Write a document", "aria-label": "Write a document", onclick: () => { state.open[key] = true; changed(); } }, icon("doc"));
+  const kind = state.open[kindKey] || "summary";
+  const go = async () => {
+    const text = (state.drafts[key] || "").trim(), mode = state.open[kindKey] || "summary"; // as chosen at the click, not at the last redraw
+    if (mode === "other" && !text) return;
+    if (await act({ type: "document.write", scope: project, task: taskKey, mode, text, ...picked(key) }, "The assistant is writing it. It appears in the project's notes")) closeReply(key);
+  };
+  return h("div", { class: "doc-form" },
+    h("p", { class: "setting-title" }, taskKey ? "A document about this task" : "A document about this project"),
+    radios("Which document", DOC_KINDS, kind, (k) => { state.open[kindKey] = k; changed(); }),
+    input(key, { rows: 2, placeholder: DOC_HINT[kind] + (kind === "other" ? "" : " (optional)"), "aria-label": "What should be in it", autofocus: true,
+      onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); go(); } else if (e.key === "Escape") closeReply(key); } }),
+    h("div", { class: "row" }, withPicker(key, h("button", { class: "primary", onclick: go }, "Write it ", sendKeys())), h("button", { onclick: () => closeReply(key) }, "Cancel"),
+      h("span", { class: "muted small" }, "Saved in this project's notes on this machine. Nothing is published.")));
+}
+
+/** A small pop-up next to its button. One is open at a time; Escape and a click outside close it (app.js). */
+export function popup(key, attrs, face, body) {
+  const open = state.open.popup === key;
+  return h("span", { class: "popup-anchor", data: { popup: key } },
+    h("button", { ...attrs, "aria-expanded": String(open), "aria-haspopup": "dialog", onclick: () => { state.open.popup = open ? null : key; changed(); } }, face),
+    open ? h("div", { class: "popup", role: "dialog", "aria-label": attrs["aria-label"] }, body()) : null);
+}
+
+// --- pull requests ---
+
+const CI = { ok: "checks passed", fail: "checks failing", running: "checks running", none: "no checks", unknown: "checks not readable" };
+const CI_GLYPH = { ok: "✓", fail: "✕", running: "●", none: "○", unknown: "?" };
+const PR_STATE = { draft: "Draft", open: "Open", published: "Open", in_review: "In review", changes: "Changes requested", approved: "Approved", merged: "Merged", closed: "Closed" };
+
+export function ciBadge(p) {
+  const st = CI[p.ci?.state] ? p.ci.state : "none";
+  return h("span", { class: "ci ci-" + st, title: st === "unknown" ? `${p.host || "The code host"} does not let the saved token read the checks of this repository. Open the pull request there to see them.` : null },
+    h("span", { "aria-hidden": "true" }, CI_GLYPH[st]), " ", CI[st]);
+}
+
+export function stateBadge(p) {
+  if (!p.number) return h("span", { class: "pill pill-local" }, "Local");
+  return PR_STATE[p.state] ? h("span", { class: "pill pill-" + p.state }, PR_STATE[p.state]) : null;
+}
+const VERDICT = { silent: "has not answered", approved: "approved", changes: "asked for changes", commented: "commented" };
+
+/** A pull request's number the way its code host writes it. */
+export const numberOf = (p) => (p.host === "GitLab" ? "!" : "#") + p.number;
+
+export function prName(p) {
+  return p.number ? `${p.repo} ${numberOf(p)}` : `${p.repo} · local branch`;
+}
+
+export function reviewersLine(p) {
+  if (!p.reviewers?.length) return null;
+  return h("span", { class: "muted" }, p.reviewers.map((r, i) => [i ? ", " : "", person(r.person), " ", VERDICT[r.verdict] || r.verdict]));
+}
+
+const VERDICT_MARK = { approved: ["✓", "ci-ok"], changes: ["✕", "ci-fail"], commented: ["●", "muted"], silent: ["○", "muted"] };
+const CHECK = { ok: "passed", fail: "failed", running: "running" };
+
+/** The reviewers of a pull request, one per line. */
+export function reviewerList(p) {
+  return (p.reviewers || []).map((r) => {
+    const [glyph, cls] = VERDICT_MARK[r.verdict] || VERDICT_MARK.silent;
+    return h("p", { class: "fact" }, h("span", { class: "ci " + cls, "aria-hidden": "true" }, glyph), " ", h("strong", {}, person(r.person)), " ", VERDICT[r.verdict] || r.verdict,
+      r.since ? h("span", { class: "muted" }, " · " + span(r.since)) : null);
+  });
+}
+
+/** The checks of a pull request on the code host, one per line. */
+export function checkList(p) {
+  return (p.ci?.checks || []).map((c) => [h("p", { class: "fact" },
+    h("span", { class: "ci ci-" + c.state, "aria-hidden": "true" }, CI_GLYPH[c.state] || CI_GLYPH.none), " ", link(c.link, c.name), h("span", { class: "muted" }, " " + (CHECK[c.state] || c.state))),
+  c.state === "fail" && c.detail ? h("p", { class: "fact why" }, c.detail) : null]); // why it failed, without a trip to the code host
+}
+
+/** One pull request as a line of a list: what it is, where it lives, what happens next. */
+export function prRow(p) {
+  const v = prView(p.id), who = reviewersLine(p);
+  const repoDefault = state.snap.repositories.find((r) => r.name === p.repo)?.defaultBranch || "main";
+  return h("article", { class: "pr-row" }, source(p.number ? "pr" : "local", p.host),
+    h("div", { class: "grow" },
+      h("div", { class: "title-line" }, h("a", { class: "title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title), stateBadge(p), p.number ? ciBadge(p) : null),
+      h("div", { class: "meta" },
+        p.task ? h("a", { class: "key", href: "#/task/" + p.task }, p.task) : null, h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)),
+        p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
+        p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null),
+      h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),
+    h("div", { class: "actions" }, mergeControl(p), conflictControl(p)));
+}
+
+/** The merge button, or the reason there is none. */
+export function mergeControl(p) {
+  const v = prView(p.id);
+  if (p.state !== "approved") return null;
+  if (!v.mergeable) return h("span", { class: "muted" }, v.mergeBlock);
+  const repoDefault = state.snap.repositories.find((r) => r.name === p.repo)?.defaultBranch || "main";
+  return h("button", {
+    class: "primary",
+    onclick: () => dialog("Merge this pull request?",
+      h("div", {},
+        h("p", {}, h("strong", {}, p.title), " — ", prName(p)),
+        h("p", {}, "It merges ", h("code", {}, p.head), " into ", h("code", {}, p.base), p.host ? ` on ${p.host}, under your name.` : ", under your name."),
+        p.base !== repoDefault ? h("p", { class: "warn" }, `Careful: ${p.base} is not the repository's default branch (${repoDefault}).`) : null),
+      "Merge into " + p.base,
+      () => act({ type: "pr.merge", pr: p.id }, "Merged into " + p.base)),
+  }, "Merge into " + p.base);
+}
+
+const SIX_HOURS = 6 * 3600 * 1000;
+
+export function conflictControl(p) {
+  if (!p.conflict || isOwn()) return null; // with one's own data nothing fixes a conflict by itself yet
+  return fixConflicts(task(p.task));
+}
+
+export function fixConflicts(t) {
+  if (!t) return null;
+  if (t.conflictAskedAt && Date.now() - new Date(t.conflictAskedAt) < SIX_HOURS)
+    return h("span", { class: "muted" }, "The assistant was asked to fix the conflict " + ago(t.conflictAskedAt));
+  return h("button", { onclick: () => act({ type: "task.fixConflicts", task: t.key }) }, "Fix the conflict");
+}
+
+export function checksLine(t) {
+  const words = { passed: "The assistant's own tests passed", failed: "The assistant's own tests failed", pending: "The assistant's tests are still running" };
+  if (!t.checks?.tests) return null;
+  return h("span", { class: t.checks.tests === "failed" ? "warn" : "muted" }, words[t.checks.tests]);
+}
+
+// --- model and effort ---
+
+const MODELS = [["", "Automatic", "spark"], ["opus", "Opus", "claude"], ["fable", "Fable", "claude"], ["sonnet", "Sonnet", "claude"], ["haiku", "Haiku", "claude"], ["codex", "Codex", "codex"], ["gemini", "Gemini", "gemini"]];
+const EFFORTS = [["", "Automatic"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]];
+const face = (kind) => (kind === "claude" ? mark("claude") : icon(kind));
+
+/**
+ * Who answers and how hard it thinks: a round button with the agent's mark, the choice in a pop-up.
+ * It applies to one request and is not remembered.
+ */
+export function picker(key, joined = false) {
+  const model = state.drafts[key + ":model"] || "", effort = state.drafts[key + ":effort"] || "";
+  const [, name, kind] = MODELS.find(([v]) => v === model) || MODELS[0];
+  const says = `Model: ${name} · effort: ${EFFORTS.find(([v]) => v === effort)?.[1] || "Automatic"}`;
+  const set = (what, v) => { state.drafts[key + ":" + what] = v; changed(); };
+  const shown = joined ? [face(kind), h("span", {}, model ? name : "Auto"), h("span", { class: "caret", "aria-hidden": "true" }, "▾")] : face(kind);
+  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" : "") + (model || effort ? " chosen" : ""), title: says, "aria-label": says }, shown, () => [
+    h("p", { class: "popup-title" }, "Who answers"),
+    h("div", { role: "radiogroup", "aria-label": "Model" }, MODELS.map(([v, text, k]) =>
+      h("button", { role: "radio", "aria-checked": String(model === v), class: model === v ? "pick-row on" : "pick-row", onclick: () => set("model", v) },
+        h("span", { class: "pick-face" }, face(k)), h("span", { class: "grow" }, text), model === v ? h("span", { "aria-hidden": "true" }, "✓") : null))),
+    h("p", { class: "popup-title" }, "How hard it thinks"),
+    radios("Effort", EFFORTS, effort, (v) => set("effort", v)),
+  ]);
+}
+
+/** A button that starts the assistant and, joined to it as one control, the choice of who does it. */
+export function withPicker(key, button) {
+  return h("span", { class: "joined" }, button, picker(key, true));
+}
+
+export function picked(key) {
+  const out = { model: state.drafts[key + ":model"] || "", effort: state.drafts[key + ":effort"] || "" };
+  delete state.drafts[key + ":model"];
+  delete state.drafts[key + ":effort"];
+  return out;
+}
+
+// --- conversations ---
+
+function answer(turn, i, conv) {
+  const full = prefs.get("fullAnswers", true);
+  const [first, rest] = firstParagraph(turn.text);
+  const n = turn.steps?.length;
+  return h("div", { class: "turn-assistant" },
+    n ? fold(`steps:${conv}:${i}`, n === 1 ? "Took 1 step" : `Took ${n} steps`, () => h("ul", { class: "steps" }, turn.steps.map((s) => h("li", {}, s.text))), false, "did") : null,
+    md(full ? turn.text : first),
+    !full && rest ? fold(`rest:${conv}:${i}`, "The rest of the answer", () => md(rest), false, "did rest") : null,
+    h("div", { class: "when" }, clock(turn.time), turn.tokens ? " · " + (turn.tokens >= 1000 ? (turn.tokens / 1000).toFixed(1) + "k" : turn.tokens) + " tokens" : ""));
+}
+
+/** The owner's message; what was quoted from a page ("> " lines at the start) is set apart from the owner's own words. */
+function ownWords(text) {
+  const lines = text.split("\n"), quote = [];
+  while (lines[0]?.startsWith("> ")) quote.push(lines.shift().slice(2));
+  const rest = lines.join("\n").trim();
+  return [quote.length ? h("blockquote", {}, quote.join("\n")) : null, rest ? h("p", {}, rest) : null];
+}
+
+/** Reads the chat, the code host and the tracker again. With a label it is a quiet button with words. */
+export function refreshButton(label = "", what = "Read the chat, the code host and the tracker again") {
+  const looking = state.snap.chat.looking;
+  return h("button", { class: (label ? "quiet with-icon" : "icon-button") + (looking ? " spinning" : ""), disabled: looking, title: what, "aria-label": label ? null : what, onclick: () => act({ type: "context.refresh" }) },
+    icon("refresh"), label ? (looking ? "Looking, about a minute…" : label) : null);
+}
+
+/**
+ * What every general chat offers beside the conversation itself: read everything again,
+ * and start a new chat, which removes what was said (asked first: it cannot be undone).
+ */
+export function chatTools(scope, words = false) {
+  const fresh = () => dialog("Start a new chat?", h("p", {}, "Everything said in this chat is removed. The next question starts from nothing."), "Start a new chat",
+    () => act({ type: "conversation.new", scope }));
+  const empty = !conversationOf(scope)?.turns?.length;
+  return h("span", { class: "chat-tools" }, refreshButton(words ? "Refresh context" : ""),
+    h("button", { class: words ? "quiet with-icon" : "icon-button", disabled: empty, title: "Start a new chat: what was said here is removed", "aria-label": words ? null : "New chat", onclick: fresh }, icon("newchat"), words ? "New chat" : null));
+}
+
+/**
+ * A conversation with a message box. `make(text)` builds the action to send.
+ * Enter sends, Shift+Enter makes a new line; input-method composition is respected.
+ * The box, the model and the send button share one line.
+ */
+export function chat(conv, make, { last = 30, placeholder = "Write to the assistant", welcome = "Nothing has been said here yet." } = {}) {
+  const c = conversationOf(conv);
+  const turns = (c?.turns || []).slice(-last);
+  const pending = pendingFor(conv);
+  const key = "chat:" + conv;
+  const submit = async () => {
+    if (!(state.drafts[key] || "").trim() && !state.attached[conv]?.length) return;
+    const files = takeAttached(conv);
+    if (!files) return; // one is still being prepared
+    const text = taken(key);
+    const ok = await send(conv, { ...make(text), ...picked(key), ...(files.length ? { attachments: files.map((f) => f.id) } : {}) });
+    if (!ok && files.length) giveBack(conv, files);
+  };
+  let shownDay = "";
+  const dayLine = (time) => { // one line whenever the day changes, so it is clear when things were said
+    const name = dayName(time);
+    if (name === shownDay) return null;
+    shownDay = name;
+    return h("p", { class: "day-line" }, name);
+  };
+  return h("div", { class: "chat" },
+    h("div", { class: "turns", data: { stick: conv } },
+      !turns.length && !pending.length ? h("p", { class: "empty welcome" }, h("span", { class: "src src-spark" }, icon("spark")), welcome) : null,
+      turns.map((t, i) => [dayLine(t.time),
+        t.role === "owner" ? h("div", { class: "turn-owner" }, ownWords(t.text), sentFiles(t.files), h("div", { class: "when" }, clock(t.time)))
+          : t.role === "event" ? h("p", { class: "turn-event" }, t.text, " · " + clock(t.time))
+            : answer(t, i, conv)]),
+      pending.map((p) => h("div", { class: "turn-owner pending" }, p.text ? h("p", {}, p.text) : null, h("div", { class: "when" }, "sending…"))),
+      // Work handed to a background agent: the chat stays free, each piece can be stopped on its own.
+      (c?.background || []).map((b) => h("p", { class: "working background", role: "status" }, h("span", { class: "src src-spark" }, icon("spark")),
+        h("span", { class: "grow" }, "In the background: ", h("strong", {}, b.about), b.text ? " · " + b.text : ""),
+        h("button", { onclick: () => act({ type: "assistant.stop", id: b.id }) }, "Stop"))),
+      c?.state === "working" ? h("p", { class: "working", role: "status" }, h("span", { class: "src src-spark" }, icon("spark")), "Working…") : null),
+    attachedRow(conv),
+    h("div", { class: "compose", ondragover: (e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); }, ondrop: (e) => takeFiles(conv, e) },
+      input(key, {
+        rows: 1, placeholder, "aria-label": placeholder,
+        onpaste: (e) => takeFiles(conv, e),
+        onkeydown: (e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+        },
+      }),
+      h("div", { class: "compose-row" }, attachTools(conv), picker(key),
+        h("button", { class: "send", title: "Send", "aria-label": "Send", onclick: submit }, icon("up")))));
+}
+
+// --- diff ---
+
+const isTest = (name) => /(_test\.|\.test\.|\.spec\.|(^|\/)tests?\/)/.test(name);
+
+/**
+ * A unified diff. `under(file, line)` returns what is shown under a line;
+ * `editor(file, line)` returns the editor opened by activating a line.
+ */
+/** The way to the code a pull request does not change: every file of the project, and from there a whole file or where a name is used. */
+export const allFiles = (id) => h("button", { title: "Every file of the project as this pull request leaves it. Double-click a name in the code to see where it is used", onclick: () => openCode(id) }, "All files");
+
+/** The changes of a pull request, file by file. code, when given, opens the code beyond the changes: a whole file or where a name is used. */
+export function diffView(id, files, { under, editor, marked, code }) {
+  if (files === "loading" || !files) return h("p", { class: "loading", role: "status" }, "Loading the changes…");
+  if (files === "failed") return empty("The changes could not be loaded.");
+  if (!files.length) return empty("Nothing to show yet.");
+  return h("div", { class: "diff" }, files.map((f) => {
+    const key = `file:${id}:${f.name}`;
+    const openByDefault = !isTest(f.name) || marked(f.name);
+    const total = f.added + f.removed, green = total ? Math.round((f.added / total) * 5) : 0;
+    const stat = h("span", { class: "diffstat", "aria-label": `${f.added} added, ${f.removed} removed` },
+      h("span", { class: "plus" }, "+" + f.added), " ", h("span", { class: "minus" }, "−" + f.removed), " ",
+      h("span", { class: "blocks", "aria-hidden": "true" }, [0, 1, 2, 3, 4].map((i) => h("span", { class: !total ? "" : i < green ? "g" : "r" }))));
+    // A file that is gone has no whole to show.
+    const whole = code && f.lines.some((l) => l.new) ? h("button", { class: "quiet whole-file", onclick: (e) => { e.preventDefault(); code({ file: f.name }); } }, "Whole file") : null;
+    // A double click selects a name: the sheet says where else it stands. The line's own click has opened the comment box by then, so it is closed again.
+    const uses = code ? () => { const word = selectedName(); if (!word) return; state.open.editor = null; changed(); code({ word }); } : null;
+    return fold(key, h("span", { class: "file-head" }, h("span", { class: "file-name" }, f.name), whole, stat), () =>
+      h("div", { class: "lines", role: "table", "aria-label": f.name, ondblclick: uses }, f.lines.map((l) => {
+        if (l.kind === "cut") return h("div", { class: "line cut" }, h("span", { "aria-hidden": "true" }, "⋯ "), l.text);
+        const n = l.kind === "del" ? l.old : l.new, side = l.kind === "del" ? "old" : "new";
+        const openKey = `${id}:${f.name}`, here = state.open.editor?.at === openKey && state.open.editor.line === n && state.open.editor.side === side;
+        const row = h("div", {
+          class: "line " + l.kind, role: "row", tabindex: editor ? "0" : null,
+          "aria-label": editor ? `Line ${n}: comment on it` : null,
+          // selecting text in a line is not a wish to comment on it
+          onclick: editor ? () => { if (String(window.getSelection?.() || "").trim()) return; state.open.editor = here ? null : { at: openKey, line: n, side, code: l.text }; changed(); } : null,
+          onkeydown: editor ? (e) => { if (e.key === "Enter") e.currentTarget.click(); } : null,
+        },
+          h("span", { class: "num" }, l.old || ""), h("span", { class: "num" }, l.new || "", editor ? h("span", { class: "add-note", "aria-hidden": "true" }, "+") : null),
+          h("span", { class: "sign", "aria-hidden": "true" }, l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "),
+          h("span", { class: "code" }, l.text));
+        return [row, under(f.name, n, side), here && editor ? editor(f.name, n, side, l.text) : null];
+      })), openByDefault);
+  }));
+}
+
+export { link, taskView, prById };

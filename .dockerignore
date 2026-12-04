@@ -1,0 +1,13 @@
+.git
+build
+dist
+docs
+data
+*.db
+*.db-wal
+*.db-shm
+*.key
+.env
+.env.*
+.claude
+node_modules
