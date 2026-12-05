@@ -150,23 +150,23 @@ func plugsNote(engineID string, p plugged, off bool) string {
 	if engineID == "claude-code" {
 		switch {
 		case p.signed == agents.SignedNone:
-			note = "Sign in with your Claude account to get its connectors."
+			note = "Sign in with your Claude account to get connectors."
 		case p.signed == agents.SignedOther:
-			note = "Signed in with an API key: claude.ai connectors come only with a sign-in to your Claude account."
+			note = "API key sign-in: no claude.ai connectors."
 		case off && fromClaudeAI == 0:
-			note = "ENABLE_CLAUDEAI_MCP_SERVERS=false keeps claude.ai connectors out. Start the app without it."
+			note = "claude.ai connectors are off (ENABLE_CLAUDEAI_MCP_SERVERS=false)."
 		case fromClaudeAI == 0 && p.signed == agents.SignedClaudeAI:
-			note = "None from claude.ai yet. Switch them on there with this account, then check again."
+			note = "None from claude.ai yet."
 		case len(p.list) == 0:
-			note = "No connectors yet. Switch them on at claude.ai, then check again."
+			note = "No connectors yet."
 		}
 	} else if len(p.list) == 0 {
-		note = "No connectors yet. Add them to Codex, then check again."
+		note = "No connectors yet."
 	}
 	if waiting > 0 {
-		more := "For those needing a sign-in: connect them again on claude.ai, or type /mcp in Claude Code."
+		more := "Some need a sign-in: /mcp in Claude Code."
 		if engineID != "claude-code" {
-			more = "Look at the others in Codex."
+			more = "Some need a look in Codex."
 		}
 		note = strings.TrimSpace(note + " " + more)
 	}
@@ -178,15 +178,15 @@ func plugsNote(engineID string, p plugged, off bool) string {
 func waitNote(agent, name, state string) model.Note {
 	switch state {
 	case agents.PlugSignIn:
-		n := model.Note{Text: name + " is in " + agent + ", but it waits for a sign-in.", Broken: true}
+		n := model.Note{Text: name + ": needs a sign-in", Detail: name + " is in " + agent + ", but it waits for a sign-in.", Broken: true}
 		if (agents.Connector{Name: name}).FromClaudeAI() {
-			n.Link, n.Label = ClaudeConnectors, "Connect it again at claude.ai"
+			n.Link, n.Label = ClaudeConnectors, "Sign in"
 		}
 		return n
 	case agents.PlugOff:
-		return model.Note{Text: name + " is in " + agent + ", but it is switched off: it waits for an approval, or a policy blocks it.", Broken: true}
+		return model.Note{Text: name + ": switched off", Detail: name + " is in " + agent + ", but it is switched off: it waits for an approval, or a policy blocks it.", Broken: true}
 	}
-	return model.Note{Text: name + " is in " + agent + ", but it didn't answer the last time it was asked.", Broken: true}
+	return model.Note{Text: name + ": not answering", Detail: name + " is in " + agent + ", but it didn't answer the last time it was asked.", Broken: true}
 }
 
 // signFeed is the name a look at the agents' sign-ins runs under.

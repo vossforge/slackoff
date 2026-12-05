@@ -18,7 +18,10 @@ function entries() {
   page("projects", "#/projects", "Projects");
   page("assistant", "#/assistant", "Assistant");
   page("errors", "#/errors", "Errors");
-  page("system", "#/system", "System");
+  page("settings", "#/settings/connections", "Settings · Connections");
+  page("settings", "#/settings/scope", "Settings · What I work on");
+  page("settings", "#/settings/behaviour", "Settings · How it works");
+  page("settings", "#/settings/app", "Settings · App & account");
   if (shown("projects")) {
     for (const p of s.projects) out.push({ kind: "Project", label: p.name, href: "#/project/" + encodeURIComponent(p.id) });
     for (const t of s.tasks) out.push({ kind: "Task", code: t.key, label: t.title, href: "#/task/" + encodeURIComponent(t.key) });

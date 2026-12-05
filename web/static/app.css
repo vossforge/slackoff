@@ -214,6 +214,7 @@ ul.plain { list-style: none; padding: 0; }
 .icon-button.spinning svg { animation: spin 1.1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .warn-text { color: var(--warn); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .block > .under-title { margin: -4px 0 8px; }
 .meta .what { color: var(--ink); flex-basis: 100%; font-size: 13.5px; }
 .meta .what::after { display: none; }
@@ -270,6 +271,11 @@ summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
 .tab { min-height: 30px; padding: 3px 12px; border-radius: 8px; text-decoration: none; border-color: transparent; background: none; color: var(--soft); }
 .tab:hover { color: var(--ink); }
 .tab.on { background: var(--raised); color: var(--ink); border-color: var(--line); font-weight: 600; }
+/* Settings: its tabs stay in one row that scrolls on a phone; the item a link points at is lit */
+.settings-tabs { flex-wrap: nowrap; overflow-x: auto; margin-top: -12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.settings-tabs .tab { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.block.lit { outline: 2px solid var(--accent); outline-offset: 8px; border-radius: 6px; scroll-margin-top: 24px; }
+.back-home { display: inline-block; margin-bottom: 6px; }
 .board { display: grid; grid-template-columns: repeat(6, minmax(190px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 24px; }
 .column { background: var(--rail); border-radius: 14px; padding: 12px 10px 4px; }
 .column h3 { font-size: 13px; color: var(--soft); margin: 0 4px 10px; font-weight: 600; }
@@ -871,6 +877,10 @@ dialog.palette input:focus { box-shadow: none; border-color: var(--line); }
 .note-line { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 12px 0 4px; padding: 10px 12px 10px 14px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); }
 .note-line > p { margin: 0; flex: 1 1 260px; min-width: 0; font-size: 14px; }
 .note-line > button { flex-shrink: 0; }
+.note-line > details.why { flex-basis: 100%; }
+details.why { margin: 2px 0 0; font-size: 13px; color: var(--soft); }
+details.why > summary { display: inline; padding: 0; font-weight: 400; }
+details.why > p { margin: 4px 0 0; }
 .note-line.broken { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); border-left: 3px solid var(--warn); }
 .row-item .note-line { margin-top: 8px; }
 .help-steps .cmd { margin: 4px 0 10px; }

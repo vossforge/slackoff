@@ -106,7 +106,7 @@ func TestTheTrackerIsReadOnlyFromThePickedProjects(t *testing.T) {
 		t.Fatalf("the tracker was read %d times before any team was picked", n)
 	}
 	c := capability(facts, "tracker")
-	if c.State != model.CapOptional || c.Link != "#/pick" || !strings.Contains(c.Text, "teams") {
+	if c.State != model.CapOptional || c.Link != "#/settings/scope?at=projects" || !strings.Contains(c.Text, "teams") {
 		t.Errorf("before a pick, a quiet step: %+v", c)
 	}
 

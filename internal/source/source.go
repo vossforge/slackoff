@@ -26,7 +26,7 @@ type Result struct {
 
 // Provider returns facts.
 type Provider interface {
-	// Name is shown as the data source on the System page.
+	// Name is shown as the data source in Settings.
 	Name() string
 	// Facts returns a private copy of everything known right now.
 	Facts() model.Facts

@@ -4,7 +4,7 @@
 // What the assistant wrote down after studying the owner's repositories and
 // the reviews in them: one note for each repository, and one about how the
 // owner writes. The owner starts the study, reads the notes and corrects
-// them. Shown on the System page.
+// them. Shown on the Assistant page.
 import { h, ago, md } from "./dom.js";
 import { state, act, changed, dialog } from "./store.js";
 import { box, input, isSend, sendKeys } from "./parts.js";

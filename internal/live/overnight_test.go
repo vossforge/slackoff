@@ -25,7 +25,7 @@ func TestATaskQueuedForTheNightIsPlannedInTheQuietHours(t *testing.T) {
 	if len(q) != 1 || q[0].Task != taskKey || q[0].When != "overnight" || q[0].Text != theTask(f).Title {
 		t.Fatalf("queue = %+v", q)
 	}
-	if c := capability(f.Facts(), "overnight"); c.State != model.CapOptional || !strings.Contains(c.Text, "Switch on Overnight work") {
+	if c := capability(f.Facts(), "overnight"); c.State != model.CapOptional || c.Text != "Off" || !strings.Contains(c.Detail, "Switch on Overnight work") {
 		t.Errorf("overnight capability = %+v", c)
 	}
 
@@ -67,7 +67,7 @@ func TestATaskQueuedForTheNightIsPlannedInTheQuietHours(t *testing.T) {
 	if !strings.Contains(brief, taskKey+" (") || !strings.Contains(brief, "waits for your yes") {
 		t.Errorf("morning brief = %q", brief)
 	}
-	if c := capability(facts, "overnight"); c.State != model.CapReady || !strings.Contains(c.Text, "between 22:30 and 08:00") {
+	if c := capability(facts, "overnight"); c.State != model.CapReady || !strings.Contains(c.Detail, "between 22:30 and 08:00") {
 		t.Errorf("overnight capability = %+v", c)
 	}
 
@@ -143,7 +143,7 @@ func TestTheTrackerIsReadOvernight(t *testing.T) {
 	if last := facts.Server.LastOvernight; last == nil || last.Text != "The tracker was read overnight." {
 		t.Errorf("last night = %+v", last)
 	}
-	if c := capability(facts, "overnight"); c.State != model.CapReady || !strings.Contains(c.Text, "The tracker is read then too") {
+	if c := capability(facts, "overnight"); c.State != model.CapReady || !strings.Contains(c.Detail, "The tracker is read then too") {
 		t.Errorf("overnight capability = %+v", c)
 	}
 }

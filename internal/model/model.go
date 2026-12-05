@@ -487,6 +487,9 @@ type Setup struct {
 	// SourceNotes the same for each source of errors, by its id.
 	TrackerNote *Note           `json:"trackerNote,omitempty"`
 	SourceNotes map[string]Note `json:"sourceNotes,omitempty"`
+	// TrackerSite is how the tracker read with a token (YouTrack) is
+	// connected; nil for the trackers read through the agent.
+	TrackerSite *TrackerSite `json:"trackerSite,omitempty"`
 	// SignIn is the sign-in of an agent started from the page, while it
 	// runs or after it failed.
 	SignIn *AgentSignIn `json:"signIn,omitempty"`
@@ -580,6 +583,18 @@ type TrackerKind struct {
 	Name   string      `json:"name"`
 	Stages []StageRule `json:"stages"` // its usual rules
 	Help   []HelpStep  `json:"help"`   // how its connector is added to the chosen agent
+	// Token says the app reads this tracker itself, with its address and a
+	// token saved here, not through the agent's connector; Help is empty.
+	Token bool `json:"token,omitempty"`
+}
+
+// TrackerSite is how a tracker read with a token is connected. The token
+// itself never leaves the vault.
+type TrackerSite struct {
+	Address   string `json:"address,omitempty"` // where it lives: https://example.youtrack.cloud
+	Connected bool   `json:"connected"`
+	Account   string `json:"account,omitempty"` // the login behind the token
+	Refused   bool   `json:"refused,omitempty"` // the tracker no longer accepts the token
 }
 
 // AlertKind is one kind of place errors can be read from.
@@ -618,7 +633,9 @@ type Capability struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	State string `json:"state"`
-	Text  string `json:"text"`
+	// Text is one short line; Detail says more, shown only on a click.
+	Text   string `json:"text"`
+	Detail string `json:"detail,omitempty"`
 	// Waits names the part this one waits for, when only that part's step
 	// is missing: "assistant" while no agent works. It is not a step of its own.
 	Waits string `json:"waits,omitempty"`
@@ -668,7 +685,9 @@ type Discussion struct {
 // with at most one link that puts it right. Broken marks something the
 // owner set up that fails; without it, a step is only not taken yet.
 type Note struct {
+	// Text is the state in a few words; Detail is why, shown on a click.
 	Text   string `json:"text"`
+	Detail string `json:"detail,omitempty"`
 	Link   string `json:"link,omitempty"`
 	Label  string `json:"label,omitempty"`
 	Broken bool   `json:"broken,omitempty"`
@@ -738,6 +757,7 @@ type Errors struct {
 	ReadAt  *time.Time   `json:"readAt"`
 	Reading bool         `json:"reading"`
 	Error   string       `json:"error"`
+	Detail  string       `json:"detail,omitempty"` // why, shown on a click
 	Partial bool         `json:"partial"`
 	Groups  []ErrorGroup `json:"groups"`
 }

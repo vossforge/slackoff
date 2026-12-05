@@ -46,7 +46,7 @@ func run() error {
 	keyFile := flag.Bool("key-file", false, "at the first start, keep the key that protects saved sign-ins in a file in the data folder instead of the system keychain")
 	resetLogin := flag.Bool("reset-login", false, "forget the passphrase, sign every browser out, and exit")
 	webDir := flag.String("web", "", "serve the browser client from this folder instead of the built-in copy (for development)")
-	sourceDir := flag.String("source", "", "the folder with this app's own code; with it, your agent can change the app when you ask it to on the System page")
+	sourceDir := flag.String("source", "", "the folder with this app's own code; with it, your agent can change the app when you ask it to in Settings")
 	reposDir := flag.String("repos", "", "the folder that holds your git repositories (or is one); with it, your agent can work on tasks there, each in its own folder and branch")
 	inContainer := flag.Bool("in-container", false, "inside a container only: listen on the container's own addresses, so its port can be published; publish it to 127.0.0.1 of the host and nowhere else")
 	voiceModel := flag.String("voice-model", "", "the speech model file for whisper.cpp; with it, voice messages are turned into text on this machine (default: a ggml-*.bin file in the folder models of the data folder)")

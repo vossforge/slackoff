@@ -17,7 +17,7 @@ import (
 const checkEvery = 10 * time.Minute
 
 // Source is the owner's own data source with the backup added: its state
-// on the System page, its switch in the settings, and "Back up now".
+// and its switch in Settings, and "Back up now".
 type Source struct {
 	source.Source
 	b *Backups

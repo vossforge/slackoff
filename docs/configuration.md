@@ -13,8 +13,8 @@ Start the app and open <http://127.0.0.1:7878>. It asks how you want to start:
    agent** (its own connectors), not here.
 4. **What you already know.** Optional: a `.zip` of your notes for the assistant to search.
 
-Then, on the System page, connect GitHub, GitLab or both with a token of your own. The
-page says which permissions the token needs and what the app does with each. The token
+Then, in **Settings → Connections**, connect GitHub, GitLab or both with a token of your
+own. The page says which permissions the token needs and what the app does with each. The token
 works as soon as it is saved, and **Change the token** replaces it.
 
 ## Flags
@@ -43,7 +43,7 @@ kept.
 
 ## What the app reads
 
-- **What you work on** is picked on the System page, under **Pick what you work on**.
+- **What you work on** is picked in **Settings → What I work on**.
   It lists every repository your GitHub token can see (page by page, up to 2,000) and
   every project of your tracker (teams in Linear, boards in Trello), each with a search by
   name and owner. Each one is **Working on**, **Other** or **Hidden**, and one click moves
@@ -65,13 +65,13 @@ kept.
   author once; after that it is your call.
 - **Gemini** is a third agent you can pick for one message under **Who answers**. Install
   the Gemini CLI (`gemini`, already in the container image) or Google's Antigravity CLI
-  (`agy`). On the System page it takes a key from Google AI Studio
+  (`agy`). In **Settings → Connections** it takes a key from Google AI Studio
   (<https://aistudio.google.com/apikey>): the app checks it with Google, keeps it encrypted
   and gives it to Gemini only as `GEMINI_API_KEY` when it starts it. Gemini's own Google
   sign-in works only in a terminal (`gemini`, then **Sign in with Google**). Here it only reads: it answers, explains and reviews, and work that changes
   files stays with Claude Code or Codex. Pick it under **Who answers** for a message, a
-  letter or proofreading: it writes them well. The System page says who does what.
-- **What the assistant learned.** On the System page, **Study my repositories and
+  letter or proofreading: it writes them well. **Settings → Connections** says who does what.
+- **What the assistant learned.** On the Assistant page, **Study my repositories and
   reviews** has an agent that can only read go through every repository in the `-repos`
   folder, newest code first, together with the latest review comments on its pull
   requests (GitHub so far; without them the note is written from the code alone and says
@@ -117,11 +117,11 @@ kept.
   record the microphone or the screen. A picture is shown to the agent as it is. Speech
   becomes text and a video becomes still pictures on your machine, with
   [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and `ffmpeg` if they are
-  installed; the System page says what is missing. Voice needs a speech model file: put
+  installed; **Diagnostics** in **Settings → App & account** says what is missing. Voice needs a speech model file: put
   a `ggml-*.bin` into the folder `models` of the data folder, or name it with
   `-voice-model`.
 - **Notes.** Give the assistant a `.zip` of your notes or exports, or one text file, at
-  the first start or on the System page. It is unpacked on your machine, and the agent
+  the first start or on the Assistant page. It is unpacked on your machine, and the agent
   searches it when it answers or plans. Text only: a database goes in as a dump (`.sql`,
   `.csv`, `.json`).
 - **Skills** are rules of their own for some requests. Ask in the assistant's chat in
@@ -137,7 +137,17 @@ kept.
 
 - **Tracker.** Choose your tracker on the **Settings** page: Jira, Linear, GitHub Issues,
   GitLab Issues, YouTrack, Asana, ClickUp, Trello, or another one you describe in your
-  own words. The app asks the agent which connectors it has (`claude mcp list`,
+  own words. **YouTrack** is read by the app itself, not through the agent: give the
+  address of your YouTrack (`example.youtrack.cloud`, or a server of your own with its
+  path, such as `https://example.com/youtrack`) and a permanent token made in your
+  profile under Account security. The token is checked with YouTrack, saved encrypted
+  like a GitHub token, never shown again, and sent to that address only: over https
+  (plain http only to this machine), and never after a redirect. The app reads
+  `/api/admin/projects` for the picker and `/api/issues` with the search
+  `project: … for: me #Unresolved`, only in the projects you work on, at most 10 pages of
+  100. A token YouTrack refuses or a wrong address shows as one short line, such as
+  "YouTrack: token refused · Fix", with the reason under Details. For the other
+  trackers the app asks the agent which connectors it has (`claude mcp list`,
   `codex mcp list`) and, when one fits (or the one you named), starts it read-only with
   only that connector allowed, asking for your open issues and those resolved in the last
   14 days. It does this every 15 minutes while the app is open (or every 2, 5, 30 or 60
@@ -156,7 +166,7 @@ kept.
   `MCP_CONNECTION_NONBLOCKING=false` to have them ready before the agent's first step;
   set that variable yourself and your value is kept. The app's own `claude` is signed in on
   its own: on the machine, the one on your `PATH` (not the Claude desktop app), and in
-  the container, the one in it. Settings, the System page and the setup show what the
+  the container, the one in it. **Settings → Connections** and the setup show what the
   agent has now: how it is signed in (`claude auth status`), and each connector it lists
   as connected, needing a sign-in, not answering or switched off. A connector that needs
   a sign-in is not used; connect it again on claude.ai, or start Claude Code, type
@@ -184,7 +194,7 @@ kept.
   each message only a summary of at most 20 words, who wrote it, where and a link built
   from its ids are kept. Answering and reacting from the app are not built yet.
 
-- **Errors.** Add the sources of your errors on the Settings page, as many as you use: a
+- **Errors.** Add the sources of your errors in **Settings → Connections**, as many as you use: a
   channel of the team chat, Sentry, PagerDuty, Datadog, Grafana, Google Cloud Logging, or
   another one you describe. At most once an hour each, also after a read that failed, the
   agent reads the last seven days there through the source's connector and hands back
@@ -198,11 +208,11 @@ kept.
   stopped early keeps the last one; a read cut at the page limit says so.
 
 - **Overnight work.** On a task that is not started yet, **Plan overnight** queues it for
-  the night instead of now. While **Overnight work** is on (Settings page), once a night in
+  the night instead of now. While **Overnight work** is on (**Settings → How it works**), once a night in
   your quiet hours (22:30 to 08:00 unless you set others) the app starts each queued task:
   the agent writes its plan, read-only, and nothing is built before your yes. With the
-  tracker sync on, the tracker is read then too. The app has to be running at night. The
-  System page shows the last night's run, and the Assistant page what waits in the queue,
+  tracker sync on, the tracker is read then too. The app has to be running at night.
+  **Diagnostics** in **Settings → App & account** shows the last night's run, and the Assistant page what waits in the queue,
   where a task can be taken off it. Your own repeating jobs are not built yet.
 
 With your own data the app shows nothing it has not read. The test data shows all of
@@ -211,9 +221,9 @@ these, with an invented project and a pretend assistant.
 ## Backup
 
 Every night after 3 o'clock the app copies its own data to the folder `backups` in the
-data folder, or to the folder named with `-backup-dir`. It keeps the last 7. The System
-page shows how the last one went and has **Back up now**; the switch **Backup** under
-Schedule turns the nightly one off.
+data folder, or to the folder named with `-backup-dir`. It keeps the last 7. **Diagnostics**
+in **Settings → App & account** shows how the last one went and has **Back up now**; the
+switch **Backup** under **Settings → How it works** turns the nightly one off.
 
 A backup holds:
 
@@ -328,7 +338,7 @@ survives `docker compose down` and `up`. It signs nothing in.
 
 The app is meant to be changed by the person who runs it.
 
-- **Ask it.** Start with `-source .` and the System page gets a box: say what should look
+- **Ask it.** Start with `-source .` and **Settings → App & account** gets a box: say what should look
   or work differently. The agent edits the code, runs the tests and commits on your
   machine. It never publishes.
 - **The rules** agents get are plain Markdown in `internal/playbook/rules`. Change a line,

@@ -271,7 +271,7 @@ func reposProblem(err error) string {
 	var refused host.Refused
 	switch {
 	case errors.Is(err, host.ErrRejected):
-		return "GitHub no longer accepts the saved token. Connect again with a new one on the System page."
+		return "GitHub no longer accepts the saved token. Connect again with a new one in Settings, under Connections."
 	case errors.As(err, &refused):
 		return refused.Reason
 	case errors.Is(err, host.ErrRefused):
@@ -391,7 +391,9 @@ func (l *Live) projectPicks(k trackerKind, states map[string]string, agent strin
 		at := *s.At
 		out.ReadAt = &at
 	}
-	if pf, ok := projectsFeed(l.settings()); ok {
+	if direct(k.id) {
+		out.Problem = l.youtrackNote(s).Text
+	} else if pf, ok := projectsFeed(l.settings()); ok {
 		out.Problem = feedNote(s, pf, agent).Text
 	}
 	seen := map[string]bool{}
@@ -426,6 +428,10 @@ func (l *Live) readProjects() {
 	set := l.settings()
 	k, ok := projectsFeed(set)
 	if !ok {
+		return
+	}
+	if direct(set.Tracker) {
+		l.listYouTrackProjects()
 		return
 	}
 	if set.Tracker == "github" {

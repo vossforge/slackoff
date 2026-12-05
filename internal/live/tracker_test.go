@@ -174,8 +174,8 @@ func TestTasksAreReadFromTheTrackerThroughTheAgent(t *testing.T) {
 	if !found {
 		t.Error("the tracker's project is not shown")
 	}
-	if c := capability(facts, "tracker"); c.State != model.CapReady || !strings.Contains(c.Text, "Linear, through Claude Code's connector are read every 15 minutes") {
-		t.Errorf("tracker capability: %q", c.Text)
+	if c := capability(facts, "tracker"); c.State != model.CapReady || c.Text != "" || !strings.Contains(c.Detail, "Linear, through Claude Code's connector are read every 15 minutes") {
+		t.Errorf("tracker capability: %+v", c)
 	}
 	if facts.Usage.Today == 0 {
 		t.Error("the read's tokens were not counted")
@@ -263,8 +263,8 @@ func TestTheTrackerIsReadAsOftenAsTheOwnerChose(t *testing.T) {
 	if n := len(agent.requests()); n != 3 {
 		t.Fatalf("read %d times though only the refresh reads", n)
 	}
-	if c := capability(facts, "tracker"); !strings.Contains(c.Text, "read when you press refresh") {
-		t.Errorf("tracker capability: %q", c.Text)
+	if c := capability(facts, "tracker"); !strings.Contains(c.Detail, "read when you press refresh") {
+		t.Errorf("tracker capability: %+v", c)
 	}
 	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 		t.Fatal(err)
@@ -285,11 +285,11 @@ func TestABadAnswerKeepsTheLastRead(t *testing.T) {
 		if task(facts, "ENG-7") == nil {
 			t.Fatalf("the last read was lost after %q", want)
 		}
-		if c := capability(facts, "tracker"); c.State != model.CapNeeds || !strings.Contains(c.Text, want) {
-			t.Errorf("tracker capability = %q, want %q", c.Text, want)
+		if c := capability(facts, "tracker"); c.State != model.CapNeeds || c.Text != "Linear: not read" || !strings.Contains(c.Detail, want) {
+			t.Errorf("tracker capability = %+v, want %q", c, want)
 		}
 		// A read that failed is something set up that is broken.
-		if n := trackerNote(facts); !n.Broken || !strings.Contains(n.Text, want) {
+		if n := trackerNote(facts); !n.Broken || !strings.Contains(n.Detail, want) {
 			t.Errorf("the note = %+v", n)
 		}
 	}
@@ -311,8 +311,12 @@ func short(t *testing.T, n model.Note) {
 			t.Errorf("the note %q holds %q", n.Text, raw)
 		}
 	}
-	if len(n.Text) > 140 {
-		t.Errorf("the note is %d letters long: %q", len(n.Text), n.Text)
+	// a note is the state in a few words; why is its detail, shown on a click
+	if len(n.Text) > 50 || strings.Contains(n.Text, ".") && !strings.Contains(n.Text, "claude.ai") {
+		t.Errorf("the note is not a short state: %q", n.Text)
+	}
+	if n.Detail == "" || len(n.Detail) > 140 {
+		t.Errorf("the note's detail is %d letters long: %q", len(n.Detail), n.Detail)
 	}
 }
 
@@ -323,7 +327,7 @@ func TestWithoutATrackerConnectorTheOwnerIsToldHowToAddOne(t *testing.T) {
 	if len(agent.requests()) != 0 {
 		t.Error("the agent was started without a tracker connector")
 	}
-	want := model.Note{Text: "Linear isn't connected in Claude Code yet.", Link: ClaudeConnectors, Label: "Switch it on at claude.ai"}
+	want := model.Note{Text: "Linear: not connected", Detail: "Linear isn't connected in Claude Code yet.", Link: ClaudeConnectors, Label: "Connect"}
 	if n := trackerNote(facts); n != want {
 		t.Errorf("the note = %+v", n)
 	}
@@ -349,7 +353,7 @@ func TestWithoutATrackerConnectorTheOwnerIsToldHowToAddOne(t *testing.T) {
 	// A tracker with no address of its own: the same line; its guide is in the steps.
 	choose(t, f, action.SettingsPatch{Tracker: ptr("clickup")})
 	facts = settledFeed(t, f, feedTracker)
-	if n := trackerNote(facts); n.Text != "ClickUp isn't connected in Claude Code yet." || n.Link != ClaudeConnectors || n.Broken {
+	if n := trackerNote(facts); n.Text != "ClickUp: not connected" || n.Detail != "ClickUp isn't connected in Claude Code yet." || n.Link != ClaudeConnectors || n.Broken {
 		t.Errorf("the note = %+v", n)
 	}
 
@@ -360,7 +364,7 @@ func TestWithoutATrackerConnectorTheOwnerIsToldHowToAddOne(t *testing.T) {
 	}
 	choose(t, f, action.SettingsPatch{Tracker: ptr("jira")})
 	facts = settledFeed(t, f, feedTracker)
-	if n := trackerNote(facts); n.Text != "Jira isn't connected in Codex yet." || n.Link != "" || n.Broken {
+	if n := trackerNote(facts); n.Detail != "Jira isn't connected in Codex yet." || n.Link != "" || n.Broken {
 		t.Errorf("the note = %+v", n)
 	}
 	short(t, trackerNote(facts))
@@ -370,7 +374,7 @@ func TestWithoutATrackerConnectorTheOwnerIsToldHowToAddOne(t *testing.T) {
 	agent2.answers = []answer{said(`{"connected": false}`)}
 	choose(t, f2, action.SettingsPatch{Tracker: ptr("jira")})
 	facts = settledFeed(t, f2, feedTracker)
-	if n := trackerNote(facts); n.Text != "Jira isn't connected in Claude Code yet." {
+	if n := trackerNote(facts); n.Detail != "Jira isn't connected in Claude Code yet." {
 		t.Errorf("the note = %+v", n)
 	}
 
@@ -395,7 +399,7 @@ func TestTheConnectorTheOwnerNamedIsTheOneUsed(t *testing.T) {
 	// wrong, so the note says so as broken.
 	choose(t, f, action.SettingsPatch{TrackerConnector: ptr("tickets")})
 	facts := settledFeed(t, f, feedTracker)
-	if n := trackerNote(facts); n != (model.Note{Text: "Claude Code has no connector named tickets.", Broken: true}) {
+	if n := trackerNote(facts); n != (model.Note{Text: "tickets: no such connector", Detail: "Claude Code has no connector named tickets.", Broken: true}) {
 		t.Errorf("the note = %+v", n)
 	}
 
@@ -473,7 +477,7 @@ func TestAConnectorWaitingForASignInIsNotUsedAndTheOwnerIsToldWhy(t *testing.T) 
 	if len(agent.requests()) != 0 {
 		t.Error("the agent was started through a connector that waits for a sign-in")
 	}
-	want := model.Note{Text: "claude.ai Linear is in Claude Code, but it waits for a sign-in.", Link: ClaudeConnectors, Label: "Connect it again at claude.ai", Broken: true}
+	want := model.Note{Text: "claude.ai Linear: needs a sign-in", Detail: "claude.ai Linear is in Claude Code, but it waits for a sign-in.", Link: ClaudeConnectors, Label: "Sign in", Broken: true}
 	if n := trackerNote(facts); n != want {
 		t.Errorf("the note = %+v", n)
 	}
@@ -485,21 +489,21 @@ func TestAConnectorWaitingForASignInIsNotUsedAndTheOwnerIsToldWhy(t *testing.T) 
 		t.Fatal(err)
 	}
 	facts = settledFeed(t, f, feedTracker)
-	if n := trackerNote(facts); n.Link != "" || !n.Broken || !strings.HasPrefix(n.Text, "linear is in Claude Code") {
+	if n := trackerNote(facts); n.Link != "" || !n.Broken || !strings.HasPrefix(n.Detail, "linear is in Claude Code") {
 		t.Errorf("the note = %+v", n)
 	}
 }
 
 func TestATrackerNoteSaysWhenClaudeCodeIsNotSignedInWithItsAccount(t *testing.T) {
-	for _, c := range []struct{ signed, text string }{
-		{agents.SignedNone, "Claude Code isn't signed in, so it has no connectors yet."},
-		{agents.SignedOther, "Claude Code is signed in with an API key, not your Claude account, so your claude.ai connectors don't come along."},
+	for _, c := range []struct{ signed, text, detail string }{
+		{agents.SignedNone, "Claude Code: not signed in", "Claude Code isn't signed in, so it has no connectors yet."},
+		{agents.SignedOther, "Claude Code: signed in with an API key", "Claude Code is signed in with an API key, not your Claude account, so your claude.ai connectors don't come along."},
 	} {
 		f, agent, _ := withConnectors(t)
 		f.o.SignedIn = func(context.Context, string, string) string { return c.signed }
 		choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
 		facts := settledFeed(t, f, feedTracker)
-		want := model.Note{Text: c.text, Link: signInPage, Label: "Sign in with your Claude account"}
+		want := model.Note{Text: c.text, Detail: c.detail, Link: signInPage, Label: "Sign in"}
 		if n := trackerNote(facts); n != want || len(agent.requests()) != 0 {
 			t.Errorf("%s: the note = %+v", c.signed, n)
 		}
@@ -531,7 +535,7 @@ func TestTheSetupShowsTheAgentsConnectorsAndHowItIsSignedIn(t *testing.T) {
 	if plugs == nil || plugs.Signed != agents.SignedClaudeAI || len(plugs.List) != 2 || !plugs.List[0].ClaudeAI || plugs.List[0].State != agents.PlugReady || plugs.List[1].State != agents.PlugSignIn {
 		t.Fatalf("plugs = %+v", plugs)
 	}
-	if !strings.Contains(plugs.Note, "needing a sign-in") {
+	if !strings.Contains(plugs.Note, "need a sign-in") {
 		t.Errorf("note = %q", plugs.Note)
 	}
 
@@ -664,7 +668,7 @@ func TestATrackerMissingItsConnectorIsReadAgainWhenTheConnectorComes(t *testing.
 	f.o.SignedIn = func(context.Context, string, string) string { return signed.Load().(string) }
 	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
 	facts := settledFeed(t, f, feedTracker)
-	if n := trackerNote(facts); !strings.Contains(n.Text, "isn't signed in") {
+	if n := trackerNote(facts); n.Text != "Claude Code: not signed in" {
 		t.Fatalf("before the sign-in, the note = %+v", n)
 	}
 
@@ -694,7 +698,7 @@ func TestCheckAgainReadsAgainWhatWasNotConnected(t *testing.T) {
 	agent.answers = []answer{said(`{"connected": false}`)}
 	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
 	facts := settledFeed(t, f, feedTracker)
-	if n := trackerNote(facts); !strings.Contains(n.Text, "isn't connected") {
+	if n := trackerNote(facts); n.Text != "Linear: not connected" {
 		t.Fatalf("the note = %+v", n)
 	}
 	f.lookPlugs(true)
@@ -741,7 +745,7 @@ func TestAConnectedConnectorTheAgentCouldNotReachIsNotCalledMissing(t *testing.T
 			agent.answers = []answer{says(c.res, nil)}
 			choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
 			n := trackerNote(settledFeed(t, f, feedTracker))
-			if strings.Contains(n.Text, "isn't connected") || !strings.Contains(n.Text, c.want) || !n.Broken {
+			if strings.Contains(n.Text+n.Detail, "isn't connected") || n.Text != "Linear: not read" || !strings.Contains(n.Detail, c.want) || !n.Broken {
 				t.Fatalf("the note = %+v, want %q", n, c.want)
 			}
 

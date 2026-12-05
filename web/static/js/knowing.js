@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // What the owner gives the assistant to know: archives of their own notes,
-// kept as files on this machine. Shown at the first start and on the System page.
+// kept as files on this machine. Shown at the first start and on the Assistant page.
 import { h, ago, md } from "./dom.js";
 import { state, act, giveFile, changed, dialog } from "./store.js";
 import { box } from "./parts.js";

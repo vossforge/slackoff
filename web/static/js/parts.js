@@ -61,25 +61,37 @@ export function section(title, ...children) {
   return h("section", { class: "block" }, title ? h("h2", {}, title) : null, children);
 }
 
+/** A section that a link can point at by its name (?at=name); the one pointed at is lit. */
+export function part(at, lit, title, ...children) {
+  return h("section", { class: at === lit ? "block lit" : "block", "data-at": at }, title ? h("h2", {}, title) : null, children);
+}
+
+/** Why, and how: folded under a small "Details", one click away and never inline. */
+export function why(key, text) {
+  return text ? fold("why:" + key, "Details", () => h("p", {}, text), "why") : null;
+}
+
 /**
- * Why something the owner set up is not read, in one short line: calm when a
- * step is only not taken yet, red when something set up is broken. It holds
- * at most one link, and a button that checks again; how to connect by hand
- * stays in the fold below it.
+ * The state of something the owner set up, in a few words: calm when a step
+ * is only not taken yet, marked when something set up is broken. It holds at
+ * most one link and a button that checks again; why is under Details.
  */
 export function noteLine(note) {
   if (!note?.text) return null;
   const checking = !!state.snap?.setup?.plugs?.checking;
   let go = null;
-  if (note.link === "#/settings" && location.hash.startsWith("#/settings")) {
-    // the sign-in is at the top of this very page
-    go = h("a", { href: "#/settings", onclick: (e) => { e.preventDefault(); document.getElementById("agent-plugs")?.scrollIntoView({ behavior: "smooth", block: "start" }); } }, note.label);
+  const [path, qs] = (note.link || "").split("?");
+  if (note.link?.startsWith("#") && path === location.hash.split("?")[0]) {
+    // what it points at is on this very tab: go there without opening the tab again, which would close its folds
+    const at = new URLSearchParams(qs || "").get("at");
+    go = h("a", { href: note.link, onclick: (e) => { e.preventDefault(); document.querySelector(`[data-at="${CSS.escape(at || "")}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }); } }, note.label);
   } else if (note.link) {
     go = note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label);
   }
   return h("div", { class: "note-line" + (note.broken ? " broken" : ""), role: "status" },
-    h("p", {}, note.text, go ? [" ", go] : null),
-    h("button", { type: "button", disabled: checking, onclick: () => act({ type: "integration.check" }, "Checked") }, checking ? "Looking…" : "Check again"));
+    h("p", {}, note.text, go ? [" · ", go] : null),
+    h("button", { type: "button", disabled: checking, onclick: () => act({ type: "integration.check" }, "Checked") }, checking ? "Looking…" : "Check again"),
+    why("note:" + note.text, note.detail));
 }
 
 /** One choice out of a few, as a row of pills. */

@@ -69,7 +69,7 @@ func TestWhatTheOwnerGaveGoesAlongWithQuestionsAndTasksButNotWithAReview(t *test
 	if k := facts.Knowledge; len(k.Archives) != 1 || k.Archives[0].ID != "team-notes" || k.Archives[0].Files != 1 || k.Summary != "" || k.Stale {
 		t.Errorf("after one file: %+v", k)
 	}
-	if c := capability(facts, "knowledge"); c.State != model.CapReady || !strings.Contains(c.Text, "Claude Code searches it") {
+	if c := capability(facts, "knowledge"); c.State != model.CapReady || c.Text != "1 archive" || !strings.Contains(c.Detail, "Claude Code searches it") {
 		t.Errorf("the capability: %+v", c)
 	}
 

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -291,7 +292,7 @@ func (l *Live) Facts() model.Facts {
 			if info.Signed == agents.SignedNone {
 				a.Status = model.AccessExpired
 				a.Note = "Installed, but not signed in."
-				a.Fix = "Sign in on the System page, then check again."
+				a.Fix = "Sign in in Settings, under Connections, then check again."
 			}
 		}
 		// Only the main agent has to work. Another one, signed in or not,
@@ -346,6 +347,9 @@ func (l *Live) Facts() model.Facts {
 	l.learnedFacts(&f)
 	setupKinds(setup, chosen)
 	setupNotes(setup, in)
+	if in.TrackerDirect {
+		setup.TrackerSite = l.youtrackSite()
+	}
 	f.Setup = setup
 	f.Usage = l.usage(setup.Engines)
 	f.Capabilities = Capabilities(in)
@@ -355,20 +359,20 @@ func (l *Live) Facts() model.Facts {
 // accessStatus turns what is remembered about a connection into a status
 // and one line for the owner.
 func accessStatus(s site, i *store.Integration, now time.Time) (status, note string) {
-	who := "Connected."
+	who := "Connected"
 	if i.Account != "" {
-		who = "Connected as " + i.Account + "."
+		who = "Connected as " + i.Account
 	}
 	switch {
 	case i.Status == model.AccessExpired:
-		return model.AccessExpired, s.name + " no longer accepts the saved token. Connect again with a new one."
+		return model.AccessExpired, s.name + ": token not accepted"
 	case i.Expires != nil && !i.Expires.After(now):
-		return model.AccessExpired, "The saved token has ended. Connect again with a new one."
+		return model.AccessExpired, s.name + ": token ended"
 	case i.Expires != nil && i.Expires.Sub(now) <= ExpiringWithin:
-		return model.AccessExpiring, who + " The token ends soon; make a new one in time."
+		return model.AccessExpiring, who + " · token ends soon"
 	}
 	if i.Note != "" {
-		return model.AccessOk, who + " " + i.Note
+		return model.AccessOk, who + " · " + strings.TrimSuffix(i.Note, ".")
 	}
 	return model.AccessOk, who
 }
@@ -403,6 +407,10 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 	case "integration.connect":
 		err = l.connect(a.ID, a.Secret, a.Address)
 	case "integration.disconnect":
+		if a.ID == youtrackID {
+			err = l.disconnectYouTrack()
+			break
+		}
 		if _, ok := siteOf(a.ID); !ok {
 			return source.Result{}, refuse("this connection is made in the agent itself, not here")
 		}
@@ -586,6 +594,9 @@ func (l *Live) chooseEngine(id string) error {
 // accepts it, seals and saves it. The token is never returned, shown or
 // logged.
 func (l *Live) connect(id, token, address string) error {
+	if id == youtrackID {
+		return l.connectYouTrack(token, address)
+	}
 	s, ok := siteOf(id)
 	if !ok {
 		return refuse("this connection is made in the agent itself, not here")
@@ -647,6 +658,7 @@ func (l *Live) check() {
 	for _, s := range sites {
 		l.checkSite(s.id)
 	}
+	l.checkYouTrack()
 }
 
 func (l *Live) checkSite(id string) {

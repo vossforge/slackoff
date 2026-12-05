@@ -64,7 +64,7 @@ func TestGitLabIsConnectedAtTheAddressTheOwnerNames(t *testing.T) {
 	if a := access(f.Facts(), "gitlab"); a.Status != model.AccessOk || a.Account != "example-login" || a.Address != companyAt {
 		t.Errorf("after connecting: %+v", a)
 	}
-	if text := strings.Join([]string{f.Facts().CodeHost.Names, capability(f.Facts(), "pulls").Text}, "\n"); !strings.HasPrefix(text, "GitLab\n") || !strings.Contains(text, "read from GitLab:") {
+	if text := strings.Join([]string{f.Facts().CodeHost.Names, capability(f.Facts(), "pulls").Detail}, "\n"); !strings.HasPrefix(text, "GitLab\n") || !strings.Contains(text, "read from GitLab:") {
 		t.Errorf("what is read: %s", text)
 	}
 

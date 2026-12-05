@@ -140,7 +140,7 @@ func (b *Backups) SetOff(off bool) error {
 	return b.o.Store.SetMeta(metaOff, v)
 }
 
-// Status is what the System page shows.
+// Status is what Settings show.
 func (b *Backups) Status() model.Backup {
 	b.mu.Lock()
 	running := b.running
