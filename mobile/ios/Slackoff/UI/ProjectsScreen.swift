@@ -13,7 +13,7 @@ struct ProjectsScreen: View {
         let page = store.projects()
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(page.title).font(Type.heading).accessibilityAddTraits(.isHeader)
+                PageHeading(page.title, ask: "projects")
                 if let nothing = page.nothing { Text(nothing).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 18) }
                 ForEach(page.cards) { card in
                     NavigationLink(value: Place.project(card.id)) {
@@ -125,6 +125,8 @@ struct ProjectScreen: View {
     var id: String
     /// Board, list or overview: kept on the phone, as the browser keeps it.
     @AppStorage("projectView") private var chosen = "board"
+    // the document dialog can be open at the start (-writeDocument yes with -project <id>)
+    @State private var writing = UserDefaults.standard.string(forKey: "writeDocument") == "yes"
 
     var body: some View {
         let page = store.project(id)
@@ -145,6 +147,20 @@ struct ProjectScreen: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if let page, view != "overview" { NewTaskBar(add: page.add) } }
         .refreshable { await store.refresh() }
+        .sheet(isPresented: Binding { writing && page?.writeDocument != nil } set: { writing = $0 }) {
+            if let ask = page?.writeDocument { DocumentSheet(ask: ask) }
+        }
+    }
+
+    /// Move up / Move down: the order of the tasks by hand.
+    @ViewBuilder
+    private func moves(_ page: ProjectPage, _ key: String) -> some View {
+        if let up = page.moved(key: key, by: -1) {
+            Button(ProjectPage.moveUp, systemImage: "arrow.up") { Task { await store.act(up) } }
+        }
+        if let down = page.moved(key: key, by: 1) {
+            Button(ProjectPage.moveDown, systemImage: "arrow.down") { Task { await store.act(down) } }
+        }
     }
 
     @ViewBuilder
@@ -167,6 +183,9 @@ struct ProjectScreen: View {
                 (Text("Deadline: ") + Text(deadline.what).fontWeight(.semibold)).font(Type.body)
             }
             ForEach(page.facts, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.soft) }
+            if page.writeDocument != nil { // a page action; its form opens on a sheet
+                Button(DocumentAsk.open) { writing = true }.buttonStyle(PlainButton()).padding(.top, 2)
+            }
         }
         Segments(label: "How the project is shown",
                  options: [("board", "Board"), ("list", "List")] + (page.hasOverview ? [("overview", "Overview")] : []), chosen: $chosen)
@@ -195,6 +214,7 @@ struct ProjectScreen: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { moves(page, card.key) }
                 }
             }
             .padding(.top, 4)
@@ -217,6 +237,7 @@ struct ProjectScreen: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { moves(page, row.key) }
                 }
             }
             .padding(.top, 4)

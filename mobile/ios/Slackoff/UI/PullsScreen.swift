@@ -14,7 +14,7 @@ struct PullsScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("My pull requests").font(Type.heading).accessibilityAddTraits(.isHeader)
+                    PageHeading("My pull requests", ask: "pulls")
                     if !page.summary.isEmpty { Text(page.summary).font(Type.body).foregroundStyle(Palette.soft) }
                 }
                 if let nothing = page.nothing { Text(nothing).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 18) }

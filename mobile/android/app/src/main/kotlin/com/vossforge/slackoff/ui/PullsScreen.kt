@@ -50,9 +50,13 @@ fun TopPage(content: @Composable androidx.compose.foundation.layout.ColumnScope.
 
 /** The heading of a page, and the line under it. */
 @Composable
-fun Head(title: String, note: String = "", wrong: Boolean = false) {
+fun Head(title: String, note: String = "", wrong: Boolean = false, ask: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, Modifier.semantics { heading() }, style = Type.heading)
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f).semantics { heading() }, style = Type.heading)
+            // the question about this page, asked from it
+            if (ask != null) AskButton(ask)
+        }
         if (note.isNotEmpty()) Text(note, style = Type.body, color = if (wrong) palette.warn else palette.soft)
     }
 }
@@ -63,7 +67,7 @@ fun PullsScreen() {
     val ways = LocalWays.current
     val page = remember(shown.snapshot, shown.now) { shown.pulls }
     TopPage {
-        Head("My pull requests", page.summary)
+        Head("My pull requests", page.summary, ask = "pulls")
         page.nothing?.let { Text(it, Modifier.padding(vertical = 18.dp), style = Type.body, color = palette.soft) }
         for (group in page.groups) {
             Box(Modifier.padding(top = 4.dp)) {

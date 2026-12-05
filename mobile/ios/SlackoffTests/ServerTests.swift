@@ -205,6 +205,58 @@ final class ServerTests: XCTestCase {
         await assertThrows(.refused("No such note")) { _ = try await self.server().note(project: "checkout", note: "gone") }
     }
 
+    func testTheCodeIsAskedForAsAWholeFileEveryFileOrWhereANameIsUsed() async throws {
+        listener.answer("/api/code?file=checkout%2Faddress-form.ts&id=lantern%2Fweb%23388", json: #"{"text":"export const a = 1;\n","note":"As the branch leaves it."}"#)
+        let file = try await server().code(id: "lantern/web#388", file: "checkout/address-form.ts")
+        XCTAssertEqual(file.text, "export const a = 1;\n")
+        XCTAssertEqual(file.note, "As the branch leaves it.")
+        XCTAssertTrue(listener.requests[0].hasPrefix("GET /api/code?file=checkout%2Faddress-form.ts&id=lantern%2Fweb%23388 HTTP/1.1\r\n"))
+
+        listener.answer("/api/code?id=lantern%2Fweb%23388", json: #"{"files":["README.md","checkout/address-form.ts"]}"#)
+        let all = try await server().codeFiles(id: "lantern/web#388")
+        XCTAssertEqual(all.files, ["README.md", "checkout/address-form.ts"])
+        XCTAssertTrue(listener.requests[1].hasPrefix("GET /api/code?id=lantern%2Fweb%23388 HTTP/1.1\r\n"))
+
+        listener.answer("/api/code?id=lantern%2Fweb%23388&word=timer", json: #"{"found":[{"file":"a.ts","line":3,"text":"let timer"}],"more":true}"#)
+        let found = try await server().findInCode(id: "lantern/web#388", word: "timer")
+        XCTAssertEqual(found.found, [Code.Line(file: "a.ts", line: 3, text: "let timer")])
+        XCTAssertTrue(found.more)
+
+        listener.answer("/api/code?id=gone", json: #"{"error":"not_found","message":"This pull request no longer exists"}"#, status: "404 Not Found")
+        await assertThrows(.refused("This pull request no longer exists")) { _ = try await self.server().codeFiles(id: "gone") }
+    }
+
+    func testAFileForTheAssistantTravelsAsItIsWithItsNameInAHeader() async throws {
+        listener.answer("/api/attachment", json: #"{"file":{"id":"f1","kind":"voice","seconds":4,"text":"Look here","name":"voice.m4a"}}"#)
+        let taken = try await server().attach(data: Data([1, 2, 3]), name: "voice note.m4a", conversation: "task:LAN-204")
+        XCTAssertEqual(taken, Attached(id: "f1", kind: "voice", name: "voice.m4a", seconds: 4, text: "Look here"))
+        let request = listener.requests[0]
+        XCTAssertTrue(request.hasPrefix("POST /api/attachment HTTP/1.1\r\n"))
+        XCTAssertTrue(request.contains("Content-Type: application/octet-stream\r\n"))
+        XCTAssertTrue(request.contains("X-File-Name: voice%20note.m4a\r\n"))
+        XCTAssertTrue(request.contains("X-Conversation: task%3ALAN-204\r\n"))
+        XCTAssertTrue(request.hasSuffix("\r\n\r\n\u{1}\u{2}\u{3}"), "the bytes are the body")
+
+        listener.answer("/api/attachment?id=f1", json: #"{"ok":true}"#)
+        try await server().detach(id: "f1")
+        XCTAssertTrue(listener.requests[1].hasPrefix("DELETE /api/attachment?id=f1 HTTP/1.1\r\n"))
+    }
+
+    func testAFileToKnowIsUploadedAndAnsweredWithEverything() async throws {
+        listener.answer("/api/knowledge", Listener.Answer(body: Data(#"{"snapshot":"#.utf8) + Fixture.json + Data("}".utf8)))
+        let after = try await server().giveFile(data: Data("notes".utf8), name: "team-notes.zip")
+        XCTAssertEqual(after, Fixture.snapshot)
+        let request = listener.requests[0]
+        XCTAssertTrue(request.hasPrefix("POST /api/knowledge HTTP/1.1\r\n"))
+        XCTAssertTrue(request.contains("Content-Type: application/octet-stream\r\n"))
+        XCTAssertTrue(request.contains("X-File-Name: team-notes.zip\r\n"))
+        XCTAssertFalse(request.contains("X-Conversation"))
+        XCTAssertTrue(request.hasSuffix("notes"))
+
+        listener.answer("/api/knowledge", json: #"{"error":"too_large","message":"This file is larger than 256 MB"}"#, status: "413 Payload Too Large")
+        await assertThrows(.refused("This file is larger than 256 MB")) { _ = try await self.server().giveFile(data: Data("x".utf8), name: "big.zip") }
+    }
+
     func testSigningOutIsPosted() async throws {
         listener.answer("/api/logout", json: #"{"ok":true}"#)
         try await server().signOut()

@@ -15,7 +15,7 @@ struct SystemScreen: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("System").font(Type.heading).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
+                PageHeading("System", ask: "system").padding(.bottom, 4)
                 if let change = page.change {
                     NavigationLink(value: change.to) {
                         RowCard {
@@ -40,7 +40,7 @@ struct SystemScreen: View {
                 SectionTitle("This phone").id("phone")
                 RowCard {
                     Text("This phone reads \(store.address?.shown ?? "").").font(Type.body)
-                    Text("Only the address is kept on the phone.").font(Type.small).foregroundStyle(Palette.soft)
+                    Text("Only the address and the length of the answers are kept on the phone.").font(Type.small).foregroundStyle(Palette.soft)
                     Flow {
                         Button("Change the address") { store.forget() }.buttonStyle(PlainButton())
                         if page.own {
@@ -87,11 +87,13 @@ struct SystemScreen: View {
             }
         }
 
+        parts(page)
+
         SectionTitle("Schedule").id("Schedule")
         ForEach(page.schedule) { SwitchRow(row: $0) }
 
-        SectionTitle("Settings")
-        if let style = page.answerStyle { AnswerStyleRow(saved: style) }
+        SectionTitle("Settings").id("Answers")
+        if let answers = page.answers { AnswersView(box: answers, saved: page.answerStyle ?? "") }
 
         SectionTitle("Your own data")
         OwnDataRow(data: page.ownData)
@@ -105,7 +107,7 @@ struct SystemScreen: View {
             SectionTitle("Agent")
             Spacer()
             Button("Check again") { send(Action(type: "integration.check"), done: "Checked") }.font(Type.small).tint(Palette.accent)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
         }
         ForEach(page.agents) { agent in
             RowCard {
@@ -121,16 +123,17 @@ struct SystemScreen: View {
             }
         }
 
-        SectionTitle("Code hosts")
-        ForEach(page.accesses) { AccessRowView(row: $0) }
-        Text("A token is entered or changed in the browser, on the computer.").font(Type.small).foregroundStyle(Palette.soft)
+        SectionTitle(CodeHost.title).id("Code hosts")
+        ForEach(page.codeHosts) { CodeHostView(host: $0) }
 
         SectionTitle(page.insideTitle)
         Text(page.inside).font(Type.body)
 
-        if let style = page.answerStyle {
-            SectionTitle("The assistant")
-            AnswerStyleRow(saved: style)
+        parts(page)
+
+        if let answers = page.answers {
+            SectionTitle("The assistant").id("Answers")
+            AnswersView(box: answers, saved: page.answerStyle ?? "")
             if !page.models.isEmpty {
                 RowCard {
                     Text("Which model does what").font(Type.title)
@@ -142,20 +145,29 @@ struct SystemScreen: View {
             if let shorter = page.shorter { SwitchRow(row: shorter) }
         }
 
-        if let reads = page.reads {
-            SectionTitle("What the app reads")
+        if let lead = page.readsLead {
+            SectionTitle(SystemPage.readsTitle)
             RowCard {
-                Text("Tasks come from").font(Type.title)
-                Text("Without a tracker, tasks are not read.").font(Type.small).foregroundStyle(Palette.soft)
-                Segments(label: "Tasks come from", options: SystemPage.trackers.map { ($0.0, $0.1) },
-                         chosen: Binding(get: { reads.tracker }, set: { send(Action(type: "settings.update", settings: .init(tracker: $0))) }))
-                    .padding(.top, 4)
+                Text(SystemPage.readsText).font(Type.body)
+                NavigationLink(value: lead.to) { Text(lead.label) }.buttonStyle(PlainButton()).padding(.top, 4)
             }
-            ErrorsFromRow(saved: reads.errorsFrom)
         }
 
         SectionTitle("Server")
         facts(page.server)
+    }
+
+    /// What the assistant knows and learned, where there is any.
+    @ViewBuilder
+    private func parts(_ page: SystemPage) -> some View {
+        if let knowledge = page.knowledge {
+            SectionTitle(KnowledgeBox.title).id("Knowledge")
+            KnowledgeView(box: knowledge)
+        }
+        if let learned = page.learned {
+            SectionTitle(LearnedBox.title).id("Learned")
+            LearnedView(box: learned)
+        }
     }
 
     private func facts(_ facts: [SystemPage.Fact]) -> some View {
@@ -211,54 +223,6 @@ private struct SwitchRow: View {
                 }
             }
             .tint(Palette.good)
-        }
-    }
-}
-
-/// How the assistant should talk to the owner, in the owner's own words; it goes along with every request.
-private struct AnswerStyleRow: View {
-    @Environment(Store.self) private var store
-    var saved: String
-    @State private var typed: String?
-
-    var body: some View {
-        RowCard {
-            Text("How the assistant answers").font(Type.title)
-            if let typed {
-                InputBox(placeholder: SystemPage.stylePlaceholder, text: Binding(get: { typed }, set: { self.typed = String($0.prefix(2000)) })).padding(.top, 4)
-                Flow {
-                    Button("Save") {
-                        Task { if await store.act(Action(type: "settings.update", settings: .init(answerStyle: typed.trimmed)), done: "Saved") { self.typed = nil } }
-                    }
-                    .buttonStyle(PrimaryButton()).disabled(typed.trimmed == saved)
-                    Button("Discard") { self.typed = nil }.buttonStyle(PlainButton())
-                }
-            } else {
-                Text(saved.trimmed.isEmpty ? "Nothing in your own words yet" : "In your words: “\(saved.trimmed)”").font(Type.small).foregroundStyle(Palette.soft).lineLimit(3)
-                Button("Change") { typed = saved }.buttonStyle(PlainButton()).padding(.top, 4)
-            }
-        }
-    }
-}
-
-private struct ErrorsFromRow: View {
-    @Environment(Store.self) private var store
-    var saved: String
-    @State private var typed: String?
-
-    var body: some View {
-        RowCard {
-            Text("Errors are read from").font(Type.title)
-            Text("Name the place, such as the alerts channel of your team chat. Leave it empty and errors are not read.").font(Type.small).foregroundStyle(Palette.soft)
-            TextField("The alerts channel", text: Binding(get: { typed ?? saved }, set: { typed = String($0.prefix(120)) }))
-                .font(.system(.body)).padding(.horizontal, 12).frame(minHeight: 44)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
-                .padding(.top, 4)
-            Button("Save") {
-                Task { if await store.act(Action(type: "settings.update", settings: .init(errorsFrom: (typed ?? saved).trimmed)), done: "Saved") { typed = nil } }
-            }
-            .buttonStyle(PlainButton()).disabled((typed ?? saved).trimmed == saved)
         }
     }
 }

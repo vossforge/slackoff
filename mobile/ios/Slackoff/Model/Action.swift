@@ -33,6 +33,19 @@ struct Action: Encodable, Equatable, Sendable {
     var settings: Change?
     /// The owner's mark on an error: on_it, checked, fine, or empty to take it off.
     var mark: String?
+    /// Who answers and how hard it thinks; nil is the usual.
+    var model: String?
+    var effort: String?
+    /// The files sent with a message, by the ids the server gave them.
+    var attachments: [String]?
+    /// The skill a question is asked with.
+    var skill: String?
+    /// A token for a code host: it travels once, in the body, and is not kept on the phone.
+    var secret: String?
+    /// Where a code host with an address of its own lives.
+    var address: String?
+    /// The size of a file, where only its name and size are told.
+    var bytes: Int?
 
     struct Change: Encodable, Equatable, Sendable {
         var favourites: [String]?
@@ -43,6 +56,26 @@ struct Action: Encodable, Equatable, Sendable {
         var answerStyle: String?
         var tracker: String?
         var errorsFrom: String?
+        /// The tracker in the owner's words, when it is another one, and its connector's name.
+        var trackerAbout: String?
+        var trackerConnector: String?
+        /// Minutes between readings of the tracker; -1 only on refresh.
+        var trackerEvery: Int?
+        /// The owner's own rules for one tracker; without rules, the usual ones are back.
+        var trackerStages: StagesPatch?
+        /// Every source of errors, as the list now stands.
+        var alertSources: [AlertSource]?
+        /// When the night's work runs, as "HH:MM".
+        var quietFrom: String?
+        var quietTo: String?
+        /// The order of the tasks, as the owner put them.
+        var taskOrder: [String]?
+    }
+
+    /// Which state is which stage, for one tracker.
+    struct StagesPatch: Encodable, Equatable, Sendable {
+        var kind: String
+        var rules: [StageRule]?
     }
 }
 
@@ -64,6 +97,10 @@ enum Place: Hashable, Sendable {
     case errors
     /// The conversation about changing the app itself.
     case appChat
+    /// What the app reads with the owner's own data, and how often.
+    case settings
+    /// The code of a pull request beyond its changes: one file, every file, or where a name is used.
+    case code(String, view: CodeView)
 }
 
 /// What pressing a button means.

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -194,7 +196,8 @@ private fun AssistantPart(page: ReviewPage) {
             val shape = RoundedCornerShape(12.dp)
             Column(Modifier.fillMaxWidth().border(1.dp, palette.line, shape).padding(12.dp), Arrangement.spacedBy(12.dp)) {
                 ChatTurns(shown.chat(page.scope))
-                Composer("Ask about this pull request") { send(page.scope, Action("review.ask", id = page.id, text = it)) }
+                AttachedRow(page.scope)
+                Composer(page.scope, "Ask about this pull request") { Action("review.ask", id = page.id, text = it) }
                 if (a.lay || a.again) {
                     Flow {
                         if (a.lay) {
@@ -281,8 +284,8 @@ private fun VerdictSheet(id: String, verdict: ReviewPage.Verdict, close: () -> U
     val busy = rememberBusy()
     val note = rememberTextFieldState(verdict.note)
     var includes by remember { mutableStateOf(verdict.includes) }
-    ModalBottomSheet(onDismissRequest = close, containerColor = palette.paper) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(12.dp)) {
+    ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = close, containerColor = palette.paper) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(12.dp)) {
             Text(verdict.title, Modifier.semantics { heading() }, style = Type.heading)
             Text(verdict.line, style = Type.body)
             Text("A note to the author (optional)", style = Type.small, color = palette.soft)

@@ -48,6 +48,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Slackoff reads your work from the Slackoff server on your own computer.
+        NSMicrophoneUsageDescription: A voice message for the assistant is recorded from when you start it until you stop it.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vossforge.slackoff

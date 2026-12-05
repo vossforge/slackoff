@@ -118,6 +118,12 @@ data class ChangesPage(
     val bottomNotes: List<String> = emptyList(),
     val offers: List<Offer> = emptyList(),
     val approveDisabled: Boolean = false,
+    /** "Open on GitHub": the pull request on its code host, opened outside the app; null without an https address. */
+    val hostLink: HostLink? = null,
+    /** Asking someone for a review; null for a draft, a merged or an unpublished pull request. */
+    val askReview: ReviewAsk? = null,
+    /** The "Tests" tab beside "Changes"; null without a task. */
+    val tests: TestsTab? = null,
 )
 
 /** An approved branch: publishing is the owner's, so the page hands over the command. */
@@ -260,6 +266,9 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
             Offer("Ask the assistant to fix it", primary = false, action = Action("task.message", task = p.task, text = "On $name $what Find the cause and fix it."), done = "Sent to the assistant")
         },
         onlyLocal = onlyLocal,
+        hostLink = HostLink.of(p.link, p.host),
+        askReview = if (p.number > 0 && p.state != "draft" && p.state != "merged") reviewAsk(s, p) else null,
+        tests = if (p.task.isEmpty()) null else testsTab(s, p, t, now),
     )
     val files = (changes as? Changes.Files)?.files
     if (assistant && files.isNullOrEmpty()) return head.copy(bare = true)
@@ -437,5 +446,130 @@ private fun noteBox(n: LineNote, now: Instant): NoteBox {
         answering = n.status == "new",
         resolved = n.status == "resolved",
         short = if (n.text.firstSigns(90) == n.text) n.text else n.text.firstSigns(90) + "…",
+    )
+}
+
+/** The way to the same thing on its code host. */
+data class HostLink(val label: String, val url: String) {
+    companion object {
+        fun of(url: String, host: String) = if (url.startsWith("https://")) HostLink("Open on " + host.ifEmpty { "the code host" }, url) else null
+    }
+}
+
+/**
+ * Asks people for a review of a published pull request, under the owner's name.
+ *
+ * @property known people who reviewed in this repository before, at most eight; a tap adds one.
+ */
+data class ReviewAsk(
+    val pr: String,
+    val button: String,
+    val about: String,
+    val label: String,
+    val placeholder: String,
+    val known: List<Pair<String, String>>,
+    val note: String,
+) {
+    /** The box with [who] added at its end. */
+    fun add(text: String, who: String) = (text.trim() + " " + who).trim()
+
+    /** Null while nobody is named. */
+    fun action(text: String): Action? = text.trim().ifEmpty { null }?.let { Action("pr.addReviewers", pr = pr, text = it) }
+
+    companion object {
+        const val TITLE = "Ask for a review"
+        const val KNOWN = "Reviewed here before:"
+        const val YES = "Ask them"
+        const val DONE = "Asked for a review"
+        const val MOST = 8
+    }
+}
+
+fun reviewAsk(s: Snapshot, p: PullRequest): ReviewAsk {
+    val own = s.isOwn
+    val there = Names.codeHost(p.host)
+    val known = s.pullRequests.filter { it.repo == p.repo }.flatMap { x -> x.reviewers.map { it.person } }.distinct()
+        .filter { who -> p.reviewers.none { it.person == who && it.verdict == "silent" } }.take(ReviewAsk.MOST)
+    return ReviewAsk(
+        p.id,
+        if (p.reviewers.isNotEmpty()) "Ask someone else" else "Ask for a review",
+        p.title + " — " + Names.pullRequest(p),
+        if (own) "Their logins on $there" else "Who should review it",
+        if (own) "Logins, separated by spaces" else "First names or logins",
+        known.map { it to s.person(it) },
+        "They are asked under your name. Nobody is guessed: a name $there does not know is refused.",
+    )
+}
+
+/** The tests of a pull request: on the code host, the assistant's own, and clicked through in the app. */
+data class TestsTab(
+    val checks: List<CheckRow>,
+    val checksEmpty: String? = null,
+    val own: String? = null,
+    val ownFailed: Boolean = false,
+    val ownNotes: List<String> = emptyList(),
+    val ownEmpty: String? = null,
+    val scenarios: List<ScenarioRow> = emptyList(),
+    val scenariosEmpty: String? = null,
+) {
+    companion object {
+        const val CHANGES = "Changes"
+        const val TESTS = "Tests"
+        const val CHECKS = "Checks on the code host"
+        const val OWN = "The assistant's own tests"
+        const val CLICKED = "Clicked through in the app"
+    }
+}
+
+/**
+ * One scenario and its last run.
+ *
+ * @property glyph ✓, ✕, ● or ○; [failed] draws it red, [passed] green.
+ * @property last "passed 2 hours ago", or "not run yet".
+ */
+data class ScenarioRow(
+    val id: String,
+    val title: String,
+    val glyph: String,
+    val passed: Boolean,
+    val failed: Boolean,
+    val meta: List<String>,
+    val error: String? = null,
+    val steps: List<String>,
+    val expected: List<String>,
+    val lastSteps: List<UiScenario.Done> = emptyList(),
+) {
+    companion object {
+        const val FOLD = "Steps and what to expect"
+        const val EXPECTED = "Expected:"
+        const val LAST = "The last run:"
+    }
+}
+
+private val runs = mapOf(
+    "passed" to Triple("✓", "ok", "passed"), "failed" to Triple("✕", "fail", "failed"),
+    "running" to Triple("●", "running", "is being recorded since"), "signin" to Triple("○", "fail", "stopped at a sign-in page"),
+)
+
+fun scenarioRow(sc: UiScenario, now: java.time.Instant): ScenarioRow {
+    val last = sc.runs.maxByOrNull { Words.instant(it.started) ?: java.time.Instant.MIN }
+    val (glyph, tone, word) = if (last == null) Triple("○", "muted", "not run yet") else runs[last.status] ?: Triple("○", "muted", last.status)
+    return ScenarioRow(
+        sc.id, sc.title, glyph, tone == "ok", tone == "fail",
+        listOf(if (last != null) "$word ${Words.ago(last.started, now)}" else word, sc.target, sc.reason).filter { it.isNotEmpty() },
+        last?.error?.ifEmpty { null }, sc.steps, sc.expected, last?.steps.orEmpty(),
+    )
+}
+
+fun testsTab(s: Snapshot, p: PullRequest, t: WorkTask?, now: java.time.Instant): TestsTab {
+    val scenarios = s.uiScenarios[p.task].orEmpty()
+    val own = t?.let { Names.tests[it.tests] }
+    return TestsTab(
+        p.checks.map { CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "") },
+        if (p.checks.isNotEmpty()) null else if (p.number > 0) "No checks ran for this pull request." else "They start when the pull request is published.",
+        own, t?.tests == "failed", if (own != null) t?.notes.orEmpty() else emptyList(),
+        if (own == null) "The assistant has not run tests for this task yet." else null,
+        scenarios.map { scenarioRow(it, now) },
+        if (scenarios.isEmpty()) "No scenarios for this task yet." else null,
     )
 }

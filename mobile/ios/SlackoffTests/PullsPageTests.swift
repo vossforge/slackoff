@@ -277,4 +277,83 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertEqual(fresh.hint, "Tap any line to comment on it. The assistant answers under the line.")
         XCTAssertTrue(Fixture.files[0].lines[13].side == "new" && !Fixture.files[0].isTest)
     }
+
+    func testThePullRequestOpensOnItsCodeHost() {
+        XCTAssertEqual(page("lantern/web#388")?.hostLink, OutLink(label: "Open on the code host", link: "https://code.example.test/lantern/web/pull/388"))
+        XCTAssertNil(page("lantern/api@agent/LAN-204-saved-cards")?.hostLink, "a local branch has no address")
+        let github = Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let i = pulls.firstIndex { $0["id"] as? String == "lantern/web#388" }!
+            pulls[i]["host"] = "GitHub"
+            pulls[i]["link"] = "https://github.com/a/b/pull/1"
+            tree["pullRequests"] = pulls
+        }
+        XCTAssertEqual(page("lantern/web#388", github)?.hostLink, OutLink(label: "Open on GitHub", link: "https://github.com/a/b/pull/1"))
+        let plain = Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let i = pulls.firstIndex { $0["id"] as? String == "lantern/web#388" }!
+            pulls[i]["link"] = "http://code.example.test/x"
+            tree["pullRequests"] = pulls
+        }
+        XCTAssertNil(page("lantern/web#388", plain)?.hostLink, "only a secure address is opened")
+    }
+
+    func testSomeoneIsAskedForAReviewOfAPublishedPullRequest() throws {
+        let ask = try XCTUnwrap(page("lantern/web#388")?.askReview)
+        XCTAssertEqual(ask.button, "Ask someone else")
+        XCTAssertEqual(ask.label, "Who should review it")
+        XCTAssertEqual(ask.placeholder, "First names or logins")
+        XCTAssertEqual(ask.header, "Autocomplete that knows where you live — lantern/web #388")
+        XCTAssertEqual(ask.known.map(\.login), ["priya-raman"], "who reviewed in the repository before, but not who stays silent here")
+        XCTAssertEqual(ask.known.map(\.name), ["Priya Raman"])
+        XCTAssertEqual(ask.note, "They are asked under your name. Nobody is guessed: a name the code host does not know is refused.")
+        XCTAssertEqual(ReviewAsk.adding("priya-raman", to: " "), "priya-raman")
+        XCTAssertEqual(ReviewAsk.adding("priya-raman", to: "tomas "), "tomas priya-raman")
+        XCTAssertNil(ask.action(text: "  "))
+        XCTAssertEqual(ask.action(text: " priya-raman "), Action(type: "pr.addReviewers", text: "priya-raman", pr: "lantern/web#388"))
+        XCTAssertEqual([ask.title, ReviewAsk.knownTitle, ask.yes, ask.done], ["Ask for a review", "Reviewed here before:", "Ask them", "Asked for a review"])
+
+        let own = try XCTUnwrap(page("lantern/web#388", Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] })?.askReview)
+        XCTAssertEqual(own.label, "Their logins on the code host")
+        XCTAssertEqual(own.placeholder, "Logins, separated by spaces")
+        XCTAssertNil(page("lantern/api@agent/LAN-204-saved-cards")?.askReview, "not for a local branch")
+        XCTAssertNil(page("lantern/web#371")?.askReview, "not for a merged one")
+        let alone = Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let i = pulls.firstIndex { $0["id"] as? String == "lantern/api#412" }!
+            pulls[i]["reviewers"] = [[String: Any]]()
+            tree["pullRequests"] = pulls
+        }
+        XCTAssertEqual(page("lantern/api#412", alone)?.askReview?.button, "Ask for a review", "nobody asked yet")
+    }
+
+    func testTheTestsOfATaskAreOnTheirOwnTab() throws {
+        let tests = try XCTUnwrap(page("lantern/api@agent/LAN-204-saved-cards")?.tests)
+        XCTAssertEqual(tests.checksEmpty, "They start when the pull request is published.")
+        XCTAssertEqual(tests.own, "The assistant's own tests passed")
+        XCTAssertEqual(tests.ownNotes, ["Ran 42 payment tests; all passed, none were bribed", "Got a card declined in the sandbox, on purpose this time"])
+        XCTAssertEqual(tests.ownEmpty, "")
+        XCTAssertEqual(tests.scenarios.map(\.id), ["s1", "s2"])
+        let passed = tests.scenarios[0]
+        XCTAssertEqual([passed.glyph, passed.tone], ["✓", "passed"])
+        XCTAssertEqual(passed.meta, ["passed 4 hours ago", "Web shop (local)", "The main path of the task."])
+        XCTAssertEqual(passed.lastRun.map(\.text), ["Opened the cart", "Chose the saved card", "Confirmed the order"])
+        let never = tests.scenarios[1]
+        XCTAssertEqual([never.glyph, never.meta[0], never.tone], ["○", "not run yet", "plain"])
+
+        let published = try XCTUnwrap(page("lantern/web#388")?.tests)
+        XCTAssertEqual(published.checksEmpty, "")
+        XCTAssertFalse(published.checks.isEmpty)
+        XCTAssertEqual(published.scenariosEmpty, "No scenarios for this task yet.")
+        XCTAssertEqual(published.own, "The assistant's own tests passed")
+        let untested = Fixture.changed { tree in
+            var tasks = tree["tasks"] as! [[String: Any]]
+            let i = tasks.firstIndex { $0["key"] as? String == "LAN-198" }!
+            tasks[i]["checks"] = [String: Any]()
+            tree["tasks"] = tasks
+        }
+        XCTAssertEqual(page("lantern/web#388", untested)?.tests?.ownEmpty, "The assistant has not run tests for this task yet.")
+        XCTAssertEqual([TestsTab.checksTitle, TestsTab.ownTitle, TestsTab.scenariosTitle], ["Checks on the code host", "The assistant's own tests", "Clicked through in the app"])
+        XCTAssertEqual([ChangesPage.changesTab, ChangesPage.testsTab], ["Changes", "Tests"])
+    }
 }

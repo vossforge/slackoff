@@ -11,6 +11,9 @@ import com.vossforge.slackoff.model.Changes
 import com.vossforge.slackoff.model.CheckRow
 import com.vossforge.slackoff.model.Confirm
 import com.vossforge.slackoff.model.Editor
+import com.vossforge.slackoff.model.HostLink
+import com.vossforge.slackoff.model.ReviewAsk
+import com.vossforge.slackoff.model.TestsTab
 import com.vossforge.slackoff.model.Lead
 import com.vossforge.slackoff.model.NoteBox
 import com.vossforge.slackoff.model.Offer
@@ -289,5 +292,62 @@ class ChangesPageTest {
         val fresh = checkNotNull(page("lantern/docs@agent/LAN-204-saved-cards"))
         assertEquals("Tap any line to comment on it. The assistant answers under the line.", fresh.hint)
         assertTrue(Fixture.files[0].lines[13].side == "new" && !Fixture.files[0].isTest)
+    }
+
+    @Test
+    fun `the pull request opens on its code host`() {
+        assertEquals(HostLink("Open on the code host", "https://code.example.test/lantern/web/pull/388"), page("lantern/web#388")?.hostLink)
+        assertNull("a local branch has no address", page("lantern/api@agent/LAN-204-saved-cards")?.hostLink)
+        assertEquals(HostLink("Open on GitHub", "https://github.com/a/b/pull/1"), HostLink.of("https://github.com/a/b/pull/1", "GitHub"))
+        assertNull("only a secure address is opened", HostLink.of("http://code.example.test/x", "GitHub"))
+    }
+
+    @Test
+    fun `someone is asked for a review of a published pull request`() {
+        val ask = checkNotNull(page("lantern/web#388")?.askReview)
+        assertEquals("Ask someone else", ask.button)
+        assertEquals("Who should review it", ask.label)
+        assertEquals("First names or logins", ask.placeholder)
+        assertEquals("who reviewed in the repository before, but not who stays silent here", listOf("priya-raman"), ask.known.map { it.first })
+        assertEquals("They are asked under your name. Nobody is guessed: a name the code host does not know is refused.", ask.note)
+        assertEquals("priya-raman", ask.add(" ", "priya-raman"))
+        assertEquals("tomas priya-raman", ask.add("tomas ", "priya-raman"))
+        assertNull(ask.action("  "))
+        assertEquals(Action("pr.addReviewers", pr = "lantern/web#388", text = "priya-raman"), ask.action(" priya-raman "))
+        assertEquals(listOf("Ask for a review", "Reviewed here before:", "Ask them", "Asked for a review"), listOf(ReviewAsk.TITLE, ReviewAsk.KNOWN, ReviewAsk.YES, ReviewAsk.DONE))
+
+        val own = checkNotNull(page("lantern/web#388", Fixture.own)?.askReview)
+        assertEquals("Their logins on the code host", own.label)
+        assertEquals("Logins, separated by spaces", own.placeholder)
+        assertNull("not for a local branch", page("lantern/api@agent/LAN-204-saved-cards")?.askReview)
+        assertNull("not for a merged one", page("lantern/web#371")?.askReview)
+        val alone = Fixture.changed { it.having("pullRequests", "lantern/api#412") { p -> p.with("reviewers", json("[]")) } }
+        assertEquals("nobody asked yet", "Ask for a review", page("lantern/api#412", alone)?.askReview?.button)
+    }
+
+    @Test
+    fun `the tests of a task are on their own tab`() {
+        val tests = checkNotNull(page("lantern/api@agent/LAN-204-saved-cards")?.tests)
+        assertEquals("They start when the pull request is published.", tests.checksEmpty)
+        assertEquals("The assistant's own tests passed", tests.own)
+        assertEquals(listOf("Ran 42 payment tests; all passed, none were bribed", "Got a card declined in the sandbox, on purpose this time"), tests.ownNotes)
+        assertNull(tests.ownEmpty)
+        assertEquals(listOf("s1", "s2"), tests.scenarios.map { it.id })
+        val passed = tests.scenarios[0]
+        assertEquals("✓", passed.glyph)
+        assertTrue(passed.passed)
+        assertEquals(listOf("passed 4 hours ago", "Web shop (local)", "The main path of the task."), passed.meta)
+        assertEquals(listOf("Opened the cart", "Chose the saved card", "Confirmed the order"), passed.lastSteps.map { it.text })
+        val never = tests.scenarios[1]
+        assertEquals(listOf("○", "not run yet"), listOf(never.glyph, never.meta[0]))
+        assertFalse(never.passed || never.failed)
+
+        val published = checkNotNull(page("lantern/web#388")?.tests)
+        assertNull(published.checksEmpty)
+        assertEquals(listOf("unit tests", "lint"), published.checks.map { it.name })
+        assertEquals("No scenarios for this task yet.", published.scenariosEmpty)
+        val none = checkNotNull(page("lantern/web#388", Fixture.changed { it.having("pullRequests", "lantern/web#388") { p -> p.with("ci", json("{\"state\":\"none\",\"checks\":[]}")) } })?.tests)
+        assertEquals("No checks ran for this pull request.", none.checksEmpty)
+        assertEquals(listOf("Checks on the code host", "The assistant's own tests", "Clicked through in the app"), listOf(TestsTab.CHECKS, TestsTab.OWN, TestsTab.CLICKED))
     }
 }

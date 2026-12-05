@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -39,6 +40,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -227,8 +229,8 @@ fun rememberAsking(): Asking {
 fun ConfirmSheet(asked: Asked, close: () -> Unit) {
     val phone = LocalPhone.current
     val busy = rememberBusy()
-    ModalBottomSheet(onDismissRequest = close, containerColor = palette.paper) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(12.dp)) {
+    ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = close, containerColor = palette.paper) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(12.dp)) {
             Text(asked.confirm.title, Modifier.semantics { heading() }, style = Type.heading)
             for (line in asked.confirm.lines) Text(line, style = Type.body)
             if (asked.confirm.quote.isNotEmpty()) Quote(asked.confirm.quote)
@@ -356,7 +358,7 @@ fun Segments(label: String, options: List<Pair<String, String>>, chosen: String,
                     .background(if (on) palette.surface else Color.Transparent)
                     .clickable(role = Role.Tab) { choose(id) }
                     .semantics { stateDescription = if (on) "selected" else "" }
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 48.dp)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -455,7 +457,7 @@ fun Fold(title: String, open: Boolean = false, wrong: Boolean = false, content: 
             Modifier
                 .clickable(role = Role.Button) { opened = !opened }
                 .semantics { stateDescription = if (opened) "open" else "closed" }
-                .heightIn(min = 36.dp),
+                .heightIn(min = 48.dp),
             Arrangement.spacedBy(6.dp),
             Alignment.CenterVertically,
         ) {
@@ -518,7 +520,7 @@ fun LeadLink(label: String, underline: Boolean = false, go: () -> Unit) {
         if (underline) label else "$label →",
         Modifier
             .clickable(role = Role.Button, onClick = go)
-            .heightIn(min = 36.dp)
+            .heightIn(min = 48.dp)
             .padding(vertical = 8.dp),
         style = if (underline) Type.body.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else Type.button,
         color = palette.accent,

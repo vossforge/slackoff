@@ -35,12 +35,24 @@ struct HomeScreen: View {
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Waiting for you").font(Type.heading).accessibilityAddTraits(.isHeader)
+                    PageHeading("Waiting for you", ask: "home")
                     if !page.summary.isEmpty { Text(page.summary).font(Type.body).foregroundStyle(Palette.soft) }
-                    if !page.looked.isEmpty { Text(page.looked).font(Type.small).foregroundStyle(page.lookFailed ? Palette.warn : Palette.soft) }
+                    if let look = page.chatLook {
+                        HStack(spacing: 8) {
+                            if !look.text.isEmpty { Text(look.text).font(Type.small).foregroundStyle(look.wrong ? Palette.warn : Palette.soft) }
+                            Button {
+                                if case .send(let action) = look.button.does { Task { await store.act(action) } }
+                            } label: {
+                                Image(systemName: "arrow.clockwise").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            }
+                            .disabled(look.looking)
+                            .foregroundStyle(Palette.accent)
+                            .accessibilityLabel(look.button.label)
+                        }
+                    }
                     if let errors = page.errors {
                         NavigationLink(value: errors.to) {
-                            Text(errors.label).font(Type.body).underline().foregroundStyle(Palette.accent).frame(minHeight: 32).contentShape(Rectangle())
+                            Text(errors.label).font(Type.body).underline().foregroundStyle(Palette.accent).frame(minHeight: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }

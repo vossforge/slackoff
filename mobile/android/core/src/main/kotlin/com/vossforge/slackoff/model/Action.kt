@@ -41,7 +41,22 @@ data class Action(
     val about: String? = null,
     val settings: Change? = null,
     val mark: String? = null,
+    /** Who answers and how hard it thinks; empty for the usual one. */
+    val model: String? = null,
+    val effort: String? = null,
+    /** The files sent with a message, by the names the app gave them when they were uploaded. */
+    val attachments: List<String>? = null,
+    val skill: String? = null,
+    /** A sign-in the owner pasted: it is sent once and kept nowhere on the phone. */
+    val secret: String? = null,
+    /** Where a code host with an address of its own lives. */
+    val address: String? = null,
+    /** The size of a file chosen with the test data, where the file itself is not sent. */
+    val bytes: Long? = null,
 ) {
+    /** Hides the secret, so that an action never shows it in a log. */
+    override fun toString() = "Action(type=$type, id=$id, task=$task, secret=${if (secret == null) "null" else "…"})"
+
     data class Change(
         val favourites: List<String>? = null,
         val theme: String? = null,
@@ -51,7 +66,18 @@ data class Action(
         val answerStyle: String? = null,
         val tracker: String? = null,
         val errorsFrom: String? = null,
+        val trackerAbout: String? = null,
+        val trackerConnector: String? = null,
+        val trackerEvery: Int? = null,
+        val trackerStages: StagesPatch? = null,
+        val alertSources: List<AlertSource>? = null,
+        val quietFrom: String? = null,
+        val quietTo: String? = null,
+        val taskOrder: List<String>? = null,
     )
+
+    /** The rules of one tracker's states; without rules, the tracker's usual ones again. */
+    data class StagesPatch(val kind: String, val rules: List<StageRule>? = null)
 
     /** Only what is set travels. */
     fun json(): String = buildJsonObject {
@@ -84,10 +110,37 @@ data class Action(
                     change.answerStyle?.let { put("answerStyle", it) }
                     change.tracker?.let { put("tracker", it) }
                     change.errorsFrom?.let { put("errorsFrom", it) }
+                    change.trackerAbout?.let { put("trackerAbout", it) }
+                    change.trackerConnector?.let { put("trackerConnector", it) }
+                    change.trackerEvery?.let { put("trackerEvery", it) }
+                    change.trackerStages?.let { st ->
+                        put(
+                            "trackerStages",
+                            buildJsonObject {
+                                put("kind", st.kind)
+                                st.rules?.let { rules ->
+                                    put("rules", JsonArray(rules.map { r -> buildJsonObject { put("state", r.state); put("stage", r.stage) } }))
+                                }
+                            },
+                        )
+                    }
+                    change.alertSources?.let { list ->
+                        put("alertSources", JsonArray(list.map { it.json() }))
+                    }
+                    change.quietFrom?.let { put("quietFrom", it) }
+                    change.quietTo?.let { put("quietTo", it) }
+                    change.taskOrder?.let { put("taskOrder", JsonArray(it.map { key -> JsonPrimitive(key) })) }
                 },
             )
         }
         mark?.let { put("mark", it) }
+        model?.let { put("model", it) }
+        effort?.let { put("effort", it) }
+        attachments?.let { put("attachments", JsonArray(it.map { id -> JsonPrimitive(id) })) }
+        skill?.let { put("skill", it) }
+        secret?.let { put("secret", it) }
+        address?.let { put("address", it) }
+        bytes?.let { put("bytes", it) }
     }.toString()
 }
 
@@ -117,6 +170,12 @@ sealed interface Place {
 
     /** The conversation about changing the app itself. */
     data object AppChat : Place
+
+    /** What the app reads with the owner's own data, and when. */
+    data object Settings : Place
+
+    /** One whole file of a pull request's branch; [file] empty for the list of all files. */
+    data class Code(val id: String, val file: String = "") : Place
 }
 
 /** What pressing a button means. */

@@ -57,6 +57,31 @@ struct TaskPage: Equatable, Sendable {
     var tests: String?
     var testsFailed = false
     var notes: [String] = []
+    /// Having the assistant write a document about the task: where the web offers it, and while none is being written.
+    var writeDocument: DocumentAsk?
+    /// "The assistant is writing “Handover”…" while a document asked for from this page is written.
+    var writingDocument: String?
+    /// Writing the plan in the quiet hours, before the task is started.
+    var night: CardButton?
+    /// Said in its place once it is queued.
+    var queuedForNight: String?
+
+    static let editPlan = "Edit the plan"
+    static let editPlanNote = "Or tell the assistant in the chat what to change."
+    static let savePlan = "Save the plan"
+    static let cancel = "Cancel"
+    static let planChanged = "The plan is changed"
+    static let planLabel = "The plan"
+    static let documentsTitle = "Documents and threads"
+    static let shortVersion = "Short version"
+    static let originalText = "Original text"
+    static let reply = "Reply"
+    static let postInTracker = "Post in the tracker"
+    static let nightTitle = "The plan is written in the quiet hours, while Overnight work is on"
+
+    /// "Comments (3)"
+    static func commentsTitle(_ n: Int) -> String { "Comments (\(n))" }
+    static func commentPlaceholder(_ key: String) -> String { "Your comment on " + key }
 }
 
 /// The ticket as its tracker has it.
@@ -138,6 +163,15 @@ extension TaskPage {
                 warning: closing.safe ? "" : closing.text, yes: closing.safe ? "Close the task" : "Close it and lose that work"), done: "The task is closed")
         }
 
+        let writing = s.projects.first { $0.id == t.project }?.notes.first { $0.writing && $0.task == key }
+        if t.started {
+            if let w = writing {
+                writingDocument = "The assistant is writing “\(w.title)”…"
+            } else if !s.isOwn { // with one's own data nothing writes documents yet
+                writeDocument = DocumentAsk(project: t.project, task: key)
+            }
+        }
+
         guard t.started else {
             turn = Turn("not_started")
             if t.closed {
@@ -145,6 +179,11 @@ extension TaskPage {
             } else {
                 button = CardButton(label: "Start with a plan", primary: true, does: .send(Action(type: "task.start", task: key)))
                 buttonNote = "The assistant begins with a plan. You see the plan before any code is written."
+                if s.queue.contains(where: { $0.task == key && $0.when == "overnight" }) {
+                    queuedForNight = "Queued for the night"
+                } else {
+                    night = CardButton(label: "Plan overnight", does: .send(Action(type: "task.night", task: key)))
+                }
             }
             return
         }

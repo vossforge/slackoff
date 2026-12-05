@@ -59,6 +59,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Picker
 import com.vossforge.slackoff.model.AssistantPage
 import com.vossforge.slackoff.model.ChatLine
 import com.vossforge.slackoff.model.ChatPage
@@ -94,6 +95,7 @@ fun ChatTurns(page: ChatPage, welcome: String = "Nothing has been said here yet.
                     ) {
                         if (line.quote.isNotEmpty()) Quote(line.quote)
                         if (line.text.isNotEmpty()) Text(line.text, style = Type.body)
+                        SentFiles(line.files)
                     }
                     Text(line.note, style = caption, color = palette.soft)
                 }
@@ -103,6 +105,7 @@ fun ChatTurns(page: ChatPage, welcome: String = "Nothing has been said here yet.
                         Fold(line.took) { for (step in line.steps) Text("• $step", style = Type.small, color = palette.soft) }
                     }
                     SelectionContainer { Text(marked(line.text, palette.raised), style = Type.body) }
+                    if (line.rest.isNotEmpty()) Fold(ChatLine.Answer.REST) { SelectionContainer { Text(marked(line.rest, palette.raised), style = Type.body) } }
                     Text(line.note, style = caption, color = palette.soft)
                 }
             }
@@ -133,22 +136,27 @@ fun ChatTurns(page: ChatPage, welcome: String = "Nothing has been said here yet.
     }
 }
 
-/** The box a message to the assistant is written in, with the button that sends it in the same box. */
+/**
+ * The box a message to the assistant is written in: the files that go along, who answers, and the button that sends it.
+ *
+ * @param make the action the words become; who answers and the files are added to it.
+ */
 @Composable
-fun Composer(placeholder: String = "Write to the assistant", send: suspend com.vossforge.slackoff.Store.(String) -> Boolean) {
+fun Composer(scope: String, placeholder: String = "Write to the assistant", startPicker: Boolean = false, make: (String) -> Action) {
     val phone = LocalPhone.current
+    val shown = LocalShown.current
     val text = rememberTextFieldState()
     var busy by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(Picker()) }
     val shape = RoundedCornerShape(12.dp)
     val soft = palette.soft
-    val empty = text.typed.isEmpty()
-    Row(
+    val empty = text.typed.isEmpty() && shown.attached(scope).isEmpty()
+    Column(
         Modifier.fillMaxWidth().clip(shape).background(palette.surface).border(1.dp, palette.lineStrong, shape),
-        verticalAlignment = Alignment.Bottom,
     ) {
         BasicTextField(
             text,
-            Modifier.weight(1f).padding(start = 12.dp, top = 11.dp, bottom = 11.dp).semantics { contentDescription = placeholder },
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 11.dp, end = 12.dp, bottom = 4.dp).semantics { contentDescription = placeholder },
             textStyle = Type.field.copy(color = palette.ink),
             lineLimits = TextFieldLineLimits.MultiLine(1, 6),
             cursorBrush = SolidColor(palette.accent),
@@ -159,29 +167,37 @@ fun Composer(placeholder: String = "Write to the assistant", send: suspend com.v
                 }
             },
         )
-        val clay = palette.clay
-        Box(
-            Modifier
-                .size(44.dp)
-                .clickable(enabled = !empty && !busy, role = Role.Button) {
-                    val words = text.typed
-                    text.clearText() // it shows in the conversation at once
-                    busy = true
-                    phone.launch {
-                        if (!send(words) && text.text.isEmpty()) text.setTextAndPlaceCursorAtEnd(words) // refused: the words come back
-                        busy = false
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            AttachTools(scope)
+            Spacer(Modifier.weight(1f))
+            PickerButton(picker, startPicker) { picker = it }
+            val clay = palette.clay
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clickable(enabled = !empty && !busy, role = Role.Button) {
+                        val files = phone.store.takeAttached(scope) ?: return@clickable // one is still being prepared
+                        val words = text.typed
+                        val action = picker.apply(make(words)).let { if (files.isEmpty()) it else it.copy(attachments = files) }
+                        text.clearText() // it shows in the conversation at once
+                        picker = Picker()
+                        busy = true
+                        phone.launch {
+                            if (!send(scope, action) && text.text.isEmpty()) text.setTextAndPlaceCursorAtEnd(words) // refused: the words come back
+                            busy = false
+                        }
                     }
+                    .alpha(if (empty || busy) 0.5f else 1f)
+                    .semantics { contentDescription = "Send" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(34.dp).background(clay, CircleShape).padding(10.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    drawLine(Color.White, Offset(w / 2, h * 0.9f), Offset(w / 2, h * 0.1f), stroke(2.2f).width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color.White, Offset(w * 0.15f, h * 0.45f), Offset(w / 2, h * 0.1f), stroke(2.2f).width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(Color.White, Offset(w * 0.85f, h * 0.45f), Offset(w / 2, h * 0.1f), stroke(2.2f).width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 }
-                .alpha(if (empty || busy) 0.5f else 1f)
-                .semantics { contentDescription = "Send" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.size(34.dp).background(clay, CircleShape).padding(10.dp)) {
-                val w = size.width
-                val h = size.height
-                drawLine(Color.White, Offset(w / 2, h * 0.9f), Offset(w / 2, h * 0.1f), stroke(2.2f).width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(Color.White, Offset(w * 0.15f, h * 0.45f), Offset(w / 2, h * 0.1f), stroke(2.2f).width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(Color.White, Offset(w * 0.85f, h * 0.45f), Offset(w / 2, h * 0.1f), stroke(2.2f).width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
             }
         }
     }
@@ -199,6 +215,7 @@ fun ChatScroll(
     title: String?,
     scope: String,
     placeholder: String = "Write to the assistant",
+    startPicker: Boolean = false,
     make: (String) -> Action,
     head: @Composable ColumnScope.() -> Unit,
 ) {
@@ -226,7 +243,10 @@ fun ChatScroll(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.widthIn(max = 720.dp)) { Composer(placeholder) { send(scope, make(it)) } }
+            Column(Modifier.widthIn(max = 720.dp), Arrangement.spacedBy(6.dp)) {
+                AttachedRow(scope)
+                Composer(scope, placeholder, startPicker, make)
+            }
         }
     }
 }
@@ -263,9 +283,11 @@ fun AssistantScreen() {
     val asking = rememberAsking()
     val page = shown.assistant
     val looking = shown.snapshot?.chat?.looking ?: false
-    ChatScroll(null, "general", "Ask about your work or about this app", make = { Action("ask", text = it, scope = "general", page = "Assistant") }) {
+    val launch = LocalLaunch.current
+    ChatScroll(null, "general", "Ask about your work or about this app", startPicker = launch.picker == "yes", make = { Action("ask", text = it, scope = "general", page = "Assistant") }) {
         Text("Assistant", Modifier.semantics { heading() }, style = Type.heading)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SkillsBox(page.skills)
             Fold("Working now" + if (page.working.isEmpty()) "" else " · ${page.working.size}") {
                 if (page.working.isEmpty()) Text("Nothing. The assistant is free.", style = Type.body, color = palette.soft)
                 for (r in page.working) WorkRow(r, "Stop", busy)

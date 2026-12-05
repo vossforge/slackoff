@@ -98,6 +98,60 @@ final class PretendServer: Backend, @unchecked Sendable {
         return try noteAnswer.get()
     }
 
+    private var _codeAnswer: Result<Code, ServerError> = .success(Code())
+    private var _codeAsked: [String] = []
+
+    /// Which views of the code were asked for ("id file", "id *" or "id ?word"), and what the server says to the next asking.
+    var codeAsked: [String] { lock.withLock { _codeAsked } }
+
+    var codeAnswer: Result<Code, ServerError> {
+        get { lock.withLock { _codeAnswer } }
+        set { lock.withLock { _codeAnswer = newValue } }
+    }
+
+    private func reading(_ asked: String) throws -> Code {
+        try lock.withLock {
+            _codeAsked.append(asked)
+            return try _codeAnswer.get()
+        }
+    }
+
+    func code(id: String, file: String) async throws -> Code { try reading(id + " " + file) }
+    func codeFiles(id: String) async throws -> Code { try reading(id + " *") }
+    func findInCode(id: String, word: String) async throws -> Code { try reading(id + " ?" + word) }
+
+    private var _attachAnswer: Result<Attached, ServerError> = .success(Attached(id: "f1", kind: "picture", name: "screen.png"))
+    private var _attachedNames: [String] = []
+    private var _detached: [String] = []
+
+    /// The files handed over ("conversation/name"), the ones taken back, and what the server says to the next file.
+    var attachedNames: [String] { lock.withLock { _attachedNames } }
+    var detached: [String] { lock.withLock { _detached } }
+
+    var attachAnswer: Result<Attached, ServerError> {
+        get { lock.withLock { _attachAnswer } }
+        set { lock.withLock { _attachAnswer = newValue } }
+    }
+
+    func attach(data: Data, name: String, conversation: String) async throws -> Attached {
+        try lock.withLock {
+            _attachedNames.append(conversation + "/" + name)
+            return try _attachAnswer.get()
+        }
+    }
+
+    func detach(id: String) async throws { lock.withLock { _detached.append(id) } }
+
+    private var _given: [String] = []
+
+    /// The files given to the assistant to know, by name.
+    var given: [String] { lock.withLock { _given } }
+
+    func giveFile(data: Data, name: String) async throws -> Snapshot {
+        lock.withLock { _given.append(name) }
+        return try actAnswer.get()
+    }
+
     var sessionAnswer: Result<SessionInfo, ServerError> {
         get { lock.withLock { _session } }
         set { lock.withLock { _session = newValue } }
@@ -345,6 +399,85 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(said)
         XCTAssertEqual(store.notice, Store.Notice(text: "Noted"))
         store.pause()
+    }
+
+    func testTheCodeIsReadOnceForEachViewAndAFailureIsSaid() async {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        let id = "lantern/web#388"
+        var files = Code()
+        files.files = ["README.md", "checkout/address-form.ts"]
+        server.codeAnswer = .success(files)
+        XCTAssertEqual(store.code(id, .allFiles).reading, "Reading the code…", "nothing is read before the page is opened")
+        await store.loadCode(id, .allFiles)
+        await store.loadCode(id, .allFiles)
+        XCTAssertEqual(store.code(id, .allFiles).filterPlaceholder, "Filter 2 files by name")
+        XCTAssertEqual(server.codeAsked, [id + " *"], "what was read is kept")
+        await store.loadCode(id, .file("README.md"))
+        await store.loadCode(id, .word("timer"))
+        XCTAssertEqual(server.codeAsked, [id + " *", id + " README.md", id + " ?timer"])
+
+        server.codeAnswer = .failure(.refused("no such file"))
+        await store.loadCode(id, .file("gone.ts"))
+        XCTAssertEqual(store.code(id, .file("gone.ts")).problem, "No such file.")
+        server.codeAnswer = .success(Code())
+        await store.loadCode(id, .file("gone.ts"))
+        XCTAssertNil(store.code(id, .file("gone.ts")).problem, "a read that failed is tried again")
+        store.pause()
+    }
+
+    func testAFileGoesWithTheNextMessageOnceItIsReady() async throws {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        await store.attach(Data([1, 2, 3]), name: "screen.png", kind: "picture", to: "task:LAN-204")
+        XCTAssertEqual(server.attachedNames, ["task:LAN-204/screen.png"])
+        XCTAssertEqual(store.attached("task:LAN-204").map(\.file?.id), ["f1"])
+        XCTAssertTrue(store.attached("general").isEmpty, "each conversation has its own files")
+
+        let message = Action(type: "task.message", task: "LAN-204", text: "Look at this")
+        let taken = await store.send("task:LAN-204", message, picker: Picker(model: "opus"))
+        XCTAssertTrue(taken)
+        var went = message
+        went.model = "opus"
+        went.attachments = ["f1"]
+        XCTAssertEqual(server.acted.last, went)
+        XCTAssertTrue(store.attached("task:LAN-204").isEmpty, "sent files are not sent again")
+
+        await store.attach(Data([1]), name: "screen.png", kind: "picture", to: "general")
+        let one = try XCTUnwrap(store.attached("general").first)
+        await store.detach(one, from: "general")
+        XCTAssertTrue(store.attached("general").isEmpty)
+        XCTAssertEqual(server.detached, ["f1"], "the server forgets a file taken off")
+
+        server.attachAnswer = .failure(.refused(""))
+        await store.attach(Data([1]), name: "big.mov", kind: "video", to: "general")
+        XCTAssertEqual(store.notice, Store.Notice(text: "The file was not taken", wrong: true))
+        XCTAssertTrue(store.attached("general").isEmpty)
+        store.pause()
+    }
+
+    func testAFileToKnowIsGivenAndTheAnswerIsShown() async {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        server.actAnswer = .success(Fixture.taken(at: "2026-12-04T19:00:00Z"))
+        let taken = await store.giveFile(Data([1, 2]), name: "notes.zip")
+        XCTAssertTrue(taken)
+        XCTAssertEqual(server.given, ["notes.zip"])
+        XCTAssertEqual(store.notice, Store.Notice(text: "The assistant can search it now"))
+        XCTAssertEqual(store.snapshot?.fetchedAt, "2026-12-04T19:00:00Z")
+
+        server.actAnswer = .failure(.refused("This file is larger than 256 MB"))
+        let refused = await store.giveFile(Data([1]), name: "huge.zip")
+        XCTAssertFalse(refused)
+        XCTAssertEqual(store.notice, Store.Notice(text: "This file is larger than 256 MB", wrong: true))
+        store.pause()
+    }
+
+    func testTheLengthOfTheAnswersIsKeptOnThePhone() {
+        let store = store()
+        XCTAssertTrue(store.fullAnswers, "whole answers until the owner chooses")
+        store.fullAnswers = false
+        XCTAssertFalse(self.store().fullAnswers, "the choice is remembered")
     }
 
     func testWhatTheServerDoesNotTakeIsSaidInWords() async {

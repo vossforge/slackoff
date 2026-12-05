@@ -42,6 +42,14 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var cleanup = Cleanup()
     /// What was set up for the owner's own data; empty with the test data.
     var setup = Setup()
+    /// Whether the server sent a setup at all: it does with the owner's own data only.
+    var hasSetup = false
+    /// What the owner gave the assistant to know; nil where nothing can be kept.
+    var knowledge: Knowledge?
+    /// What the assistant learned from the owner's repositories; nil where the app knows none.
+    var learned: Learned?
+    /// The scenarios clicked through in the app, by task.
+    var uiScenarios: [String: [Scenario]] = [:]
 
     init() {}
 
@@ -74,6 +82,10 @@ struct Snapshot: Decodable, Equatable, Sendable {
         server = c.read("server", or: ServerState())
         cleanup = c.read("cleanup", or: Cleanup())
         setup = c.read("setup", or: Setup())
+        hasSetup = c.contains(Field("setup")) && (try? c.decodeNil(forKey: Field("setup"))) == false
+        knowledge = c.read("knowledge", or: nil)
+        learned = c.read("learned", or: nil)
+        uiScenarios = c.read("uiScenarios", or: [:])
     }
 
     private struct Assistant: Decodable {
@@ -101,11 +113,16 @@ struct Snapshot: Decodable, Equatable, Sendable {
 struct Capability: Decodable, Equatable, Sendable {
     var id = ""
     var state = "" // needs, later, ready
+    var name = ""
+    /// What it needs, or what it does, in words.
+    var text = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         id = c.read("id", or: "")
         state = c.read("state", or: "")
+        name = c.read("name", or: "")
+        text = c.read("text", or: "")
     }
 }
 
@@ -140,8 +157,33 @@ struct Settings: Decodable, Equatable, Sendable {
     var tracker = ""
     /// The place alerts are read from; empty when they are not read.
     var errorsFrom = ""
+    /// The tracker in the owner's words, when it is another one; and its connector's name.
+    var trackerAbout = ""
+    var trackerConnector = ""
+    /// Minutes between readings of the tracker; 0 is the usual 15, -1 only on refresh.
+    var trackerEvery = 0
+    /// The owner's own rules of which state is which stage, by tracker.
+    var trackerStages: [String: [StageRule]] = [:]
+    /// Where errors are read from.
+    var alertSources: [AlertSource] = []
+    /// When the night's work runs, as "HH:MM".
+    var quietFrom = ""
+    var quietTo = ""
 
     init() {}
+
+    private struct Quiet: Decodable {
+        var from = ""
+        var to = ""
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            from = c.read("from", or: "")
+            to = c.read("to", or: "")
+        }
+    }
 
     private struct Schedule: Decodable {
         var trackerSync = false
@@ -168,6 +210,13 @@ struct Settings: Decodable, Equatable, Sendable {
         answerStyle = c.read("answerStyle", or: "")
         tracker = c.read("tracker", or: "")
         errorsFrom = c.read("errorsFrom", or: "")
+        trackerAbout = c.read("trackerAbout", or: "")
+        trackerConnector = c.read("trackerConnector", or: "")
+        trackerEvery = c.read("trackerEvery", or: 0)
+        trackerStages = c.read("trackerStages", or: [:])
+        alertSources = c.read("alertSources", or: [])
+        let quiet = c.read("quietHours", or: Quiet())
+        (quietFrom, quietTo) = (quiet.from, quiet.to)
     }
 }
 
@@ -237,11 +286,17 @@ struct Access: Decodable, Equatable, Sendable {
     var signIn = ""
     /// Where a code host with an address of its own lives.
     var address = ""
+    /// The account a code host is connected as.
+    var account = ""
+    /// What else a code host asks for besides its token: "address" for one with an address of its own.
+    var asks = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         id = c.read("id", or: "")
         name = c.read("name", or: "")
+        account = c.read("account", or: "")
+        asks = c.read("asks", or: "")
         status = c.read("status", or: "")
         expires = c.read("expires", or: "")
         note = c.read("note", or: "")
@@ -306,6 +361,11 @@ struct Setup: Decodable, Equatable, Sendable {
     /// Where the key of the saved sign-ins is kept: keychain or file.
     var keyPlace = ""
     var models: [ModelUse] = []
+    /// What the assistant does on request by rules of its own.
+    var skills: [Skill] = []
+    /// The trackers tasks can be read from, and the kinds of sources of errors.
+    var trackers: [TrackerKind] = []
+    var alertKinds: [AlertKind] = []
 
     struct Engine: Decodable, Equatable, Sendable {
         var id = ""
@@ -344,6 +404,9 @@ struct Setup: Decodable, Equatable, Sendable {
         engines = c.read("engines", or: [])
         keyPlace = c.read("keyPlace", or: "")
         models = c.read("models", or: [])
+        skills = c.read("skills", or: [])
+        trackers = c.read("trackers", or: [])
+        alertKinds = c.read("alertKinds", or: [])
     }
 }
 
@@ -710,6 +773,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var tip = ""
     /// For an approved branch with the owner's own data: the command that publishes it. The app pushes nothing itself.
     var publish = ""
+    /// Its address on the code host; empty for a local branch.
+    var link = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -736,6 +801,7 @@ struct PullRequest: Decodable, Equatable, Sendable {
         yours = c.read("yours", or: false)
         tip = c.read("tip", or: "")
         publish = c.read("publish", or: "")
+        link = c.read("link", or: "")
     }
 
     private struct CI: Decodable {

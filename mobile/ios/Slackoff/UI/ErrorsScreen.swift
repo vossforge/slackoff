@@ -14,7 +14,7 @@ struct ErrorsScreen: View {
         let page = store.errors(filter: filter, words: words)
         SubPage(title: "Errors") {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Errors").font(Type.heading).accessibilityAddTraits(.isHeader)
+                PageHeading("Errors", ask: "errors")
                 if !page.note.isEmpty { Text(page.note).font(Type.body).foregroundStyle(page.failed ? Palette.warn : Palette.soft) }
             }
             if let nothing = page.nothing {
@@ -58,7 +58,7 @@ private struct ErrorRowView: View {
                 ForEach(row.marks) { mark in
                     Button { send(mark.action) } label: {
                         Text(mark.label).font(.system(.subheadline, weight: mark.on ? .semibold : .regular))
-                            .padding(.horizontal, 12).frame(minHeight: 40)
+                            .padding(.horizontal, 12).frame(minHeight: 44)
                             .background(mark.on ? Palette.raised : Palette.surface, in: RoundedRectangle(cornerRadius: 8))
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(mark.on ? Palette.ink : Palette.lineStrong))
                     }
@@ -72,7 +72,7 @@ private struct ErrorRowView: View {
                     if let logs = row.logs.flatMap(URL.init(string:)) { Link("Logs ↗", destination: logs) }
                     if let alert = row.alert.flatMap(URL.init(string:)) { Link("Alert ↗", destination: alert) }
                 }
-                .font(Type.body).tint(Palette.accent).frame(minHeight: 36)
+                .font(Type.body).tint(Palette.accent).frame(minHeight: 44)
             }
         }
     }

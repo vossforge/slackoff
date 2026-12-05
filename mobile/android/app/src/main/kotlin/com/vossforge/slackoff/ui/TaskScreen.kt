@@ -25,6 +25,23 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalUriHandler
+import com.vossforge.slackoff.model.CommentRow
+import com.vossforge.slackoff.model.DocumentRow
+import com.vossforge.slackoff.model.NIGHT_TITLE
+import com.vossforge.slackoff.model.Picker
+import com.vossforge.slackoff.model.PlanEdit
+import com.vossforge.slackoff.model.TicketCard
 import com.vossforge.slackoff.model.CodeRow
 import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.Place
@@ -33,7 +50,9 @@ import com.vossforge.slackoff.model.TaskPage
 @Composable
 fun TaskScreen(key: String) {
     val shown = LocalShown.current
+    val phone = LocalPhone.current
     val page = shown.task(key)
+    LaunchedEffect(key) { phone.store.loadTask(key) }
     SubPage(key) {
         if (page == null) Text("This task no longer exists.", style = Type.body, color = palette.soft) else TaskContent(page)
     }
@@ -43,11 +62,22 @@ fun TaskScreen(key: String) {
 private fun ColumnScope.TaskContent(page: TaskPage) {
     val phone = LocalPhone.current
     val ways = LocalWays.current
+    val launch = LocalLaunch.current
     val busy = rememberBusy()
+    val asking = rememberAsking()
+    // a part named on the way in: the ticket's comments, the plan in the owner's hands, or the question before closing
+    val part = launch.taskPart.takeIf { launch.task == page.key }
+    var picker by remember(page.key) { mutableStateOf(Picker()) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(page.crumb, style = Type.small, color = palette.soft)
         Text(page.title, Modifier.semantics { heading() }, style = Type.heading)
     }
+    page.close?.let { close ->
+        Flow { SendButton(close, busy, asking, primary = false) }
+        LaunchedEffect(page.key) { if (part == "close") close.confirm?.let { asking.ask(it) { act((close.does as Deed.Send).action, close.done) } } }
+    }
+    page.writing?.let { Text(it, style = Type.small, color = palette.soft) }
+    page.writeDocument?.let { DocumentForm(it, launch.writeDocument == "yes") }
 
     // whose turn it is, what there is to do, and the one button for it, in one box
     val closed = page.closedNote
@@ -63,11 +93,20 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
                 Flow(Modifier.padding(top = 4.dp)) {
                     page.button?.let { button ->
                         PrimaryButton(if (busy.on) "One moment…" else button.label, enabled = !busy.on) {
-                            (button.does as? Deed.Send)?.let { phone.send(busy, it.action) }
+                            (button.does as? Deed.Send)?.let { phone.send(busy, picker.apply(it.action)) { done -> if (done) picker = Picker() } }
                         }
+                        // who answers and how hard it thinks, for this one start
+                        PickerButton(picker, launch.picker == "yes" && launch.task == page.key) { picker = it }
                     }
                     page.chat?.let { chat -> PlainButton(chat.label) { ways.go(chat.to) } }
                 }
+            }
+            if (page.night != null || page.nightNote.isNotEmpty()) {
+                Flow {
+                    page.night?.let { night -> PlainButton(night.label, !busy.on) { (night.does as? Deed.Send)?.let { phone.send(busy, it.action) } } }
+                    if (page.nightNote.isNotEmpty()) Text(page.nightNote, Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
+                }
+                if (page.night != null) Text(NIGHT_TITLE, style = Type.small, color = palette.soft)
             }
         }
     }
@@ -93,7 +132,7 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
     }
     page.draftsNote?.let { Text(it, style = Type.body, color = palette.soft) }
 
-    Block(page.ticketTitle) { Text(page.summary, style = Type.body) }
+    Block(page.ticket.title) { TicketView(page.ticket, part == "ticket") }
 
     page.code?.let { code ->
         Block("Code") {
@@ -110,9 +149,17 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
             for (item in page.openItems) Text(item, style = Type.body)
         }
     }
-    if (page.plan.isNotEmpty()) Fold("Plan", open = page.planOpen) { Text(page.plan, style = Type.body) }
+    if (page.plan.isNotEmpty()) {
+        Fold("Plan", open = page.planOpen || part == "plan") {
+            val edit = page.planEdit
+            if (edit == null) MarkdownText(page.plan) else PlanView(edit, part == "plan")
+        }
+    }
     if (page.decisions.isNotEmpty()) {
         Fold("Decisions (${page.decisions.size})") { for (d in page.decisions) Text("• $d", style = Type.body) }
+    }
+    if (page.documents.isNotEmpty()) {
+        Fold("Documents and threads (${page.documents.size})") { for (d in page.documents) DocumentLine(d) }
     }
     if (page.code != null) {
         Fold("What the assistant did") {
@@ -121,6 +168,128 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
             for (n in page.notes) Text("• $n", style = Type.body, color = palette.soft)
             for (line in page.did) Text(line, style = Type.body)
         }
+    }
+}
+
+/** The ticket as the tracker has it: in a few lines or as written, who wrote it, and its comments. */
+@Composable
+private fun TicketView(ticket: TicketCard, commentsOpen: Boolean) {
+    val uri = LocalUriHandler.current
+    var short by rememberSaveable { mutableStateOf(true) }
+    when {
+        ticket.reading -> Text(TicketCard.READING, style = Type.body, color = palette.soft)
+        ticket.short == null && ticket.description.isEmpty() && ticket.byline.isEmpty() -> {
+            Text(ticket.summary, style = Type.body)
+            if (ticket.open.startsWith("https://")) LeadLink(TicketCard.OPEN) { uri.openUri(ticket.open) }
+        }
+        else -> {
+            val brief = ticket.short
+            if (brief != null) {
+                Segments(ticket.title, listOf("short" to TicketCard.SHORT, "original" to TicketCard.ORIGINAL), if (short) "short" else "original") { short = it == "short" }
+            }
+            if (brief != null && short) {
+                Text(brief.what, style = Type.body)
+                Text(TicketCard.NEEDED, style = Type.small, color = palette.soft)
+                for (n in brief.needed) Text("• $n", style = Type.body)
+            } else if (ticket.description.isNotEmpty()) {
+                MarkdownText(ticket.description)
+            }
+            Flow {
+                Text(ticket.byline.trimEnd(' ', '·'), Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
+                if (ticket.bylineLink.startsWith("https://")) LeadLink(TicketCard.BYLINE_LINK, underline = true) { uri.openUri(ticket.bylineLink) }
+            }
+            if (ticket.comments.isNotEmpty()) {
+                Fold(ticket.commentsTitle, open = commentsOpen) { for (c in ticket.comments) CommentView(c) }
+            }
+        }
+    }
+}
+
+/** A comment in the tracker; the owner answers it under their own name, after one confirmation. */
+@Composable
+private fun CommentView(c: CommentRow) {
+    val asking = rememberAsking()
+    var replying by remember { mutableStateOf(false) }
+    val text = rememberTextFieldState()
+    val soft = palette.soft
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(c.who) }
+            withStyle(SpanStyle(color = soft)) { append(" · " + c.day) }
+        },
+        style = Type.small,
+    )
+    Text(c.text, style = Type.body)
+    if (replying) {
+        InputBox(text, c.placeholder)
+        Flow {
+            PrimaryButton(TicketCard.POST, text.typed.isNotEmpty()) {
+                val words = text.typed
+                asking.ask(c.confirm(words)) {
+                    val posted = act(c.action(words), null)
+                    if (posted) {
+                        replying = false
+                        text.clearText()
+                        loadTask(c.task, again = true)
+                    }
+                    posted
+                }
+            }
+            PlainButton("Cancel") { replying = false }
+        }
+    } else {
+        Flow { PlainButton(TicketCard.REPLY) { replying = true } }
+    }
+}
+
+/** The plan, and while it waits for the yes a way to change it with one's own hands: what is saved is what gets built. */
+@Composable
+private fun PlanView(edit: PlanEdit, startOpen: Boolean) {
+    val phone = LocalPhone.current
+    val busy = rememberBusy()
+    var editing by rememberSaveable(edit.task) { mutableStateOf(false) }
+    val text = rememberTextFieldState()
+    LaunchedEffect(edit.task) {
+        if (startOpen) {
+            text.setTextAndPlaceCursorAtEnd(edit.plan)
+            editing = true
+        }
+    }
+    if (!editing) {
+        MarkdownText(edit.plan)
+        Flow {
+            PlainButton(PlanEdit.EDIT) {
+                text.setTextAndPlaceCursorAtEnd(edit.plan)
+                editing = true
+            }
+        }
+        Text(PlanEdit.NOTE, style = Type.small, color = palette.soft)
+    } else {
+        InputBox(text, "The plan")
+        Flow {
+            PrimaryButton(PlanEdit.SAVE, !busy.on) {
+                val action = edit.action(text.text.toString())
+                if (action == null) editing = false else phone.send(busy, action, PlanEdit.DONE) { if (it) editing = false }
+            }
+            PlainButton(PlanEdit.CANCEL, !busy.on) { editing = false }
+        }
+    }
+}
+
+/** "document · " the label " · 29 Nov · discussed in Sync": a page of the app, or an https link that opens outside it. */
+@Composable
+private fun DocumentLine(d: DocumentRow) {
+    val ways = LocalWays.current
+    val uri = LocalUriHandler.current
+    Flow {
+        Text(d.kind + " · ", Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
+        val to = d.to
+        when {
+            to != null -> LeadLink(d.label, underline = true) { ways.go(to) }
+            d.link.startsWith("https://") -> LeadLink(d.label, underline = true) { uri.openUri(d.link) }
+            else -> Text(d.label, Modifier.align(Alignment.CenterVertically), style = Type.body)
+        }
+        if (d.rest.isNotEmpty()) Text(d.rest.removePrefix(" · "), Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
     }
 }
 

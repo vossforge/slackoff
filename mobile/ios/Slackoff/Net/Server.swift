@@ -60,6 +60,18 @@ protocol Backend: Sendable {
     func task(_ key: String) async throws -> TaskExtras
     /// Something written down about a project, read when its page is opened.
     func note(project: String, note: String) async throws -> NoteText
+    /// One whole file of a pull request, as its latest commit holds it.
+    func code(id: String, file: String) async throws -> Code
+    /// Every file of the project, as the pull request leaves it.
+    func codeFiles(id: String) async throws -> Code
+    /// The lines of the project on which a name stands.
+    func findInCode(id: String, word: String) async throws -> Code
+    /// Hands a picture or a recording to the server for the next message of a conversation; it says what it made of it.
+    func attach(data: Data, name: String, conversation: String) async throws -> Attached
+    /// Forgets a file that will not be sent after all.
+    func detach(id: String) async throws
+    /// Gives the assistant a file to know; the answer is everything as it stands after it.
+    func giveFile(data: Data, name: String) async throws -> Snapshot
 }
 
 /// The app's server never sends the phone elsewhere; what does is not it.
@@ -140,6 +152,56 @@ struct Server: Backend {
 
     func note(project: String, note: String) async throws -> NoteText {
         try await read(NoteText.self, request("api/note", query: ["project": project, "note": note]))
+    }
+
+    func code(id: String, file: String) async throws -> Code {
+        try await read(Code.self, request("api/code", query: ["id": id, "file": file]))
+    }
+
+    func codeFiles(id: String) async throws -> Code {
+        try await read(Code.self, request("api/code", query: ["id": id]))
+    }
+
+    func findInCode(id: String, word: String) async throws -> Code {
+        try await read(Code.self, request("api/code", query: ["id": id, "word": word]))
+    }
+
+    /// A file goes as it is, with its name in a header, so that the name is in no address and no log.
+    func upload(_ path: String, _ data: Data, name: String, conversation: String? = nil) -> URLRequest {
+        var r = request(path, post: data)
+        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        r.setValue(String(Self.escaped(name).prefix(200)), forHTTPHeaderField: "X-File-Name")
+        if let conversation { r.setValue(Self.escaped(conversation), forHTTPHeaderField: "X-Conversation") }
+        return r
+    }
+
+    /// Written out as the browser's encodeURIComponent does.
+    static func escaped(_ text: String) -> String {
+        var plain = CharacterSet.alphanumerics.intersection(CharacterSet(charactersIn: Unicode.Scalar(0)..<Unicode.Scalar(128)))
+        plain.insert(charactersIn: "-_.!~*'()")
+        return text.addingPercentEncoding(withAllowedCharacters: plain) ?? ""
+    }
+
+    func attach(data: Data, name: String, conversation: String) async throws -> Attached {
+        try await read(Taken.self, upload("api/attachment", data, name: name, conversation: conversation)).file
+    }
+
+    func detach(id: String) async throws {
+        var r = request("api/attachment", query: ["id": id])
+        r.httpMethod = "DELETE"
+        _ = try await read(Empty.self, r)
+    }
+
+    func giveFile(data: Data, name: String) async throws -> Snapshot {
+        try await read(Done.self, upload("api/knowledge", data, name: name)).snapshot
+    }
+
+    private struct Taken: Decodable {
+        var file: Attached
+
+        init(from decoder: Decoder) throws {
+            file = try decoder.container(keyedBy: Field.self).decode(Attached.self, forKey: Field("file"))
+        }
     }
 
     private struct Done: Decodable {

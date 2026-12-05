@@ -35,7 +35,15 @@ data class SystemPage(
     val reads: Reads? = null,
     val theme: String = "system",
     val ownData: OwnData = OwnData(),
+    val codeHosts: List<CodeHost> = emptyList(),
+    val knowledge: KnowledgePart? = null,
+    val learned: LearnedPart? = null,
+    /** "Open Settings", where the tracker and the sources of errors are chosen; own data only. */
+    val settings: Lead? = null,
 ) {
+    /** The line about how the assistant answers; null where there is no assistant to talk to. */
+    fun answers(full: Boolean): String? = answerStyle?.let { Answers.line(full, it) }
+
     /**
      * @property state "Connected", "Expires soon", "Sign-in needed"
      * @property kind ok, expiring, expired.
@@ -63,6 +71,8 @@ data class SystemPage(
     companion object {
         val TRACKERS = listOf("none" to "No tracker", "github" to "GitHub issues", "agent" to "The tracker in my agent")
         val THEMES = listOf("system" to "As the phone", "light" to "Light", "dark" to "Dark")
+        const val READS = "What the app reads"
+        const val READS_TEXT = "Your tracker, how often it is read, your sources of errors and the quiet hours are chosen in Settings."
         const val CHANGE_PLACEHOLDER = "What should be different in this app?"
         const val CHANGE_WELCOME =
             "Say what should look or work differently. The assistant edits the app, runs its tests and saves the change on this machine. It never publishes anything."
@@ -87,6 +97,8 @@ fun systemPage(s: Snapshot, session: SessionInfo?, offline: Boolean, now: Instan
             server += SystemPage.Fact("Last overnight run", Words.ago(last.time, now) + (if (last.ok) ": " else ", failed: ") + last.text, wrong = !last.ok)
         }
         return SystemPage(
+            knowledge = knowledgePart(s, now),
+            learned = learnedPart(s, now),
             theme = st.theme,
             change = change,
             // the sort keeps the order of what is equal
@@ -152,6 +164,19 @@ fun systemPage(s: Snapshot, session: SessionInfo?, offline: Boolean, now: Instan
                     (if (connected && a.address.isNotEmpty()) " At " + a.address.removePrefix("https://") + "." else ""),
             )
         },
+        codeHosts = s.accesses.filter { it.id in CODE_HOSTS }.map { a ->
+            val connected = a.status == "ok" || a.status == "expiring"
+            CodeHost(
+                a.id, a.name,
+                a.note + (if (a.status == "expiring" && a.expires.isNotEmpty()) " " + Words.span(a.expires, now) + " left." else "") +
+                    (if (connected && a.address.isNotEmpty()) " At " + a.address.removePrefix("https://") + "." else ""),
+                warn = a.status == "expired" || a.status == "expiring", connected = connected, asking = a.status == "expired",
+                asksAddress = a.asks == "address", address = a.address.removePrefix("https://"),
+            )
+        },
+        knowledge = knowledgePart(s, now),
+        learned = learnedPart(s, now),
+        settings = Lead("Open Settings", Place.Settings),
         insideTitle = "Connect your tools inside $agent",
         inside = "The app reads your tracker, team chat, mail, calendar and documents through $agent's own connectors. " +
             "They are connected in $agent, not here: what is not connected there is not read.",

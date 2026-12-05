@@ -187,6 +187,8 @@ data class AssistantPage(
     val limits: List<Limit> = emptyList(),
     val noLimits: Boolean = false,
     val done: List<Row> = emptyList(),
+    /** What the assistant does on request by rules of its own. */
+    val skills: List<SkillRow> = emptyList(),
 ) {
     /**
      * @property note what follows in grey: for how long, or when.
@@ -221,5 +223,6 @@ fun assistantPage(s: Snapshot, now: Instant): AssistantPage {
             if (Duration.between(at, now) >= lastDay) return@mapIndexedNotNull null
             AssistantPage.Row("$i", x.task, x.text, Words.ago(x.time, now) + if (x.kind == "sandbox") " · sandbox test" else "")
         },
+        skills = s.setup.skills.filter { it.needs == "work" || it.needs == "text" || it.id == "meeting" }.map { SkillRow(it) },
     )
 }

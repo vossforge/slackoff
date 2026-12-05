@@ -28,6 +28,8 @@ struct DiffList<Under: View>: View {
     @Binding var editing: Spot?
     /// Whether a line can be pressed at all.
     var writes = true
+    /// Opens the whole of a file, as the pull request leaves it; nil where the code cannot be read.
+    var whole: ((String) -> Void)? = nil
     /// What stands under a line; the flag says that the line's own box is open.
     @ViewBuilder var under: (Spot, Bool) -> Under
 
@@ -35,22 +37,30 @@ struct DiffList<Under: View>: View {
         ForEach(files) { file in
             let unfolded = open[file.name] ?? (!file.isTest || marked(file.name))
             VStack(alignment: .leading, spacing: 0) {
-                Button { open[file.name] = !unfolded } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(unfolded ? 90 : 0)).accessibilityHidden(true)
-                        Text(file.name).font(.system(.footnote, design: .monospaced).weight(.semibold)).multilineTextAlignment(.leading)
-                        Spacer(minLength: 8)
-                        (Text("+\(file.added)").foregroundStyle(Palette.good) + Text(" −\(file.removed)").foregroundStyle(Palette.warn))
-                            .font(.system(.footnote, design: .monospaced))
-                            .accessibilityLabel("\(file.added) added, \(file.removed) removed")
+                HStack(alignment: .center, spacing: 8) {
+                    Button { open[file.name] = !unfolded } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(unfolded ? 90 : 0)).accessibilityHidden(true)
+                            Text(file.name).font(.system(.footnote, design: .monospaced).weight(.semibold)).multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            (Text("+\(file.added)").foregroundStyle(Palette.good) + Text(" −\(file.removed)").foregroundStyle(Palette.warn))
+                                .font(.system(.footnote, design: .monospaced))
+                                .accessibilityLabel("\(file.added) added, \(file.removed) removed")
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 16).frame(minHeight: 44)
-                    .background(Palette.raised)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityValue(unfolded ? "open" : "closed")
+                    if let whole, file.hasWholeFile {
+                        Button(CodePage.wholeFile) { whole(file.name) }
+                            .font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44)
+                            .accessibilityHint(file.name)
+                    }
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.ink)
-                .accessibilityValue(unfolded ? "open" : "closed")
+                .padding(.horizontal, 16)
+                .background(Palette.raised)
                 if unfolded {
                     if file.lines.count > 400 { LazyVStack(alignment: .leading, spacing: 0) { lines(file) } } else { lines(file) }
                 }
@@ -102,6 +112,7 @@ struct UnderLine<Content: View>: View {
             .padding(12)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .shadow(color: .black.opacity(0.10), radius: 6, y: 3) // it lies on top of the code, not in it
             .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 6)
     }
 }

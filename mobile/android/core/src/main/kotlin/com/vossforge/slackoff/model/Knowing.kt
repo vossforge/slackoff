@@ -1,0 +1,254 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The parts of the System page about what the app knows: the code hosts and
+// their tokens, what the owner gave the assistant to know, what it learned
+// from the repositories, and how it answers. The words of the browser client.
+
+package com.vossforge.slackoff.model
+
+import java.time.Instant
+
+/** "12 MB", "40 KB", "800 bytes" */
+fun size(n: Long): String = when {
+    n >= 1L shl 20 -> Math.round(n.toDouble() / (1 shl 20)).toString() + " MB"
+    n >= 1024 -> Math.round(n.toDouble() / 1024).toString() + " KB"
+    else -> "$n bytes"
+}
+
+private fun count(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
+
+/**
+ * A code host connected here with a token of the owner's. The token is sent once and kept nowhere on the phone.
+ *
+ * @property asking the form for a token is open at once: the token ended.
+ * @property address the address known so far, without "https://"; asked for where [asksAddress].
+ */
+data class CodeHost(
+    val id: String,
+    val name: String,
+    val text: String,
+    val warn: Boolean,
+    val connected: Boolean,
+    val asking: Boolean,
+    val asksAddress: Boolean,
+    val address: String = "",
+) {
+    /** The button that opens the form. */
+    val open get() = if (connected) "Change the token" else "Connect $name"
+
+    val placeholder get() = "Paste a $name token"
+    val connect get() = "Connect $name"
+    val done get() = "$name is connected"
+
+    /** Null while no token was pasted. The address is sent only where the host asks for one. */
+    fun action(token: String, typedAddress: String = address): Action? {
+        val secret = token.trim()
+        if (secret.isEmpty()) return null
+        return Action("integration.connect", id = id, secret = secret, address = if (asksAddress) typedAddress.trim() else "")
+    }
+
+    /** Null while it is not connected. */
+    val disconnect: CardButton?
+        get() = if (!connected) {
+            null
+        } else {
+            CardButton(
+                "Disconnect", does = Deed.Send(Action("integration.disconnect", id = id)),
+                confirm = Confirm(
+                    "Disconnect $name?",
+                    listOf("The saved token is deleted from this machine. The token itself stays valid on $name until you delete it there."), yes = "Disconnect",
+                ),
+                done = "$name is disconnected",
+            )
+        }
+
+    companion object {
+        const val TITLE = "Code hosts"
+        const val ADDRESS = "Address"
+        const val ADDRESS_PLACEHOLDER = "gitlab.com"
+    }
+}
+
+/**
+ * What the owner gave the assistant to know: the archives, the way to add one, and what the assistant took from them.
+ *
+ * @property reading what the assistant says while it reads, with [stop]; null otherwise.
+ * @property read "Let the assistant read it" or "Read it again"; null while nothing was given or it reads.
+ */
+data class KnowledgePart(
+    val note: String,
+    val archives: List<ArchiveRow>,
+    val reading: String? = null,
+    val stop: Action? = null,
+    val read: CardButton? = null,
+    val problem: String? = null,
+    val hint: String? = null,
+    val summary: String? = null,
+    val summaryNote: String = "",
+    val stale: String? = null,
+    /** The file chooser leads: nothing was given yet. */
+    val choosePrimary: Boolean = true,
+) {
+    data class ArchiveRow(val id: String, val name: String, val text: String, val remove: CardButton)
+
+    companion object {
+        const val TITLE = "What the assistant knows about your work"
+        const val LEAD = "Give the assistant a .zip of your notes or exports, or a single text file. It is unpacked on this machine, and the assistant searches it when it answers."
+        const val CHOOSE = "Choose a file"
+        const val UNPACKING = "Unpacking…"
+        const val SUMMARY = "What the assistant took from it"
+        const val STOP = "Stop"
+    }
+}
+
+fun knowledgePart(s: Snapshot, now: Instant): KnowledgePart? {
+    val k = s.knowledge ?: return null
+    val has = k.archives.isNotEmpty()
+    val reader = s.agents.firstOrNull { it.id == "knowledge" }
+    return KnowledgePart(
+        note = if (k.pretend) {
+            "With the test data the file is not uploaded: it stays on your disk, and what the assistant takes from it is invented."
+        } else {
+            "Only text is kept, up to ${size(k.maxUpload)} per upload. What the assistant reads there goes to its provider, like anything else you ask it."
+        },
+        archives = k.archives.map { a ->
+            KnowledgePart.ArchiveRow(
+                a.id, a.name,
+                (if (k.pretend) "" else count(a.files, "file", "files") + " · ") + size(a.bytes) + " · added " + Words.ago(a.added, now) +
+                    if (a.skipped > 0) " · ${count(a.skipped, "file was", "files were")} left out (not text, or too large)" else "",
+                CardButton(
+                    "Remove", does = Deed.Send(Action("knowledge.remove", id = a.id)),
+                    confirm = Confirm("Remove “${a.name}”?", listOf("Its files are deleted from this machine, and the assistant no longer searches them."), yes = "Remove"),
+                    done = "Removed",
+                ),
+            )
+        },
+        reading = if (has && k.reading) reader?.text?.ifEmpty { null } ?: "The assistant is reading" else null,
+        stop = if (has && k.reading) Action("assistant.stop", id = "knowledge") else null,
+        read = if (has && !k.reading) {
+            CardButton(if (k.summary.isNotEmpty()) "Read it again" else "Let the assistant read it", primary = k.summary.isEmpty() || k.stale, does = Deed.Send(Action("knowledge.read")))
+        } else {
+            null
+        },
+        problem = k.problem.ifEmpty { null }?.let { "▲ $it" },
+        hint = if (has && k.summary.isEmpty() && !k.reading) {
+            "Reading it once gives a short summary that goes along with every question. Without it the assistant still searches the files."
+        } else {
+            null
+        },
+        summary = k.summary.ifEmpty { null },
+        summaryNote = if (k.summary.isEmpty()) "" else "written " + Words.ago(k.summaryAt, now),
+        stale = if (k.summary.isNotEmpty() && k.stale) "The files changed since this was written." else null,
+        choosePrimary = !has,
+    )
+}
+
+/**
+ * What the assistant learned from the owner's repositories and reviews.
+ *
+ * @property studying what it says while it studies, with [stop].
+ * @property study the button that starts the study; null while it studies.
+ * @property notes shown once there is anything, or while it studies.
+ */
+data class LearnedPart(
+    val studying: String? = null,
+    val stop: Action? = null,
+    val study: CardButton? = null,
+    val notes: List<LearnedRow> = emptyList(),
+) {
+    companion object {
+        const val TITLE = "What the assistant learned from your repositories"
+        const val LEAD = "From your code and the review comments on it: how the code is written, what reviewers ask for, what not to copy, and how you write. " +
+            "The assistant follows these notes in every task, review and message. Correct them where they are wrong. What it reads goes to its provider, like the rest of its work."
+    }
+}
+
+/**
+ * One note, folded.
+ *
+ * @property again "Study again" or "Study"; asks first when the owner wrote the note; null while the assistant studies.
+ */
+data class LearnedRow(
+    val id: String,
+    val name: String,
+    val note: String,
+    val problem: String? = null,
+    val missing: String? = null,
+    val text: String = "",
+    val edit: String,
+    val again: CardButton? = null,
+) {
+    val label get() = "The note: $name"
+
+    /** What the owner wrote instead; empty removes the note. */
+    fun save(text: String) = Action("learn.edit", id = id, text = text.trim())
+
+    companion object {
+        const val EMPTY = "Nothing is written here yet."
+        const val SAVE = "Save"
+        const val CANCEL = "Cancel"
+        const val HINT = "Leave it empty to remove the note."
+        const val SAVED = "Saved"
+    }
+}
+
+fun learnedPart(s: Snapshot, now: Instant): LearnedPart? {
+    val le = s.learned ?: return null
+    val notes = le.repos + listOfNotNull(le.voice)
+    val any = notes.any { it.text.isNotEmpty() || it.problem.isNotEmpty() }
+    val studying = le.studying.isNotEmpty()
+    return LearnedPart(
+        studying = le.studying.ifEmpty { null },
+        stop = if (studying) Action("assistant.stop", id = "learning") else null,
+        study = if (studying) null else CardButton(if (any) "Study everything again" else "Study my repositories and reviews", primary = !any, does = Deed.Send(Action("learn.study"))),
+        notes = if (!any && !studying) {
+            emptyList()
+        } else {
+            notes.map { n ->
+                LearnedRow(
+                    n.id, n.name,
+                    when {
+                        n.at.isNotEmpty() -> (if (n.edited) "you wrote this " else "written ") + Words.ago(n.at, now)
+                        n.problem.isNotEmpty() -> "could not be studied"
+                        else -> "not studied yet"
+                    },
+                    n.problem.ifEmpty { null }?.let { "▲ $it" }, n.missing.ifEmpty { null }, n.text,
+                    if (n.text.isNotEmpty()) "Edit" else "Write it myself",
+                    if (studying) {
+                        null
+                    } else {
+                        CardButton(
+                            if (n.text.isNotEmpty()) "Study again" else "Study", does = Deed.Send(Action("learn.study", id = n.id)),
+                            confirm = if (n.edited) Confirm("Study “${n.name}” again?", listOf("What you wrote here yourself is replaced by what the assistant finds."), yes = "Study again") else null,
+                        )
+                    },
+                )
+            }
+        },
+    )
+}
+
+/** How the assistant answers: the length, kept on this device, and the owner's own words, kept on the server. */
+object Answers {
+    const val TITLE = "How the assistant answers"
+    const val CHANGE = "Change"
+    const val DONE = "Done"
+    const val LENGTH = "The length of the answers"
+    const val SHORT = "Short"
+    const val DETAILED = "Detailed"
+    const val HINT = "Short shows the first paragraph; the rest is one click away. Kept on this device."
+    const val LABEL = "How the assistant talks to you, in your own words"
+    const val SAVE = "Save"
+    const val DISCARD = "Discard"
+    const val SAVED = "Saved"
+
+    /** "Detailed answers · in your words: “…”" */
+    fun line(full: Boolean, style: String): String {
+        val own = style.trim()
+        return (if (full) "Detailed answers" else "Short answers") +
+            if (own.isEmpty()) " · nothing in your own words yet" else " · in your words: “" + (if (own.length > 70) own.take(70) + "…" else own) + "”"
+    }
+
+    fun save(text: String) = Action("settings.update", settings = Action.Change(answerStyle = text.trim()))
+}

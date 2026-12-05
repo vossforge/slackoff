@@ -40,7 +40,7 @@ data is behind your passphrase, as in the browser.
 
 ## What the phone keeps
 
-One thing: the address. No snapshot is written to the phone, and the login lives in
+Two things: the address, and whether the assistant's answers are shown short or in full. No snapshot is written to the phone, and the login lives in
 memory only, so the passphrase is asked for again after the app was closed.
 
 ## The screens
@@ -60,7 +60,9 @@ memory only, so the passphrase is asked for again after the app was closed.
 | A conversation | from a task, and the Assistant in the bar | what was said, day by day, and the box to write in at the bottom edge |
 | Errors | from the line "3 errors this week" on Home | each error of the week once: how often and when, whether anybody reacted, your own mark on it |
 | System | from the bar at the bottom | what is connected, the server, what runs on a schedule, the settings, and the address this phone reads |
-| Changes | from a pull request, a task's code or a card | the pull request in short, then its code with the comments under the lines they are about; what the page expects of you stands in a bar at its bottom edge |
+| Settings | with your own data, from **Open Settings** on System | the tracker tasks are read from and how often, which of its states is which stage, where errors are read from, the work at night and the quiet hours |
+| A whole file | from a file of the changes, or **All files** | the file as it is in the pull request, its changed lines green; the files of the project and where a name is used |
+| Changes | from a pull request, a task's code or a card | the pull request in short, then its code with the comments under the lines they are about, and its **Tests** when a task holds it; what the page expects of you stands in a bar at its bottom edge |
 
 Nothing floats over a page. The bar with the pages is the bottom edge of the screen, the
 button a page expects stands inside the box that says why, and what is published under
@@ -96,21 +98,22 @@ The aim is everything the browser client does, one page after another. Where thi
 | Home, every card | iOS and Android |
 | Home: answer a question (**Yes**, **No**, **Another answer**, **Ask me tomorrow**), **Copy** and **I sent it** on a message to send, the way from a card into its task | iOS and Android |
 | Home: reply to a colleague in your own words or with a draft from the assistant, a reaction, a task made from a message, hiding a card (with **Undo**), merging and having a conflict fixed right on the card | iOS and Android |
-| Home: the link to the original message, the look into the chat on demand | not yet |
+| Home: the link to the original message, the look into the chat on demand | iOS and Android |
 | Projects: the starred ones with how far they are, all of them with their stars; a project as a board, a list or the assistant's overview; its deadline, who you wait for and a reminder to them in your own words, the decisions of the week, the documents and notes; a new task in your own words | iOS and Android |
-| A project: having the assistant write a document, the order of the tasks changed by hand | not yet |
+| A project: having the assistant write a document, the order of the tasks changed by hand | iOS and Android |
 | A task: whose turn it is, **Build this plan**, **Start with a plan**, the stages, the ticket in short, its code, the plan, decisions, what the assistant did | iOS and Android |
 | A task: the chat about it | iOS and Android |
-| A task: the whole ticket with its comments, changing the plan, closing the task, documents | not yet |
+| A task: the whole ticket with its comments, changing the plan, closing the task, documents | iOS and Android |
 | My pull requests, in groups by what they wait for | iOS and Android |
 | The changes of a pull request: what it is, its checks, the code file by file, reviewers' comments and your own notes under their lines; publishing or dropping a drafted reply, replying yourself, asking the assistant to fix it; a comment or a note on a line; **Approve**, **Merge**, **Fix the conflict**, the command that publishes a local branch | iOS and Android |
-| The changes: the tests one by one, asking for a review, a whole file, the link to the code host | not yet |
+| The changes: the tests one by one, asking for a review, a whole file, the link to the code host | iOS and Android |
 | A colleague's pull request to review: the assistant's review and the questions to it, comments on lines kept until the review is sent, editing or dropping a draft, **Approve**, **Request changes**, the comments alone | iOS and Android |
 | The assistant: the chat, a new chat, reading everything again, what runs and what waits (with **Stop** and **Remove**), tokens and limits, what was done in a day | iOS and Android |
-| The assistant: choosing who answers and how hard it thinks, pictures and recordings sent with a message, skills, the question about a page asked from that page | not yet |
-| Errors: each one once with how often and when it was raised, who reacted, your mark (**On it**, **Checked**, **Hide**, **Show again**), the filters, the search by words, the links to the logs and to the alert || iOS and Android |
-| System: changing the app by talking to the assistant, what is connected and signing in again, the server, cleaning long conversations, the schedule, how the assistant answers in your own words, the theme, switching between the test data and your own, signing out; with your own data the agent in use, the code hosts and what the app reads || iOS and Android |
-| System: a token for a code host and disconnecting one, what the assistant knows about your work, short or detailed answers | not yet |
+| The assistant: choosing who answers and how hard it thinks, pictures and recordings sent with a message, skills, the question about a page asked from that page | iOS and Android |
+| Errors: each one once with how often and when it was raised, who reacted, your mark (**On it**, **Checked**, **Hide**, **Show again**), the filters, the search by words, the links to the logs and to the alert | iOS and Android |
+| System: changing the app by talking to the assistant, what is connected and signing in again, the server, cleaning long conversations, the schedule, how the assistant answers in your own words, the theme, switching between the test data and your own, signing out; with your own data the agent in use, the code hosts and what the app reads | iOS and Android |
+| System: a token for a code host and disconnecting one, what the assistant knows about your work, short or detailed answers | iOS and Android |
+| Settings, with your own data: the tracker and its connector, how often it is read, which state is which stage, the sources of errors, the work at night and the quiet hours | iOS and Android |
 
 The first set-up of your own data (the passphrase, what to connect) stays on the computer.
 
@@ -145,6 +148,15 @@ xcrun simctl launch booted com.vossforge.slackoff -page assistant
 xcrun simctl launch booted com.vossforge.slackoff -chat LAN-204
 xcrun simctl launch booted com.vossforge.slackoff -errors yes
 xcrun simctl launch booted com.vossforge.slackoff -page system -systemPart Schedule
+xcrun simctl launch booted com.vossforge.slackoff -page settings
+xcrun simctl launch booted com.vossforge.slackoff -page pulls -changes 'lantern/web#388' -changesTab tests
+xcrun simctl launch booted com.vossforge.slackoff -page pulls -changes 'lantern/web#388' -wholeFile <path>
+xcrun simctl launch booted com.vossforge.slackoff -page pulls -changes 'lantern/web#388' -allFiles yes
+xcrun simctl launch booted com.vossforge.slackoff -page pulls -changes 'lantern/web#388' -askReview yes
+xcrun simctl launch booted com.vossforge.slackoff -page home -ask yes
+xcrun simctl launch booted com.vossforge.slackoff -page projects -project checkout -writeDocument yes
+xcrun simctl launch booted com.vossforge.slackoff -task LAN-204 -taskPart ticket
+xcrun simctl launch booted com.vossforge.slackoff -page assistant -picker yes
 ```
 
 For a real phone, choose your own development team in Xcode (Signing & Capabilities). The
@@ -156,13 +168,15 @@ once.
 
 | Folder | What lives there |
 | ------ | ---------------- |
-| `Slackoff/Model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`, `ProjectsPage`, `PullsPage`, `ChangesPage`, `ReviewPage`, `ChatPage`, `ErrorsPage`, `SystemPage`), what a button does (`Action`) |
+| `Slackoff/Model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`, `ProjectsPage`, `PullsPage`, `ChangesPage`, `ReviewPage`, `ChatPage`, `ErrorsPage`, `SystemPage`, `SettingsPage`, `CodePage`, `AskPanel`), what a button does (`Action`) |
 | `Slackoff/Net` | the address and its two rules, the stream of events, the server's addresses |
 | `Slackoff/Store.swift` | what the app knows and how it stays fresh |
 | `Slackoff/UI` | the screens; they only draw |
 | `SlackoffTests` | each page's words against `../fixtures/snapshot.json` and `../fixtures/diff.json`, the store against a pretend server, the client against a real connection |
 
-`fixtures/snapshot.json` is one answer of `api/snapshot` from the demo; `diff.json`,
+`fixtures/snapshot.json` is one answer of `api/snapshot` from the demo, and
+`snapshot-own.json` one with your own data (invented, too: a tracker, two sources of errors, a
+code host, what the assistant was given to know); `diff.json`,
 `conversation.json`, `task.json` and `note.json` are one answer each of `api/diff`,
 `api/conversation`, `api/task` and `api/note`. Both apps test against them, so a word
 that differs from the browser client fails a test.
@@ -207,12 +221,21 @@ adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page pulls --
 adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es chat LAN-204
 adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es errors yes
 adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page system --es systemPart Schedule
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page settings
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page pulls --es changes 'lantern/web#388' --es changesTab tests
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page pulls --es changes 'lantern/web#388' --es allFiles yes
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page home --es ask yes
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es task LAN-204 --es taskPart ticket
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page assistant --es picker yes
 ```
+
+The other arguments of iOS (`wholeFile`, `askReview`, `writeDocument`, `taskPart plan` and
+`close`) are extras of the same names.
 
 | Folder | What lives there |
 | ------ | ---------------- |
 | `app/.../ui` | the screens; they only draw |
-| `core/.../model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`, `ProjectsPage`, `PullsPage`, `ChangesPage`, `ReviewPage`, `ChatPage`, `ErrorsPage`, `SystemPage`), what a button does (`Action`) |
+| `core/.../model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`, `ProjectsPage`, `PullsPage`, `ChangesPage`, `ReviewPage`, `ChatPage`, `ErrorsPage`, `SystemPage`, `SettingsPage`, `CodePage`, `AskPanel`), what a button does (`Action`) |
 | `core/.../net` | the address and its two rules, the stream of events, the server's addresses |
 | `core/.../Store.kt` | what the app knows and how it stays fresh |
 | `core/src/test` | the same tests as for iOS: each page's words against `../fixtures`, the store against a pretend server and a clock of its own, the client against a real connection |

@@ -14,7 +14,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 
 data class Snapshot(
     val fetchedAt: String = "",
@@ -51,6 +54,12 @@ data class Snapshot(
     val cleanup: Cleanup = Cleanup(),
     /** What was set up for the owner's own data; empty with the test data. */
     val setup: Setup = Setup(),
+    /** What the owner gave the assistant to know; null where nothing can be given. */
+    val knowledge: Knowledge? = null,
+    /** What the assistant learned from the owner's repositories and reviews; null where it learns nothing. */
+    val learned: Learned? = null,
+    /** What was clicked through in the app for a task, by its key. */
+    val uiScenarios: Map<String, List<UiScenario>> = emptyMap(),
 ) {
     /** The invented data of the demo, not the owner's own. */
     val isDemo get() = app.mode == "demo"
@@ -80,6 +89,8 @@ data class Snapshot(
                     openItems = t.list("openItems") { OpenItem(it.text("kind"), it.text("text")) },
                     now = (t["assistantNow"] as? JsonObject)?.let { Activity(it.text("text"), it.text("since")) },
                     link = t.text("link"), conflictAskedAt = t.text("conflictAskedAt"),
+                    artefacts = t.list("artefacts") { Artefact(it.text("kind"), it.text("label"), it.text("link"), it.text("date"), it.text("mentionedIn")) },
+                    closing = (t["closing"] as? JsonObject)?.let { Closing(it.flag("safe"), it.text("text")) },
                 )
             },
             pullRequests = o.list("pullRequests") { p ->
@@ -91,6 +102,7 @@ data class Snapshot(
                     checksState = p.part("ci").text("state"), kind = p.text("kind"), head = p.text("head"), base = p.text("base"),
                     description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
                     approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),
+                    link = p.text("link"),
                 )
             },
             reviewerThreads = o.list("reviewerThreads") {
@@ -132,9 +144,15 @@ data class Snapshot(
                     it.text("theme", "system"), it.texts("favourites"), it.texts("taskOrder"),
                     trackerSync = schedule.flag("trackerSync"), overnight = schedule.flag("overnight"), noCleanup = schedule.flag("noCleanup"),
                     answerStyle = it.text("answerStyle"), tracker = it.text("tracker"), errorsFrom = it.text("errorsFrom"),
+                    quietFrom = it.part("quietHours").text("from"), quietTo = it.part("quietHours").text("to"),
+                    trackerAbout = it.text("trackerAbout"), trackerConnector = it.text("trackerConnector"), trackerEvery = it.number("trackerEvery"),
+                    trackerStages = it.part("trackerStages").mapValues { (_, v) -> (v as? JsonArray).stageRules() },
+                    alertSources = it.list("alertSources") { a ->
+                        AlertSource(a.text("id"), a.text("kind"), a.text("place"), a.text("filter"), a.text("connector"), a.text("about"))
+                    },
                 )
             },
-            capabilities = o.list("capabilities") { Capability(it.text("id"), it.text("state")) },
+            capabilities = o.list("capabilities") { Capability(it.text("id"), it.text("state"), it.text("name"), it.text("text")) },
             derived = o.part("derived").let { d ->
                 val home = d.part("home")
                 val live = d.part("live")
@@ -183,7 +201,7 @@ data class Snapshot(
                 )
             },
             accesses = o.list("accesses") {
-                Access(it.text("id"), it.text("name"), it.text("status"), it.text("expires"), it.text("note"), it.text("signIn"), it.text("address"))
+                Access(it.text("id"), it.text("name"), it.text("status"), it.text("expires"), it.text("note"), it.text("signIn"), it.text("address"), it.text("asks"), it.text("account"))
             },
             server = o.part("server").let { v ->
                 ServerState(
@@ -194,11 +212,36 @@ data class Snapshot(
             cleanup = o.part("cleanup").let { Cleanup(it.text("lastRun"), it.number("compacted"), it.number("stillLong"), it.flag("running")) },
             setup = o.part("setup").let { u ->
                 Setup(
+                    present = o["setup"] is JsonObject,
                     engine = u.text("engine"),
                     engines = u.list("engines") { Setup.Engine(it.text("id"), it.text("name"), it.flag("installed"), it.text("version"), it.flag("readsOnly")) },
                     keyPlace = u.text("keyPlace"),
                     models = u.list("models") { Setup.ModelUse(it.text("what"), it.text("model")) },
+                    skills = u.list("skills") { Skill(it.text("id"), it.text("name"), it.text("about"), it.text("takes"), it.text("needs"), it.text("asks"), it.flag("writes")) },
+                    trackers = u.list("trackers") { TrackerKind(it.text("id"), it.text("name"), (it["stages"] as? JsonArray).stageRules(), it.helpSteps()) },
+                    alertKinds = u.list("alertKinds") {
+                        AlertKind(it.text("id"), it.text("name"), it.text("place"), it.text("placeHint"), it.flag("filter"), it.helpSteps())
+                    },
                 )
+            },
+            knowledge = (o["knowledge"] as? JsonObject)?.let { k ->
+                Knowledge(
+                    archives = k.list("archives") { Knowledge.Archive(it.text("id"), it.text("name"), it.number("files"), it.long("bytes"), it.number("skipped"), it.text("added")) },
+                    summary = k.text("summary"), summaryAt = k.text("summaryAt"), stale = k.flag("stale"), reading = k.flag("reading"),
+                    problem = k.text("problem"), maxUpload = k.long("maxUpload"), pretend = k.flag("pretend"),
+                )
+            },
+            learned = (o["learned"] as? JsonObject)?.let { l ->
+                fun JsonObject.note() = LearnedNote(text("id"), text("name"), text("text"), text("at"), flag("edited"), text("missing"), text("problem"))
+                Learned(l.text("studying"), (l["voice"] as? JsonObject)?.note(), l.list("repos") { it.note() })
+            },
+            uiScenarios = o.part("uiScenarios").mapValues { (_, v) ->
+                (v as? JsonArray)?.mapNotNull { it as? JsonObject }?.map { u ->
+                    UiScenario(
+                        u.text("id"), u.text("title"), u.text("target"), u.text("reason"), u.texts("steps"), u.texts("expected"),
+                        u.list("runs") { r -> UiScenario.Run(r.text("id"), r.text("status"), r.text("started"), r.text("error"), r.list("steps") { UiScenario.Done(it.text("text"), it.flag("ok")) }) },
+                    )
+                } ?: emptyList()
             },
         )
     }
@@ -224,7 +267,80 @@ data class Settings(
     val answerStyle: String = "",
     val tracker: String = "",
     val errorsFrom: String = "",
+    val quietFrom: String = "",
+    val quietTo: String = "",
+    val trackerAbout: String = "",
+    val trackerConnector: String = "",
+    /** Minutes between two reads of the tracker: 0 the usual, -1 only on refresh. */
+    val trackerEvery: Int = 0,
+    /** The owner's own rules of which state is which stage, by tracker. */
+    val trackerStages: Map<String, List<StageRule>> = emptyMap(),
+    val alertSources: List<AlertSource> = emptyList(),
 )
+
+/** A state of a tracker and the stage of a task it means: 0 (not started) to 5. */
+data class StageRule(val state: String, val stage: Int)
+
+/** One place errors are read from. */
+data class AlertSource(val id: String, val kind: String, val place: String = "", val filter: String = "", val connector: String = "", val about: String = "") {
+    /** As the server takes it: what is empty is left out. */
+    fun json() = buildJsonObject {
+        if (id.isNotEmpty()) put("id", id)
+        put("kind", kind)
+        if (place.isNotEmpty()) put("place", place)
+        if (filter.isNotEmpty()) put("filter", filter)
+        if (connector.isNotEmpty()) put("connector", connector)
+        if (about.isNotEmpty()) put("about", about)
+    }
+}
+
+/** One step of connecting something: words, and a command to type when there is one. */
+data class HelpStep(val text: String, val command: String = "")
+
+/** A tracker the app can read, with its usual rules. */
+data class TrackerKind(val id: String, val name: String, val stages: List<StageRule> = emptyList(), val help: List<HelpStep> = emptyList())
+
+/** A kind of place errors come from; `place` names its field, empty when there is none. */
+data class AlertKind(val id: String, val name: String, val place: String = "", val placeHint: String = "", val filter: Boolean = false, val help: List<HelpStep> = emptyList())
+
+/** One thing the assistant can do when asked: `needs` is work, text or file. */
+data class Skill(val id: String, val name: String, val about: String = "", val takes: String = "", val needs: String = "", val asks: String = "", val writes: Boolean = false)
+
+/** What the owner gave the assistant to know: archives of notes kept on the computer, and what it took from them. */
+data class Knowledge(
+    val archives: List<Archive> = emptyList(),
+    val summary: String = "",
+    val summaryAt: String = "",
+    val stale: Boolean = false,
+    val reading: Boolean = false,
+    val problem: String = "",
+    val maxUpload: Long = 0,
+    /** The test data: a chosen file stays on the phone, and only its name and size are sent. */
+    val pretend: Boolean = false,
+) {
+    data class Archive(val id: String, val name: String, val files: Int, val bytes: Long, val skipped: Int, val added: String)
+}
+
+/** What the assistant learned: how the owner writes, and one note per repository. */
+data class Learned(val studying: String = "", val voice: LearnedNote? = null, val repos: List<LearnedNote> = emptyList())
+
+data class LearnedNote(val id: String, val name: String, val text: String = "", val at: String = "", val edited: Boolean = false, val missing: String = "", val problem: String = "")
+
+/** Something clicked through in the app for a task, and its runs. */
+data class UiScenario(
+    val id: String,
+    val title: String,
+    val target: String = "",
+    val reason: String = "",
+    val steps: List<String> = emptyList(),
+    val expected: List<String> = emptyList(),
+    val runs: List<Run> = emptyList(),
+) {
+    /** `status`: passed, failed, recording, stopped_login. */
+    data class Run(val id: String, val status: String, val started: String, val error: String = "", val steps: List<Done> = emptyList())
+
+    data class Done(val text: String, val ok: Boolean)
+}
 
 /**
  * The alerts of the last week as the server read them.
@@ -259,6 +375,9 @@ data class Access(
     val note: String = "",
     val signIn: String = "",
     val address: String = "",
+    /** "address" when the owner names where it lives. */
+    val asks: String = "",
+    val account: String = "",
 )
 
 /** The computer the server runs on; `source` is where the data comes from, in words. */
@@ -275,7 +394,17 @@ data class Cleanup(val lastRun: String = "", val compacted: Int = 0, val stillLo
  * @property engine the agent the work runs on; empty until one is chosen.
  * @property keyPlace where the key of the saved sign-ins is kept: keychain or file.
  */
-data class Setup(val engine: String = "", val engines: List<Engine> = emptyList(), val keyPlace: String = "", val models: List<ModelUse> = emptyList()) {
+data class Setup(
+    val engine: String = "",
+    val engines: List<Engine> = emptyList(),
+    val keyPlace: String = "",
+    val models: List<ModelUse> = emptyList(),
+    val skills: List<Skill> = emptyList(),
+    val trackers: List<TrackerKind> = emptyList(),
+    val alertKinds: List<AlertKind> = emptyList(),
+    /** Something was set up at all: the owner's own data. */
+    val present: Boolean = false,
+) {
     /** `readsOnly`: it answers and reviews when picked; it changes no files. */
     data class Engine(val id: String, val name: String, val installed: Boolean, val version: String = "", val readsOnly: Boolean = false)
 
@@ -285,7 +414,7 @@ data class Setup(val engine: String = "", val engines: List<Engine> = emptyList(
 data class Person(val id: String, val name: String)
 
 /** One thing the app can do with the owner's own data, and whether it has what it needs: needs, later, ready. */
-data class Capability(val id: String, val state: String)
+data class Capability(val id: String, val state: String, val name: String = "", val text: String = "")
 
 /**
  * @property focus what the project is about right now, in one line.
@@ -374,7 +503,16 @@ data class WorkTask(
     val now: Activity? = null,
     val link: String = "",
     val conflictAskedAt: String = "",
+    /** Documents and threads about the task, found where it was discussed. */
+    val artefacts: List<Artefact> = emptyList(),
+    /** What closing it now would mean; null when the server says nothing. */
+    val closing: Closing? = null,
 )
+
+data class Artefact(val kind: String, val label: String, val link: String, val date: String = "", val mentionedIn: String = "")
+
+/** `safe`: nothing is lost by closing; else [text] says what would be. */
+data class Closing(val safe: Boolean, val text: String)
 
 /** One thing the assistant did on a task. `state` is working, done, waiting or failed. */
 data class Step(val text: String, val state: String, val time: String)
@@ -417,6 +555,8 @@ data class PullRequest(
     val yours: Boolean = false,
     val tip: String = "",
     val publish: String = "",
+    /** Where the pull request is on its code host; empty for a local branch. */
+    val link: String = "",
 )
 
 /** `detail` says why it failed, in the code host's words. */
@@ -620,6 +760,12 @@ internal fun jsonObject(text: String): JsonObject? = try {
 
 internal fun JsonObject.text(name: String, fallback: String = ""): String =
     (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fallback
+
+internal fun JsonObject.long(name: String): Long = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: 0
+
+private fun JsonArray?.stageRules() = this?.mapNotNull { it as? JsonObject }?.map { StageRule(it.text("state"), it.number("stage")) } ?: emptyList()
+
+private fun JsonObject.helpSteps() = list("help") { HelpStep(it.text("text"), it.text("command")) }
 
 internal fun JsonObject.number(name: String): Int = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: 0
 

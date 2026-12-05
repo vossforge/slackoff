@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,14 @@ import kotlinx.coroutines.delay
 /**
  * A page named at the start, which is how the pictures of the pages are taken:
  * `adb shell am start -n com.vossforge.slackoff/.MainActivity --es page projects --es project p1`.
+ *
+ * @property changesTab "tests" opens a pull request's changes at its tests.
+ * @property wholeFile a file of the pull request [changes], whole; [allFiles] "yes" for the list of all its files.
+ * @property askReview "yes" opens the pull request's ask for a review.
+ * @property ask "yes" opens the question to the assistant on the [page].
+ * @property writeDocument "yes" opens the document asked of the assistant on the [project]'s page.
+ * @property taskPart "ticket", "plan" or "close": the part of the [task] that opens.
+ * @property picker "yes" opens the choice of who answers on the assistant's page.
  */
 data class Launch(
     val page: String? = null,
@@ -76,6 +85,14 @@ data class Launch(
     val review: String? = null,
     val card: String? = null,
     val systemPart: String? = null,
+    val changesTab: String? = null,
+    val wholeFile: String? = null,
+    val allFiles: String? = null,
+    val askReview: String? = null,
+    val ask: String? = null,
+    val writeDocument: String? = null,
+    val taskPart: String? = null,
+    val picker: String? = null,
 ) {
     companion object {
         fun of(intent: Intent?): Launch {
@@ -83,24 +100,32 @@ data class Launch(
             return Launch(
                 asked("page"), asked("task"), asked("chat"), asked("errors"), asked("project"), asked("note"),
                 asked("changes"), asked("thread"), asked("review"), asked("card"), asked("systemPart"),
+                asked("changesTab"), asked("wholeFile"), asked("allFiles"), asked("askReview"), asked("ask"), asked("writeDocument"),
+                asked("taskPart"), asked("picker"),
             )
         }
     }
 }
 
+/** What was named at the start, for the parts of pages that open by it. */
+val LocalLaunch = staticCompositionLocalOf { Launch() }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
-    var page by remember { mutableStateOf(launch.page ?: "home") }
+    var page by remember { mutableStateOf(if (launch.page == "settings") "system" else launch.page ?: "home") }
     val stacks = remember {
         mapOf(
             "home" to places(
                 launch.task?.let { Place.Task(it) } ?: launch.chat?.let { Place.Chat(it) } ?: launch.errors?.let { Place.Errors },
             ),
-            "pulls" to places(launch.changes?.let { Place.Changes(it, launch.thread) } ?: launch.review?.let { Place.Review(it) }),
+            "pulls" to places(
+                launch.changes?.let { Place.Changes(it, launch.thread) } ?: launch.review?.let { Place.Review(it) },
+                launch.changes?.let { id -> launch.wholeFile?.let { Place.Code(id, it) } ?: launch.allFiles?.let { Place.Code(id) } },
+            ),
             "projects" to places(launch.project?.let { Place.Project(it) }, launch.project?.let { p -> launch.note?.let { Place.Note(p, it) } }),
             "assistant" to places(),
-            "system" to places(),
+            "system" to places(if (launch.page == "settings") Place.Settings else null),
         )
     }
     val snapshot = shown.snapshot
@@ -126,7 +151,7 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
         )
     }
 
-    CompositionLocalProvider(LocalPhone provides phone, LocalShown provides shown, LocalWays provides ways) {
+    CompositionLocalProvider(LocalPhone provides phone, LocalShown provides shown, LocalWays provides ways, LocalLaunch provides launch) {
         Column(Modifier.fillMaxSize().background(palette.paper)) {
             Box(Modifier.weight(1f)) {
                 val top = stack.lastOrNull()
@@ -185,30 +210,35 @@ private fun Opened(place: Place) {
         is Place.Note -> NoteScreen(place.project, place.note)
         Place.Errors -> ErrorsScreen()
         Place.AppChat -> AppChatScreen()
+        Place.Settings -> SettingsScreen()
+        is Place.Code -> CodeScreen(place.id, place.file)
     }
 }
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.Tab(name: String, icon: DrawScope.(Color) -> Unit, on: Boolean, mark: Boolean, press: () -> Unit) {
+    // as Material 3 does: the chosen tab's icon sits on a soft pill of the accent
     val colour = if (on) palette.ink else palette.soft
-    val clay = palette.clay
+    val iconColour = if (on) palette.accent else colour
     val warn = palette.warn
     Column(
         Modifier
             .weight(1f)
-            .drawBehind { if (on) drawRect(clay, size = Size(size.width, 2.dp.toPx())) }
             .clickable(role = Role.Tab, onClick = press)
             .semantics { stateDescription = if (mark) "sign-in needed" else if (on) "selected" else "" }
-            .heightIn(min = 56.dp)
-            .padding(top = 7.dp, bottom = 6.dp),
-        Arrangement.spacedBy(3.dp),
+            .heightIn(min = 64.dp)
+            .padding(top = 8.dp, bottom = 6.dp),
+        Arrangement.spacedBy(4.dp),
         Alignment.CenterHorizontally,
     ) {
-        Box {
-            Canvas(Modifier.size(22.dp)) { icon(colour) }
-            if (mark) Box(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-2).dp).size(8.dp).background(warn, CircleShape))
+        Box(
+            Modifier.size(width = 56.dp, height = 30.dp).background(if (on) palette.accentSoft else Color.Transparent, RoundedCornerShape(15.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(22.dp)) { icon(iconColour) }
+            if (mark) Box(Modifier.align(Alignment.TopEnd).offset(x = (-12).dp, y = 3.dp).size(8.dp).background(warn, CircleShape))
         }
-        Text(name, style = Type.small.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium), color = colour, maxLines = 1)
+        Text(name, style = Type.small.copy(fontSize = 11.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), color = colour, maxLines = 1)
     }
 }
 

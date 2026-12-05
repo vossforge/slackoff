@@ -64,7 +64,10 @@ fun ProjectsScreen() {
     val ways = LocalWays.current
     val page = LocalShown.current.projects()
     TopPage {
-        Text(page.title, Modifier.semantics { heading() }, style = Type.heading)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(page.title, Modifier.weight(1f).semantics { heading() }, style = Type.heading)
+            AskButton("projects")
+        }
         page.nothing?.let { Text(it, Modifier.padding(vertical = 18.dp), style = Type.body, color = palette.soft) }
         for (card in page.cards) {
             RowCard({ ways.go(Place.Project(card.id)) }) {
@@ -174,6 +177,7 @@ fun ProjectScreen(id: String) {
                 chosen = it
                 prefs.edit().putString("projectView", it).apply()
             }
+            page.writeDocument?.let { DocumentForm(it, LocalLaunch.current.writeDocument == "yes") }
             when (view) {
                 "overview" -> Overview(page)
                 "list" -> TaskList(page)
@@ -261,6 +265,8 @@ private fun Board(page: ProjectPage) {
 
 @Composable
 private fun TaskList(page: ProjectPage) {
+    val phone = LocalPhone.current
+    val busy = rememberBusy()
     val ways = LocalWays.current
     page.noTasks?.let { Text(it, Modifier.padding(vertical = 12.dp), style = Type.body, color = palette.soft) }
     for (group in page.list) {
@@ -278,6 +284,15 @@ private fun TaskList(page: ProjectPage) {
                     )
                     if (row.stage.isNotEmpty()) Box(Modifier.padding(vertical = 1.dp)) { Pill(row.stage) }
                     if (row.text.isNotEmpty()) Text(row.text, style = Type.small, color = palette.soft)
+                    // the browser drags a task to its place; here it moves one place at a time
+                    val up = page.moved(row.key, -1)
+                    val down = page.moved(row.key, 1)
+                    if (up != null || down != null) {
+                        Flow(Modifier.padding(top = 2.dp)) {
+                            up?.let { PlainButton(ProjectPage.MOVE_UP, !busy.on) { phone.send(busy, it) } }
+                            down?.let { PlainButton(ProjectPage.MOVE_DOWN, !busy.on) { phone.send(busy, it) } }
+                        }
+                    }
                 }
             }
         }

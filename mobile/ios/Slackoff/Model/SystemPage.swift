@@ -28,6 +28,13 @@ struct SystemPage: Equatable, Sendable {
     var models: [String] = []
     var shorter: Switch?
     var reads: Reads?
+    /// "Open Settings": what the app reads is chosen there, with one's own data.
+    var readsLead: Lead?
+    var codeHosts: [CodeHost] = []
+    var knowledge: KnowledgeBox?
+    var learned: LearnedBox?
+    /// How long the answers are shown, and the owner's words about them.
+    var answers: AnswersBox?
     var theme = "system"
     var ownData = OwnData()
 
@@ -98,7 +105,10 @@ struct SystemPage: Equatable, Sendable {
 
     init() {}
 
-    init(_ s: Snapshot, session: SessionInfo?, offline: Bool, now: Date) {
+    static let readsTitle = "What the app reads"
+    static let readsText = "Your tracker, how often it is read, your sources of errors and the quiet hours are chosen in Settings."
+
+    init(_ s: Snapshot, session: SessionInfo?, offline: Bool, now: Date, full: Bool = true) {
         own = s.isOwn
         theme = s.settings.theme
         if s.can("app") { change = Lead(label: "Change this app", to: .appChat) }
@@ -130,6 +140,9 @@ struct SystemPage: Equatable, Sendable {
                 Switch(title: "Nightly conversation cleanup", text: "Long chats with the assistant are replaced by a short summary every night.", on: !st.noCleanup, press: setting(.init(cleanup: st.noCleanup))),
             ]
             answerStyle = st.answerStyle
+            answers = AnswersBox(full: full, style: st.answerStyle)
+            if let k = s.knowledge { knowledge = KnowledgeBox(k, s, now: now) }
+            if let le = s.learned { learned = LearnedBox(le, now: now) }
             if !(session?.canConnect ?? false) {
                 ownData.text = "This run of the app keeps nothing, so it shows the test data only. Start it without -memory to connect your own accounts."
             } else if session?.passphraseSet ?? false {
@@ -164,11 +177,16 @@ struct SystemPage: Equatable, Sendable {
         if s.can("assistant") {
             answerStyle = s.settings.answerStyle
             models = s.setup.models.map { $0.what + ": " + $0.model }
+            answers = AnswersBox(full: full, style: s.settings.answerStyle)
             shorter = Switch(title: "Shorter conversations",
                              text: "When a chat with the assistant grows long, it continues from a short summary: answers stay quick and cost fewer tokens. What you see in the chat stays.",
                              on: !s.settings.noCleanup, press: setting(.init(cleanup: s.settings.noCleanup)))
         }
         reads = Reads(tracker: s.settings.tracker.isEmpty ? "none" : s.settings.tracker, errorsFrom: s.settings.errorsFrom)
+        readsLead = Lead(label: "Open Settings", to: .settings)
+        codeHosts = s.accesses.filter { CodeHost.ids.contains($0.id) }.map { CodeHost($0, now: now) }
+        if let k = s.knowledge { knowledge = KnowledgeBox(k, s, now: now) }
+        if let le = s.learned { learned = LearnedBox(le, now: now) }
         server = [Fact(title: offline ? "Not reachable" : "Running", text: "\(s.server.freeDiskGb) GB free", wrong: offline),
                   Fact(title: "Saved sign-ins are encrypted.", text: "Their key is kept " + (Self.keyPlaces[s.setup.keyPlace] ?? "on this machine") + ".")]
     }

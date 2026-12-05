@@ -21,6 +21,13 @@ struct ChangesScreen: View {
     @State private var editing: Spot?
     @State private var asked: Asked?
     @State private var busy = false
+    /// Changes or Tests; the Tests tab can be open at the start (-changesTab tests), which is how its picture is taken.
+    @State private var tab = UserDefaults.standard.string(forKey: "changesTab") == "tests" ? "tests" : "changes"
+    /// The dialog that asks colleagues for a review; open at the start with -askReview yes.
+    @State private var askingReview = UserDefaults.standard.string(forKey: "askReview") == "yes"
+
+    /// The hint on "All files", as the web's title says it.
+    static let allFilesTitle = "Every file of the project as this pull request leaves it"
 
     init(id: String, thread: String? = nil) {
         _id = State(initialValue: id)
@@ -36,7 +43,16 @@ struct ChangesScreen: View {
                         head(page)
                         if !page.bare {
                             about(page)
-                            code(page)
+                            if page.tests != nil {
+                                Segments(label: "Changes or tests", options: [("changes", ChangesPage.changesTab), ("tests", ChangesPage.testsTab)], chosen: $tab)
+                                    .padding(.horizontal, 16)
+                            }
+                            if let tests = page.tests, tab == "tests" {
+                                TestsView(tests: tests).padding(.horizontal, 16)
+                            } else {
+                                threads(page)
+                                code(page)
+                            }
                         }
                     } else {
                         Text("This pull request no longer exists.").font(Type.body).foregroundStyle(Palette.soft)
@@ -69,6 +85,9 @@ struct ChangesScreen: View {
             await store.loadChanges(id)
         }
         .sheet(item: $asked) { ConfirmSheet(asked: $0) }
+        .sheet(isPresented: $askingReview) {
+            if let ask = store.changes(id, showSettled: false, thread: nil)?.askReview { ReviewAskSheet(ask: ask) }
+        }
     }
 
     // MARK: what it is
@@ -84,6 +103,15 @@ struct ChangesScreen: View {
             Text(page.name).font(Type.small).foregroundStyle(Palette.soft)
             if !page.baseWarning.isEmpty { Text(page.baseWarning).font(Type.small).foregroundStyle(Palette.warn) }
             if !page.reviewers.isEmpty { Text(page.reviewers).font(Type.small).foregroundStyle(Palette.soft) }
+            if page.hostLink != nil || page.askReview != nil {
+                Flow {
+                    if let ask = page.askReview { Button(ask.button) { askingReview = true }.buttonStyle(PlainButton()) }
+                    if let out = page.hostLink, let url = URL(string: out.link) {
+                        Link(destination: url) { Label(out.label, systemImage: "arrow.up.right.square") }
+                            .font(Type.small.weight(.medium)).tint(Palette.accent).frame(minHeight: 44)
+                    }
+                }
+            }
         }
         .padding(.horizontal, 16)
 
@@ -102,7 +130,7 @@ struct ChangesScreen: View {
                                 if !other.badge.isEmpty { Pill(text: other.badge) }
                             }
                             .font(Type.small)
-                            .padding(.horizontal, 12).frame(minHeight: 40)
+                            .padding(.horizontal, 12).frame(minHeight: 44)
                             .background(other.current ? Palette.raised : Palette.surface, in: RoundedRectangle(cornerRadius: 10))
                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(other.current ? Palette.lineStrong : Palette.line))
                         }
@@ -150,6 +178,14 @@ struct ChangesScreen: View {
                 }
                 if let tests = page.testsLine { Text(tests).font(Type.body).foregroundStyle(page.testsFailed ? Palette.warn : Palette.soft) }
             }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    /// The reviewers' threads still open, each one press from its place in the code.
+    @ViewBuilder
+    private func threads(_ page: ChangesPage) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             if !page.openThreads.isEmpty {
                 Fold("Open reviewer threads (\(page.openThreads.count))") {
                     ForEach(page.openThreads) { line in
@@ -179,17 +215,19 @@ struct ChangesScreen: View {
                 Text("Loading the changes…").font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
             }
             if let hint = page.hint { Text(hint).font(Type.small).foregroundStyle(Palette.soft) }
-            if !page.settled.isEmpty, !page.files.isEmpty {
+            if !page.files.isEmpty {
                 Flow {
-                    Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
-                    Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 32)
+                    Button(CodePage.allFiles) { ways.go(.code(page.id, view: .allFiles)) }.buttonStyle(PlainButton())
+                        .accessibilityHint(Self.allFilesTitle)
+                    if !page.settled.isEmpty { Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
+                    Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44) }
                 }
             }
         }
         .padding(.horizontal, 16)
 
         DiffList(files: page.files, marked: { name in page.notes.contains { $0.file == name } || page.threads.contains { $0.file == name } },
-                 open: $open, editing: $editing) { spot, here in
+                 open: $open, editing: $editing, whole: { ways.go(.code(page.id, view: .file($0))) }) { spot, here in
             if spot.side == "new" {
                 ForEach(page.threads.filter { $0.file == spot.file && $0.line == spot.line }) { box in
                     UnderLine { ThreadView(box: box, ask: { asked = $0 }, talk: { if case .task(let key)? = page.task?.to { ways.go(.chat(task: key)) } }) }
@@ -481,5 +519,120 @@ private struct LineEditor: View {
             if await store.act(action, done: done) { close() }
             busy = false
         }
+    }
+}
+
+/// What is known of the pull request's tests: on the code host, the assistant's own, and clicked through in the app.
+private struct TestsView: View {
+    var tests: TestsTab
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            RowCard {
+                Text(TestsTab.checksTitle).font(Type.title)
+                if !tests.checksEmpty.isEmpty { Text(tests.checksEmpty).font(Type.body).foregroundStyle(Palette.soft) }
+                ForEach(tests.checks) { check in
+                    VStack(alignment: .leading, spacing: 2) {
+                        (Text(check.glyph + " ").foregroundStyle(check.failed ? Palette.warn : check.state == "passed" ? Palette.good : Palette.soft)
+                            + Text(check.name) + Text(" " + check.state).foregroundStyle(Palette.soft)).font(Type.body)
+                        if !check.why.isEmpty { Text(check.why).font(Type.small).foregroundStyle(Palette.soft).padding(.leading, 18) }
+                    }
+                }
+            }
+            RowCard {
+                Text(TestsTab.ownTitle).font(Type.title)
+                if let own = tests.own {
+                    Text(own).font(Type.body).foregroundStyle(tests.ownFailed ? Palette.warn : Palette.ink)
+                    ForEach(tests.ownNotes, id: \.self) { Text("• " + $0).font(Type.small).foregroundStyle(Palette.soft) }
+                } else {
+                    Text(tests.ownEmpty).font(Type.body).foregroundStyle(Palette.soft)
+                }
+            }
+            RowCard {
+                Text(TestsTab.scenariosTitle + (tests.scenarios.isEmpty ? "" : " (\(tests.scenarios.count))")).font(Type.title)
+                if !tests.scenariosEmpty.isEmpty { Text(tests.scenariosEmpty).font(Type.body).foregroundStyle(Palette.soft) }
+                ForEach(tests.scenarios) { ScenarioView(row: $0) }
+            }
+        }
+    }
+}
+
+private struct ScenarioView: View {
+    var row: TestsTab.ScenarioRow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(row.glyph).foregroundStyle(colour(row.tone)).accessibilityHidden(true)
+                Text(row.title).font(Type.body.weight(.semibold))
+            }
+            Text(row.meta.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft)
+            if !row.error.isEmpty { Text(row.error).font(Type.small).foregroundStyle(Palette.warn) }
+            Fold(TestsTab.stepsTitle) {
+                ForEach(Array(row.steps.enumerated()), id: \.offset) { Text("\($0.offset + 1). " + $0.element).font(Type.body) }
+                Text(TestsTab.expectedTitle).font(Type.small).foregroundStyle(Palette.soft)
+                ForEach(row.expected, id: \.self) { Text("• " + $0).font(Type.body) }
+                if !row.lastRun.isEmpty {
+                    Text(TestsTab.lastRunTitle).font(Type.small).foregroundStyle(Palette.soft)
+                    ForEach(Array(row.lastRun.enumerated()), id: \.offset) { _, step in
+                        (Text(step.ok ? "✓" : "✕").foregroundStyle(step.ok ? Palette.good : Palette.warn) + Text(" " + step.text)).font(Type.body)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func colour(_ tone: String) -> Color {
+        switch tone {
+        case "passed": Palette.good
+        case "failed": Palette.warn
+        case "running": Palette.accent
+        default: Palette.soft
+        }
+    }
+}
+
+/// Asking colleagues for a review, under the owner's name.
+private struct ReviewAskSheet: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    var ask: ReviewAsk
+    @State private var text = ""
+    @State private var busy = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(ask.title).font(Type.heading).accessibilityAddTraits(.isHeader)
+                Text(ask.header).font(Type.body.weight(.semibold))
+                FormField(label: ask.label, placeholder: ask.placeholder, text: Binding { text } set: { text = String($0.prefix(300)) })
+                if !ask.known.isEmpty {
+                    Flow {
+                        Text(ReviewAsk.knownTitle).font(Type.small).foregroundStyle(Palette.soft)
+                        ForEach(ask.known) { who in
+                            Button(who.name) { text = ReviewAsk.adding(who.login, to: text) }.buttonStyle(PlainButton())
+                        }
+                    }
+                }
+                Text(ask.note).font(Type.small).foregroundStyle(Palette.soft)
+                Flow {
+                    Button(busy ? "One moment…" : ask.yes) {
+                        guard let action = ask.action(text: text) else { return }
+                        busy = true
+                        Task {
+                            if await store.act(action, done: ask.done) { dismiss() }
+                            busy = false
+                        }
+                    }
+                    .buttonStyle(PrimaryButton()).disabled(busy || ask.action(text: text) == nil)
+                    Button("Cancel") { dismiss() }.buttonStyle(PlainButton())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .background(Palette.paper)
+        .presentationDetents([.medium, .large])
     }
 }

@@ -33,6 +33,17 @@ enum Fixture {
     static let noteJSON: Data = try! Data(contentsOf: Bundle(for: HomePageTests.self).url(forResource: "note", withExtension: "json")!)
     static let note = try! JSONDecoder().decode(NoteText.self, from: noteJSON)
 
+    /// A snapshot of one's own data (mobile/fixtures/snapshot-own.json): the settings, the code hosts, what the assistant knows and learned.
+    static let ownJSON: Data = try! Data(contentsOf: Bundle(for: HomePageTests.self).url(forResource: "snapshot-own", withExtension: "json")!)
+    static let own = try! JSONDecoder().decode(Snapshot.self, from: ownJSON)
+
+    /// One's own data that differs in what a test needs.
+    static func ownChanged(_ change: (inout [String: Any]) -> Void) -> Snapshot {
+        var tree = try! JSONSerialization.jsonObject(with: ownJSON) as! [String: Any]
+        change(&tree)
+        return try! JSONDecoder().decode(Snapshot.self, from: JSONSerialization.data(withJSONObject: tree))
+    }
+
     /// A snapshot that differs from the fixture in what a test needs.
     static func changed(_ change: (inout [String: Any]) -> Void) -> Snapshot {
         var tree = try! JSONSerialization.jsonObject(with: json) as! [String: Any]

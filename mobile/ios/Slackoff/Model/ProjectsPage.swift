@@ -89,6 +89,14 @@ struct ProjectPage: Equatable, Sendable {
     var documents: [DocRow] = []
     /// The action a new task is added with; its text is what the owner wrote.
     var add: Action
+    /// Having the assistant write a document about the project; nil where the web offers none.
+    var writeDocument: DocumentAsk?
+    /// The project's tasks in the owner's order, and the keys of the order that belong to other projects.
+    var taskKeys: [String] = []
+    private var otherOrder: [String] = []
+
+    static let moveUp = "Move up"
+    static let moveDown = "Move down"
 
     struct Deadline: Equatable, Sendable {
         var date: String
@@ -197,6 +205,8 @@ struct ProjectPage: Equatable, Sendable {
         let tasks = s.tasks.filter { $0.project == id }.enumerated().sorted { a, b in
             place(a.element.key) == place(b.element.key) ? a.offset < b.offset : place(a.element.key) < place(b.element.key)
         }.map(\.element)
+        taskKeys = tasks.map(\.key)
+        otherOrder = order.filter { !taskKeys.contains($0) }
         func view(_ t: WorkTask) -> TurnView { s.derived.tasks[t.key] ?? TurnView() }
 
         let columns = ["Not started"] + s.stages.dropFirst()
@@ -236,6 +246,7 @@ struct ProjectPage: Equatable, Sendable {
 
         // one's own projects have no overview and no documents until something writes them
         hasOverview = !s.isOwn || p.brief != nil
+        if hasOverview { writeDocument = DocumentAsk(project: id) }
         if let b = p.brief {
             overview = Overview(
                 about: b.about, ownerPart: b.ownerPart,
@@ -251,11 +262,20 @@ struct ProjectPage: Equatable, Sendable {
             documents = (p.brief?.documents ?? []).enumerated().map { i, d in
                 DocRow(id: "doc:\(i)", title: d.label, link: d.link.hasPrefix("https://") ? d.link : nil)
             } + p.notes.map { n in
-                n.writing ? DocRow(id: "note:" + n.id, title: n.title, note: "the assistant is writing it…", writing: true)
+                n.writing ? DocRow(id: "note:" + n.id, title: n.title, note: DocumentAsk.writing, writing: true)
                     : DocRow(id: "note:" + n.id, title: n.title, note: (n.task.isEmpty ? "" : n.task + " · ") + "updated " + Words.day(n.updated, zone: zone),
                              to: .note(project: id, note: n.id))
             }
         }
+    }
+
+    /// The order of the tasks with one moved up (by -1) or down (by 1): the whole new order, as the settings keep it.
+    /// Nil at an edge, or for a task the project does not have.
+    func moved(key: String, by: Int) -> Action? {
+        guard let i = taskKeys.firstIndex(of: key), taskKeys.indices.contains(i + by), by != 0 else { return nil }
+        var keys = taskKeys
+        keys.swapAt(i, i + by)
+        return Action(type: "settings.update", settings: Action.Change(taskOrder: keys + otherOrder))
     }
 
     /// The page of the app an address of the browser client names, as far as the app has it.
@@ -269,6 +289,54 @@ struct ProjectPage: Equatable, Sendable {
         case "project": return .project(parts[2])
         default: return nil
         }
+    }
+}
+
+/// Asking the assistant for a document about a project or one of its tasks. It lands in the project's notes; nothing is published.
+struct DocumentAsk: Equatable, Sendable {
+    var project: String
+    /// Empty for the project as a whole.
+    var task = ""
+
+    struct Kind: Equatable, Identifiable, Sendable {
+        var id: String
+        var name: String
+        var hint: String
+    }
+
+    static let kinds = [
+        Kind(id: "summary", name: "Summary", hint: "Who is it for, and how long?"),
+        Kind(id: "design", name: "Design note", hint: "What should it explain or decide?"),
+        Kind(id: "release", name: "Release notes", hint: "Since when, and for whom?"),
+        Kind(id: "handover", name: "Handover", hint: "Who takes it over?"),
+        Kind(id: "other", name: "Something else", hint: "What should the document be about?"),
+    ]
+    static let open = "Write a document"
+    static let kindLabel = "Which document"
+    static let textLabel = "What should be in it"
+    static let note = "Saved in this project's notes on this machine. Nothing is published."
+    static let yes = "Write it"
+    static let cancel = "Cancel"
+    static let done = "The assistant is writing it. It appears in the project's notes"
+    /// After a note that is being written.
+    static let writing = "the assistant is writing it…"
+
+    var title: String { task.isEmpty ? "A document about this project" : "A document about this task" }
+
+    /// What the box asks for, by the kind chosen; only "Something else" needs words.
+    static func placeholder(_ kind: String) -> String {
+        let k = kinds.first { $0.id == kind } ?? kinds[0]
+        return k.hint + (k.id == "other" ? "" : " (optional)")
+    }
+
+    /// Nil when "Something else" was chosen without saying what.
+    func action(kind: String, text: String, model: String = "", effort: String = "") -> Action? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if kind == "other", words.isEmpty { return nil }
+        var a = Action(type: "document.write", task: task, text: words, mode: kind, scope: project)
+        a.model = model.isEmpty ? nil : model
+        a.effort = effort.isEmpty ? nil : effort
+        return a
     }
 }
 

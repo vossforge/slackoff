@@ -27,6 +27,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Slackoff reads your work from the Slackoff server on your own computer.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A voice message for the assistant is recorded from when you start it until you stop it.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

@@ -23,8 +23,8 @@ final class HomePageTests: XCTestCase {
     func testTheLineUnderTheHeadingNamesEveryBlock() {
         XCTAssertEqual(page.summary, "3 from the assistant · 3 on my pull requests · 1 review request · 2 messages from colleagues")
         XCTAssertNil(page.nothing)
-        XCTAssertEqual(page.looked, "Last checked 50 min ago")
-        XCTAssertFalse(page.lookFailed)
+        XCTAssertEqual(page.chatLook?.text, "Last checked 50 min ago")
+        XCTAssertEqual(page.chatLook?.wrong, false)
         XCTAssertEqual(page.live, "Testing the guest form with emoji in every field · 14 min · 2 agents running")
     }
 
@@ -226,8 +226,8 @@ final class HomePageTests: XCTestCase {
             tree["chat"] = chat
         }
         let page = HomePage(s, now: Fixture.now)
-        XCTAssertEqual(page.looked, "The last look failed: the chat did not answer")
-        XCTAssertTrue(page.lookFailed)
+        XCTAssertEqual(page.chatLook?.text, "The last look failed: the chat did not answer")
+        XCTAssertEqual(page.chatLook?.wrong, true)
     }
 
     func testOnesOwnDataIsOneListOfWhatWaits() {

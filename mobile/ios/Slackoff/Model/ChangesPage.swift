@@ -116,6 +116,115 @@ struct ChangesPage: Equatable, Sendable {
     var bottomNotes: [String] = []
     var offers: [Offer] = []
     var approveDisabled = false
+
+    /// The way to the pull request on its code host: "Open on github.com"; nil without a secure address.
+    var hostLink: OutLink?
+    /// Asking colleagues for a review; nil where nobody can be asked.
+    var askReview: ReviewAsk?
+    /// The tab of tests beside the changes, when the pull request belongs to a task.
+    var tests: TestsTab?
+
+    static let changesTab = "Changes"
+    static let testsTab = "Tests"
+}
+
+/// A way out of the app: the words, and the secure address it opens.
+struct OutLink: Equatable, Sendable {
+    var label: String
+    var link: String
+}
+
+/// Asking colleagues to review a pull request, under the owner's name.
+struct ReviewAsk: Equatable, Sendable {
+    var pr: String
+    /// "Ask someone else" when there are reviewers already.
+    var button: String
+    var title = "Ask for a review"
+    /// "Checkout rewrite — lantern/web #388"
+    var header: String
+    var label: String
+    var placeholder: String
+    /// People who reviewed in this repository before: the login, and the name shown.
+    var known: [Known] = []
+    var note: String
+    var yes = "Ask them"
+    var done = "Asked for a review"
+
+    static let knownTitle = "Reviewed here before:"
+
+    struct Known: Equatable, Identifiable, Sendable {
+        var login: String
+        var name: String
+        var id: String { login }
+    }
+
+    /// Nil without names.
+    func action(text: String) -> Action? {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty ? nil : Action(type: "pr.addReviewers", text: words, pr: pr)
+    }
+
+    /// The box with one more name put at its end.
+    static func adding(_ login: String, to text: String) -> String {
+        (text.trimmingCharacters(in: .whitespacesAndNewlines) + " " + login).trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// What is known of a pull request's tests: on the code host, the assistant's own, and the ways clicked through in the app.
+struct TestsTab: Equatable, Sendable {
+    var checks: [CheckRow] = []
+    var checksEmpty = ""
+    var own: String?
+    var ownFailed = false
+    var ownNotes: [String] = []
+    var ownEmpty = ""
+    var scenarios: [ScenarioRow] = []
+    var scenariosEmpty = ""
+
+    static let checksTitle = "Checks on the code host"
+    static let ownTitle = "The assistant's own tests"
+    static let scenariosTitle = "Clicked through in the app"
+    static let stepsTitle = "Steps and what to expect"
+    static let expectedTitle = "Expected:"
+    static let lastRunTitle = "The last run:"
+
+    struct ScenarioRow: Equatable, Identifiable, Sendable {
+        var id: String
+        var title: String
+        var glyph: String
+        /// passed, failed, running, plain: the colour of the glyph.
+        var tone: String
+        /// "✓ passed 2 hours ago", the target and the reason.
+        var meta: [String]
+        var error = ""
+        var steps: [String]
+        var expected: [String]
+        /// The steps of the last run, each with whether it went well.
+        var lastRun: [Scenario.Run.Step] = []
+    }
+
+    private static let run = ["passed": ("✓", "passed", "passed"), "failed": ("✕", "failed", "failed"),
+                              "running": ("●", "running", "is being recorded since"), "signin": ("○", "failed", "stopped at a sign-in page")]
+
+    init(_ s: Snapshot, _ p: PullRequest, _ t: WorkTask?, checks: [CheckRow], now: Date) {
+        self.checks = checks
+        if checks.isEmpty { checksEmpty = p.number > 0 ? "No checks ran for this pull request." : "They start when the pull request is published." }
+        if let t, let words = Names.tests[t.tests] {
+            own = words
+            ownFailed = t.tests == "failed"
+            ownNotes = t.notes
+        } else {
+            ownEmpty = "The assistant has not run tests for this task yet."
+        }
+        scenarios = (s.uiScenarios[p.task] ?? []).map { sc in
+            let last = sc.runs.max { (Words.date($0.started) ?? .distantPast) < (Words.date($1.started) ?? .distantPast) }
+            let (glyph, tone, word) = last.map { Self.run[$0.status] ?? ("○", "plain", $0.status) } ?? ("○", "plain", "not run yet")
+            return ScenarioRow(id: sc.id, title: sc.title, glyph: glyph, tone: tone,
+                               meta: [last.map { "\(word) " + Words.ago($0.started, now: now) } ?? word, sc.target, sc.reason].filter { !$0.isEmpty },
+                               error: last?.error ?? "", steps: sc.steps, expected: sc.expected, lastRun: last?.steps ?? [])
+        }
+        if scenarios.isEmpty { scenariosEmpty = "No scenarios for this task yet." }
+    }
 }
 
 /// An approved branch: publishing is the owner's, so the page hands over the command.
@@ -262,6 +371,19 @@ extension ChangesPage {
             self.siblings = siblings.map { Sibling(id: $0.id, kind: $0.kind.prefix(1).uppercased() + $0.kind.dropFirst(), repo: $0.repo, badge: badge($0), current: $0.id == id) }
         }
         onlyLocal = local
+        if p.link.hasPrefix("https://") { hostLink = OutLink(label: "Open on " + there, link: p.link) }
+        if p.number > 0, p.state != "draft", p.state != "merged" {
+            let silent = Set(p.reviewers.filter { $0.verdict == "silent" }.map(\.person))
+            var seen = Set<String>(), known: [String] = []
+            for x in s.pullRequests where x.repo == p.repo {
+                for r in x.reviewers where !seen.contains(r.person) { seen.insert(r.person); known.append(r.person) }
+            }
+            askReview = ReviewAsk(pr: id, button: p.reviewers.isEmpty ? "Ask for a review" : "Ask someone else", header: p.title + " — " + name,
+                                  label: own ? "Their logins on \(there)" : "Who should review it",
+                                  placeholder: own ? "Logins, separated by spaces" : "First names or logins",
+                                  known: known.filter { !silent.contains($0) }.prefix(8).map { ReviewAsk.Known(login: $0, name: s.person($0)) },
+                                  note: "They are asked under your name. Nobody is guessed: a name \(there) does not know is refused.")
+        }
 
         let failed = p.checks.filter { $0.state == "fail" }
         if v.turn == "assistant" {
@@ -291,6 +413,7 @@ extension ChangesPage {
             : local ? "start when it is published" : p.checksState == "unknown" ? "not readable with this token" : "none ran"
         checksWrong = !failed.isEmpty
         if let t, let words = Names.tests[t.tests] { testsLine = words; testsFailed = t.tests == "failed" }
+        if !p.task.isEmpty { tests = TestsTab(s, p, t, checks: checks, now: now) }
 
         let notes = s.lineNotes.filter { $0.pr == id }, threads = s.reviewerThreads.filter { $0.pr == id }
         openThreads = threads.filter { $0.status == "open" }.map { ThreadLine(id: $0.id, file: $0.file, text: s.person($0.person) + ": " + $0.text) }
