@@ -48,6 +48,7 @@ type state struct {
 	Tickets       map[string]model.Ticket        `json:"tickets"`
 	Conversations map[string]*model.Conversation `json:"conversations"`
 	Seq           int                            `json:"seq"`
+	Picks         *model.Picks                   `json:"picks,omitempty"` // what is worked on (picks.go)
 }
 
 // Mock implements source.Source.
@@ -179,6 +180,10 @@ func (m *Mock) Facts() model.Facts {
 	for i := range f.LineNotes {
 		fillDialogue(&f.LineNotes[i])
 	}
+	var picks model.Picks
+	data, _ = json.Marshal(m.picks())
+	_ = json.Unmarshal(data, &picks)
+	f.Setup = &model.Setup{Picks: &picks}
 	f.FetchedAt = m.now().UTC()
 	f.Server.Source = m.Name()
 	return f
@@ -1444,6 +1449,9 @@ func (m *Mock) do(a action.Action) error {
 		m.st = st
 
 	case "repos.get": // the test data has its copies already
+
+	case "pick.set", "pick.list", "pick.search":
+		return m.doPick(a)
 
 	default:
 		return refuse("This action is not available in the demo yet")

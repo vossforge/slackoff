@@ -9,6 +9,7 @@ import { state, act, changed, prefs, notice, person, task, pr, prView, taskView,
 import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
+import { pickParts } from "./pick.js";
 
 const go = (href, label, cls = "") => h("a", { class: "button " + cls, href }, label);
 /** The way into a thing, as an arrow: the card says in words what it is, the arrow says on hover where it leads. */
@@ -624,8 +625,9 @@ export const demoTabs = {
       h("div", { class: "actions" }, accessButton(a)))));
     return [part("hosts", lit, "Integrations", allOk && lit !== "hosts" ? fold("integrations", "Everything is connected", integrations) : integrations())];
   },
-  scope() {
-    return [section("", h("p", { class: "empty" }, "Picked in your own data"))];
+  // the same picker as one's own data, on the test data's lists; a pick changes only the test data
+  scope(lit) {
+    return state.snap.setup?.picks ? pickParts(lit) : [section("", h("p", { class: "empty" }, "None picked yet"))];
   },
   behaviour(lit) {
     const s = state.snap, st = s.settings;

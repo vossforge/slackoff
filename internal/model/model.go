@@ -1020,7 +1020,8 @@ type Facts struct {
 	Server           ServerInfo            `json:"server"`
 	Cleanup          Cleanup               `json:"cleanup"`
 	Settings         Settings              `json:"settings"`
-	// Setup and Capabilities are filled by the owner's own data source only.
+	// Setup and Capabilities are filled by the owner's own data source; the
+	// test data fills only Setup.Picks, its own lists to pick from.
 	Setup        *Setup       `json:"setup,omitempty"`
 	Capabilities []Capability `json:"capabilities,omitempty"`
 	// Backup is filled by the owner's own data source only (package backup).
