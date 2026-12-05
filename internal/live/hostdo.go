@@ -210,9 +210,13 @@ func (l *Live) threadOf(id string) (found, host.Thread, bool) {
 		if !ok {
 			continue
 		}
+		tasks, worked := l.taskPulls(s), l.workedOn(s)
 		l.mu.Lock()
 		h := l.hubs[s.id]
 		for _, p := range h.pulls.Mine {
+			if _, mine := tasks[pullKey(p)]; !mine && !worked(p.Repo) {
+				continue // not shown, so not answered from here either
+			}
 			for _, t := range p.Threads {
 				if t.ID == id {
 					l.mu.Unlock()
