@@ -124,12 +124,12 @@ func alertKindOf(id string) alertKind {
 // none given, those whose name the owner's words mention.
 func named(names []string, name, about string) []string {
 	var out []string
-	name = strings.ToLower(strings.TrimSpace(name))
+	key := plugKey(name)
 	text := " " + strings.ToLower(about) + " "
 	for _, n := range names {
 		low := strings.ToLower(n)
-		if name != "" {
-			if low == name {
+		if key != "" {
+			if plugKey(n) == key {
 				out = append(out, n)
 			}
 			continue

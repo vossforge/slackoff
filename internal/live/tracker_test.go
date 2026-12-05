@@ -6,6 +6,7 @@ package live
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -592,5 +593,36 @@ func TestTheAgentStepSaysWhenClaudeCodeIsInstalledButNotSignedIn(t *testing.T) {
 	})
 	if _, a = claude(); a.Status != model.AccessOk {
 		t.Errorf("access once signed in = %+v", a)
+	}
+}
+
+// What "claude mcp list" prints for an account with claude.ai connectors.
+const claudeMCPList = `Checking MCP server health...
+
+claude.ai Linear: https://mcp.linear.app/mcp - ✔ Connected
+claude.ai Slack: https://mcp.slack.com/mcp - ! Needs authentication
+`
+
+func TestAClaudeAIConnectorIsFoundByItsPlainName(t *testing.T) {
+	list := agents.ConnectorList("claude-code", claudeMCPList)
+	if len(list) != 2 || list[0].Name != "claude.ai Linear" || !list[0].Usable() {
+		t.Fatalf("the list = %+v", list)
+	}
+	for _, named := range []string{"", "Linear", "linear", "claude.ai Linear", "claude_ai_Linear"} {
+		f, agent, p := withConnectors(t, list[0].Name, list[1].Name)
+		p.states = map[string]string{list[1].Name: list[1].State}
+		f.o.SignedIn = func(context.Context, string, string) string { return agents.SignedClaudeAI }
+		_ = f.o.Store.SetMeta(toolsKey("claude-code"), "mcp__claude_ai_Linear__list_issues\nmcp__claude_ai_Linear__create_issue\nmcp__claude_ai_Slack__read_channel")
+		agent.answers = []answer{said(linearAnswer)}
+		choose(t, f, action.SettingsPatch{Tracker: ptr("linear"), TrackerConnector: ptr(named)})
+		facts := settledFeed(t, f, feedTracker)
+		reads := readsOf(agent, "claude.ai Linear")
+		if len(reads) != 1 || !slices.Equal(reads[0].Tools, []string{"mcp__claude_ai_Linear__list_issues", "mcp__claude_ai_Linear__create_issue"}) {
+			t.Errorf("named %q: the reads = %+v", named, reads)
+			continue
+		}
+		if facts.Setup.TrackerNote != nil || capability(facts, "tracker").State != model.CapReady {
+			t.Errorf("named %q: a connected Linear has a note: %+v", named, facts.Setup.TrackerNote)
+		}
 	}
 }

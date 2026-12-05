@@ -125,13 +125,28 @@ func (l *Live) feeding(id string) bool {
 	return l.feeds[id]
 }
 
+// plugKey is a connector's name as it is compared: without case, without
+// the "claude.ai " that Claude Code puts before a claude.ai connector, and
+// without spaces, underscores and dashes. "claude.ai Linear",
+// "claude_ai_Linear" and "linear" are one connector.
+func plugKey(name string) string {
+	low := strings.ToLower(strings.TrimSpace(name))
+	for _, p := range []string{"claude.ai ", "claude.ai_", "claude_ai_", "claude.ai"} {
+		if rest, ok := strings.CutPrefix(low, p); ok {
+			low = rest
+			break
+		}
+	}
+	return strings.NewReplacer(" ", "", "_", "", "-", "").Replace(low)
+}
+
 // fitting keeps the connectors whose names hold one of the words.
 func fitting(names, words []string) []string {
 	var out []string
 	for _, n := range names {
-		low := strings.ToLower(n)
+		key := plugKey(n)
 		for _, w := range words {
-			if strings.Contains(low, w) {
+			if w := plugKey(w); w != "" && strings.Contains(key, w) {
 				out = append(out, n)
 				break
 			}
