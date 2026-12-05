@@ -208,6 +208,8 @@ struct Settings: Decodable, Equatable, Sendable {
     /// When the night's work runs, as "HH:MM".
     var quietFrom = ""
     var quietTo = ""
+    /// The team lead's view: off unless the owner turns it on.
+    var team = TeamSettings()
 
     init() {}
 
@@ -256,6 +258,7 @@ struct Settings: Decodable, Equatable, Sendable {
         alertSources = c.read("alertSources", or: [])
         let quiet = c.read("quietHours", or: Quiet())
         (quietFrom, quietTo) = (quiet.from, quiet.to)
+        team = c.read("team", or: TeamSettings())
     }
 }
 

@@ -125,13 +125,15 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
             ),
             "projects" to places(launch.project?.let { Place.Project(it) }, launch.project?.let { p -> launch.note?.let { Place.Note(p, it) } }),
             "assistant" to places(),
+            "team" to places(),
             "system" to places(if (launch.page == "settings") Place.Settings else null),
         )
     }
     val snapshot = shown.snapshot
     val canAsk = snapshot?.can("assistant") ?: false
     val canPull = snapshot?.can("pulls") ?: false
-    if ((page == "assistant" && !canAsk) || (page == "pulls" && !canPull)) page = "home"
+    val teamOn = snapshot?.settings?.team?.on ?: false
+    if ((page == "assistant" && !canAsk) || (page == "pulls" && !canPull) || (page == "team" && !teamOn)) page = "home"
     val stack = stacks.getValue(page)
     val saved = rememberSaveableStateHolder()
     // the part of the System page a step on another page leads to
@@ -155,6 +157,10 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
                 systemAt = part
                 page = "system"
             },
+            team = {
+                stacks.getValue("team").clear()
+                page = "team"
+            },
         )
     }
 
@@ -170,6 +176,7 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
                             "projects" -> ProjectsScreen()
                             "assistant" -> AssistantScreen()
                             "system" -> SystemScreen(systemAt)
+                            "team" -> TeamScreen()
                             else -> HomeScreen(phone, shown, launch.card)
                         }
                     } else {
@@ -195,6 +202,7 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
                     if (canPull) tab("pulls", "Pull requests", { branchIcon(it) }, false)
                     tab("projects", "Projects", { grid(it) }, false)
                     if (canAsk) tab("assistant", "Assistant", { spark(it) }, false)
+                    if (teamOn) tab("team", "Team", { people(it) }, false)
                     tab("system", "System", { sliders(it) }, snapshot?.endedSignIn != null)
                 }
             }
@@ -313,6 +321,19 @@ private fun DrawScope.grid(c: Color) {
     for (x in listOf(w * 0.15f, w * 0.55f)) for (y in listOf(h * 0.15f, h * 0.55f)) {
         drawRoundRect(c, Offset(x, y), Size(s, s), androidx.compose.ui.geometry.CornerRadius(w * 0.06f), style = stroke(1.6f))
     }
+}
+
+private fun DrawScope.people(c: Color) {
+    val (w, h) = size
+    drawCircle(c, w * 0.13f, Offset(w * 0.38f, h * 0.32f), style = stroke(1.6f))
+    drawCircle(c, w * 0.1f, Offset(w * 0.7f, h * 0.36f), style = stroke(1.6f))
+    val bodies = Path().apply {
+        moveTo(w * 0.14f, h * 0.82f)
+        quadraticTo(w * 0.38f, h * 0.44f, w * 0.62f, h * 0.82f)
+        moveTo(w * 0.62f, h * 0.58f)
+        quadraticTo(w * 0.78f, h * 0.5f, w * 0.9f, h * 0.76f)
+    }
+    drawPath(bodies, c, style = stroke(1.6f))
 }
 
 private fun DrawScope.sliders(c: Color) {

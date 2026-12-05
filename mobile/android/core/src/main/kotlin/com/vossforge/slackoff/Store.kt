@@ -34,6 +34,9 @@ import com.vossforge.slackoff.model.ReviewPage
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.SystemPage
 import com.vossforge.slackoff.model.TaskPage
+import com.vossforge.slackoff.model.TeamPage
+import com.vossforge.slackoff.model.TeamRead
+import com.vossforge.slackoff.model.teamPage
 import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.model.assistantPage
 import com.vossforge.slackoff.model.changesPage
@@ -109,6 +112,7 @@ sealed class CodeRead {
  * @property talks the conversations with the assistant whose pages were opened, as they were last read.
  * @property pending what the owner sent to the assistant and the server has not read back yet.
  * @property notes the notes of projects whose pages were opened, by project and note.
+ * @property team the team lead's view as last read, once its page was opened.
  */
 data class Shown(
     val address: ServerAddress? = null,
@@ -122,6 +126,7 @@ data class Shown(
     val talks: Map<String, Conversation> = emptyMap(),
     val pending: List<Pending> = emptyList(),
     val notes: Map<String, NoteRead> = emptyMap(),
+    val team: TeamRead? = null,
     val attached: Map<String, List<Attaching>> = emptyMap(),
     val fullAnswers: Boolean = true,
     /** How a kept passphrase is unlocked ("fingerprint"); null while none is kept or the phone cannot check the owner. */
@@ -180,6 +185,9 @@ data class Shown(
 
     /** The errors of the week in words, narrowed the way the owner asked. */
     fun errors(filter: String = "open", words: String = ""): ErrorsPage = snapshot?.let { errorsPage(it, filter, words, now) } ?: ErrorsPage()
+
+    /** The team lead's view in words; off unless the owner turned it on. */
+    val teamPage: TeamPage get() = snapshot?.let { teamPage(it, team, now) } ?: TeamPage(off = TeamPage.OFF)
 
     /** The System page in words, as of now. */
     val system: SystemPage get() = snapshot?.let { systemPage(it, session, offline, now) } ?: SystemPage()
@@ -318,7 +326,7 @@ class Store(
     /** What was read for single pages belongs to the server and the login it was read with. */
     private fun forgetPages() {
         tips.clear()
-        change { copy(diffs = emptyMap(), talks = emptyMap(), pending = emptyList(), notes = emptyMap(), attached = emptyMap()) }
+        change { copy(diffs = emptyMap(), talks = emptyMap(), pending = emptyList(), notes = emptyMap(), attached = emptyMap(), team = null) }
     }
 
     // the notes of a project
@@ -337,6 +345,38 @@ class Store(
         } catch (e: ServerProblem) {
             change { copy(notes = notes + (key to NoteRead.Failed)) }
         }
+    }
+
+    // the team lead's view
+
+    /** Reads the team lead's view now. A read that fails after one that worked leaves what is on screen. */
+    suspend fun readTeam() {
+        val backend = backend ?: return
+        if (shown.value.team == null) change { copy(team = TeamRead.Opening) }
+        try {
+            val team = backend.team()
+            change { copy(team = TeamRead.Read(team)) }
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+        } catch (e: ServerProblem) {
+            val words = (e as? ServerProblem.Refused)?.words ?: if (e is ServerProblem.Unreachable) "No connection to the server." else ""
+            change { copy(team = if (team is TeamRead.Read) team else TeamRead.Failed(words)) }
+        }
+    }
+
+    /** Keeps the team lead's view fresh while its page is on screen: read now, then every five minutes. */
+    suspend fun followTeam(every: Int = 5 * 60): Nothing {
+        while (true) {
+            readTeam()
+            delay(every.seconds)
+        }
+    }
+
+    /** Changes a setting of the team lead's view, and reads it again once the server took it. */
+    suspend fun changeTeam(action: Action, done: String? = null): Boolean {
+        val taken = act(action, done)
+        if (taken && shown.value.team != null) readTeam()
+        return taken
     }
 
     // the changes of a pull request

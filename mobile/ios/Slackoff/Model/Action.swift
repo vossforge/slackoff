@@ -70,6 +70,10 @@ struct Action: Encodable, Equatable, Sendable {
         var quietTo: String?
         /// The order of the tasks, as the owner put them.
         var taskOrder: [String]?
+        /// The team lead's view: on or off, the logins it is narrowed to (none is everybody), and after how many days something is stuck.
+        var teamOn: Bool?
+        var teamPeople: [String]?
+        var teamStuckDays: Int?
     }
 
     /// Which state is which stage, for one tracker.

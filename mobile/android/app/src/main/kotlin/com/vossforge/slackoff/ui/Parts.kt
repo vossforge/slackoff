@@ -97,7 +97,7 @@ val LocalPhone = staticCompositionLocalOf<Phone> { error("No phone") }
 val LocalShown = compositionLocalOf { Shown(now = java.time.Instant.now()) }
 
 /** The ways a page can send the owner on: to another page on top of it, back, or to Home. */
-class Ways(val go: (Place) -> Unit = {}, val back: () -> Unit = {}, val home: () -> Unit = {}, val system: (String) -> Unit = {}) {
+class Ways(val go: (Place) -> Unit = {}, val back: () -> Unit = {}, val home: () -> Unit = {}, val system: (String) -> Unit = {}, val team: () -> Unit = {}) {
     /** Where a step is mended: its page, or a part of the System page. */
     fun fix(fix: com.vossforge.slackoff.model.Fix) = fix.to?.let(go) ?: system(fix.part)
 }

@@ -150,6 +150,7 @@ data class Snapshot(
                     alertSources = it.list("alertSources") { a ->
                         AlertSource(a.text("id"), a.text("kind"), a.text("place"), a.text("filter"), a.text("connector"), a.text("about"))
                     },
+                    team = it.part("team").let { t -> TeamSettings(t.flag("on"), t.texts("people"), t.number("stuckDays")) },
                 )
             },
             capabilities = o.list("capabilities") { Capability(it.text("id"), it.text("state"), it.text("name"), it.text("text"), it.text("detail"), it.text("waits"), it.text("link"), it.text("act")) },
@@ -290,6 +291,8 @@ data class Settings(
     /** The owner's own rules of which state is which stage, by tracker. */
     val trackerStages: Map<String, List<StageRule>> = emptyMap(),
     val alertSources: List<AlertSource> = emptyList(),
+    /** The team lead's view: off unless the owner turns it on. */
+    val team: TeamSettings = TeamSettings(),
 )
 
 /** A state of a tracker and the stage of a task it means: 0 (not started) to 5. */

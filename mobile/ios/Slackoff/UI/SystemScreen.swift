@@ -38,6 +38,9 @@ struct SystemScreen: View {
                 Segments(label: "Theme", options: SystemPage.themes.map { ($0.0, $0.1) },
                          chosen: Binding(get: { page.theme }, set: { send(Action(type: "settings.update", settings: .init(theme: $0))) }))
 
+                SectionTitle("Team").id("team")
+                TeamSettingsPart()
+
                 SectionTitle("This phone").id("phone")
                 RowCard {
                     Text("This phone reads \(store.address?.shown ?? "").").font(Type.body)

@@ -107,6 +107,22 @@ final class PretendServer: Backend, @unchecked Sendable {
         return try noteAnswer.get()
     }
 
+    private var _teamAnswer: Result<Team, ServerError> = .success(Team())
+    private var _teamReads = 0
+
+    /// How many times the team view was read, and what the server says to the next reading.
+    var teamReads: Int { lock.withLock { _teamReads } }
+
+    var teamAnswer: Result<Team, ServerError> {
+        get { lock.withLock { _teamAnswer } }
+        set { lock.withLock { _teamAnswer = newValue } }
+    }
+
+    func team() async throws -> Team {
+        lock.withLock { _teamReads += 1 }
+        return try teamAnswer.get()
+    }
+
     private var _codeAnswer: Result<Code, ServerError> = .success(Code())
     private var _codeAsked: [String] = []
 

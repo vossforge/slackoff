@@ -216,7 +216,7 @@ struct AskPanel: Equatable, Sendable {
     static let buttonTitle = "Ask the assistant"
     static let choiceLabel = "What to talk about"
     static let last = 8
-    static let pageNames = ["home": "Home", "pulls": "My pull requests", "projects": "Projects", "errors": "Errors", "system": "System"]
+    static let pageNames = ["home": "Home", "pulls": "My pull requests", "projects": "Projects", "errors": "Errors", "team": "Team", "system": "System"]
 
     /// nil where the panel is not offered: on the Assistant's own page, a task, or without the assistant.
     init?(_ s: Snapshot, page: String) {

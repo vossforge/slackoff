@@ -115,6 +115,9 @@ fun SystemScreen(part: String? = null) {
             SectionTitle("Theme")
             Segments("Theme", SystemPage.THEMES, page.theme) { send(Action("settings.update", settings = Action.Change(theme = it))) }
 
+            Box(Modifier.part(TEAM)) { SectionTitle(TEAM) }
+            TeamSetting()
+
             Box(Modifier.part("phone")) { SectionTitle("This phone") }
             RowCard {
                 Text("This phone reads ${shown.address?.shown.orEmpty()}.", style = Type.body)

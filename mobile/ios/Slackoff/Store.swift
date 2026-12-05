@@ -34,6 +34,8 @@ final class Store {
     private(set) var tickets: [String: TicketRead] = [:]
     /// The notes of projects whose pages were opened, by project and note.
     private(set) var notes: [String: NoteRead] = [:]
+    /// The team lead's view as last read; nil until its page asked for it.
+    private(set) var team: TeamRead?
 
     /// A part of the System page to show next, asked from another page: "What works", "Agent". Taken once shown.
     var systemAt: String?
@@ -229,7 +231,7 @@ final class Store {
 
     /// What was read for single pages belongs to the server and the login it was read with.
     private func forgetPages() {
-        diffs = [:]; tips = [:]; talks = [:]; pending = []; notes = [:]; tickets = [:]; attaching = [:]; codes = [:]
+        diffs = [:]; tips = [:]; talks = [:]; pending = []; notes = [:]; tickets = [:]; attaching = [:]; codes = [:]; team = nil
     }
 
     // MARK: the ticket of a task
@@ -268,6 +270,40 @@ final class Store {
     }
 
     func note(project: String, note: String) -> NoteRead { notes[project + "/" + note] ?? .opening }
+
+    // MARK: the team lead's view
+
+    /// The Team page in words, as of now.
+    var teamPage: TeamPage { TeamPage(team, settings: snapshot?.settings.team ?? TeamSettings(), now: now) }
+
+    /// Reads the team lead's view now. A read that fails says why; what was read before stays on screen.
+    func loadTeam() async {
+        guard let backend else { return }
+        do {
+            team = .read(try await backend.team())
+        } catch ServerError.loginNeeded {
+            signedOut()
+        } catch {
+            if case .read = team { return }
+            if case ServerError.refused(let words) = error { team = .failed(words) } else { team = .failed("The server cannot be reached.") }
+        }
+    }
+
+    /// Keeps the team lead's view fresh while its page is on screen: read now, then every five minutes.
+    func followTeam() async {
+        while !Task.isCancelled {
+            await loadTeam()
+            try? await Task.sleep(for: .seconds(5 * 60))
+        }
+    }
+
+    /// Changes a setting of the team lead's view; once read, the view is read again with it.
+    @discardableResult
+    func changeTeam(_ action: Action) async -> Bool {
+        let done = await act(action, done: "Saved")
+        if done, team != nil { await loadTeam() }
+        return done
+    }
 
     // MARK: the changes of a pull request
 

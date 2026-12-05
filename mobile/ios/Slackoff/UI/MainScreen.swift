@@ -14,6 +14,8 @@ struct Ways: Sendable {
     var home: @MainActor () -> Void = {}
     /// To the System page, at one of its parts.
     var system: @MainActor (String) -> Void = { _ in }
+    /// To the team lead's view, when it is on.
+    var team: @MainActor () -> Void = {}
 }
 
 extension EnvironmentValues {
@@ -34,6 +36,7 @@ struct MainScreen: View {
     } ?? Self.asked("review").map { [.review($0)] } ?? []
     @State private var openedFromAssistant: [Place] = []
     @State private var openedFromSystem: [Place] = Self.asked("page") == "settings" ? [.settings] : []
+    @State private var openedFromTeam: [Place] = []
 
     private static func asked(_ name: String) -> String? { UserDefaults.standard.string(forKey: name) }
 
@@ -47,6 +50,7 @@ struct MainScreen: View {
                 shown("pulls") { pages($openedFromPulls) { PullsScreen() } }
                 shown("projects") { pages($openedFromProjects) { ProjectsScreen() } }
                 if canAsk { shown("assistant") { pages($openedFromAssistant) { AssistantScreen() } } }
+                if teamOn { shown("team") { pages($openedFromTeam) { TeamScreen(visible: page == "team") } } }
                 shown("system") { pages($openedFromSystem) { SystemScreen() } }
             }
             if !typing {
@@ -55,6 +59,7 @@ struct MainScreen: View {
                     if store.snapshot?.can("pulls") ?? false { tab("pulls", "Pull requests", "arrow.triangle.branch") }
                     tab("projects", "Projects", "square.grid.2x2")
                     if canAsk { tab("assistant", "Assistant", "sparkles") }
+                    if teamOn { tab("team", "Team", "person.2") }
                     tab("system", "System", "slider.horizontal.3", mark: store.snapshot?.endedSignIn != nil)
                 }
                 .background(alignment: .top) { Palette.line.frame(height: 1) }
@@ -69,12 +74,17 @@ struct MainScreen: View {
             opened = asked.place.map { [$0] } ?? []
             store.opened()
         }
+        // turned off, the team view leaves the bar; whoever was on it is back at Home
+        .onChange(of: teamOn) { _, on in if !on && page == "team" { page = "home"; openedFromTeam = [] } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
     }
 
     /// The assistant has a page when there is one to talk to: always in the demo, by what is connected otherwise.
     private var canAsk: Bool { store.snapshot?.can("assistant") ?? false }
+
+    /// The team lead's view has a page only while it is turned on.
+    private var teamOn: Bool { store.snapshot?.teamOn ?? false }
 
     private func shown(_ id: String, @ViewBuilder content: () -> some View) -> some View {
         content().opacity(page == id ? 1 : 0).allowsHitTesting(page == id).accessibilityHidden(page != id)
@@ -103,7 +113,7 @@ struct MainScreen: View {
     }
 
     private func path(_ id: String) -> Binding<[Place]> {
-        id == "home" ? $opened : id == "pulls" ? $openedFromPulls : id == "assistant" ? $openedFromAssistant : id == "system" ? $openedFromSystem : $openedFromProjects
+        id == "home" ? $opened : id == "pulls" ? $openedFromPulls : id == "assistant" ? $openedFromAssistant : id == "system" ? $openedFromSystem : id == "team" ? $openedFromTeam : $openedFromProjects
     }
 
     /// A section's pages, one on top of another.
@@ -131,7 +141,8 @@ struct MainScreen: View {
         // what scrolls up goes under a strip of the page's colour, not under the clock
         .overlay(alignment: .top) { Color.clear.frame(height: 0).background(Palette.paper.ignoresSafeArea(edges: .top)) }
         .environment(\.ways, Ways(go: { path.wrappedValue.append($0) }, home: { page = "home"; opened = [] },
-                                   system: { part in page = "system"; openedFromSystem = []; store.systemAt = part }))
+                                   system: { part in page = "system"; openedFromSystem = []; store.systemAt = part },
+                                   team: { page = "team"; openedFromTeam = [] }))
         .safeAreaInset(edge: .bottom, spacing: 0) { NoticeBar() }
     }
 }

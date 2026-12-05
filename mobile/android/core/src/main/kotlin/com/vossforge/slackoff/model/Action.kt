@@ -74,6 +74,10 @@ data class Action(
         val quietFrom: String? = null,
         val quietTo: String? = null,
         val taskOrder: List<String>? = null,
+        val teamOn: Boolean? = null,
+        /** The logins the team view is narrowed to; empty for everyone. */
+        val teamPeople: List<String>? = null,
+        val teamStuckDays: Int? = null,
     )
 
     /** The rules of one tracker's states; without rules, the tracker's usual ones again. */
@@ -130,6 +134,9 @@ data class Action(
                     change.quietFrom?.let { put("quietFrom", it) }
                     change.quietTo?.let { put("quietTo", it) }
                     change.taskOrder?.let { put("taskOrder", JsonArray(it.map { key -> JsonPrimitive(key) })) }
+                    change.teamOn?.let { put("teamOn", it) }
+                    change.teamPeople?.let { put("teamPeople", JsonArray(it.map { login -> JsonPrimitive(login) })) }
+                    change.teamStuckDays?.let { put("teamStuckDays", it) }
                 },
             )
         }
