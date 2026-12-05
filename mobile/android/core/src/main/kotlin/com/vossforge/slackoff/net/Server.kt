@@ -9,6 +9,8 @@ package com.vossforge.slackoff.net
 
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Attached
+import com.vossforge.slackoff.model.Attention
+import com.vossforge.slackoff.model.Registered
 import com.vossforge.slackoff.model.CodeAnswer
 import com.vossforge.slackoff.model.Conversation
 import com.vossforge.slackoff.model.DiffFile
@@ -67,6 +69,9 @@ sealed class ServerProblem : Exception() {
 
     /** Something answers at the address, and it is not this app's server. */
     class NotSlackoff : ServerProblem()
+
+    /** The server does not know the key this phone has for notifications. */
+    class DeviceUnknown : ServerProblem()
 }
 
 /** What the app needs from a server; the tests put a pretend one in its place. Every failure is a [ServerProblem]. */
@@ -112,7 +117,22 @@ interface Backend {
 
     /** Gives the assistant one file to know; the answer is everything as it stands after it. */
     suspend fun giveFile(data: ByteArray, name: String): Snapshot
+
+    /**
+     * Tells the server about this phone for notifications: new without [key], or again with it and the
+     * latest push [token] ("" while there is none).
+     */
+    suspend fun registerDevice(platform: String, token: String, key: String?): Registered = throw ServerProblem.Refused(NO_NOTIFICATIONS)
+
+    /** Asks the server to forget this phone. */
+    suspend fun forgetDevice(key: String) {}
+
+    /** What waits for the owner, asked with this phone's key. */
+    suspend fun attention(key: String): Attention = throw ServerProblem.Refused(NO_NOTIFICATIONS)
 }
+
+private const val NO_NOTIFICATIONS = "This server sends no notifications"
+
 
 class Server(private val address: ServerAddress) : Backend {
     private val http = OkHttpClient.Builder()
@@ -184,6 +204,30 @@ class Server(private val address: ServerAddress) : Backend {
         return Snapshot.of(after ?: throw ServerProblem.NotSlackoff())
     }
 
+    override suspend fun registerDevice(platform: String, token: String, key: String?): Registered {
+        val body = buildJsonObject {
+            put("platform", platform)
+            put("token", token)
+        }.toString()
+        val said = read(request("api/devices", post = body, headers = bearer(key)))
+        val id = said.text("id")
+        if (id.isEmpty()) throw ServerProblem.NotSlackoff()
+        return Registered(id, said.text("key").ifEmpty { null }, said.flag("push"))
+    }
+
+    override suspend fun forgetDevice(key: String) {
+        read(request("api/devices", method = "DELETE", headers = bearer(key)))
+    }
+
+    override suspend fun attention(key: String): Attention {
+        val said = read(request("api/attention", headers = bearer(key)))
+        if ("items" !in said) throw ServerProblem.NotSlackoff()
+        return Attention.of(said)
+    }
+
+    /** The key goes in a header only, so it is in no address and no log. */
+    private fun bearer(key: String?) = key?.let { mapOf("Authorization" to "Bearer $it") }.orEmpty()
+
     override fun events(): Flow<Snapshot> = callbackFlow {
         val call = stream.newCall(request("api/events", accept = "text/event-stream"))
         call.enqueue(object : Callback {
@@ -254,6 +298,7 @@ class Server(private val address: ServerAddress) : Backend {
         val error = refusal?.text("error").orEmpty()
         if (refusal == null || error.isEmpty()) throw ServerProblem.NotSlackoff()
         if (code == 401 && error == "login_needed") throw ServerProblem.LoginNeeded()
+        if (code == 401 && error == "device_unknown") throw ServerProblem.DeviceUnknown()
         throw ServerProblem.Refused(refusal.text("message").ifEmpty { "The server refused this" })
     }
 }

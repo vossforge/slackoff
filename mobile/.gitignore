@@ -9,3 +9,8 @@ android/build/
 android/app/build/
 android/core/build/
 android/local.properties
+android/fcm/build/
+# each developer's own Firebase project and keys stay with them
+android/app/google-services.json
+GoogleService-Info.plist
+*.p8

@@ -75,6 +75,11 @@ interface Remembered {
     var keepPassphrase: Boolean
         get() = true
         set(_) {}
+
+    /** The owner asked to be told when something new waits; off until then. */
+    var notify: Boolean
+        get() = false
+        set(_) {}
 }
 
 /** A file going along with the next message of a conversation; [file] is null while the server prepares it. */
@@ -119,6 +124,10 @@ data class Shown(
     /** How a typed passphrase could be kept ("fingerprint"); null while one is kept already or the phone cannot check the owner. */
     val keepWith: String? = null,
     val keepPassphrase: Boolean = true,
+    /** Notifications are on for this phone. */
+    val notify: Boolean = false,
+    /** Why notifications could not be turned on, or why they went off; null when nothing went wrong. */
+    val notifyProblem: String? = null,
 ) {
     val needsLogin get() = session?.needsLogin ?: false
 
@@ -187,8 +196,12 @@ class Store(
     private val scope: CoroutineScope,
     private val clock: () -> Instant = Instant::now,
     private val vault: Vault = NoVault,
+    bell: Bell = NoBell,
     private val connectTo: (ServerAddress) -> Backend = ::Server,
 ) {
+    /** Notifications, shared with the look in the background and the push. */
+    val notifications = Notifications(remembered, bell)
+
     private val shown = MutableStateFlow(fresh())
     val state: StateFlow<Shown> = shown.asStateFlow()
 
@@ -227,6 +240,7 @@ class Store(
         pause() // whatever was followed before is another server
         forgetPages()
         dropKept() // a passphrase kept before belongs to another server
+        stopNotifications() // and so does this phone's key for notifications
         remembered.address = found.shown
         backend = candidate
         change { copy(address = found, session = said) }
@@ -237,6 +251,7 @@ class Store(
     /** Forgets the server: the next screen asks for an address again. */
     fun forget() {
         pause()
+        stopNotifications()
         remembered.address = null
         backend = null
         tips.clear()
@@ -244,7 +259,41 @@ class Store(
         dropKept()
     }
 
-    private fun fresh() = Shown(now = clock(), fullAnswers = remembered.fullAnswers, keepPassphrase = remembered.keepPassphrase)
+    private fun fresh() = Shown(now = clock(), fullAnswers = remembered.fullAnswers, keepPassphrase = remembered.keepPassphrase, notify = remembered.notify)
+
+    // notifications
+
+    /**
+     * Turns notifications on or off for this phone. The app has asked the phone's permission first.
+     * Gives back what went wrong, in words, or null.
+     */
+    suspend fun notify(on: Boolean): String? {
+        if (!on) {
+            stopNotifications()
+            return null
+        }
+        val backend = backend ?: return NO_CONNECTION
+        val problem = notifications.turnOn(backend)
+        change { copy(notify = remembered.notify, notifyProblem = problem) }
+        return problem
+    }
+
+    /** Turns notifications off and asks the server, in the background, to forget this phone. */
+    private fun stopNotifications() {
+        val key = notifications.turnOff()
+        val backend = backend
+        if (key != null && backend != null) scope.launch { notifications.leave(backend, key) }
+        change { copy(notify = false, notifyProblem = null) }
+    }
+
+    /** After each opening the server hears the phone again, so it knows a login made since and the latest token. */
+    private suspend fun registerAgain(backend: Backend) {
+        if (!remembered.notify) return
+        if (notifications.register(backend) == Notifications.GONE) {
+            notifications.turnOff()
+            change { copy(notify = false, notifyProblem = Notifications.GONE) }
+        }
+    }
 
     /** Detailed answers or short ones, on this device. */
     fun showFullAnswers(full: Boolean) {
@@ -503,7 +552,9 @@ class Store(
         ask(backend)
         if (shown.value.needsLogin) return signedOut()
         refresh()
-        if (!shown.value.needsLogin) follow()
+        if (shown.value.needsLogin) return
+        follow()
+        registerAgain(backend)
     }
 
     /** Stops listening: the app left the screen. */
@@ -561,6 +612,7 @@ class Store(
      */
     suspend fun signOut() {
         dropKept()
+        stopNotifications() // a phone without the login hears nothing more of the owner's work
         val backend = backend ?: return
         try {
             backend.signOut()

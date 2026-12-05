@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Adrian Voss -->
+<!-- SPDX-License-Identifier: MIT -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Where Firebase hands over a push and a new token. -->
+        <service
+            android:name=".Pushes"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- Asks Firebase for the token once at the start, so the server can be told it. -->
+        <provider
+            android:name=".FirstToken"
+            android:authorities="${applicationId}.firsttoken"
+            android:exported="false" />
+    </application>
+</manifest>

@@ -7,6 +7,10 @@
 
 package com.vossforge.slackoff.ui
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -126,6 +130,7 @@ fun SystemScreen(part: String? = null) {
                     }
                 }
             }
+            NotifyRow()
         }
     }
 }
@@ -258,6 +263,47 @@ private fun AccessRowView(row: SystemPage.AccessRow) {
         if (button != null && does is Deed.Send) {
             Flow(Modifier.padding(top = 4.dp)) { PrimaryButton(button.label, !busy.on) { phone.send(busy, does.action, button.done) } }
         }
+    }
+}
+
+/** Notifications on this phone; Android 13 and later ask the owner first. */
+@Composable
+private fun NotifyRow() {
+    val phone = LocalPhone.current
+    val shown = LocalShown.current
+    var busy by remember { mutableStateOf(false) }
+    fun turnOn() {
+        busy = true
+        phone.launch {
+            notify(true)
+            busy = false
+        }
+    }
+    val asking = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { turnOn() }
+    RowCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                Text("Tell me when something new waits for me", style = Type.title)
+                Text(
+                    "The notification names only what kind of thing waits, never its title.",
+                    style = Type.small, color = palette.soft,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                shown.notify,
+                { on ->
+                    when {
+                        !on -> phone.launch { notify(false) }
+                        Build.VERSION.SDK_INT >= 33 -> asking.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else -> turnOn()
+                    }
+                },
+                enabled = !busy,
+                colors = SwitchDefaults.colors(checkedTrackColor = palette.good, checkedThumbColor = Color.White),
+            )
+        }
+        shown.notifyProblem?.let { Text(it, style = Type.small, color = palette.warn) }
     }
 }
 

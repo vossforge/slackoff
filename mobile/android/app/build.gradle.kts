@@ -40,4 +40,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.viewmodel)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.work.runtime)
+    // pushes from Firebase, only with the developer's own google-services.json
+    findProject(":fcm")?.let { implementation(it) }
 }
