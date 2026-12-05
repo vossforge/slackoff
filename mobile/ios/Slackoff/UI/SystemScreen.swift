@@ -42,6 +42,7 @@ struct SystemScreen: View {
                     Text("This phone reads \(store.address?.shown ?? "").").font(Type.body)
                     Text(store.unlockWith.map { "Only the address, the length of the answers and, behind \($0), the passphrase are kept on the phone. Sign out deletes the passphrase." }
                          ?? "Only the address and the length of the answers are kept on the phone.").font(Type.small).foregroundStyle(Palette.soft)
+                    if store.notify { Text(NotifyWords.kept).font(Type.small).foregroundStyle(Palette.soft) }
                     Flow {
                         Button("Change the address") { store.forget() }.buttonStyle(PlainButton())
                         if page.own {
@@ -54,6 +55,7 @@ struct SystemScreen: View {
                     }
                     .padding(.top, 4)
                 }
+                NotifyRow()
             }
             .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 32)
             .frame(maxWidth: 720, alignment: .leading)
@@ -227,6 +229,29 @@ private struct SwitchRow: View {
                 }
             }
             .tint(Palette.good)
+        }
+    }
+}
+
+/// The switch for notifications: a choice of this phone, not of the server.
+private struct NotifyRow: View {
+    @Environment(Store.self) private var store
+    @State private var busy = false
+
+    var body: some View {
+        RowCard {
+            Toggle(isOn: Binding(get: { store.notify }, set: { on in
+                busy = true
+                Task { await store.setNotifications(on: on); busy = false }
+            })) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(NotifyWords.title).font(Type.title)
+                    Text(NotifyWords.note).font(Type.small).foregroundStyle(Palette.soft)
+                }
+            }
+            .tint(Palette.good)
+            .disabled(busy)
+            if let problem = store.notifyProblem { Text(problem).font(Type.small).foregroundStyle(Palette.warn) }
         }
     }
 }

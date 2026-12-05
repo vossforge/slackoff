@@ -39,6 +39,8 @@ enum ServerError: Error, Equatable {
     case refused(String)
     /// Something answers at the address, and it is not this app's server.
     case notSlackoff
+    /// The server does not know this phone's device key (any more).
+    case deviceUnknown
 }
 
 /// What the app needs from a server; the tests put a pretend one in its place.
@@ -72,6 +74,13 @@ protocol Backend: Sendable {
     func detach(id: String) async throws
     /// Gives the assistant a file to know; the answer is everything as it stands after it.
     func giveFile(data: Data, name: String) async throws -> Snapshot
+    /// Tells the server this phone wants to hear what waits for the owner. Without `existingKey` a new device is
+    /// registered and its key given back; with it, that device's push token is brought up to date.
+    func registerDevice(token: String, sandbox: Bool, existingKey: String?) async throws -> Registered
+    /// The server forgets this phone; it sends nothing to it any more.
+    func forgetDevice(key: String) async throws
+    /// What waits for the owner now, asked with the device key.
+    func attention(key: String) async throws -> [AttentionItem]
 }
 
 /// The app's server never sends the phone elsewhere; what does is not it.
@@ -196,6 +205,34 @@ struct Server: Backend {
         try await read(Done.self, upload("api/knowledge", data, name: name)).snapshot
     }
 
+    /// The device key goes in a header of its own, never in an address.
+    private func device(_ r: URLRequest, key: String?) -> URLRequest {
+        var r = r
+        if let key { r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+        return r
+    }
+
+    private struct DeviceBody: Encodable {
+        var platform = "ios"
+        var token: String
+        var sandbox: Bool
+    }
+
+    func registerDevice(token: String, sandbox: Bool, existingKey: String?) async throws -> Registered {
+        let body = try JSONEncoder().encode(DeviceBody(token: token, sandbox: sandbox))
+        return try await read(Registered.self, device(request("api/devices", post: body), key: existingKey))
+    }
+
+    func forgetDevice(key: String) async throws {
+        var r = device(request("api/devices"), key: key)
+        r.httpMethod = "DELETE"
+        _ = try await read(Empty.self, r)
+    }
+
+    func attention(key: String) async throws -> [AttentionItem] {
+        try await read(Attention.self, device(request("api/attention"), key: key)).items
+    }
+
     private struct Taken: Decodable {
         var file: Attached
 
@@ -269,6 +306,7 @@ struct Server: Backend {
         guard let body else { throw http.statusCode == 401 ? ServerError.loginNeeded : ServerError.refused("The server did not answer") }
         guard let refusal = try? JSONDecoder().decode(Refusal.self, from: body), !refusal.error.isEmpty else { throw ServerError.notSlackoff }
         if http.statusCode == 401, refusal.error == "login_needed" { throw ServerError.loginNeeded }
+        if http.statusCode == 401, refusal.error == "device_unknown" { throw ServerError.deviceUnknown }
         throw ServerError.refused(refusal.message.isEmpty ? "The server refused this" : refusal.message)
     }
 }
