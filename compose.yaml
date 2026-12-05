@@ -27,6 +27,10 @@ services:
     shm_size: "1gb"             # browsers need more shared memory than the default
     volumes:
       - data:/data              # the app's database and the key of saved sign-ins
+      # The app's nightly backups, on this machine: no key and no sign-in
+      # in them. Make it first: mkdir -m 700 backups. Another folder:
+      # SLACKOFF_BACKUP_DIR=/path docker compose up -d
+      - ${SLACKOFF_BACKUP_DIR:-./backups}:/backup
       - agent:/agent            # the agents' own sign-ins, and what they installed for tests
       # The repositories the agents work in: each task gets its own folder
       # and branch inside the app's data. They commit there; you push.

@@ -3,7 +3,7 @@
 
 // The pages: Home, My pull requests, Projects, Assistant, Errors, System.
 import { h, ago, span, day, link, md, icon } from "./dom.js";
-import { knowledge } from "./knowing.js";
+import { knowledge, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
 import { turnLine, turnMark, section, empty, fold, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
@@ -582,11 +582,13 @@ export function system() {
       setting(state.offline ? "Not reachable" : "Running", `${s.server.freeDiskGb} GB free · data: ${s.server.source}`, h("span", { class: "dot state-" + (state.offline ? "expired" : "ok"), "aria-hidden": "true" })),
       s.server.lastOvernight ? setting("Last overnight run", ago(s.server.lastOvernight.time) + (s.server.lastOvernight.ok ? ": " : ", failed: ") + s.server.lastOvernight.text, null) : null,
       setting("Conversation cleanup", "Long chats with the assistant are replaced by a short summary, so answers stay quick and cost fewer tokens. Code and tickets are not touched. " + (s.cleanup.lastRun ? "Last ran " + ago(s.cleanup.lastRun) : "Has not run yet") + ` · ${s.cleanup.compacted} made shorter · ${s.cleanup.stillLong} still long`,
-        h("button", { disabled: s.cleanup.running, onclick: () => act({ type: "cleanup.run" }) }, s.cleanup.running ? "Cleaning…" : "Clean now"))),
+        h("button", { disabled: s.cleanup.running, onclick: () => act({ type: "cleanup.run" }) }, s.cleanup.running ? "Cleaning…" : "Clean now")),
+      s.backup ? backupRow(s.backup) : null),
     section("Schedule",
       setting("Sync with the tracker", "Tasks and their states are read again on a schedule.", sw("trackerSync", st.schedule.trackerSync, "Sync with the tracker")),
       setting("Overnight work", "Tasks you marked for the night are taken while you are away.", sw("overnight", st.schedule.overnight, "Overnight work")),
-      setting("Nightly conversation cleanup", "Long chats with the assistant are replaced by a short summary every night.", sw("cleanup", !st.schedule.noCleanup, "Nightly conversation cleanup"))),
+      setting("Nightly conversation cleanup", "Long chats with the assistant are replaced by a short summary every night.", sw("cleanup", !st.schedule.noCleanup, "Nightly conversation cleanup")),
+      s.backup ? setting("Backup", "Every night a copy of your data goes to the backup folder; the last 7 are kept.", sw("backup", !st.schedule.noBackup, "Backup")) : null),
     section("Settings",
       answerStyle(st),
       h("div", { class: "phone-only" }, setting("Theme", "Light, dark, or whatever the device uses.", themeSwitch()))), // the theme: on a wide screen it sits in the side panel
@@ -595,6 +597,15 @@ export function system() {
         h("div", { class: "row" }, h("button", { class: "primary", onclick: openOwnData }, se.passphraseSet ? "Switch to your own data" : "Set up your own data"),
           se.signedIn ? h("button", { onclick: signOut }, "Sign out") : null)]
       : h("p", { class: "muted" }, "This run of the app keeps nothing, so it shows the test data only. Start it without -memory to connect your own accounts.")));
+}
+
+// backupRow says how the last backup went. A backup holds no key and no
+// sign-in, so after a restore the connections are made again.
+function backupRow(b) {
+  const last = b.last;
+  const text = (last ? "Last " + ago(last.time) + (last.ok ? " · " + size(last.bytes) : ", failed: " + last.text) : "None yet")
+    + " · in " + b.folder + ". It holds no passwords, tokens or keys: after a restore you connect again.";
+  return setting("Backup", text, h("button", { disabled: b.running, onclick: () => act({ type: "backup.run" }) }, b.running ? "Backing up…" : "Back up now"));
 }
 
 export { TURN, mergeControl, prName };

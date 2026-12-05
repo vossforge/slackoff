@@ -5,7 +5,8 @@
 # Starts the container from compose.yaml and checks it end to end: the app
 # answers on 127.0.0.1 of this machine only, the agents start, the tools for
 # looking at work and hearing voice messages are there, and what is in /data
-# survives a stop and a start. Signs nothing in and reads no secret.
+# survives a stop and a start, and a backup lands on this machine. Signs
+# nothing in and reads no secret.
 #
 #   sh scripts/containercheck.sh          (make container-check)
 #
@@ -32,6 +33,8 @@ wait_up() {
   done
 }
 
+# The backup folder is made here first, private; otherwise Docker makes it.
+mkdir -p -m 700 "${SLACKOFF_BACKUP_DIR:-./backups}"
 docker compose up -d
 wait_up && ok "the app answers on http://127.0.0.1:$port" || bad "the app does not answer on 127.0.0.1:$port"
 
@@ -75,6 +78,24 @@ inside "grep -qx $mark /data/.containercheck && grep -qx $mark /agent/.container
   && ok "/data and /agent survive down and up" || bad "/data or /agent was lost on down and up"
 inside "test -s /data/slackoff.db" && ok "the database is in /data" || bad "no database in /data"
 inside "rm -f /data/.containercheck /agent/.containercheck"
+
+# The nightly backup goes to a folder of this machine, private, with no key.
+backups=${SLACKOFF_BACKUP_DIR:-./backups}
+if [ "$(date -u +%H)" -ge 3 ]; then # before 3 o'clock no backup is due yet
+  tries=0
+  until ls "$backups" 2>/dev/null | grep -q '^slackoff-' || [ "$tries" -gt 30 ]; do
+    tries=$((tries + 1))
+    sleep 1
+  done
+  newest=$(ls "$backups" 2>/dev/null | grep '^slackoff-' | tail -n 1)
+  if [ -n "$newest" ] && [ -s "$backups/$newest/slackoff.db" ] && ! [ -e "$backups/$newest/files/master.key" ]; then
+    ok "a backup without a key is in $backups/$newest"
+  else
+    bad "no backup was written to $backups"
+  fi
+fi
+inside "test -w /backup && test \"\$(stat -c %a /backup)\" = 700" \
+  && ok "the app can write to /backup, and only it" || bad "/backup cannot be written or is not private"
 
 if [ "${KEEP:-}" != 1 ]; then
   docker compose down

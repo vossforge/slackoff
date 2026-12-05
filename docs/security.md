@@ -12,7 +12,10 @@ Slackoff runs on your machine, for you alone. No cloud, no account, no telemetry
 - Your data needs your passphrase (PBKDF2, 600,000 rounds; five wrong tries lock the login
   for a minute).
 - Saved sign-ins are encrypted (AES-256-GCM), never shown, never logged. The key lives in
-  the system keychain, or in `master.key` next to the database: back them up together.
+  the system keychain, or in `master.key` next to the database.
+- The app's own nightly backup holds no secrets: no key, no saved token (not even
+  encrypted), no passphrase and none of the agents' sign-ins. After a restore you connect
+  the code hosts again and sign the agent in again.
 - Notes you give the assistant stay as plain files in the data folder, readable by your
   user only. What the agent reads there goes to its provider, like anything you ask it.
 - Pictures, voice messages and videos you attach are kept in the data folder. Speech is

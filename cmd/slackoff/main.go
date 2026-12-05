@@ -18,6 +18,7 @@ import (
 
 	"github.com/vossforge/slackoff/internal/app"
 	"github.com/vossforge/slackoff/internal/auth"
+	"github.com/vossforge/slackoff/internal/backup"
 	"github.com/vossforge/slackoff/internal/knowledge"
 	"github.com/vossforge/slackoff/internal/live"
 	"github.com/vossforge/slackoff/internal/media"
@@ -48,6 +49,8 @@ func run() error {
 	reposDir := flag.String("repos", "", "the folder that holds your git repositories (or is one); with it, your agent can work on tasks there, each in its own folder and branch")
 	inContainer := flag.Bool("in-container", false, "inside a container only: listen on the container's own addresses, so its port can be published; publish it to 127.0.0.1 of the host and nowhere else")
 	voiceModel := flag.String("voice-model", "", "the speech model file for whisper.cpp; with it, voice messages are turned into text on this machine (default: a ggml-*.bin file in the folder models of the data folder)")
+	backupDir := flag.String("backup-dir", "", "the folder for the app's own nightly backups, which hold no key and no sign-in (default: the folder backups in the data folder)")
+	restore := flag.String("restore", "", "put back the backup in this folder (or of this name in the backup folder) into a new or emptied data folder, and exit")
 	version := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 
@@ -77,8 +80,8 @@ func run() error {
 
 	var srv *server.Server
 	if *memory {
-		if *resetLogin {
-			return errors.New("-memory keeps no login to reset")
+		if *resetLogin || *restore != "" {
+			return errors.New("-memory keeps nothing to reset or restore")
 		}
 		demo, err := mock.New(mock.Options{})
 		if err != nil {
@@ -99,6 +102,20 @@ func run() error {
 		}
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return fmt.Errorf("the data folder could not be created: %s", filepath.Base(dir))
+		}
+		backups := *backupDir
+		if backups == "" {
+			backups = filepath.Join(dir, "backups")
+		}
+		if abs, err := filepath.Abs(backups); err == nil {
+			backups = abs
+		}
+		if *restore != "" {
+			repos, err := folder(*reposDir, "-repos")
+			if err != nil {
+				return err
+			}
+			return restoreBackup(*restore, backups, backup.Place{DataDir: dir, ReposDir: repos, TasksDir: filepath.Join(dir, "tasks")})
 		}
 		st, err := store.Open(filepath.Join(dir, "slackoff.db"))
 		if err != nil {
@@ -155,7 +172,10 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		sw, err := mode.New(demo, real, st)
+		own := backup.Wrap(real, backup.New(backup.Options{Store: st, DataDir: dir, ReposDir: repos,
+			TasksDir: filepath.Join(dir, "tasks"), Dir: backups}))
+		go own.Nightly(make(chan struct{}))
+		sw, err := mode.New(demo, own, st)
 		if err != nil {
 			return err
 		}
@@ -208,6 +228,24 @@ func ownCode(dir string) (string, error) {
 		return "", errors.New("the folder named with -source is not a git repository; the agent saves its changes as commits there, so it needs one")
 	}
 	return abs, nil
+}
+
+// restoreBackup puts a backup back and says what the owner does next.
+func restoreBackup(name, backups string, to backup.Place) error {
+	from := name
+	if _, err := os.Stat(filepath.Join(from, "manifest.json")); err != nil && !strings.ContainsRune(name, filepath.Separator) {
+		from = filepath.Join(backups, name)
+	}
+	notes, err := backup.Restore(from, to)
+	if err != nil {
+		return err
+	}
+	fmt.Println("The backup is back in", to.DataDir+".")
+	for _, n := range notes {
+		fmt.Println("-", n)
+	}
+	fmt.Println("It held no secrets: start the app, choose a passphrase, connect the code hosts again with new tokens, and sign the agent in again if it asks.")
+	return nil
 }
 
 // folder returns the full path of a folder named with a flag, or nothing

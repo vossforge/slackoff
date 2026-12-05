@@ -6,6 +6,7 @@ node_modules/
 
 # local runtime data (database, keys, caches) never belongs in the repository
 /data/
+/backups/
 *.db
 *.db-wal
 *.db-shm
