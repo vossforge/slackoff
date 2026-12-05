@@ -87,8 +87,14 @@ func run() error {
 	}
 
 	static := web.Static()
-	if *webDir != "" {
+	switch {
+	case *webDir != "":
 		static = os.DirFS(*webDir)
+	case *sourceDir != "" && !*memory:
+		// A change the agent makes to the pages shows on the next reload.
+		if abs, err := filepath.Abs(*sourceDir); err == nil {
+			static = web.FromSource(abs)
+		}
 	}
 
 	senders, err := pushSenders(*apnsKey, *apnsKeyID, *apnsTeam, *apnsTopic, *fcmFile)
