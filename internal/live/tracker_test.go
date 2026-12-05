@@ -688,3 +688,46 @@ func TestCheckAgainReadsAgainWhatWasNotConnected(t *testing.T) {
 		t.Errorf("after Check again, the note = %+v", n)
 	}
 }
+
+// A read whose agent answers "not connected" for a connector the list shows
+// connected never says "isn't connected": the run says what kept the agent
+// from it, and Check again reads it again.
+func TestAConnectedConnectorTheAgentCouldNotReachIsNotCalledMissing(t *testing.T) {
+	linear := func(status string) []runner.Server {
+		return []runner.Server{{Name: "claude.ai Slack", Status: "connected"}, {Name: "claude.ai Linear", Status: status}}
+	}
+	for _, c := range []struct {
+		name string
+		res  runner.Result
+		want string
+	}{
+		{"still starting", runner.Result{Servers: linear("pending")}, "Linear was still starting in Claude Code"},
+		{"failed", runner.Result{Servers: linear("failed")}, "Linear did not start in Claude Code when it was asked (failed)"},
+		{"wants a sign-in", runner.Result{Servers: linear("needs-auth")}, "Linear asked Claude Code for a sign-in"},
+		{"not loaded", runner.Result{Servers: []runner.Server{{Name: "claude.ai Slack", Status: "connected"}}}, "Claude Code did not load it for the read"},
+		{"refused", runner.Result{Servers: linear("connected"), Blocked: []string{"mcp__claude_ai_Linear__issues_overview"}}, "kept it from Linear's issues_overview"},
+		{"there, but said not", runner.Result{Servers: linear("connected")}, "Linear was connected, but Claude Code answered that it could not reach it"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, agent, _ := withConnectors(t, "claude.ai Linear")
+			c.res.Answer = `{"connected": false}`
+			agent.answers = []answer{says(c.res, nil)}
+			choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+			n := trackerNote(settledFeed(t, f, feedTracker))
+			if strings.Contains(n.Text, "isn't connected") || !strings.Contains(n.Text, c.want) || !n.Broken {
+				t.Fatalf("the note = %+v, want %q", n, c.want)
+			}
+
+			agent.answers = []answer{said(linearAnswer)}
+			if err := f.do(t, action.Action{Type: "setup.connectors"}); err != nil {
+				t.Fatal(err)
+			}
+			until(t, "the tracker is read again", func() bool {
+				return len(readsOf(agent, "claude.ai Linear")) == 2 && !f.feeding(plugFeed) && !f.feeding(feedTracker)
+			})
+			if n := trackerNote(f.Facts()); n.Text != "" {
+				t.Errorf("after Check again, the note = %+v", n)
+			}
+		})
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -279,6 +280,10 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	}
 	_ = json.Unmarshal(answer, &said)
 	if said.Connected != nil && !*said.Connected {
+		if why := notReached(engine.Name, the(k.what), use, res); why != "" { // the connector is there: say what kept the agent from it
+			fail(why)
+			return
+		}
 		s.Missing, s.Said, s.Failed, s.Problem = true, true, false, ""
 		l.saveFed(k.id, s)
 		return
@@ -290,6 +295,42 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	}
 	s.At, s.Data, s.Failed, s.Problem, s.Missing, s.Said, s.Waits, s.WaitState = &now, data, false, "", false, false, "", ""
 	l.saveFed(k.id, s)
+}
+
+// notReached says why an agent answered that a connector it listed as
+// connected is not, when its run shows why: the connector had not started
+// in that run, or the app kept the agent from its tools. Nothing when the
+// run does not say, as with Codex.
+func notReached(agent, what string, use []string, res runner.Result) string {
+	var problems []string
+	for _, name := range use {
+		prefix, label := agents.ToolPrefix(name), strings.TrimPrefix(name, "claude.ai ")
+		var blocked []string
+		for _, t := range res.Blocked {
+			if runner.ToolServer(t) == prefix {
+				blocked = append(blocked, runner.ToolLabel(t))
+			}
+		}
+		i := slices.IndexFunc(res.Servers, func(sv runner.Server) bool { return agents.ToolPrefix(sv.Name) == prefix })
+		switch {
+		case len(blocked) > 0:
+			problems = append(problems, what+" could not be read: the app lets the agent only read there, and kept it from "+strings.Join(blocked, ", ")+", as their names do not say they only read.")
+		case len(res.Servers) == 0: // the run does not say
+		case i < 0:
+			problems = append(problems, label+" is in the list of connectors, but "+agent+" did not load it for the read. Check again in a moment.")
+		case res.Servers[i].Status == "pending":
+			problems = append(problems, label+" was still starting in "+agent+" when it was asked, so it had none of its tools yet. Check again in a moment.")
+		case res.Servers[i].Status == "needs-auth":
+			problems = append(problems, label+" asked "+agent+" for a sign-in when it was asked. Connect it again at claude.ai, or type /mcp in Claude Code.")
+		case res.Servers[i].Status == "disabled":
+			problems = append(problems, label+" is switched off in "+agent+" for the folder it reads in. Switch it on with /mcp in Claude Code there.")
+		case res.Servers[i].Status != "connected":
+			problems = append(problems, label+" did not start in "+agent+" when it was asked ("+res.Servers[i].Status+"). Check again in a moment.")
+		default:
+			problems = append(problems, label+" was connected, but "+agent+" answered that it could not reach it. Check again in a moment.")
+		}
+	}
+	return strings.Join(problems, " ")
 }
 
 // fits gives the connectors among names that fit this feed.
@@ -307,7 +348,8 @@ func (k feed) fits(names []string) []string {
 // a connector, now that the agent's connectors were listed anew and hold a
 // fitting one that answers: the owner never sees "isn't connected" beside a
 // list that shows it connected. With all, because the owner asked to check
-// again, it reads every such feed again, fitting or not.
+// again, it reads every such feed again, fitting or not, and every one whose
+// last read failed.
 func (l *Live) missingAgain(p plugged, all bool) {
 	if p.err != nil {
 		return
@@ -340,7 +382,7 @@ func (l *Live) missingAgain(p plugged, all bool) {
 	}
 	for _, m := range feeds {
 		s := l.fed(m.k.id)
-		if !s.Missing || l.feeding(m.k.id) || !all && (s.Said || !usable(m.k)) {
+		if l.feeding(m.k.id) || !s.Missing && !(all && s.Failed) || !all && (s.Said || !usable(m.k)) {
 			continue
 		}
 		s.Tried, s.Missing, s.Said, s.Waits, s.WaitState, s.Signed = nil, false, false, "", "", ""

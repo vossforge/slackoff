@@ -97,6 +97,16 @@ type Result struct {
 	// runs; Blocked the ones it tried and the app did not let it use.
 	Tools   []string
 	Blocked []string
+	// Servers are the agent's connectors as the run saw them at its start,
+	// with their state there; Claude Code says it, Codex does not.
+	Servers []Server
+}
+
+// Server is one connector as a run saw it: "connected", "pending",
+// "failed", "needs-auth" or "disabled".
+type Server struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
 }
 
 // dialect is how one engine is asked and how its output is read.

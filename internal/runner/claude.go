@@ -79,7 +79,8 @@ type claudeLine struct {
 	Usage     *claudeUsage
 	Models    map[string]claudeModelUse `json:"modelUsage"`
 	RateLimit *claudeRateLimit          `json:"rate_limit_info"`
-	Tools     []string                  `json:"tools"` // in the first line: every tool the agent has
+	Tools     []string                  `json:"tools"`       // in the first line: every tool the agent has
+	Servers   []Server                  `json:"mcp_servers"` // in the first line: each connector and its state
 	Message   *struct {
 		Content []struct {
 			Type      string          `json:"type"`
@@ -140,6 +141,12 @@ func (claudeCode) read(line []byte, r *reading) {
 			for _, t := range l.Tools {
 				if strings.HasPrefix(t, "mcp__") && len(r.Tools) < maxTools {
 					r.Tools = append(r.Tools, t)
+				}
+			}
+			r.Servers = r.Servers[:0]
+			for _, sv := range l.Servers {
+				if sv.Name != "" && len(r.Servers) < maxTools {
+					r.Servers = append(r.Servers, sv)
 				}
 			}
 		}

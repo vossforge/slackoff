@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -269,5 +270,20 @@ func TestAReadMayRunOnlyTheNamedCommand(t *testing.T) {
 	}
 	if args := plain.read(t, ".args"); !strings.Contains(args, "--tools\nRead,Grep,Glob\n") {
 		t.Errorf("a read without commands has more tools:\n%s", args)
+	}
+}
+
+func TestARunKeepsHowItsConnectorsStarted(t *testing.T) {
+	out := `{"type":"system","subtype":"init","session_id":"s-1","tools":["Read","mcp__claude_ai_Slack__search"],"mcp_servers":[{"name":"claude.ai Slack","status":"connected"},{"name":"claude.ai Linear","status":"pending"}]}
+{"type":"result","subtype":"success","is_error":false,"result":"{\"connected\": false}","session_id":"s-1"}
+`
+	f := newFake(t, "claude", out, 0, false)
+	res, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Which tasks?", Access: ReadOnly, Connectors: []string{"claude.ai Linear"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Server{{Name: "claude.ai Slack", Status: "connected"}, {Name: "claude.ai Linear", Status: "pending"}}
+	if !reflect.DeepEqual(res.Servers, want) {
+		t.Errorf("servers = %+v, want %+v", res.Servers, want)
 	}
 }
