@@ -29,7 +29,9 @@ import kotlinx.coroutines.launch
 
 /** The app for as long as it runs: it outlives a screen that is turned or left. */
 class Phone(app: Application) : AndroidViewModel(app) {
-    val store = Store(Saved(app.getSharedPreferences("slackoff", Context.MODE_PRIVATE)), viewModelScope)
+    /** The passphrase behind the fingerprint, where the owner asked for it. */
+    val vault = KeystoreVault(app)
+    val store = Store(Saved(app.getSharedPreferences("slackoff", Context.MODE_PRIVATE)), viewModelScope, vault = vault)
 
     /** Starts what has to end even when the screen that asked for it is gone. */
     fun launch(work: suspend Store.() -> Unit) {
@@ -37,7 +39,7 @@ class Phone(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** The address and the length of the answers, in the app's own settings on the phone. */
+/** The address, the length of the answers and whether to keep the passphrase, in the app's own settings on the phone. */
 private class Saved(private val settings: SharedPreferences) : Remembered {
     override var address: String?
         get() = settings.getString(KEY, null)
@@ -47,9 +49,14 @@ private class Saved(private val settings: SharedPreferences) : Remembered {
         get() = settings.getBoolean(FULL, true)
         set(value) = settings.edit().putBoolean(FULL, value).apply()
 
+    override var keepPassphrase: Boolean
+        get() = settings.getBoolean(KEEP, true)
+        set(value) = settings.edit().putBoolean(KEEP, value).apply()
+
     private companion object {
         const val KEY = "serverAddress"
         const val FULL = "fullAnswers"
+        const val KEEP = "keepPassphrase"
     }
 }
 
@@ -87,12 +94,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        phone.vault.showOn(this)
         phone.launch { open() }
     }
 
     // the phone keeps no connection for an app that is out of sight
     override fun onStop() {
         phone.store.pause()
+        phone.vault.leave(this)
         super.onStop()
     }
 }

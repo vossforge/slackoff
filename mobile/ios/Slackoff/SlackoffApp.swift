@@ -8,7 +8,7 @@ import SwiftUI
 
 @main
 struct SlackoffApp: App {
-    @State private var store = Store()
+    @State private var store = Store(vault: KeychainVault())
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {

@@ -49,6 +49,7 @@ targets:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Slackoff reads your work from the Slackoff server on your own computer.
         NSMicrophoneUsageDescription: A voice message for the assistant is recorded from when you start it until you stop it.
+        NSFaceIDUsageDescription: Face ID unlocks the Slackoff sign-in kept on this phone, when you asked to keep it.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vossforge.slackoff

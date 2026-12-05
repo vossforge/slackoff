@@ -65,12 +65,28 @@ data is behind your passphrase, as in the browser.
 Two things: the address, and whether the assistant's answers are shown short or in full. No snapshot is written to the phone, and the login lives in
 memory only, so the passphrase is asked for again after the app was closed.
 
+A third only when you ask for it: the passphrase, behind Face ID (or Touch ID) on the
+iPhone and the fingerprint on Android 11 and later. Under the passphrase box a switch,
+**Unlock with Face ID next time** (on unless you turned it off; the phone remembers your
+answer), keeps the passphrase once the server took it. The next sign-in shows **Unlock
+with Face ID** first, and typing stays below it.
+
+- iPhone: a Keychain item of this device only, readable after a Face ID or Touch ID check
+  (`.biometryCurrentSet`). Android: encrypted with a key of the Android Keystore that opens
+  only after a strong biometric check, each time.
+- A new face or finger, biometrics turned off, or a check that fails (not one you cancel)
+  delete it, and you type the passphrase again. So does a passphrase the server no longer
+  takes, as after you changed it on the computer.
+- **Sign out**, **Forget the passphrase** (System, This phone) and **Change the address**
+  delete it too.
+- It is never written to a log or sent anywhere but to the server, as when you type it.
+
 ## The screens
 
 | Screen | When | What it says |
 | ------ | ---- | ------------ |
 | The address | no address is known | "Where is your Slackoff?", one box, **Connect** |
-| Sign in | the server holds your own data | "Sign in", the passphrase, **Sign in** |
+| Sign in | the server holds your own data | "Sign in", **Unlock with Face ID** where the passphrase is kept, the passphrase, the switch to keep it, **Sign in** |
 | Nothing to show | the server never answered | "The server cannot be reached and nothing was saved on this device yet.", **Try again**, **Change the address** |
 | Home | otherwise | "Waiting for you": the cards by who is asking, each with its buttons |
 | Projects | from the bar at the bottom | your starred projects (all of them while none is starred): what each is about, how many tasks wait for you, how far it is; **All projects** leads to the rest, each with its star |

@@ -10,6 +10,9 @@
     <!-- A voice message for the assistant, recorded only between Record and Stop. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- The fingerprint or face that unlocks the passphrase, where the owner asked to keep it. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- Nothing of the app is copied off the phone: no backup to a cloud, none to another device. -->
     <application
         android:allowBackup="false"

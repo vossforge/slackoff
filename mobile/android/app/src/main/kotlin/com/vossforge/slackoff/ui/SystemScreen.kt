@@ -112,9 +112,14 @@ fun SystemScreen(part: String? = null) {
             Box(Modifier.part("phone")) { SectionTitle("This phone") }
             RowCard {
                 Text("This phone reads ${shown.address?.shown.orEmpty()}.", style = Type.body)
-                Text("Only the address and the length of the answers are kept on the phone.", style = Type.small, color = palette.soft)
+                Text(
+                    shown.unlockWith?.let { "The address, the length of the answers and, behind your $it, the passphrase are kept on the phone." }
+                        ?: "Only the address and the length of the answers are kept on the phone.",
+                    style = Type.small, color = palette.soft,
+                )
                 Flow(Modifier.padding(top = 4.dp)) {
                     PlainButton("Change the address") { phone.store.forget() }
+                    if (shown.unlockWith != null) PlainButton("Forget the passphrase") { phone.store.forgetPassphrase() }
                     if (page.own) {
                         PlainButton("Sign out") { phone.launch { signOut() } }
                         PlainButton("Look at the test data") { phone.launch { switchData("demo") } }
@@ -291,6 +296,7 @@ private fun Knowing(page: SystemPage, part: (String) -> Modifier) {
 @Composable
 private fun OwnDataRow(data: SystemPage.OwnData) {
     val phone = LocalPhone.current
+    val shown = LocalShown.current
     val passphrase = remember { TextFieldState() }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -301,9 +307,20 @@ private fun OwnDataRow(data: SystemPage.OwnData) {
                 Box(Modifier.padding(top = 4.dp)) {
                     Field(passphrase, hint = "Passphrase", label = "Passphrase", keyboard = KeyboardType.Password, secret = true) {}
                 }
+                shown.keepWith?.let { KeepSwitch(phone, it, shown.keepPassphrase) }
             }
             problem?.let { Text(it, style = Type.small, color = palette.warn) }
             Flow(Modifier.padding(top = 4.dp)) {
+                val way = shown.unlockWith
+                if (data.needsPassphrase && way != null) {
+                    PrimaryButton(if (busy) "One moment…" else "Unlock with $way", !busy) {
+                        busy = true
+                        phone.launch {
+                            problem = switchData("real", unlocking = true)
+                            busy = false
+                        }
+                    }
+                }
                 PrimaryButton(if (busy) "One moment…" else data.button, !busy && !(data.needsPassphrase && passphrase.text.isEmpty())) {
                     busy = true
                     val typed = passphrase.text.toString()

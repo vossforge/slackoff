@@ -40,12 +40,16 @@ struct SystemScreen: View {
                 SectionTitle("This phone").id("phone")
                 RowCard {
                     Text("This phone reads \(store.address?.shown ?? "").").font(Type.body)
-                    Text("Only the address and the length of the answers are kept on the phone.").font(Type.small).foregroundStyle(Palette.soft)
+                    Text(store.unlockWith.map { "Only the address, the length of the answers and, behind \($0), the passphrase are kept on the phone. Sign out deletes the passphrase." }
+                         ?? "Only the address and the length of the answers are kept on the phone.").font(Type.small).foregroundStyle(Palette.soft)
                     Flow {
                         Button("Change the address") { store.forget() }.buttonStyle(PlainButton())
                         if page.own {
                             Button("Sign out") { Task { await store.signOut() } }.buttonStyle(PlainButton())
                             Button("Look at the test data") { Task { _ = await store.switchData(to: "demo") } }.buttonStyle(PlainButton())
+                        }
+                        if store.unlockWith != nil {
+                            Button("Forget the passphrase") { store.forgetPassphrase() }.buttonStyle(PlainButton())
                         }
                     }
                     .padding(.top, 4)
@@ -247,8 +251,19 @@ private struct OwnDataRow: View {
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
                         .padding(.top, 4)
                 }
+                if data.needsPassphrase, let way = store.keepWith { KeepToggle(way: way) }
                 if let problem { Text(problem).font(Type.small).foregroundStyle(Palette.warn) }
                 Flow {
+                    if data.needsPassphrase, let way = store.unlockWith {
+                        Button(busy ? "One moment…" : "Unlock with " + way) {
+                            busy = true
+                            Task {
+                                problem = await store.switchData(to: "real", unlocking: true)
+                                busy = false
+                            }
+                        }
+                        .buttonStyle(PrimaryButton()).disabled(busy)
+                    }
                     Button(busy ? "One moment…" : data.button) {
                         busy = true
                         Task {

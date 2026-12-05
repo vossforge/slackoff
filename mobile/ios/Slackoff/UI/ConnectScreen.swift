@@ -64,16 +64,31 @@ struct SignInScreen: View {
                     Text("Your own data has no passphrase yet. Choose one on the computer first, in the app's own page.").font(Type.body)
                 } else {
                     Text("Your own data is behind your passphrase.").font(Type.body)
+                    if let way = store.unlockWith {
+                        Button(busy ? "One moment…" : "Unlock with " + way, action: unlock)
+                            .buttonStyle(PrimaryButton())
+                            .disabled(busy)
+                        Text("Or type the passphrase:").font(Type.small).foregroundStyle(Palette.soft).padding(.top, 6)
+                    }
                     SecureField("Passphrase", text: $passphrase)
                         .field()
                         .textContentType(.password)
                         .submitLabel(.go)
                         .onSubmit(signIn)
+                    if let way = store.keepWith { KeepToggle(way: way) }
                     if let problem { Text(problem).font(Type.body).foregroundStyle(Palette.warn) }
-                    Button(busy ? "One moment…" : "Sign in", action: signIn)
-                        .buttonStyle(PrimaryButton())
-                        .disabled(busy || passphrase.isEmpty)
-                    Text("The phone does not keep the passphrase. Forgot it? Run the app once with -reset-login on the computer, then choose a new one.")
+                    if store.unlockWith == nil {
+                        Button(busy ? "One moment…" : "Sign in", action: signIn)
+                            .buttonStyle(PrimaryButton())
+                            .disabled(busy || passphrase.isEmpty)
+                    } else {
+                        Button("Sign in", action: signIn)
+                            .buttonStyle(PlainButton())
+                            .disabled(busy || passphrase.isEmpty)
+                    }
+                    Text(store.unlockWith == nil && !(store.keepWith != nil && store.keepPassphrase)
+                         ? "The phone does not keep the passphrase. Forgot it? Run the app once with -reset-login on the computer, then choose a new one."
+                         : "The passphrase is kept on this phone only, behind \(store.unlockWith ?? store.keepWith ?? ""); Sign out deletes it. Forgot it? Run the app once with -reset-login on the computer, then choose a new one.")
                         .font(Type.small).foregroundStyle(Palette.soft)
                 }
                 ServerLine()
@@ -91,6 +106,28 @@ struct SignInScreen: View {
             passphrase = ""
             busy = false
         }
+    }
+
+    private func unlock() {
+        guard !busy else { return }
+        busy = true
+        Task {
+            problem = await store.unlock()
+            busy = false
+        }
+    }
+}
+
+/// The offer to keep a typed passphrase behind Face ID; the answer is remembered for the next typing.
+struct KeepToggle: View {
+    @Environment(Store.self) private var store
+    var way: String
+
+    var body: some View {
+        @Bindable var store = store
+        Toggle("Unlock with \(way) next time", isOn: $store.keepPassphrase)
+            .font(Type.body)
+            .tint(Palette.good)
     }
 }
 
