@@ -863,6 +863,12 @@ dialog.palette input:focus { box-shadow: none; border-color: var(--line); }
 .stage-rules li { gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .stage-rules li input[type="text"] { flex: 1 1 180px; min-width: 0; }
 .help-steps { margin-top: 6px; }
+/* Why something is not read: one calm line with one link and a button; a red edge only when something set up is broken. */
+.note-line { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 12px 0 4px; padding: 10px 12px 10px 14px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); }
+.note-line > p { margin: 0; flex: 1 1 260px; min-width: 0; font-size: 14px; }
+.note-line > button { flex-shrink: 0; }
+.note-line.broken { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); border-left: 3px solid var(--warn); }
+.row-item .note-line { margin-top: 8px; }
 .help-steps .cmd { margin: 4px 0 10px; }
 /* A form of a few settings rows, such as a new source: the rows look like the page's, its fields one width and one height */
 .add-source { margin: 4px 0 0; }

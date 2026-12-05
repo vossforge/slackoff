@@ -109,10 +109,11 @@ func TestWithoutAChatConnectorTheOwnerIsToldHowToConnectOne(t *testing.T) {
 	if len(agent.requests()) != 0 {
 		t.Error("the agent was started without a chat connector")
 	}
-	if !strings.Contains(facts.Chat.Error, "Claude Code has no team chat connected") || len(facts.Chat.Items) != 0 {
-		t.Errorf("chat = %+v", facts.Chat)
+	want := model.Note{Text: "No team chat is connected in Claude Code yet.", Link: ClaudeConnectors, Label: "Switch it on at claude.ai"}
+	if n := facts.Chat.Note; n == nil || *n != want || facts.Chat.Error != want.Text || len(facts.Chat.Items) != 0 {
+		t.Errorf("chat = %+v, note %+v", facts.Chat, n)
 	}
-	if c := capability(facts, "chat"); c.State != model.CapNeeds || !strings.Contains(c.Text, "claude mcp add --transport http --scope user slack https://mcp.slack.com/mcp") {
+	if c := capability(facts, "chat"); c.State != model.CapNeeds || c.Text != want.Text {
 		t.Errorf("chat capability = %+v", c)
 	}
 

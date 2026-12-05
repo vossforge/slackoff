@@ -340,6 +340,7 @@ func (l *Live) Facts() model.Facts {
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
 	setupKinds(setup, chosen)
+	setupNotes(setup, in)
 	f.Setup = setup
 	f.Usage = l.usage(setup.Engines)
 	f.Capabilities = Capabilities(in)

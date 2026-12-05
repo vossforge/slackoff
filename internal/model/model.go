@@ -480,6 +480,10 @@ type Setup struct {
 	AlertKinds []AlertKind   `json:"alertKinds,omitempty"`
 	// Plugs are the connectors the chosen agent has, as it lists them.
 	Plugs *AgentPlugs `json:"plugs,omitempty"`
+	// TrackerNote says why the tracker is not read, when it is not;
+	// SourceNotes the same for each source of errors, by its id.
+	TrackerNote *Note           `json:"trackerNote,omitempty"`
+	SourceNotes map[string]Note `json:"sourceNotes,omitempty"`
 	// SignIn is the sign-in of an agent started from the page, while it
 	// runs or after it failed.
 	SignIn *AgentSignIn `json:"signIn,omitempty"`
@@ -607,10 +611,22 @@ type Discussion struct {
 	Link    string    `json:"link"`
 }
 
+// Note is one short line on why something the owner set up is not read,
+// with at most one link that puts it right. Broken marks something the
+// owner set up that fails; without it, a step is only not taken yet.
+type Note struct {
+	Text   string `json:"text"`
+	Link   string `json:"link,omitempty"`
+	Label  string `json:"label,omitempty"`
+	Broken bool   `json:"broken,omitempty"`
+}
+
 type Chat struct {
-	LookedAt    *time.Time   `json:"lookedAt"`
-	Looking     bool         `json:"looking,omitempty"`
-	Error       string       `json:"error"`
+	LookedAt *time.Time `json:"lookedAt"`
+	Looking  bool       `json:"looking,omitempty"`
+	Error    string     `json:"error"`
+	// Note is Error with its link, and whether something is broken.
+	Note        *Note        `json:"note,omitempty"`
 	Items       []ChatItem   `json:"items"`
 	Discussions []Discussion `json:"discussions"`
 }

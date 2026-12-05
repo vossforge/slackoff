@@ -147,8 +147,8 @@ func TestTasksAreReadFromTheTrackerThroughTheAgent(t *testing.T) {
 	if !found {
 		t.Error("the tracker's project is not shown")
 	}
-	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "Linear, through Claude Code's connector are read every 15 minutes") {
-		t.Errorf("tasks capability: %q", c.Text)
+	if c := capability(facts, "tracker"); c.State != model.CapReady || !strings.Contains(c.Text, "Linear, through Claude Code's connector are read every 15 minutes") {
+		t.Errorf("tracker capability: %q", c.Text)
 	}
 	if facts.Usage.Today == 0 {
 		t.Error("the read's tokens were not counted")
@@ -236,8 +236,8 @@ func TestTheTrackerIsReadAsOftenAsTheOwnerChose(t *testing.T) {
 	if n := len(agent.requests()); n != 3 {
 		t.Fatalf("read %d times though only the refresh reads", n)
 	}
-	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "read when you press refresh") {
-		t.Errorf("tasks capability: %q", c.Text)
+	if c := capability(facts, "tracker"); !strings.Contains(c.Text, "read when you press refresh") {
+		t.Errorf("tracker capability: %q", c.Text)
 	}
 	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 		t.Fatal(err)
@@ -258,9 +258,34 @@ func TestABadAnswerKeepsTheLastRead(t *testing.T) {
 		if task(facts, "ENG-7") == nil {
 			t.Fatalf("the last read was lost after %q", want)
 		}
-		if c := capability(facts, "tasks"); !strings.Contains(c.Text, "are not read") || !strings.Contains(c.Text, want) {
-			t.Errorf("tasks capability = %q, want %q", c.Text, want)
+		if c := capability(facts, "tracker"); c.State != model.CapNeeds || !strings.Contains(c.Text, want) {
+			t.Errorf("tracker capability = %q, want %q", c.Text, want)
 		}
+		// A read that failed is something set up that is broken.
+		if n := trackerNote(facts); !n.Broken || !strings.Contains(n.Text, want) {
+			t.Errorf("the note = %+v", n)
+		}
+	}
+}
+
+// trackerNote is what Settings says beside the tracker, or nothing.
+func trackerNote(facts model.Facts) model.Note {
+	if facts.Setup == nil || facts.Setup.TrackerNote == nil {
+		return model.Note{}
+	}
+	return *facts.Setup.TrackerNote
+}
+
+// short holds a note to one line of plain words: no address, no command.
+func short(t *testing.T, n model.Note) {
+	t.Helper()
+	for _, raw := range []string{"http", "claude mcp", "codex mcp", "/mcp", "gcloud auth", "Then check again", "\n"} {
+		if strings.Contains(n.Text, raw) {
+			t.Errorf("the note %q holds %q", n.Text, raw)
+		}
+	}
+	if len(n.Text) > 140 {
+		t.Errorf("the note is %d letters long: %q", len(n.Text), n.Text)
 	}
 }
 
@@ -271,36 +296,55 @@ func TestWithoutATrackerConnectorTheOwnerIsToldHowToAddOne(t *testing.T) {
 	if len(agent.requests()) != 0 {
 		t.Error("the agent was started without a tracker connector")
 	}
-	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "Claude Code has no Linear connected") ||
-		!strings.Contains(c.Text, "claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp") || !strings.Contains(c.Text, "/mcp") {
-		t.Errorf("tasks capability = %q", c.Text)
+	want := model.Note{Text: "Linear isn't connected in Claude Code yet.", Link: ClaudeConnectors, Label: "Switch it on at claude.ai"}
+	if n := trackerNote(facts); n != want {
+		t.Errorf("the note = %+v", n)
+	}
+	// The tracker is its own part, apart from the repositories: each is
+	// fixed in its own place, and neither says the other's words.
+	if c := capability(facts, "tracker"); c.State != model.CapNeeds || c.Name != "Tasks from Linear" || c.Text != want.Text {
+		t.Errorf("the tracker's part = %+v", c)
+	}
+	if c := capability(facts, "tasks"); strings.Contains(c.Text, "Linear") || strings.Contains(c.Text, "connect") {
+		t.Errorf("the tasks part speaks of the tracker: %q", c.Text)
+	}
+	// The commands are only in the folded steps.
+	var linear model.TrackerKind
+	for _, k := range facts.Setup.Trackers {
+		if k.ID == "linear" {
+			linear = k
+		}
+	}
+	if len(linear.Help) < 2 || !strings.Contains(linear.Help[1].Command, "claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp") {
+		t.Errorf("the steps = %+v", linear.Help)
 	}
 
-	// A tracker with no address of its own: the owner is sent to its guide.
+	// A tracker with no address of its own: the same line; its guide is in the steps.
 	choose(t, f, action.SettingsPatch{Tracker: ptr("clickup")})
 	facts = settledFeed(t, f, feedTracker)
-	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "ClickUp's documentation") || !strings.Contains(c.Text, "clickup <the address>") {
-		t.Errorf("tasks capability = %q", c.Text)
+	if n := trackerNote(facts); n.Text != "ClickUp isn't connected in Claude Code yet." || n.Link != ClaudeConnectors || n.Broken {
+		t.Errorf("the note = %+v", n)
 	}
 
-	// Codex is told its own commands.
+	// Codex has no claude.ai: no link, and its own commands in the steps.
 	f.found[1].Installed = true
 	if err := f.do(t, action.Action{Type: "setup.engine", ID: "codex"}); err != nil {
 		t.Fatal(err)
 	}
 	choose(t, f, action.SettingsPatch{Tracker: ptr("jira")})
 	facts = settledFeed(t, f, feedTracker)
-	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "codex mcp add atlassian --url https://mcp.atlassian.com/v1/mcp") || !strings.Contains(c.Text, "codex mcp login atlassian") {
-		t.Errorf("tasks capability = %q", c.Text)
+	if n := trackerNote(facts); n.Text != "Jira isn't connected in Codex yet." || n.Link != "" || n.Broken {
+		t.Errorf("the note = %+v", n)
 	}
+	short(t, trackerNote(facts))
 
 	// A connector that fits by name but answers that it is not connected.
 	f2, agent2, _ := withConnectors(t, "jira")
 	agent2.answers = []answer{said(`{"connected": false}`)}
 	choose(t, f2, action.SettingsPatch{Tracker: ptr("jira")})
 	facts = settledFeed(t, f2, feedTracker)
-	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "has no Jira connected") {
-		t.Errorf("tasks capability = %q", c.Text)
+	if n := trackerNote(facts); n.Text != "Jira isn't connected in Claude Code yet." {
+		t.Errorf("the note = %+v", n)
 	}
 
 	// No tracker chosen: nothing is read.
@@ -320,10 +364,12 @@ func TestTheConnectorTheOwnerNamedIsTheOneUsed(t *testing.T) {
 		t.Errorf("asked %+v", agent.requests())
 	}
 
+	// A name the agent does not list: something the owner set up is
+	// wrong, so the note says so as broken.
 	choose(t, f, action.SettingsPatch{TrackerConnector: ptr("tickets")})
 	facts := settledFeed(t, f, feedTracker)
-	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "has no connector named tickets") {
-		t.Errorf("tasks capability = %q", c.Text)
+	if n := trackerNote(facts); n != (model.Note{Text: "Claude Code has no connector named tickets.", Broken: true}) {
+		t.Errorf("the note = %+v", n)
 	}
 
 	// Another tracker, in the owner's words: the connector those words name.
@@ -400,8 +446,47 @@ func TestAConnectorWaitingForASignInIsNotUsedAndTheOwnerIsToldWhy(t *testing.T) 
 	if len(agent.requests()) != 0 {
 		t.Error("the agent was started through a connector that waits for a sign-in")
 	}
-	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "has claude.ai Linear, but it waits for a sign-in") || !strings.Contains(c.Text, "/mcp") {
-		t.Errorf("tasks capability = %q", c.Text)
+	want := model.Note{Text: "claude.ai Linear is in Claude Code, but it waits for a sign-in.", Link: ClaudeConnectors, Label: "Connect it again at claude.ai", Broken: true}
+	if n := trackerNote(facts); n != want {
+		t.Errorf("the note = %+v", n)
+	}
+	short(t, want)
+
+	// One the owner added by hand signs in inside Claude Code: no link.
+	p.names, p.states = []string{"linear"}, map[string]string{"linear": agents.PlugSignIn}
+	if err := f.do(t, action.Action{Type: "integration.check"}); err != nil {
+		t.Fatal(err)
+	}
+	facts = settledFeed(t, f, feedTracker)
+	if n := trackerNote(facts); n.Link != "" || !n.Broken || !strings.HasPrefix(n.Text, "linear is in Claude Code") {
+		t.Errorf("the note = %+v", n)
+	}
+}
+
+func TestATrackerNoteSaysWhenClaudeCodeIsNotSignedInWithItsAccount(t *testing.T) {
+	for _, c := range []struct{ signed, text string }{
+		{agents.SignedNone, "Claude Code isn't signed in, so it has no connectors yet."},
+		{agents.SignedOther, "Claude Code is signed in with an API key, not your Claude account, so your claude.ai connectors don't come along."},
+	} {
+		f, agent, _ := withConnectors(t)
+		f.o.SignedIn = func(context.Context, string, string) string { return c.signed }
+		choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+		facts := settledFeed(t, f, feedTracker)
+		want := model.Note{Text: c.text, Link: signInPage, Label: "Sign in with your Claude account"}
+		if n := trackerNote(facts); n != want || len(agent.requests()) != 0 {
+			t.Errorf("%s: the note = %+v", c.signed, n)
+		}
+		short(t, want)
+	}
+}
+
+func TestATrackerThatIsReadHasNoNote(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Linear")
+	agent.answers = []answer{said(linearAnswer)}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+	facts := settledFeed(t, f, feedTracker)
+	if facts.Setup.TrackerNote != nil || capability(facts, "tracker").State != model.CapReady {
+		t.Errorf("a tracker that is read has a note: %+v", facts.Setup.TrackerNote)
 	}
 }
 

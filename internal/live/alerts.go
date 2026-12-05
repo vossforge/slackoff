@@ -418,9 +418,10 @@ func mergeGroups(reads []alerted) []model.ErrorGroup {
 
 // sourceState is how the reads of one alert source go, for the capabilities.
 type sourceState struct {
+	ID   string // the source's id in the settings
 	Name string
-	Note string // why it is not read; empty when it is
-	Read bool   // a read went well
+	Note model.Note // why it is not read; empty when it is
+	Read bool       // a read went well
 }
 
 // alertsFacts shows the errors read from the alert sources, and reads a
@@ -440,10 +441,10 @@ func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
 			f.Errors.ReadAt = s.At
 		}
 		note := feedNote(s, k, in.Engine)
-		if note != "" {
-			notes = append(notes, sourceName(src)+": "+note)
+		if note.Text != "" {
+			notes = append(notes, sourceName(src)+": "+note.Text)
 		}
-		in.Alerts = append(in.Alerts, sourceState{Name: sourceName(src), Note: note, Read: s.At != nil})
+		in.Alerts = append(in.Alerts, sourceState{ID: src.ID, Name: sourceName(src), Note: note, Read: s.At != nil})
 		var a alerted
 		if len(s.Data) > 0 && json.Unmarshal(s.Data, &a) == nil && a.Groups != nil {
 			reads = append(reads, a)
@@ -451,8 +452,8 @@ func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		}
 	}
 	f.Errors.Error = strings.Join(notes, " ")
-	if len(f.Settings.AlertSources) == 1 && len(notes) == 1 {
-		f.Errors.Error = feedNote(l.fed(sourceFeed(f.Settings.AlertSources[0]).id), sourceFeed(f.Settings.AlertSources[0]), in.Engine)
+	if len(in.Alerts) == 1 && len(notes) == 1 {
+		f.Errors.Error = in.Alerts[0].Note.Text
 	}
 	f.Errors.Groups = mergeGroups(reads)
 }

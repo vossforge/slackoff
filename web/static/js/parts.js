@@ -61,6 +61,27 @@ export function section(title, ...children) {
   return h("section", { class: "block" }, title ? h("h2", {}, title) : null, children);
 }
 
+/**
+ * Why something the owner set up is not read, in one short line: calm when a
+ * step is only not taken yet, red when something set up is broken. It holds
+ * at most one link, and a button that checks again; how to connect by hand
+ * stays in the fold below it.
+ */
+export function noteLine(note) {
+  if (!note?.text) return null;
+  const checking = !!state.snap?.setup?.plugs?.checking;
+  let go = null;
+  if (note.link === "#/settings" && location.hash.startsWith("#/settings")) {
+    // the sign-in is at the top of this very page
+    go = h("a", { href: "#/settings", onclick: (e) => { e.preventDefault(); document.getElementById("agent-plugs")?.scrollIntoView({ behavior: "smooth", block: "start" }); } }, note.label);
+  } else if (note.link) {
+    go = note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label);
+  }
+  return h("div", { class: "note-line" + (note.broken ? " broken" : ""), role: "status" },
+    h("p", {}, note.text, go ? [" ", go] : null),
+    h("button", { type: "button", disabled: checking, onclick: () => act({ type: "integration.check" }, "Checked") }, checking ? "Looking…" : "Check again"));
+}
+
 /** One choice out of a few, as a row of pills. */
 export function radios(label, options, current, onPick) {
   return h("div", { class: "segments", role: "radiogroup", "aria-label": label },

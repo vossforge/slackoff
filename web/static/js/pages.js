@@ -176,8 +176,10 @@ function mergeCard(p) {
 
 // What people talked about in the owner's channels: for reading, nothing to answer.
 function refresh(chat) {
-  const text = chat.looking ? "Looking, about a minute…" : chat.error ? "The last look failed: " + chat.error : chat.lookedAt ? "Last checked " + ago(chat.lookedAt) : "";
-  return h("div", { class: "head-side" }, h("span", { class: chat.error && !chat.looking ? "small warn-text" : "small muted" }, text), refreshButton());
+  const note = chat.note || (chat.error ? { text: chat.error, broken: true } : null);
+  const text = chat.looking ? "Looking, about a minute…" : note ? note.text : chat.lookedAt ? "Last checked " + ago(chat.lookedAt) : "";
+  const go = !chat.looking && note?.link ? [" ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
+  return h("div", { class: "head-side" }, h("span", { class: note?.broken && !chat.looking ? "small warn-text" : "small muted" }, text, go), refreshButton());
 }
 
 export function home() {
@@ -539,7 +541,7 @@ export function errors() {
   };
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Errors"),
-      h("p", { class: "muted" }, e.error ? "The alert channel could not be read: " + e.error : e.readAt ? "Alerts of the last 7 days, read " + ago(e.readAt) : "", e.partial ? " Only the newest alerts are shown." : "")),
+      h("p", { class: "muted" }, e.error ? e.error : e.readAt ? "Alerts of the last 7 days, read " + ago(e.readAt) : "", e.partial ? " Only the newest alerts are shown." : "")),
     !groups.length ? empty("No errors this week.") : [
       h("div", { class: "filters" },
         radios("Which errors to show", ERROR_FILTERS.map(([f, label]) => [f, `${label} ${groups.filter((g) => fits(g, f)).length}`]), filter, (f) => { state.open.errorFilter = f; changed(); }),

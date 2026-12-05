@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vossforge/slackoff/internal/agents"
+	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/playbook"
 	"github.com/vossforge/slackoff/internal/runner"
 )
@@ -295,29 +296,38 @@ func the(what string) string {
 	return "The " + what
 }
 
-// feedNote says to the owner what a feed's state means, or nothing when
-// the last read went well.
-func feedNote(s fed, k feed, agent string) string {
+// feedNote says to the owner in one short line why a feed is not read,
+// with the one link that helps; nothing when the last read went well. How
+// to add a connector by hand is not here: it is in the steps folded below
+// the note.
+func feedNote(s fed, k feed, agent string) model.Note {
+	if agent == "" {
+		agent = "Your agent"
+	}
 	switch {
 	case s.Missing && s.Waits != "":
 		return waitNote(agent, s.Waits, s.WaitState)
 	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedNone:
-		return "Claude Code is not signed in, so it has no connectors. Sign in with your Claude account, then check again on the System page."
+		return model.Note{Text: "Claude Code isn't signed in, so it has no connectors yet.", Link: signInPage, Label: "Sign in with your Claude account"}
 	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedOther:
-		return "Claude Code is signed in with an API key, not your Claude account, so claude.ai connectors do not come along. Sign in with your Claude account, or add " + k.what + "'s connector by hand, then check again on the System page."
+		return model.Note{Text: "Claude Code is signed in with an API key, not your Claude account, so your claude.ai connectors don't come along.", Link: signInPage, Label: "Sign in with your Claude account"}
 	case s.Missing && k.connector != "":
-		return agent + " has no connector named " + k.connector + ". Its name is as " + agent + " lists its connectors; change it in Settings, or add the connector. Then check again on the System page."
+		return model.Note{Text: agent + " has no connector named " + k.connector + ".", Broken: true}
 	case s.Missing && k.command != "" && s.Engine == "codex":
-		return "Codex has no " + k.what + " connected, and cannot use gcloud: it reads in a sandbox that does not reach the network. " + missingNote("Codex", "codex", k.what, k.plug)[len("Codex has no "+k.what+" connected. "):]
-	case s.Missing && k.command != "":
-		return missingNote(agent, s.Engine, k.what, k.plug) + " Or install the Google Cloud CLI and sign in once with gcloud auth login: then " + agent + " reads the logs with " + gcloudRead + " and nothing else."
+		n := missingNote("Codex", "codex", k.what, k.plug)
+		n.Text += " Codex can't use gcloud here, so it needs a connector."
+		return n
 	case s.Missing:
 		return missingNote(agent, s.Engine, k.what, k.plug)
 	case s.Failed:
-		return s.Problem
+		return model.Note{Text: s.Problem, Broken: true}
 	}
-	return ""
+	return model.Note{}
 }
+
+// signInPage is the page where the owner signs the agent in: its
+// connectors are shown there, with the sign-in when it is missing.
+const signInPage = "#/settings"
 
 // olderThan says whether a time is missing or further back than d.
 func olderThan(t *time.Time, now time.Time, d time.Duration) bool {

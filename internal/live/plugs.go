@@ -167,15 +167,20 @@ func plugsNote(engineID string, p plugged, off bool) string {
 	return note
 }
 
-// waitNote says why a fitting connector is not used.
-func waitNote(agent, name, state string) string {
+// waitNote says in one line why a fitting connector is not used. The
+// owner set it up, so it counts as broken.
+func waitNote(agent, name, state string) model.Note {
 	switch state {
 	case agents.PlugSignIn:
-		return agent + " has " + name + ", but it waits for a sign-in. Connect it again on claude.ai under Settings, Connectors, or start " + agent + ", type /mcp and sign in to it. Then check again on the System page."
+		n := model.Note{Text: name + " is in " + agent + ", but it waits for a sign-in.", Broken: true}
+		if (agents.Connector{Name: name}).FromClaudeAI() {
+			n.Link, n.Label = ClaudeConnectors, "Connect it again at claude.ai"
+		}
+		return n
 	case agents.PlugOff:
-		return agent + " has " + name + ", but it is not switched on: it waits for an approval, or a policy blocks it. Start " + agent + " and type /mcp to see why. Then check again on the System page."
+		return model.Note{Text: name + " is in " + agent + ", but it is switched off: it waits for an approval, or a policy blocks it.", Broken: true}
 	}
-	return agent + " has " + name + ", but it did not answer when it was last checked. Check again on the System page; if it stays so, start " + agent + " and type /mcp to see why."
+	return model.Note{Text: name + " is in " + agent + ", but it didn't answer the last time it was asked.", Broken: true}
 }
 
 // signFeed is the name a look at the agents' sign-ins runs under.
