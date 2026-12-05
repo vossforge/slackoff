@@ -8,7 +8,11 @@
 package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Attached
+import com.vossforge.slackoff.model.CodeAnswer
 import com.vossforge.slackoff.model.Changes
+import com.vossforge.slackoff.model.CodeView
+import com.vossforge.slackoff.model.Files
 import com.vossforge.slackoff.model.ChatLine
 import com.vossforge.slackoff.model.Conversation
 import com.vossforge.slackoff.model.DiffFile
@@ -102,6 +106,46 @@ class PretendServer : Backend {
         return noteAnswer.getOrThrow()
     }
 
+    /** What was asked of the code, in order, and what the server says to it. */
+    val codeAsked = mutableListOf<String>()
+    var codeAnswer: Result<CodeAnswer> = Result.success(CodeAnswer())
+
+    override suspend fun code(id: String, file: String): CodeAnswer {
+        codeAsked += "$id file $file"
+        return codeAnswer.getOrThrow()
+    }
+
+    override suspend fun codeFiles(id: String): CodeAnswer {
+        codeAsked += "$id files"
+        return codeAnswer.getOrThrow()
+    }
+
+    override suspend fun findInCode(id: String, word: String): CodeAnswer {
+        codeAsked += "$id word $word"
+        return codeAnswer.getOrThrow()
+    }
+
+    /** The files sent, by name, and the ones forgotten again. */
+    val attached = mutableListOf<String>()
+    val detached = mutableListOf<String>()
+    var attachAnswer: Result<Attached> = Result.success(Attached("f1", "picture", "shot.png"))
+
+    override suspend fun attach(data: ByteArray, name: String, conversation: String): Attached {
+        attached += "$conversation/$name"
+        return attachAnswer.getOrThrow()
+    }
+
+    override suspend fun detach(id: String) {
+        detached += id
+    }
+
+    val given = mutableListOf<String>()
+
+    override suspend fun giveFile(data: ByteArray, name: String): Snapshot {
+        given += name
+        return actAnswer.getOrThrow()
+    }
+
     override suspend fun signIn(passphrase: String) {
         if (passphrase != this.passphrase) throw ServerProblem.Refused("That is not the passphrase")
         sessionAnswer = Result.success(SessionInfo("real", passphraseSet = true, signedIn = true))
@@ -141,7 +185,7 @@ class PretendServer : Backend {
     }
 }
 
-class Kept(override var address: String? = null) : Remembered
+class Kept(override var address: String? = null, override var fullAnswers: Boolean = true) : Remembered
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StoreTest {
@@ -547,5 +591,75 @@ class StoreTest {
         assertEquals(true, store.shown.snapshot?.isOwn)
         assertEquals(3, store.shown.errors().rows.size)
         store.pause()
+    }
+
+    @Test
+    fun `the code of a pull request is read as asked and a refusal is a sentence`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        server.codeAnswer = Result.success(CodeAnswer(text = "a\n"))
+        assertEquals(CodeRead.Read(CodeAnswer(text = "a\n")), store.code("lantern/web#388", CodeView("src/a.ts")))
+        store.code("lantern/web#388", CodeView(word = "total"))
+        store.code("lantern/web#388", CodeView())
+        assertEquals(listOf("lantern/web#388 file src/a.ts", "lantern/web#388 word total", "lantern/web#388 files"), server.codeAsked)
+        server.codeAnswer = Result.failure(ServerProblem.Refused("this file is not in the repository"))
+        assertEquals(CodeRead.Failed("This file is not in the repository."), store.code("lantern/web#388", CodeView("x")))
+        store.pause()
+    }
+
+    @Test
+    fun `a file goes to the server at once and along with the next message`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        store.attach("general", ByteArray(10), "shot.png", "image/png")
+        assertEquals(listOf("general/shot.png"), server.attached)
+        val item = store.shown.attached("general").single()
+        assertFalse(item.busy)
+        assertEquals(listOf("f1"), store.takeAttached("general"))
+
+        val ask = Action("ask", scope = "general", page = "Assistant", text = "What is on it?", attachments = listOf("f1"))
+        assertTrue(store.send("general", ask))
+        assertTrue("what was sent along is gone from the box", store.shown.attached("general").isEmpty())
+
+        store.attach("general", ByteArray(10), "again.png", "image/png")
+        store.unattach("general", store.shown.attached("general").single())
+        assertEquals("the server forgets what is taken off", listOf("f1"), server.detached)
+        assertTrue(store.shown.attached("general").isEmpty())
+
+        server.attachAnswer = Result.failure(ServerProblem.Unreachable())
+        store.attach("general", ByteArray(10), "lost.png", "image/png")
+        assertEquals(Notice(Files.NOT_SENT, wrong = true), store.shown.notice)
+        assertTrue(store.shown.attached("general").isEmpty())
+        store.pause()
+    }
+
+    @Test
+    fun `a file to know is uploaded, or only named with the test data`() = runTest {
+        val store = store()
+        server.snapshotAnswer = Result.success(Snapshot.of(Fixture.ownTree.inside("knowledge") { it.with("pretend", json("true")) }))
+        store.connect("127.0.0.1")
+        assertTrue(store.giveFile(ByteArray(2048), "notes.zip"))
+        assertEquals(Action("knowledge.try", text = "notes.zip", bytes = 2048), server.acted.single())
+        assertEquals(Notice("With the test data the file is not uploaded"), store.shown.notice)
+        assertTrue(server.given.isEmpty())
+
+        server.snapshotAnswer = Result.success(Fixture.ownData)
+        server.actAnswer = Result.success(Fixture.ownData)
+        val real = store()
+        real.connect("127.0.0.1")
+        assertTrue(real.giveFile(ByteArray(2048), "notes.zip"))
+        assertEquals(listOf("notes.zip"), server.given)
+        store.pause()
+        real.pause()
+    }
+
+    @Test
+    fun `short or detailed answers are kept on this device`() = runTest {
+        val store = store()
+        assertTrue(store.shown.fullAnswers)
+        store.showFullAnswers(false)
+        assertFalse(kept.fullAnswers)
+        assertFalse(store.shown.fullAnswers)
+        assertFalse("a new start remembers it", store().shown.fullAnswers)
     }
 }

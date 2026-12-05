@@ -7,6 +7,10 @@
 package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Attached
+import com.vossforge.slackoff.model.CodeAnswer
+import com.vossforge.slackoff.model.CodeLine
+import com.vossforge.slackoff.model.StageRule
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.net.Server
 import com.vossforge.slackoff.net.ServerAddress
@@ -224,6 +228,67 @@ class ServerTest {
 
         listener.answer("/api/note?note=gone&project=checkout", """{"error":"not_found","message":"No such note"}""", "404 Not Found")
         assertEquals("No such note", (problem { server().note("checkout", "gone") } as? ServerProblem.Refused)?.words)
+    }
+
+    @Test
+    fun `the code of a pull request is asked for by its whole name`(): Unit = runBlocking {
+        listener.answer("/api/code?id=lantern%2Fweb%23388&file=src%2Fa.ts", """{"text":"a\n","note":"n"}""")
+        assertEquals(CodeAnswer(text = "a\n", note = "n"), server().code("lantern/web#388", "src/a.ts"))
+        assertTrue(listener.requests[0].startsWith("GET /api/code?id=lantern%2Fweb%23388&file=src%2Fa.ts HTTP/1.1\r\n"))
+        listener.answer("/api/code?id=lantern%2Fweb%23388", """{"files":["a","b"]}""")
+        assertEquals(listOf("a", "b"), server().codeFiles("lantern/web#388").files)
+        listener.answer("/api/code?id=lantern%2Fweb%23388&word=total", """{"found":[{"file":"a","line":2,"text":"total"}],"more":false}""")
+        assertEquals(listOf(CodeLine("a", 2, "total")), server().findInCode("lantern/web#388", "total").found)
+        listener.answer("/api/code?id=x&file=y", """{"error":"not_found","message":"no such file"}""", "404 Not Found")
+        assertEquals("no such file", (problem { server().code("x", "y") } as? ServerProblem.Refused)?.words)
+    }
+
+    @Test
+    fun `a file is sent as it is, its name in a header`(): Unit = runBlocking {
+        listener.answer("/api/attachment", """{"file":{"id":"f9","kind":"voice","seconds":42,"text":"hello there","name":"voice.m4a"}}""")
+        val file = server().attach("abc".toByteArray(), "voice ä.m4a", "task:LAN-204")
+        assertEquals(Attached("f9", "voice", "voice.m4a", 42, 0, "hello there"), file)
+        val request = listener.requests[0]
+        assertTrue(request.startsWith("POST /api/attachment HTTP/1.1\r\n"))
+        assertTrue("Content-Type: application/octet-stream\r\n" in request)
+        assertTrue("X-File-Name: voice%20%C3%A4.m4a\r\n" in request)
+        assertTrue("X-Conversation: task%3ALAN-204\r\n" in request)
+        assertEquals("abc", request.substringAfter("\r\n\r\n"))
+
+        listener.answer("/api/attachment?id=f9", "{}")
+        server().detach("f9")
+        assertTrue(listener.requests[1].startsWith("DELETE /api/attachment?id=f9 HTTP/1.1\r\n"))
+
+        listener.answer("/api/knowledge", """{"snapshot":${Fixture.ownText}}""")
+        assertEquals(Fixture.ownData, server().giveFile("zip".toByteArray(), "notes.zip"))
+        assertTrue(listener.requests[2].startsWith("POST /api/knowledge HTTP/1.1\r\n"))
+        assertTrue("X-File-Name: notes.zip\r\n" in listener.requests[2])
+        assertFalse("the name is in no address", "notes.zip" in listener.requests[2].lineSequence().first())
+    }
+
+    @Test
+    fun `a token travels once and is never shown`() {
+        val connect = Action("integration.connect", id = "gitlab", secret = "glpat-pretend", address = "gitlab.example.test")
+        assertEquals(json("""{"type":"integration.connect","id":"gitlab","secret":"glpat-pretend","address":"gitlab.example.test"}"""), json(connect.json()))
+        assertFalse("glpat-pretend" in connect.toString())
+        assertEquals(
+            json("""{"type":"ask","scope":"general","page":"Assistant","model":"opus","effort":"high","attachments":["f1"],"skill":"next","text":"t"}"""),
+            json(Action("ask", scope = "general", page = "Assistant", text = "t", model = "opus", effort = "high", attachments = listOf("f1"), skill = "next").json()),
+        )
+        assertEquals(json("""{"type":"knowledge.try","text":"a.zip","bytes":2048}"""), json(Action("knowledge.try", text = "a.zip", bytes = 2048).json()))
+        assertEquals(
+            json("""{"type":"settings.update","settings":{"trackerAbout":"a","trackerConnector":"c","trackerEvery":5,"trackerStages":{"kind":"jira","rules":[{"state":"QA","stage":5}]},"quietFrom":"22:00","quietTo":"07:00","taskOrder":["LAN-1"]}}"""),
+            json(
+                Action(
+                    "settings.update",
+                    settings = Action.Change(
+                        trackerAbout = "a", trackerConnector = "c", trackerEvery = 5, trackerStages = Action.StagesPatch("jira", listOf(StageRule("QA", 5))),
+                        quietFrom = "22:00", quietTo = "07:00", taskOrder = listOf("LAN-1"),
+                    ),
+                ).json(),
+            ),
+        )
+        assertEquals(json("""{"type":"settings.update","settings":{"trackerStages":{"kind":"jira"}}}"""), json(Action("settings.update", settings = Action.Change(trackerStages = Action.StagesPatch("jira"))).json()))
     }
 
     @Test

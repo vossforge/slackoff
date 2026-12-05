@@ -43,7 +43,7 @@ fun ErrorsScreen() {
     val words = rememberTextFieldState()
     val page = shown.errors(filter, words.text.toString())
     SubPage("Errors") {
-        Head("Errors", page.note, page.failed)
+        Head("Errors", page.note, page.failed, ask = "errors")
         val nothing = page.nothing
         if (nothing != null) {
             Text(nothing, Modifier.padding(vertical = 18.dp), style = Type.body, color = palette.soft)

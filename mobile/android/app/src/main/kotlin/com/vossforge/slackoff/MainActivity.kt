@@ -37,14 +37,19 @@ class Phone(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** The address, in the app's own settings on the phone. */
+/** The address and the length of the answers, in the app's own settings on the phone. */
 private class Saved(private val settings: SharedPreferences) : Remembered {
     override var address: String?
         get() = settings.getString(KEY, null)
         set(value) = settings.edit().apply { if (value == null) remove(KEY) else putString(KEY, value) }.apply()
 
+    override var fullAnswers: Boolean
+        get() = settings.getBoolean(FULL, true)
+        set(value) = settings.edit().putBoolean(FULL, value).apply()
+
     private companion object {
         const val KEY = "serverAddress"
+        const val FULL = "fullAnswers"
     }
 }
 

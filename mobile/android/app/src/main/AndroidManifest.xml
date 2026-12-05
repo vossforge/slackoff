@@ -7,6 +7,9 @@
     <!-- The one thing the app does outside itself: it talks to the address the owner typed. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- A voice message for the assistant, recorded only between Record and Stop. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- Nothing of the app is copied off the phone: no backup to a cloud, none to another device. -->
     <application
         android:allowBackup="false"

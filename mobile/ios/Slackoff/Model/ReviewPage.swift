@@ -177,6 +177,8 @@ struct AssistantPage: Equatable, Sendable {
     var limits: [Limit] = []
     var noLimits = false
     var done: [Row] = []
+    /// The skills the phone can start, in the box "Skills".
+    var skills: [SkillRow] = []
 
     struct Row: Equatable, Identifiable, Sendable {
         var id: String
@@ -201,6 +203,7 @@ struct AssistantPage: Equatable, Sendable {
     init() {}
 
     init(_ s: Snapshot, now: Date) {
+        skills = SkillRow.of(s)
         working = s.agents.enumerated().map { i, g in
             Row(id: "\(i):" + g.id, task: g.task, text: (g.about.isEmpty ? "" : g.about + " · ") + g.text, note: Words.span(g.since, now: now),
                 action: Action(type: "assistant.stop", id: g.id))

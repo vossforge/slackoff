@@ -8,6 +8,14 @@
 package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.AskPanel
+import com.vossforge.slackoff.model.Attached
+import com.vossforge.slackoff.model.CodeAnswer
+import com.vossforge.slackoff.model.CodeView
+import com.vossforge.slackoff.model.CodeWords
+import com.vossforge.slackoff.model.Files
+import com.vossforge.slackoff.model.SettingsPage
+import com.vossforge.slackoff.model.settingsPage
 import com.vossforge.slackoff.model.AssistantPage
 import com.vossforge.slackoff.model.Changes
 import com.vossforge.slackoff.model.ChangesPage
@@ -56,6 +64,22 @@ import kotlin.time.Duration.Companion.seconds
 /** The one thing the phone keeps between starts. */
 interface Remembered {
     var address: String?
+
+    /** Detailed answers (true) or their first paragraph only; kept on this device. */
+    var fullAnswers: Boolean
+        get() = true
+        set(_) {}
+}
+
+/** A file going along with the next message of a conversation; [file] is null while the server prepares it. */
+data class Attaching(val name: String, val kind: String, val file: Attached? = null) {
+    val busy get() = file == null
+}
+
+/** What was read of a pull request's code, or why it could not be. */
+sealed class CodeRead {
+    data class Read(val answer: CodeAnswer) : CodeRead()
+    data class Failed(val words: String) : CodeRead()
 }
 
 /**
@@ -82,6 +106,8 @@ data class Shown(
     val talks: Map<String, Conversation> = emptyMap(),
     val pending: List<Pending> = emptyList(),
     val notes: Map<String, NoteRead> = emptyMap(),
+    val attached: Map<String, List<Attaching>> = emptyMap(),
+    val fullAnswers: Boolean = true,
 ) {
     val needsLogin get() = session?.needsLogin ?: false
 
@@ -98,7 +124,7 @@ data class Shown(
     fun note(project: String, note: String): NoteRead = notes["$project/$note"] ?: NoteRead.Opening
 
     /** A task's page in words; null when the task is not there any more. */
-    fun task(key: String): TaskPage? = snapshot?.let { taskPage(it, key, now) }
+    fun task(key: String): TaskPage? = snapshot?.let { taskPage(it, key, now, read = talks["task:$key"]) }
 
     /** "My pull requests" in words, as of now. */
     val pulls: PullsPage get() = snapshot?.let { pullsPage(it, now) } ?: PullsPage()
@@ -111,7 +137,16 @@ data class Shown(
     fun review(id: String): ReviewPage? = snapshot?.let { reviewPage(it, id, diffs[id], now) }
 
     /** A conversation with the assistant in words, with what is still on its way. */
-    fun chat(scope: String): ChatPage = chatPage(talks[scope], pending.filter { it.scope == scope }, now)
+    fun chat(scope: String): ChatPage = chatPage(talks[scope], pending.filter { it.scope == scope }, now, full = fullAnswers)
+
+    /** What waits to be sent with the next message of a conversation. */
+    fun attached(scope: String): List<Attaching> = attached[scope].orEmpty()
+
+    /** Settings, own data only; the demo's words otherwise. */
+    val settings: SettingsPage get() = snapshot?.let { settingsPage(it) } ?: SettingsPage()
+
+    /** The question about a page asked from that page. */
+    fun ask(page: String): AskPanel? = snapshot?.let { AskPanel(it, page) }?.takeIf { it.shown }
 
     /** What the assistant is busy with, what waits for it and what it has used. */
     val assistant: AssistantPage get() = snapshot?.let { assistantPage(it, now) } ?: AssistantPage()
@@ -142,7 +177,7 @@ class Store(
     private val clock: () -> Instant = Instant::now,
     private val connectTo: (ServerAddress) -> Backend = ::Server,
 ) {
-    private val shown = MutableStateFlow(Shown(now = clock()))
+    private val shown = MutableStateFlow(Shown(now = clock(), fullAnswers = remembered.fullAnswers))
     val state: StateFlow<Shown> = shown.asStateFlow()
 
     private var backend: Backend? = null
@@ -191,13 +226,19 @@ class Store(
         remembered.address = null
         backend = null
         tips.clear()
-        shown.value = Shown(now = clock())
+        shown.value = Shown(now = clock(), fullAnswers = remembered.fullAnswers)
+    }
+
+    /** Detailed answers or short ones, on this device. */
+    fun showFullAnswers(full: Boolean) {
+        remembered.fullAnswers = full
+        change { copy(fullAnswers = full) }
     }
 
     /** What was read for single pages belongs to the server and the login it was read with. */
     private fun forgetPages() {
         tips.clear()
-        change { copy(diffs = emptyMap(), talks = emptyMap(), pending = emptyList(), notes = emptyMap()) }
+        change { copy(diffs = emptyMap(), talks = emptyMap(), pending = emptyList(), notes = emptyMap(), attached = emptyMap()) }
     }
 
     // the notes of a project
@@ -259,6 +300,116 @@ class Store(
         }
     }
 
+    // the code of a pull request
+
+    /** Reads one file, the list of files, or where a name is used. A refusal comes back in the server's words. */
+    suspend fun code(id: String, view: CodeView): CodeRead {
+        val backend = backend ?: return CodeRead.Failed(CodeWords.failed(""))
+        return try {
+            CodeRead.Read(
+                when {
+                    view.file.isNotEmpty() -> backend.code(id, view.file)
+                    view.word.isNotEmpty() -> backend.findInCode(id, view.word)
+                    else -> backend.codeFiles(id)
+                },
+            )
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+            CodeRead.Failed(CodeWords.failed("Sign in first"))
+        } catch (e: ServerProblem.Refused) {
+            CodeRead.Failed(CodeWords.failed(e.words))
+        } catch (e: ServerProblem) {
+            CodeRead.Failed(CodeWords.failed(""))
+        }
+    }
+
+    // a task
+
+    /** Reads a task's ticket and conversation now; with [again], also when it was read before. */
+    suspend fun loadTask(key: String, again: Boolean = false) {
+        if (!again && shown.value.talks.containsKey("task:$key")) return
+        readConversation("task:$key")
+    }
+
+    // files sent with a message
+
+    /** Sends one file to the server at once, so the owner sees what the assistant will get. [type] is its media type. */
+    suspend fun attach(scope: String, data: ByteArray, name: String, type: String) {
+        val backend = backend ?: return
+        if (data.size > Files.MAX) return say(Files.TOO_LARGE, wrong = true)
+        val item = Attaching(name, Files.kind(type))
+        change { copy(attached = attached + (scope to attached(scope) + item)) }
+        val file = try {
+            backend.attach(data, name, scope)
+        } catch (e: ServerProblem) {
+            change { copy(attached = attached + (scope to attached(scope).filter { it !== item })) }
+            if (e is ServerProblem.LoginNeeded) signedOut()
+            return say(if (e is ServerProblem.Refused) e.words else if (e is ServerProblem.Unreachable) Files.NOT_SENT else Files.NOT_TAKEN, wrong = true)
+        }
+        // taken away while it was prepared
+        if (shown.value.attached(scope).none { it === item }) return forgetFile(file.id)
+        change { copy(attached = attached + (scope to attached(scope).map { if (it === item) it.copy(file = file) else it })) }
+    }
+
+    /** Takes a file off the next message; the server forgets it. */
+    suspend fun unattach(scope: String, item: Attaching) {
+        change { copy(attached = attached + (scope to attached(scope).filter { it !== item })) }
+        item.file?.let { forgetFile(it.id) }
+    }
+
+    private suspend fun forgetFile(id: String) {
+        try {
+            backend?.detach(id)
+        } catch (e: ServerProblem) {
+            // it is cleaned up on the computer
+        }
+    }
+
+    /** The ids of what goes with the message being sent, or null while one is still being prepared. */
+    fun takeAttached(scope: String): List<String>? {
+        val items = shown.value.attached(scope)
+        if (items.any { it.busy }) {
+            say(Files.STILL_PREPARED, wrong = true)
+            return null
+        }
+        return items.mapNotNull { it.file?.id }
+    }
+
+    /** What was sent along is gone from the box. */
+    private fun sentAttached(scope: String, ids: List<String>) {
+        change { copy(attached = attached + (scope to attached(scope).filter { it.file?.id !in ids })) }
+    }
+
+    // what the assistant knows
+
+    /** Gives the assistant one file to know. With pretend knowledge, only its name and size are sent. */
+    suspend fun giveFile(data: ByteArray, name: String): Boolean {
+        val backend = backend ?: return false
+        val knowledge = shown.value.snapshot?.knowledge
+        if (knowledge?.pretend == true) return act(Action("knowledge.try", text = name, bytes = data.size.toLong()), done = "With the test data the file is not uploaded")
+        val max = knowledge?.maxUpload ?: 0
+        if (max > 0 && data.size > max) {
+            say("This file is larger than ${Math.round(max.toDouble() / (1 shl 20))} MB", wrong = true)
+            return false
+        }
+        val wrong = try {
+            take(backend.giveFile(data, name))
+            say(KNOWN)
+            return true
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+            "Sign in first"
+        } catch (e: ServerProblem.Refused) {
+            e.words
+        } catch (e: ServerProblem.NotSlackoff) {
+            "The server refused this"
+        } catch (e: ServerProblem) {
+            "No connection to the server; nothing was changed"
+        }
+        say(wrong, wrong = true)
+        return false
+    }
+
     // talking to the assistant
 
     /** Reads a conversation now. A read that fails leaves what is on screen as it is. */
@@ -290,6 +441,7 @@ class Store(
         val message = Pending(scope, action.text.orEmpty(), clock())
         change { copy(pending = pending + message) }
         val taken = act(action)
+        action.attachments?.let { if (taken) sentAttached(scope, it) }
         if (taken) readConversation(scope) else change { copy(pending = pending.filter { it != message }) }
         return taken
     }
@@ -319,7 +471,7 @@ class Store(
     }
 
     /** Says one sentence to the owner. */
-    fun say(text: String) = change { copy(notice = Notice(text)) }
+    fun say(text: String, wrong: Boolean = false) = change { copy(notice = Notice(text, wrong)) }
 
     fun dismissNotice() = change { copy(notice = null) }
 
@@ -469,6 +621,7 @@ class Store(
         private const val LATE_REPLY = 60_000L // a snapshot this much behind the one on screen is a late reply, not news
         private val FIRST_RETRY = 5.seconds
         private const val NO_CONNECTION = "No connection to the server"
+        private const val KNOWN = "The assistant can search it now"
 
         /** A reply that was on its way while a newer snapshot arrived must not put the old picture back. */
         fun isLate(got: Snapshot, shown: Snapshot?): Boolean {

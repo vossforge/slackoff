@@ -38,6 +38,11 @@ object Fixture {
     val talkText: String = read("conversation")
     val talk = checkNotNull(Conversation.of(checkNotNull(jsonObject(talkText))))
 
+    /** The owner's own data, with what is set up and connected and nothing to do. */
+    val ownText: String = read("snapshot-own")
+    val ownTree: JsonObject = checkNotNull(jsonObject(ownText))
+    val ownData = Snapshot.of(ownTree)
+
     /** A note of the demo's project "checkout", as `api/note` gave it once. */
     val noteText: String = read("note")
     val note = checkNotNull(NoteText.of(checkNotNull(jsonObject(noteText))))

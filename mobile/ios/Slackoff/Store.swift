@@ -32,6 +32,15 @@ final class Store {
     /// The notes of projects whose pages were opened, by project and note.
     private(set) var notes: [String: NoteRead] = [:]
 
+    /// The files to go with the next message, by conversation.
+    private(set) var attaching: [String: [Attaching]] = [:]
+    /// The code of pull requests as far as it was read, by pull request and view.
+    private(set) var codes: [String: CodeRead] = [:]
+    /// Assistant answers shown whole, or only their first paragraph. Kept on this phone.
+    var fullAnswers: Bool {
+        didSet { remembered.set(fullAnswers, forKey: AnswersBox.key) }
+    }
+
     struct Notice: Equatable, Sendable {
         var text: String
         var wrong = false
@@ -60,6 +69,7 @@ final class Store {
         self.clock = clock
         self.connectTo = connectTo
         now = clock()
+        fullAnswers = remembered.object(forKey: AnswersBox.key) as? Bool ?? true
         if let text = remembered.string(forKey: Self.addressKey), case .success(let known) = ServerAddress.parse(text) {
             address = known
             backend = connectTo(known)
@@ -92,7 +102,7 @@ final class Store {
     func review(_ id: String) -> ReviewPage? { snapshot.flatMap { ReviewPage($0, id: id, changes: diffs[id], now: now) } }
 
     /// A conversation with the assistant in words, with what is still on its way.
-    func chat(_ scope: String) -> ChatPage { ChatPage(talks[scope], pending: pending.filter { $0.scope == scope }, now: now) }
+    func chat(_ scope: String, last: Int = 30) -> ChatPage { ChatPage(talks[scope], pending: pending.filter { $0.scope == scope }, now: now, last: last, full: fullAnswers) }
 
     /// What the assistant is busy with, what waits for it and what it has used.
     var assistant: AssistantPage { snapshot.map { AssistantPage($0, now: now) } ?? AssistantPage() }
@@ -103,7 +113,19 @@ final class Store {
     }
 
     /// The System page in words, as of now.
-    var system: SystemPage { snapshot.map { SystemPage($0, session: session, offline: offline, now: now) } ?? SystemPage() }
+    var system: SystemPage { snapshot.map { SystemPage($0, session: session, offline: offline, now: now, full: fullAnswers) } ?? SystemPage() }
+
+    /// The Settings page in words: what the app reads with the owner's own data.
+    var settings: SettingsPage { SettingsPage(snapshot ?? Snapshot()) }
+
+    /// The question asked from another page; nil where it is not offered.
+    func askPanel(_ page: String) -> AskPanel? { snapshot.flatMap { AskPanel($0, page: page) } }
+
+    /// One view of the code of a pull request in words.
+    func code(_ id: String, _ view: CodeView, filter: String = "") -> CodePage {
+        let diff: [DiffFile] = if case .files(let f) = diffs[id] { f } else { [] }
+        return CodePage(view, read: codes[Self.codeKey(id, view)] ?? .reading, diff: diff, filter: filter)
+    }
 
     /// "12 min ago": when the data on screen was read.
     var updated: String { Words.ago(snapshot?.fetchedAt ?? "", now: now) }
@@ -152,7 +174,7 @@ final class Store {
 
     /// What was read for single pages belongs to the server and the login it was read with.
     private func forgetPages() {
-        diffs = [:]; tips = [:]; talks = [:]; pending = []; notes = [:]; tickets = [:]
+        diffs = [:]; tips = [:]; talks = [:]; pending = []; notes = [:]; tickets = [:]; attaching = [:]; codes = [:]
     }
 
     // MARK: the ticket of a task
@@ -258,6 +280,109 @@ final class Store {
         let taken = await act(action)
         if taken { await readConversation(scope) } else { pending.removeAll { $0 == message } }
         return taken
+    }
+
+    private static func codeKey(_ id: String, _ view: CodeView) -> String {
+        switch view {
+        case .allFiles: id + "\u{0}*"
+        case .file(let f): id + "\u{0}f\u{0}" + f
+        case .word(let w): id + "\u{0}w\u{0}" + w
+        }
+    }
+
+    /// Reads one view of the code of a pull request, when its page is opened.
+    func loadCode(_ id: String, _ view: CodeView) async {
+        guard let backend else { return }
+        let key = Self.codeKey(id, view)
+        if case .read = codes[key] { return }
+        codes[key] = .reading
+        do {
+            let code: Code = switch view {
+            case .allFiles: try await backend.codeFiles(id: id)
+            case .file(let f): try await backend.code(id: id, file: f)
+            case .word(let w): try await backend.findInCode(id: id, word: w)
+            }
+            codes[key] = .read(code)
+        } catch ServerError.refused(let words) {
+            codes[key] = .failed(words)
+        } catch ServerError.loginNeeded {
+            signedOut()
+            codes[key] = .failed("Sign in first")
+        } catch {
+            codes[key] = .failed("")
+        }
+    }
+
+    // MARK: files
+
+    /// The files going with the next message of a conversation.
+    func attached(_ scope: String) -> [Attaching] { attaching[scope] ?? [] }
+
+    /// Hands a file to the server for the next message; it shows as being prepared until the server says what it made of it.
+    func attach(_ data: Data, name: String, kind: String, to scope: String) async {
+        guard let backend else { return }
+        if data.count > Attaching.most { notice = Notice(text: Attaching.tooLarge, wrong: true); return }
+        let one = Attaching(kind: kind, name: name)
+        attaching[scope, default: []].append(one)
+        do {
+            let file = try await backend.attach(data: data, name: name, conversation: scope)
+            if let i = attaching[scope]?.firstIndex(where: { $0.id == one.id }) {
+                attaching[scope]?[i].file = file
+            } else {
+                try? await backend.detach(id: file.id) // taken off while it was prepared
+            }
+            return
+        } catch ServerError.refused(let words) {
+            notice = Notice(text: words.isEmpty ? Attaching.notTaken : words, wrong: true)
+        } catch ServerError.loginNeeded {
+            signedOut()
+            notice = Notice(text: "Sign in first", wrong: true)
+        } catch {
+            notice = Notice(text: Attaching.noConnection, wrong: true)
+        }
+        attaching[scope]?.removeAll { $0.id == one.id }
+    }
+
+    /// Takes a file off the next message; the server forgets it.
+    func detach(_ one: Attaching, from scope: String) async {
+        attaching[scope]?.removeAll { $0.id == one.id }
+        if let file = one.file, let backend { try? await backend.detach(id: file.id) }
+    }
+
+    /// Sends a message with the choice of who answers and the files ready for it; nothing is sent while one is still prepared.
+    @discardableResult
+    func send(_ scope: String, _ action: Action, picker: Picker) async -> Bool {
+        let files = attached(scope)
+        if files.contains(where: \.busy) { notice = Notice(text: Attaching.stillPrepared, wrong: true); return false }
+        var a = picker.on(action)
+        if !files.isEmpty { a.attachments = files.compactMap { $0.file?.id } }
+        let taken = await send(scope, a)
+        if taken { attaching[scope] = nil }
+        return taken
+    }
+
+    /// Gives the assistant a file to know. Says whether it was taken.
+    @discardableResult
+    func giveFile(_ data: Data, name: String) async -> Bool {
+        guard let backend else { return false }
+        if let k = snapshot?.knowledge, let too = KnowledgeBox.tooLarge(data.count, most: k.maxUpload) {
+            notice = Notice(text: too, wrong: true)
+            return false
+        }
+        do {
+            take(try await backend.giveFile(data: data, name: name))
+            notice = Notice(text: KnowledgeBox.given)
+            return true
+        } catch ServerError.loginNeeded {
+            signedOut()
+            notice = Notice(text: "Sign in first", wrong: true)
+        } catch ServerError.refused(let words) {
+            notice = Notice(text: words, wrong: true)
+        } catch {
+            offline = true
+            notice = Notice(text: "No connection to the server; nothing was changed", wrong: true)
+        }
+        return false
     }
 
     // MARK: acting

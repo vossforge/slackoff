@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -44,6 +45,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +58,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.ChangesPage
+import com.vossforge.slackoff.model.CodeWords
+import com.vossforge.slackoff.model.ReviewAsk
+import com.vossforge.slackoff.model.ScenarioRow
+import com.vossforge.slackoff.model.TestsTab
 import com.vossforge.slackoff.model.Confirm
 import com.vossforge.slackoff.model.Editor
 import com.vossforge.slackoff.model.NoteBox
@@ -82,6 +88,8 @@ fun ChangesScreen(first: String, firstThread: String? = null) {
     var top by remember { mutableStateOf(0f) }
     val spots = remember { mutableMapOf<String, Float>() }
     var refreshing by remember { mutableStateOf(false) }
+    val launch = LocalLaunch.current
+    var tests by rememberSaveable { mutableStateOf(launch.changesTab == "tests") }
 
     LaunchedEffect(id) { phone.store.loadChanges(id) }
 
@@ -121,7 +129,7 @@ fun ChangesScreen(first: String, firstThread: String? = null) {
                         }
                     }
                     if (!page.bare) {
-                        Code(page, open, editing, { editing = it }, { spot, y -> spots[spot.mark] = y }, { showSettled = !showSettled }) {
+                        Code(page, tests, { tests = it }, open, editing, { editing = it }, { spot, y -> spots[spot.mark] = y }, { showSettled = !showSettled }) {
                             thread = it.id
                             open[it.file] = true
                             scope.launch {
@@ -143,16 +151,25 @@ fun ChangesScreen(first: String, firstThread: String? = null) {
 private fun ColumnScope.Head(page: ChangesPage, switch: (String) -> Unit) {
     val ways = LocalWays.current
     val phone = LocalPhone.current
+    val uri = LocalUriHandler.current
     val busy = rememberBusy()
+    val askFirst = LocalLaunch.current.askReview == "yes"
+    var asking by rememberSaveable(page.id) { mutableStateOf(askFirst) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         page.task?.let { lead ->
             Text(lead.label, Modifier.clickable(role = Role.Button) { ways.go(lead.to) }, style = Type.small, color = palette.accent)
         }
         Text(page.title, Modifier.semantics { heading() }, style = Type.heading)
         if (page.badge.isNotEmpty()) Pill(page.badge)
+        // only an https address is shown, and it opens outside the app
+        page.hostLink?.let { link -> LeadLink(link.label) { uri.openUri(link.url) } }
         Text(page.name, style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft)
         if (page.baseWarning.isNotEmpty()) Text(page.baseWarning, style = Type.small, color = palette.warn)
         if (page.reviewers.isNotEmpty()) Text(page.reviewers, style = Type.small, color = palette.soft)
+        page.askReview?.let { ask ->
+            Flow { PlainButton(ask.button) { asking = true } }
+            if (asking) ReviewAskSheet(ask) { asking = false }
+        }
     }
 
     if (page.siblings.isNotEmpty()) {
@@ -210,6 +227,8 @@ private fun ColumnScope.Head(page: ChangesPage, switch: (String) -> Unit) {
 @Composable
 private fun Code(
     page: ChangesPage,
+    tests: Boolean,
+    showTests: (Boolean) -> Unit,
     open: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>,
     editing: Spot?,
     edit: (Spot?) -> Unit,
@@ -217,6 +236,7 @@ private fun Code(
     toggleSettled: () -> Unit,
     goThread: (com.vossforge.slackoff.model.ThreadLine) -> Unit,
 ) {
+    val ways = LocalWays.current
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp)) {
         if (page.description.isNotEmpty()) {
             Fold("Description") { Text(marked(page.description, palette.raised), style = Type.body) }
@@ -244,6 +264,15 @@ private fun Code(
             }
             page.testsLine?.let { Text(it, style = Type.body, color = if (page.testsFailed) palette.warn else palette.soft) }
         }
+        val tab = page.tests
+        if (tab != null) {
+            Segments(TestsTab.TESTS, listOf("changes" to TestsTab.CHANGES, "tests" to TestsTab.TESTS), if (tests) "tests" else "changes") { showTests(it == "tests") }
+            if (tests) {
+                TestsView(tab)
+                Text("", Modifier.padding(bottom = 24.dp))
+                return@Column
+            }
+        }
         if (page.openThreads.isNotEmpty()) {
             Fold("Open reviewer threads (${page.openThreads.size})", open = true) {
                 for (t in page.openThreads) {
@@ -260,13 +289,17 @@ private fun Code(
             page.files.isEmpty() -> Text("Loading the changes…", style = Type.body, color = palette.soft)
         }
         page.hint?.let { Text(it, style = Type.small, color = palette.soft) }
-        if (page.settled.isNotEmpty()) {
+        if (page.noCode == null && page.files.isNotEmpty()) {
             Flow {
-                Text(page.settled, Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
-                PlainButton(page.settledButton, onClick = toggleSettled)
+                PlainButton(CodeWords.ALL) { ways.go(Place.Code(page.id)) }
+                if (page.settled.isNotEmpty()) {
+                    Text(page.settled, Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
+                    PlainButton(page.settledButton, onClick = toggleSettled)
+                }
             }
         }
     }
+    if (tests && page.tests != null) return
     if (page.noCode == null && page.files.isNotEmpty()) {
         DiffList(
             files = page.files,
@@ -275,6 +308,7 @@ private fun Code(
             editing = editing,
             edit = edit,
             place = { spot, at -> place(spot, at.positionInRoot().y) },
+            whole = { ways.go(Place.Code(page.id, it)) },
         ) { spot, here ->
             if (spot.side == "new") {
                 for (t in page.threads.filter { it.file == spot.file && it.line == spot.line }) UnderLine { ThreadView(page, t) }
@@ -535,4 +569,96 @@ private fun LineEditor(pr: String, editor: Editor, spot: Spot, close: () -> Unit
         PlainButton("Close", enabled = !busy.on, onClick = close)
     }
     if (editor.hint.isNotEmpty()) Text(editor.hint, style = Type.small, color = palette.soft)
+}
+
+/** The question before people are asked for a review, under the owner's name. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReviewAskSheet(ask: ReviewAsk, close: () -> Unit) {
+    val phone = LocalPhone.current
+    val busy = rememberBusy()
+    val who = rememberTextFieldState()
+    ModalBottomSheet(onDismissRequest = close, containerColor = palette.paper) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(12.dp)) {
+            Text(ReviewAsk.TITLE, Modifier.semantics { heading() }, style = Type.heading)
+            Text(ask.about, style = Type.body)
+            Text(ask.label, style = Type.small, color = palette.soft)
+            Field(who, ask.placeholder, ask.label, androidx.compose.ui.text.input.KeyboardType.Text) {}
+            if (ask.known.isNotEmpty()) {
+                Flow {
+                    Text(ReviewAsk.KNOWN, Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
+                    for ((login, name) in ask.known) PlainButton(name) { who.setTextAndPlaceCursorAtEnd(ask.add(who.text.toString(), login)) }
+                }
+            }
+            Text(ask.note, style = Type.small, color = palette.soft)
+            Flow(Modifier.padding(top = 4.dp)) {
+                val action = ask.action(who.text.toString())
+                PrimaryButton(if (busy.on) "One moment…" else ReviewAsk.YES, !busy.on && action != null) {
+                    if (action != null) phone.run(busy, { act(action, ReviewAsk.DONE) }) { if (it) close() }
+                }
+                PlainButton("Cancel", !busy.on, close)
+            }
+        }
+    }
+}
+
+/** The tests of a pull request: on the code host, the assistant's own, and clicked through in the app. */
+@Composable
+private fun TestsView(tab: TestsTab) {
+    Fold(TestsTab.CHECKS, open = true) {
+        tab.checksEmpty?.let { Text(it, style = Type.body, color = palette.soft) }
+        for (c in tab.checks) {
+            val soft = palette.soft
+            val glyph = if (c.failed) palette.warn else if (c.state == "passed") palette.good else palette.soft
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = glyph)) { append(c.glyph + " ") }
+                    append(c.name)
+                    withStyle(SpanStyle(color = soft)) { append(" · " + c.state) }
+                },
+                style = Type.body,
+            )
+            if (c.why.isNotEmpty()) Text(c.why, Modifier.padding(start = 18.dp), style = Type.small, color = palette.warn)
+        }
+    }
+    Fold(TestsTab.OWN, open = true, wrong = tab.ownFailed) {
+        tab.own?.let { Text(it, style = Type.body, color = if (tab.ownFailed) palette.warn else palette.ink) }
+        for (n in tab.ownNotes) Text("• $n", style = Type.small, color = palette.soft)
+        tab.ownEmpty?.let { Text(it, style = Type.body, color = palette.soft) }
+    }
+    Fold(TestsTab.CLICKED + if (tab.scenarios.isNotEmpty()) " (${tab.scenarios.size})" else "", open = true) {
+        tab.scenariosEmpty?.let { Text(it, style = Type.body, color = palette.soft) }
+        for (sc in tab.scenarios) ScenarioView(sc)
+    }
+}
+
+@Composable
+private fun ScenarioView(sc: ScenarioRow) {
+    val tone = if (sc.failed) palette.warn else if (sc.passed) palette.good else palette.soft
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(sc.glyph, style = Type.body, color = tone)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Text(sc.title, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+            Text(sc.meta.joinToString(" · "), style = Type.small, color = palette.soft)
+            sc.error?.let { Text(it, style = Type.small, color = palette.warn) }
+            Fold(ScenarioRow.FOLD) {
+                sc.steps.forEachIndexed { i, step -> Text("${i + 1}. $step", style = Type.body) }
+                Text(ScenarioRow.EXPECTED, style = Type.small, color = palette.soft)
+                for (e in sc.expected) Text("• $e", style = Type.body)
+                if (sc.lastSteps.isNotEmpty()) {
+                    Text(ScenarioRow.LAST, style = Type.small, color = palette.soft)
+                    for (st in sc.lastSteps) {
+                        val mark = if (st.ok) palette.good else palette.warn
+                        Text(
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = mark)) { append(if (st.ok) "✓ " else "✕ ") }
+                                append(st.text)
+                            },
+                            style = Type.body,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

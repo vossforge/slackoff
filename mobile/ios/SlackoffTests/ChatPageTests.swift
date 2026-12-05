@@ -16,7 +16,7 @@ final class ChatPageTests: XCTestCase {
         XCTAssertEqual(page.lines.count, 7)
         XCTAssertEqual(page.lines[0], .day("1 Dec"))
         XCTAssertEqual(page.lines[1], .mine(quote: "", text: "Start with a plan.", note: "19:55"))
-        guard case .answer(let took, let steps, let text, let note) = page.lines[2] else { return XCTFail("the assistant's answer comes next") }
+        guard case .answer(let took, let steps, let text, _, let note) = page.lines[2] else { return XCTFail("the assistant's answer comes next") }
         XCTAssertEqual(took, "Took 3 steps")
         XCTAssertEqual(steps, ["Read the ticket", "Read the payment provider note", "Looked at the existing payment code"])
         XCTAssertTrue(text.hasPrefix("The plan is ready: keep cards as provider tokens"))
@@ -29,25 +29,59 @@ final class ChatPageTests: XCTestCase {
 
         let yesterday = ChatPage(Fixture.talk, now: now, zone: utc)
         XCTAssertEqual(yesterday.lines.first, .day("Yesterday"))
-        guard case .answer(let one, _, _, _) = yesterday.lines[2] else { return XCTFail("an answer") }
+        guard case .answer(let one, _, _, _, _) = yesterday.lines[2] else { return XCTFail("an answer") }
         XCTAssertEqual(one, "Took 1 step")
 
         XCTAssertTrue(ChatPage(nil, now: now).empty)
         XCTAssertEqual(ChatPage(Fixture.taskTalk, now: now, zone: utc, last: 2).lines.count, 3, "only the last turns are shown")
     }
 
+    func testAShortAnswerShowsItsFirstParagraphAndKeepsTheRest() {
+        XCTAssertTrue(ChatPage.firstParagraph("One.\n\nTwo.\n\nThree.") == ("One.", "Two.\n\nThree."))
+        XCTAssertTrue(ChatPage.firstParagraph("Only one.") == ("Only one.", ""))
+        XCTAssertEqual(ChatPage.restOfAnswer, "The rest of the answer")
+        let full = ChatPage(Fixture.taskTalk, now: now, zone: utc)
+        let short = ChatPage(Fixture.taskTalk, now: now, zone: utc, full: false)
+        XCTAssertEqual(short.lines.count, full.lines.count)
+        for (long, cut) in zip(full.lines, short.lines) {
+            guard case .answer(_, _, let whole, "", _) = long, case .answer(_, _, let first, let rest, _) = cut else { continue }
+            XCTAssertEqual(rest.isEmpty ? first : first + "\n\n" + rest, whole, "nothing of the answer is lost")
+            XCTAssertFalse(first.contains("\n\n"))
+        }
+    }
+
+    func testTheModelAndEffortArePickedForOneMessage() {
+        let auto = Picker()
+        XCTAssertEqual(auto.label, "Model: Automatic · effort: Automatic")
+        XCTAssertEqual(auto.short, "Auto")
+        XCTAssertFalse(auto.chosen)
+        let ask = Action(type: "task.message", task: "LAN-204", text: "Go on")
+        XCTAssertEqual(auto.on(ask), ask, "what is automatic is left out")
+        let opus = Picker(model: "opus", effort: "high")
+        XCTAssertEqual(opus.label, "Model: Opus · effort: High")
+        XCTAssertEqual(opus.short, "Opus")
+        XCTAssertTrue(opus.chosen)
+        var picked = ask
+        picked.model = "opus"
+        picked.effort = "high"
+        XCTAssertEqual(opus.on(ask), picked)
+        XCTAssertEqual(sent(Picker(effort: "low").on(ask)), #"{"effort":"low","task":"LAN-204","text":"Go on","type":"task.message"}"#)
+        XCTAssertEqual([Picker.modelTitle, Picker.effortTitle], ["Who answers", "How hard it thinks"])
+        XCTAssertEqual(Picker.efforts.map(\.name), ["Automatic", "Low", "Medium", "High", "Extra high", "Max"])
+    }
+
     func testWhatWasQuotedIsSetApartAndTheCostIsSaid() {
         var talk = Conversation()
         talk.state = "working"
         var asked = Conversation.Said(role: "owner", text: "> form.ts, line 14: timer = window.setTimeout\n> second line\nWhy wait?", time: "2026-12-04T19:00:00Z")
-        asked.files = 2
+        asked.files = [Attached(id: "a", kind: "picture", name: "one.png"), Attached(id: "b", kind: "voice", seconds: 4, text: "Look here")]
         var answer = Conversation.Said(role: "assistant", text: "Because.", time: "2026-12-04T19:01:00Z")
         answer.tokens = 1840
         var short = Conversation.Said(role: "assistant", text: "Yes.", time: "2026-12-04T19:02:00Z")
         short.tokens = 310
         talk.turns = [asked, answer, short]
         let page = ChatPage(talk, now: now, zone: utc)
-        XCTAssertEqual(page.lines[1], .mine(quote: "form.ts, line 14: timer = window.setTimeout\nsecond line", text: "Why wait?", note: "2 files · 19:00"))
+        XCTAssertEqual(page.lines[1], .mine(quote: "form.ts, line 14: timer = window.setTimeout\nsecond line", text: "Why wait?", note: "19:00", files: asked.files))
         XCTAssertEqual(page.lines[2], .answer(took: "", steps: [], text: "Because.", note: "19:01 · 1.8k tokens"))
         XCTAssertEqual(page.lines[3], .answer(took: "", steps: [], text: "Yes.", note: "19:02 · 310 tokens"))
         XCTAssertTrue(page.working)

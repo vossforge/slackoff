@@ -1,0 +1,878 @@
+{
+  "fetchedAt": "2026-12-04T18:57:50.973611Z",
+  "knowledge": {
+    "archives": [
+      {
+        "id": "k1",
+        "name": "team-notes.zip",
+        "files": 42,
+        "bytes": 1835008,
+        "skipped": 3,
+        "added": "2026-12-03T10:00:00Z"
+      }
+    ],
+    "summary": "The team ships the web shop and its checkout. Releases go out on Tuesdays; payments changes need a second review.",
+    "summaryAt": "2026-12-03T10:20:00Z",
+    "stale": false,
+    "reading": false,
+    "maxUpload": 268435456
+  },
+  "owner": {
+    "name": "demo-owner",
+    "logins": [
+      "demo-owner"
+    ]
+  },
+  "people": [],
+  "repositories": [],
+  "projects": [],
+  "tasks": [],
+  "pullRequests": [],
+  "lineNotes": [],
+  "reviewerThreads": [],
+  "questions": [],
+  "outgoingMessages": [],
+  "waitingAnswers": [],
+  "reviewRequests": [],
+  "accesses": [
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "status": "ok",
+      "expires": null,
+      "signIn": "",
+      "note": "Found on this machine, version 1.0.0.",
+      "fix": ""
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "status": "ok",
+      "expires": null,
+      "signIn": "",
+      "note": "Found on this machine, version 1.0.0.",
+      "fix": ""
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini",
+      "status": "missing",
+      "expires": null,
+      "signIn": "",
+      "note": "Not found on this machine.",
+      "fix": "Install it and sign in once in a terminal, then check again."
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "status": "ok",
+      "expires": null,
+      "signIn": "token",
+      "note": "Connected as demo-owner.",
+      "fix": "",
+      "account": "demo-owner"
+    },
+    {
+      "id": "gitlab",
+      "name": "GitLab",
+      "status": "missing",
+      "expires": null,
+      "signIn": "token",
+      "note": "Not connected.",
+      "fix": "",
+      "asks": "address"
+    }
+  ],
+  "chat": {
+    "lookedAt": null,
+    "error": "",
+    "items": [],
+    "discussions": []
+  },
+  "assistant": {
+    "paused": false,
+    "agents": []
+  },
+  "queue": [],
+  "usage": {
+    "today": 0,
+    "limits": []
+  },
+  "activity": [],
+  "morningBrief": {
+    "important": [],
+    "overnight": [],
+    "meetings": []
+  },
+  "errors": {
+    "readAt": null,
+    "reading": false,
+    "error": "",
+    "partial": false,
+    "groups": []
+  },
+  "uiScenarios": {},
+  "server": {
+    "online": true,
+    "freeDiskGb": 88,
+    "source": "Your own connections",
+    "lastOvernight": null
+  },
+  "cleanup": {
+    "lastRun": null,
+    "compacted": 0,
+    "stillLong": 0,
+    "running": false
+  },
+  "settings": {
+    "theme": "system",
+    "pingAfterDays": 2,
+    "quietHours": {
+      "from": "22:30",
+      "to": "07:30"
+    },
+    "doNotPing": [],
+    "schedule": {
+      "trackerSync": false,
+      "overnight": true,
+      "noCleanup": false,
+      "noBackup": false
+    },
+    "favourites": [],
+    "taskOrder": [],
+    "tracker": "jira",
+    "trackerAbout": "",
+    "trackerConnector": "",
+    "trackerEvery": 0,
+    "trackerStages": {
+      "jira": [
+        {
+          "state": "In Progress",
+          "stage": 1
+        },
+        {
+          "state": "Ready for QA",
+          "stage": 5
+        }
+      ]
+    },
+    "alertSources": [
+      {
+        "id": "sentry-lantern",
+        "kind": "sentry",
+        "place": "lantern"
+      },
+      {
+        "id": "gcp-lantern-shop",
+        "kind": "gcp",
+        "place": "lantern-shop",
+        "filter": "resource.type=\"k8s_container\""
+      }
+    ],
+    "answerStyle": "Short, plain sentences."
+  },
+  "setup": {
+    "engine": "claude-code",
+    "engines": [
+      {
+        "id": "claude-code",
+        "name": "Claude Code",
+        "command": "claude",
+        "installed": true,
+        "version": "1.0.0"
+      },
+      {
+        "id": "codex",
+        "name": "Codex",
+        "command": "codex",
+        "installed": true,
+        "version": "1.0.0"
+      },
+      {
+        "id": "gemini",
+        "name": "Gemini",
+        "command": "agy",
+        "installed": false,
+        "version": "",
+        "readsOnly": true
+      }
+    ],
+    "keyPlace": "file",
+    "models": [
+      {
+        "what": "Plans, building and reviews",
+        "model": "Opus"
+      },
+      {
+        "what": "Short answers and summaries",
+        "model": "Sonnet"
+      }
+    ],
+    "trackers": [
+      {
+        "id": "jira",
+        "name": "Jira",
+        "stages": [
+          {
+            "state": "In Progress",
+            "stage": 1
+          },
+          {
+            "state": "In Review",
+            "stage": 3
+          },
+          {
+            "state": "Code Review",
+            "stage": 3
+          },
+          {
+            "state": "Testing",
+            "stage": 5
+          },
+          {
+            "state": "QA",
+            "stage": 5
+          },
+          {
+            "state": "Done",
+            "stage": 5
+          }
+        ],
+        "help": [
+          {
+            "text": "Add Atlassian (Jira)'s connector to Claude Code in a terminal, for every folder:",
+            "command": "claude mcp add --transport http --scope user atlassian https://mcp.atlassian.com/v1/mcp"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose atlassian and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "linear",
+        "name": "Linear",
+        "stages": [
+          {
+            "state": "In Progress",
+            "stage": 1
+          },
+          {
+            "state": "In Review",
+            "stage": 3
+          },
+          {
+            "state": "Done",
+            "stage": 5
+          }
+        ],
+        "help": [
+          {
+            "text": "Add Linear's connector to Claude Code in a terminal, for every folder:",
+            "command": "claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose linear and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "github",
+        "name": "GitHub Issues",
+        "stages": [
+          {
+            "state": "In Progress",
+            "stage": 1
+          },
+          {
+            "state": "In Review",
+            "stage": 3
+          },
+          {
+            "state": "Done",
+            "stage": 5
+          },
+          {
+            "state": "Closed",
+            "stage": 5
+          }
+        ],
+        "help": [
+          {
+            "text": "Add GitHub's connector to Claude Code in a terminal, for every folder:",
+            "command": "claude mcp add --transport http --scope user github https://api.githubcopilot.com/mcp/"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose github and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "gitlab",
+        "name": "GitLab Issues",
+        "stages": [
+          {
+            "state": "Doing",
+            "stage": 1
+          },
+          {
+            "state": "In Progress",
+            "stage": 1
+          },
+          {
+            "state": "Review",
+            "stage": 3
+          },
+          {
+            "state": "Closed",
+            "stage": 5
+          }
+        ],
+        "help": [
+          {
+            "text": "GitLab's documentation says the address of its MCP server (look for “GitLab MCP server”). Add it to Claude Code in a terminal with that address, for every folder:",
+            "command": "claude mcp add --transport http --scope user gitlab <the address>"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose gitlab and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "youtrack",
+        "name": "YouTrack",
+        "stages": [
+          {
+            "state": "In Progress",
+            "stage": 1
+          },
+          {
+            "state": "In Review",
+            "stage": 3
+          },
+          {
+            "state": "Fixed",
+            "stage": 5
+          },
+          {
+            "state": "Verified",
+            "stage": 5
+          }
+        ],
+        "help": [
+          {
+            "text": "YouTrack's documentation says the address of its MCP server (look for “YouTrack MCP server”). Add it to Claude Code in a terminal with that address, for every folder:",
+            "command": "claude mcp add --transport http --scope user youtrack <the address>"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose youtrack and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "asana",
+        "name": "Asana",
+        "stages": [
+          {
+            "state": "In Progress",
+            "stage": 1
+          },
+          {
+            "state": "In Review",
+            "stage": 3
+          },
+          {
+            "state": "Done",
+            "stage": 5
+          }
+        ],
+        "help": [
+          {
+            "text": "Add Asana's connector to Claude Code in a terminal, for every folder:",
+            "command": "claude mcp add --transport http --scope user asana https://mcp.asana.com/v2/mcp"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose asana and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "clickup",
+        "name": "ClickUp",
+        "stages": [
+          {
+            "state": "In Progress",
+            "stage": 1
+          },
+          {
+            "state": "Review",
+            "stage": 3
+          },
+          {
+            "state": "Complete",
+            "stage": 5
+          },
+          {
+            "state": "Closed",
+            "stage": 5
+          }
+        ],
+        "help": [
+          {
+            "text": "ClickUp's documentation says the address of its MCP server (look for “ClickUp MCP server”). Add it to Claude Code in a terminal with that address, for every folder:",
+            "command": "claude mcp add --transport http --scope user clickup <the address>"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose clickup and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "trello",
+        "name": "Trello",
+        "stages": [
+          {
+            "state": "Doing",
+            "stage": 1
+          },
+          {
+            "state": "In Progress",
+            "stage": 1
+          },
+          {
+            "state": "Review",
+            "stage": 3
+          },
+          {
+            "state": "Done",
+            "stage": 5
+          }
+        ],
+        "help": [
+          {
+            "text": "Trello has no MCP server of its own; take a Trello MCP server you trust and follow its guide. Add it to Claude Code in a terminal with that address, for every folder:",
+            "command": "claude mcp add --transport http --scope user trello <the address>"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose trello and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "other",
+        "name": "Another tracker",
+        "stages": [
+          {
+            "state": "In Progress",
+            "stage": 1
+          },
+          {
+            "state": "In Review",
+            "stage": 3
+          },
+          {
+            "state": "Testing",
+            "stage": 5
+          },
+          {
+            "state": "Done",
+            "stage": 5
+          }
+        ],
+        "help": [
+          {
+            "text": "Add the connector your tracker or source offers to your agent, as its own guide says. Name it in Settings when its name does not say what it is."
+          }
+        ]
+      }
+    ],
+    "alertKinds": [
+      {
+        "id": "chat",
+        "name": "A chat channel",
+        "place": "Channel",
+        "placeHint": "#alerts",
+        "help": [
+          {
+            "text": "Add Slack's connector to Claude Code in a terminal, for every folder:",
+            "command": "claude mcp add --transport http --scope user slack https://mcp.slack.com/mcp"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose slack and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "sentry",
+        "name": "Sentry",
+        "place": "Organization",
+        "placeHint": "acme, or acme/backend",
+        "help": [
+          {
+            "text": "Add Sentry's connector to Claude Code in a terminal, for every folder:",
+            "command": "claude mcp add --transport http --scope user sentry https://mcp.sentry.dev/mcp"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose sentry and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "pagerduty",
+        "name": "PagerDuty",
+        "place": "Service",
+        "placeHint": "Empty for all your incidents",
+        "help": [
+          {
+            "text": "Add PagerDuty's connector to Claude Code in a terminal, for every folder:",
+            "command": "claude mcp add --transport http --scope user pagerduty https://mcp.pagerduty.com/mcp"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose pagerduty and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "datadog",
+        "name": "Datadog",
+        "place": "Monitors",
+        "placeHint": "A tag such as team:payments, or empty for all",
+        "help": [
+          {
+            "text": "Add Datadog's connector to Claude Code in a terminal, for every folder:",
+            "command": "claude mcp add --transport http --scope user datadog https://mcp.datadoghq.com/api/unstable/mcp-server/mcp"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose datadog and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "grafana",
+        "name": "Grafana",
+        "place": "Address",
+        "placeHint": "https://grafana.example.com",
+        "help": [
+          {
+            "text": "Grafana's guide to its MCP server, mcp-grafana, says how to run it with your Grafana's address and a service account token. Add it to Claude Code in a terminal with that address, for every folder:",
+            "command": "claude mcp add --transport http --scope user grafana <the address>"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose grafana and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "gcp",
+        "name": "Google Cloud Logging",
+        "place": "Project",
+        "placeHint": "my-project-123",
+        "filter": true,
+        "help": [
+          {
+            "text": "Without a connector, Claude Code reads the logs with the Google Cloud CLI, and may run nothing but gcloud logging read. Install the CLI, then sign in once in a terminal:",
+            "command": "gcloud auth login"
+          },
+          {
+            "text": "The account needs only to view logs (the Logs Viewer role) in the project."
+          },
+          {
+            "text": "Or add a Google Cloud connector instead:"
+          },
+          {
+            "text": "Google Cloud's documentation says which of its MCP servers reads Cloud Logging and its address. Add it to Claude Code in a terminal with that address, for every folder:",
+            "command": "claude mcp add --transport http --scope user gcp <the address>"
+          },
+          {
+            "text": "Sign in to it: start Claude Code, type /mcp, choose gcp and sign in.",
+            "command": "claude"
+          },
+          {
+            "text": "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."
+          },
+          {
+            "text": "See that Claude Code lists it:",
+            "command": "claude mcp list"
+          }
+        ]
+      },
+      {
+        "id": "other",
+        "name": "Another source",
+        "help": [
+          {
+            "text": "Add the connector your tracker or source offers to your agent, as its own guide says. Name it in Settings when its name does not say what it is."
+          }
+        ]
+      }
+    ],
+    "skills": [
+      {
+        "id": "next",
+        "name": "What to do next",
+        "about": "Looks at your tasks, pull requests, the reviews asked of you and what you wait for, and says what to do first and why.",
+        "takes": "",
+        "needs": "work"
+      },
+      {
+        "id": "day",
+        "name": "Sum up the day",
+        "about": "What moved today and this week, what is still open, and what comes first tomorrow.",
+        "takes": "",
+        "needs": "work"
+      },
+      {
+        "id": "meeting",
+        "name": "Read a meeting record",
+        "about": "Give it the transcript of a meeting. It writes what was decided, what you do, what others do and what stayed open, each with its place in the record.",
+        "takes": ".vtt,.srt,.txt,.md,text/*",
+        "needs": "file"
+      },
+      {
+        "id": "message",
+        "name": "Write a message",
+        "about": "Drafts a short chat message in your words. It sends nothing.",
+        "takes": "",
+        "needs": "text",
+        "asks": "To whom and what about. Paste the message you are answering, if there is one.",
+        "writes": true
+      },
+      {
+        "id": "proofread",
+        "name": "Proofread",
+        "about": "Corrects your text, keeps your voice, and lists what it changed.",
+        "takes": "",
+        "needs": "text",
+        "asks": "Paste your text.",
+        "writes": true
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "assistant",
+      "name": "Questions to the assistant",
+      "state": "ready",
+      "text": "Claude Code answers."
+    },
+    {
+      "id": "app",
+      "name": "Changing this app from inside",
+      "state": "ready",
+      "text": "Claude Code changes the app when you ask it on the System page."
+    },
+    {
+      "id": "pulls",
+      "name": "Your pull requests and reviews",
+      "state": "needs",
+      "text": "Connect GitHub or GitLab."
+    },
+    {
+      "id": "tasks",
+      "name": "Tasks",
+      "state": "needs",
+      "text": "Jira's connector was not found in Claude Code. Add it, then refresh."
+    },
+    {
+      "id": "knowledge",
+      "name": "What the assistant knows about your work",
+      "state": "needs",
+      "text": "Give it a .zip of your notes or exports on the System page. It stays on this machine."
+    },
+    {
+      "id": "voice",
+      "name": "Voice messages to the assistant",
+      "state": "ready",
+      "text": "Speak; the words are turned into text on this machine."
+    },
+    {
+      "id": "video",
+      "name": "Videos for the assistant",
+      "state": "ready",
+      "text": "Attach a video or record your screen. The assistant gets still pictures taken from it, and the words said in it when voice messages work."
+    },
+    {
+      "id": "chat",
+      "name": "Messages that wait for you",
+      "state": "needs",
+      "text": "Needs a team chat connected in your agent. Choose Claude Code or Codex first."
+    },
+    {
+      "id": "errors",
+      "name": "Errors",
+      "state": "needs",
+      "text": "No source for errors is set, so errors are not read. Add one in Settings: a chat channel, Sentry, PagerDuty, Datadog, Grafana, Google Cloud Logging, or another you describe."
+    },
+    {
+      "id": "overnight",
+      "name": "Overnight and repeating work",
+      "state": "needs",
+      "text": "Choose Claude Code or Codex first."
+    }
+  ],
+  "backup": {
+    "folder": "~/Slackoff/backups",
+    "running": false,
+    "last": {
+      "time": "2026-12-04T03:00:00Z",
+      "ok": true,
+      "bytes": 77917,
+      "text": "0 repositories, 0 task folders"
+    }
+  },
+  "derived": {
+    "prs": {},
+    "tasks": {},
+    "projects": {},
+    "home": {
+      "chat": [],
+      "work": [],
+      "reviews": [],
+      "questions": [],
+      "approvals": [],
+      "messages": [],
+      "replies": [],
+      "merges": [],
+      "problems": [],
+      "pulls": [],
+      "plans": [],
+      "count": 0
+    },
+    "live": {
+      "state": "free",
+      "count": 0
+    }
+  },
+  "stages": [
+    "Plan",
+    "Assistant works",
+    "Your review",
+    "Colleagues' review",
+    "Merge",
+    "Release"
+  ],
+  "app": {
+    "name": "Slackoff",
+    "version": "dev",
+    "mode": "real"
+  },
+  "learned": {
+    "voice": {
+      "id": "voice",
+      "name": "How you write",
+      "text": "Short sentences, no greetings, the question first.",
+      "at": "2026-12-02T09:00:00Z"
+    },
+    "repos": [
+      {
+        "id": "repo:lantern/web",
+        "name": "lantern/web",
+        "text": "Tests next to the code; reviewers ask for one change per pull request.",
+        "at": "2026-12-02T09:00:00Z"
+      }
+    ]
+  }
+}

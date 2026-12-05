@@ -8,6 +8,8 @@
 package com.vossforge.slackoff.net
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Attached
+import com.vossforge.slackoff.model.CodeAnswer
 import com.vossforge.slackoff.model.Conversation
 import com.vossforge.slackoff.model.DiffFile
 import com.vossforge.slackoff.model.NoteText
@@ -92,6 +94,24 @@ interface Backend {
 
     /** Something written down about a project, read when its page is opened. */
     suspend fun note(project: String, note: String): NoteText
+
+    /** One file of a pull request as the pull request leaves it. */
+    suspend fun code(id: String, file: String): CodeAnswer
+
+    /** Every file of the project as the pull request leaves it. */
+    suspend fun codeFiles(id: String): CodeAnswer
+
+    /** The lines on which a name stands, in the project as the pull request leaves it. */
+    suspend fun findInCode(id: String, word: String): CodeAnswer
+
+    /** Sends a picture or a recording to go with the next message of a conversation; it is prepared at once. */
+    suspend fun attach(data: ByteArray, name: String, conversation: String): Attached
+
+    /** Forgets a file that was attached and is not to be sent. */
+    suspend fun detach(id: String)
+
+    /** Gives the assistant one file to know; the answer is everything as it stands after it. */
+    suspend fun giveFile(data: ByteArray, name: String): Snapshot
 }
 
 class Server(private val address: ServerAddress) : Backend {
@@ -142,6 +162,28 @@ class Server(private val address: ServerAddress) : Backend {
     override suspend fun note(project: String, note: String): NoteText =
         NoteText.of(read(request("api/note", query = "note" to note, and = "project" to project))) ?: throw ServerProblem.NotSlackoff()
 
+    override suspend fun code(id: String, file: String) = CodeAnswer.of(read(request("api/code", query = "id" to id, and = "file" to file)))
+
+    override suspend fun codeFiles(id: String) = CodeAnswer.of(read(request("api/code", query = "id" to id)))
+
+    override suspend fun findInCode(id: String, word: String) = CodeAnswer.of(read(request("api/code", query = "id" to id, and = "word" to word)))
+
+    override suspend fun attach(data: ByteArray, name: String, conversation: String): Attached {
+        // the name and the conversation travel in headers, so they are in no address and no log
+        val headers = mapOf("X-File-Name" to writtenOut(name).take(200), "X-Conversation" to writtenOut(conversation))
+        val file = read(request("api/attachment", bytes = data, headers = headers))["file"] as? JsonObject ?: throw ServerProblem.NotSlackoff()
+        return Attached.of(file)
+    }
+
+    override suspend fun detach(id: String) {
+        read(request("api/attachment", query = "id" to id, method = "DELETE"))
+    }
+
+    override suspend fun giveFile(data: ByteArray, name: String): Snapshot {
+        val after = read(request("api/knowledge", bytes = data, headers = mapOf("X-File-Name" to writtenOut(name).take(200))))["snapshot"] as? JsonObject
+        return Snapshot.of(after ?: throw ServerProblem.NotSlackoff())
+    }
+
     override fun events(): Flow<Snapshot> = callbackFlow {
         val call = stream.newCall(request("api/events", accept = "text/event-stream"))
         call.enqueue(object : Callback {
@@ -178,6 +220,9 @@ class Server(private val address: ServerAddress) : Backend {
         and: Pair<String, String>? = null,
         post: String? = null,
         accept: String = "application/json",
+        bytes: ByteArray? = null,
+        headers: Map<String, String> = emptyMap(),
+        method: String? = null,
     ): Request {
         // every sign that means something in an address is written out, so an id with "#" or "&" in it arrives whole
         val asks = listOfNotNull(query, and).joinToString("&") { (name, value) -> "$name=" + writtenOut(value) }
@@ -187,6 +232,10 @@ class Server(private val address: ServerAddress) : Backend {
         address.hostHeader?.let { asked.header("Host", it) }
         // as bytes, so that the type is sent as written
         if (post != null) asked.post(post.toByteArray().toRequestBody("application/json".toMediaType()))
+        // a file goes as it is
+        if (bytes != null) asked.post(bytes.toRequestBody("application/octet-stream".toMediaType()))
+        for ((name, value) in headers) asked.header(name, value)
+        if (method == "DELETE") asked.delete()
         return asked.build()
     }
 

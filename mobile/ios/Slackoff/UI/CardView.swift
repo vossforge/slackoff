@@ -35,6 +35,16 @@ struct CardView: View {
                     .disabled(busy)
                 }
                 if answering, let question = card.buttons.compactMap(\.question).first { ownAnswer(question) }
+                if !card.link.isEmpty, let url = URL(string: card.link) {
+                    Link(destination: url) {
+                        HStack(spacing: 6) {
+                            Text(ChatLook.openInChat)
+                            Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
+                        }
+                        .font(Type.small).frame(minHeight: 32).contentShape(Rectangle())
+                    }
+                    .foregroundStyle(Palette.accent)
+                }
                 if let talk = card.talk { TalkView(talk: talk) }
                 if let lead = card.leads {
                     NavigationLink(value: lead.to) {

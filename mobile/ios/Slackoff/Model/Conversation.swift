@@ -21,8 +21,8 @@ struct Conversation: Decodable, Equatable, Sendable {
         var steps: [String] = []
         /// What an answer cost, where the agent says so.
         var tokens = 0
-        /// How many files the owner sent with the message.
-        var files = 0
+        /// What the owner sent with the message.
+        var files: [Attached] = []
 
         private struct Step: Decodable {
             var text = ""
@@ -43,7 +43,7 @@ struct Conversation: Decodable, Equatable, Sendable {
             time = c.read("time", or: "")
             steps = c.read("steps", or: [Step]()).map(\.text)
             tokens = c.read("tokens", or: 0)
-            files = c.read("files", or: [Empty]()).count
+            files = c.read("files", or: [])
         }
     }
 
@@ -61,6 +61,32 @@ struct Conversation: Decodable, Equatable, Sendable {
     var working: Bool { state == "working" }
     /// Something is still being done for it: the page asks again soon.
     var busy: Bool { working || !background.isEmpty }
+}
+
+/// A picture, a voice message or a video the owner sends with a message.
+struct Attached: Decodable, Equatable, Identifiable, Sendable {
+    var id = ""
+    var kind = "" // picture, voice, video
+    var name = ""
+    var seconds = 0
+    /// What is said in a recording.
+    var text = ""
+    /// How many pictures were taken out of a video for the assistant.
+    var stills = 0
+
+    init(id: String, kind: String, name: String = "", seconds: Int = 0, text: String = "", stills: Int = 0) {
+        (self.id, self.kind, self.name, self.seconds, self.text, self.stills) = (id, kind, name, seconds, text, stills)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        kind = c.read("kind", or: "")
+        name = c.read("name", or: "")
+        seconds = c.read("seconds", or: 0)
+        text = c.read("text", or: "")
+        stills = c.read("stills", or: 0)
+    }
 }
 
 /// What `api/task` says about one task beyond the snapshot: the ticket as the tracker has it, and the conversation.
@@ -149,11 +175,12 @@ enum ChatLine: Equatable, Sendable {
     /// "Today", "Yesterday" or the date, whenever the day changes.
     case day(String)
     /// The owner's message; what was quoted from a page is set apart from the owner's own words.
-    case mine(quote: String, text: String, note: String)
+    case mine(quote: String, text: String, note: String, files: [Attached] = [])
     /// Something that happened, said in one line.
     case event(String)
-    /// The assistant's answer, with what it did to get there.
-    case answer(took: String, steps: [String], text: String, note: String)
+    /// The assistant's answer, with what it did to get there. In short answers `text` is the first paragraph
+    /// and `rest` the others, under "The rest of the answer".
+    case answer(took: String, steps: [String], text: String, rest: String = "", note: String)
 }
 
 /// A conversation as a page shows it.
@@ -176,7 +203,11 @@ struct ChatPage: Equatable, Sendable {
     init() {}
 
     /// The last turns of a conversation, with the owner's messages that are still on their way after them.
-    init(_ c: Conversation?, pending: [Pending] = [], now: Date, zone: TimeZone = .current, last: Int = 30) {
+    /// The fold that holds what a short answer leaves out.
+    static let restOfAnswer = "The rest of the answer"
+
+    /// `full` is false when the owner chose short answers: only the first paragraph is shown at once.
+    init(_ c: Conversation?, pending: [Pending] = [], now: Date, zone: TimeZone = .current, last: Int = 30, full: Bool = true) {
         var shownDay = ""
         for turn in (c?.turns ?? []).suffix(last) {
             let day = Words.dayName(turn.time, now: now, zone: zone)
@@ -188,14 +219,14 @@ struct ChatPage: Equatable, Sendable {
             switch turn.role {
             case "owner":
                 let (quote, text) = Self.ownWords(turn.text)
-                let files = turn.files == 0 ? "" : turn.files == 1 ? "1 file · " : "\(turn.files) files · "
-                lines.append(.mine(quote: quote, text: text, note: files + clock))
+                lines.append(.mine(quote: quote, text: text, note: clock, files: turn.files))
             case "event":
                 lines.append(.event(turn.text + " · " + clock))
             default:
                 let n = turn.steps.count
                 let tokens = turn.tokens == 0 ? "" : " · " + (turn.tokens >= 1000 ? String(format: "%.1fk", Double(turn.tokens) / 1000) : String(turn.tokens)) + " tokens"
-                lines.append(.answer(took: n == 0 ? "" : n == 1 ? "Took 1 step" : "Took \(n) steps", steps: turn.steps, text: turn.text, note: clock + tokens))
+                let (first, rest) = full ? (turn.text, "") : Self.firstParagraph(turn.text)
+                lines.append(.answer(took: n == 0 ? "" : n == 1 ? "Took 1 step" : "Took \(n) steps", steps: turn.steps, text: first, rest: rest, note: clock + tokens))
             }
         }
         for message in pending where !message.seen(in: c) && now.timeIntervalSince(message.at) <= Pending.keptFor {
@@ -204,6 +235,12 @@ struct ChatPage: Equatable, Sendable {
         }
         background = (c?.background ?? []).map { Running(id: $0.id, about: $0.about, text: $0.text) }
         working = c?.working ?? false
+    }
+
+    /// The first paragraph of an answer, and the rest.
+    static func firstParagraph(_ text: String) -> (String, String) {
+        guard let r = text.range(of: "\n\n") else { return (text, "") }
+        return (String(text[..<r.lowerBound]), String(text[r.upperBound...]))
     }
 
     /// The lines that start with "> " at the top of a message are what the owner quoted; the rest are the owner's words.

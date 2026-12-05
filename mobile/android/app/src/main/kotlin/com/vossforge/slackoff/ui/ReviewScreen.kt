@@ -194,7 +194,8 @@ private fun AssistantPart(page: ReviewPage) {
             val shape = RoundedCornerShape(12.dp)
             Column(Modifier.fillMaxWidth().border(1.dp, palette.line, shape).padding(12.dp), Arrangement.spacedBy(12.dp)) {
                 ChatTurns(shown.chat(page.scope))
-                Composer("Ask about this pull request") { send(page.scope, Action("review.ask", id = page.id, text = it)) }
+                AttachedRow(page.scope)
+                Composer(page.scope, "Ask about this pull request") { Action("review.ask", id = page.id, text = it) }
                 if (a.lay || a.again) {
                     Flow {
                         if (a.lay) {

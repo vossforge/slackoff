@@ -23,7 +23,20 @@ data class HomePage(
     val sections: List<HomeSection> = emptyList(),
     /** "3 errors this week", and the way to them. */
     val errors: Lead? = null,
+    /** The look into the chat on demand: how fresh it is, and the button that looks again. */
+    val chatLook: ChatLook? = null,
 )
+
+/**
+ * @property text empty while the chat was never read; [warn] when the last look failed.
+ * @property looking the button turns while it reads and cannot be pressed.
+ */
+data class ChatLook(val text: String, val warn: Boolean, val looking: Boolean, val button: CardButton) {
+    companion object {
+        const val TITLE = "Read the chat, the code host and the tracker again"
+        val refresh = Action("context.refresh")
+    }
+}
 
 data class HomeSection(val title: String, val cards: List<HomeCard>)
 
@@ -42,7 +55,16 @@ data class HomeCard(
     val buttons: List<CardButton> = emptyList(),
     val leads: Lead? = null,
     val talk: Talk? = null,
+    /** The message's original in the chat, opened outside the app; empty for none. */
+    val link: String = "",
 ) {
+    /** The accessible label of [link]. */
+    val linkLabel get() = LINK
+
+    companion object {
+        const val LINK = "Open in the chat"
+    }
+
     /** A way on for the card's pull request: its button, or the sentence that says why there is none. */
     fun add(way: WayOn?): HomeCard = when (way) {
         is WayOn.Button -> copy(buttons = buttons + CardButton(way.offer))
@@ -168,6 +190,16 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
             else -> "Last checked " + Words.ago(chat.lookedAt, now)
         },
         lookFailed = !chat.looking && chat.error.isNotEmpty(),
+        chatLook = ChatLook(
+            when {
+                chat.looking -> "Looking, about a minute…"
+                chat.error.isNotEmpty() -> "The last look failed: " + chat.error
+                chat.lookedAt.isEmpty() -> ""
+                else -> "Last checked " + Words.ago(chat.lookedAt, now)
+            },
+            !chat.looking && chat.error.isNotEmpty(), chat.looking,
+            CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh)),
+        ),
         live = liveLine,
         errors = s.errorsLead,
         // By where it comes from: the assistant, the code host, the chat.
@@ -341,6 +373,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 hidden = "Hidden. It comes back if $first writes again",
                 pull = pullRequest(c.pr)?.let { p -> Place.Changes(p.id, thread = s.reviewerThreads.firstOrNull { it.id == c.prThread }?.id) },
             ),
+            link = c.link,
         )
     }
 }

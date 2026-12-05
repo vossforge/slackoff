@@ -177,4 +177,84 @@ final class SystemPageTests: XCTestCase {
         XCTAssertEqual(page.schedule, [])
         XCTAssertNil(page.cleanup)
     }
+
+    private var ownNow: Date { Words.date(Fixture.own.fetchedAt)! }
+
+    func testTheCodeHostsAreConnectedWithATokenThatIsNeverShownAgain() throws {
+        let page = SystemPage(Fixture.own, session: nil, offline: false, now: ownNow)
+        XCTAssertEqual(page.codeHosts.map(\.id), ["github", "gitlab"])
+        let github = page.codeHosts[0]
+        XCTAssertEqual(github.text, "Connected as demo-owner.")
+        XCTAssertTrue(github.connected)
+        XCTAssertEqual(github.openLabel, "Change the token")
+        XCTAssertEqual(github.tokenPlaceholder, "Paste a GitHub token")
+        XCTAssertEqual(github.howLink, "https://github.com/settings/personal-access-tokens")
+        XCTAssertEqual(github.more.map(\.title), ["What the app does with it", "About checks in private repositories"])
+        XCTAssertEqual(github.disconnect, Confirm(title: "Disconnect GitHub?", lines: ["The saved token is deleted from this machine. The token itself stays valid on GitHub until you delete it there."], yes: "Disconnect"))
+        XCTAssertEqual(github.disconnectAction, Action(type: "integration.disconnect", id: "github"))
+        XCTAssertNil(github.connect(secret: "  ", address: ""), "nothing travels without a token")
+        var sent = Action(type: "integration.connect", id: "github")
+        sent.secret = "abc"
+        sent.address = ""
+        XCTAssertEqual(github.connect(secret: " abc ", address: "ignored"), sent)
+
+        let gitlab = page.codeHosts[1]
+        XCTAssertFalse(gitlab.connected)
+        XCTAssertEqual(gitlab.text, "Not connected.")
+        XCTAssertEqual(gitlab.openLabel, "Connect GitLab")
+        XCTAssertTrue(gitlab.asksAddress)
+        XCTAssertEqual(gitlab.more.map(\.title), ["What the app does with it", "Which address to type"])
+        XCTAssertEqual(CodeHost.gitlabTokens(""), "https://gitlab.com/-/user_settings/personal_access_tokens")
+        XCTAssertEqual(CodeHost.gitlabTokens("git.example.test/"), "https://git.example.test/-/user_settings/personal_access_tokens")
+        XCTAssertNil(CodeHost.gitlabTokens("not an address"))
+        XCTAssertEqual(gitlab.connect(secret: "abc", address: " git.example.test ")?.address, "git.example.test")
+        XCTAssertEqual(CodeHost.kept, " Everything works right after you connect. The app keeps the token encrypted and never shows it again.")
+        XCTAssertTrue(SystemPage(Fixture.snapshot, session: nil, offline: false, now: Fixture.now).codeHosts.isEmpty, "the demo connects no code host")
+    }
+
+    func testWhatTheAssistantKnowsAndHowItIsGivenMore() throws {
+        let box = try XCTUnwrap(SystemPage(Fixture.own, session: nil, offline: false, now: ownNow).knowledge)
+        XCTAssertEqual(box.note, "Only text is kept, up to 256 MB per upload. What the assistant reads there goes to its provider, like anything else you ask it.")
+        XCTAssertEqual(box.archives.map(\.name), ["team-notes.zip"])
+        XCTAssertTrue(box.archives[0].text.hasPrefix("42 files · 2 MB · added "))
+        XCTAssertTrue(box.archives[0].text.hasSuffix(" · 3 files were left out (not text, or too large)"))
+        XCTAssertEqual(box.archives[0].remove.does, .send(Action(type: "knowledge.remove", id: "k1")))
+        XCTAssertEqual(box.archives[0].remove.confirm?.title, "Remove “team-notes.zip”?")
+        XCTAssertFalse(box.chooseFirst)
+        XCTAssertEqual(box.read?.label, "Read it again")
+        XCTAssertNil(box.hint)
+        XCTAssertEqual(box.summary, "The team ships the web shop and its checkout. Releases go out on Tuesdays; payments changes need a second review.")
+        XCTAssertNil(box.stale)
+        XCTAssertEqual([KnowledgeBox.size(300), KnowledgeBox.size(12 * 1024), KnowledgeBox.size(1835008)], ["300 bytes", "12 KB", "2 MB"])
+        XCTAssertEqual(box.tooLarge(268435457), "This file is larger than 256 MB")
+        XCTAssertNil(box.tooLarge(1000))
+        XCTAssertEqual([KnowledgeBox.title, KnowledgeBox.choose, KnowledgeBox.summaryTitle], ["What the assistant knows about your work", "Choose a file", "What the assistant took from it"])
+        var tried = Action(type: "knowledge.try", text: "notes.zip")
+        tried.bytes = 10
+        XCTAssertEqual(KnowledgeBox.trying(name: "notes.zip", bytes: 10), tried)
+    }
+
+    func testWhatTheAssistantLearnedCanBeCorrected() throws {
+        let box = try XCTUnwrap(SystemPage(Fixture.own, session: nil, offline: false, now: ownNow).learned)
+        XCTAssertEqual(box.study?.label, "Study everything again")
+        XCTAssertNil(box.studying)
+        XCTAssertEqual(box.notes.map(\.id), ["repo:lantern/web", "voice"], "each repository, then how the owner writes")
+        XCTAssertEqual(box.notes[1].name, "How you write")
+        XCTAssertEqual(box.notes[1].text, "Short sentences, no greetings, the question first.")
+        XCTAssertTrue(box.notes[1].when.hasPrefix("written "))
+        XCTAssertEqual(box.notes[1].editLabel, "Edit")
+        XCTAssertEqual(box.notes[1].again?.label, "Study again")
+        XCTAssertEqual(box.notes[1].save(" Shorter. "), Action(type: "learn.edit", id: "voice", text: "Shorter."))
+        XCTAssertEqual(LearnedBox.title, "What the assistant learned from your repositories")
+    }
+
+    func testHowTheAssistantAnswersIsKeptOnThePhoneAndInTheOwnersWords() throws {
+        let page = SystemPage(Fixture.own, session: nil, offline: false, now: ownNow, full: false)
+        XCTAssertEqual(page.answers?.summary, "Short answers · in your words: “Short, plain sentences.”")
+        XCTAssertEqual(AnswersBox(full: true, style: " ").summary, "Detailed answers · nothing in your own words yet")
+        XCTAssertEqual(AnswersBox(full: true, style: String(repeating: "a", count: 80)).summary, "Detailed answers · in your words: “" + String(repeating: "a", count: 70) + "…”")
+        XCTAssertEqual([AnswersBox.title, AnswersBox.lengthLabel, AnswersBox.short, AnswersBox.detailed],
+                       ["How the assistant answers", "The length of the answers", "Short", "Detailed"])
+        XCTAssertEqual(AnswersBox.note, "Short shows the first paragraph; the rest is one click away. Kept on this device.")
+    }
 }

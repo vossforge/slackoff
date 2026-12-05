@@ -10,6 +10,7 @@ import SwiftUI
 
 struct ReviewScreen: View {
     @Environment(Store.self) private var store
+    @Environment(\.ways) private var ways
     var id: String
     @State private var open: [String: Bool] = [:]
     @State private var editing: Spot?
@@ -141,6 +142,9 @@ struct ReviewScreen: View {
     private func code(_ page: ReviewPage) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Changes").font(Type.section).accessibilityAddTraits(.isHeader).padding(.top, 6)
+            if !page.files.isEmpty {
+                Button(CodePage.allFiles) { ways.go(.code(id, view: .allFiles)) }.buttonStyle(PlainButton()).accessibilityHint(ChangesScreen.allFilesTitle)
+            }
             if let none = page.noCode {
                 Text(none).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
             } else if page.files.isEmpty {
@@ -149,7 +153,8 @@ struct ReviewScreen: View {
         }
         .padding(.horizontal, 16)
 
-        DiffList(files: page.files, marked: { name in page.drafts.contains { $0.file == name } }, open: $open, editing: $editing, writes: page.writing != nil) { spot, here in
+        DiffList(files: page.files, marked: { name in page.drafts.contains { $0.file == name } }, open: $open, editing: $editing, writes: page.writing != nil,
+                 whole: { ways.go(.code(id, view: .file($0))) }) { spot, here in
             ForEach(page.drafts.filter { $0.file == spot.file && $0.line == spot.line && $0.side == spot.side }) { box in
                 UnderLine { DraftView(review: id, box: box) }
             }

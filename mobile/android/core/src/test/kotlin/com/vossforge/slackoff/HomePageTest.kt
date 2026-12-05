@@ -356,4 +356,30 @@ class HomePageTest {
         assertNull("text that is no snapshot at all is not read as one", Snapshot.parse("<html>"))
         assertNull(Snapshot.parse("[1, 2]"))
     }
+
+    @Test
+    fun `the look into the chat says how fresh it is and looks again on demand`() {
+        val look = checkNotNull(page.chatLook)
+        assertEquals("Last checked 50 min ago", look.text)
+        assertFalse(look.warn)
+        assertFalse(look.looking)
+        assertEquals("Read the chat, the code host and the tracker again", look.button.label)
+        assertEquals(Deed.Send(Action("context.refresh")), look.button.does)
+
+        val looking = homePage(Fixture.changed { it.inside("chat") { c -> c.with("looking", json("true")).with("error", "the chat did not answer") } }, Fixture.now)
+        assertEquals("Looking, about a minute…", looking.chatLook?.text)
+        assertFalse("no warning while it looks again", looking.chatLook!!.warn)
+        assertTrue(looking.chatLook!!.looking)
+        val failed = homePage(Fixture.changed { it.inside("chat") { c -> c.with("error", "the chat did not answer") } }, Fixture.now)
+        assertEquals("The last look failed: the chat did not answer", failed.chatLook?.text)
+        assertTrue(failed.chatLook!!.warn)
+    }
+
+    @Test
+    fun `a message on its card leads to its original in the chat`() {
+        val card = page.sections.flatMap { it.cards }.first { it.id == "chat:c3" }
+        assertEquals("https://chat.example.test/archives/dm-viktor/p3003", card.link)
+        assertEquals("Open in the chat", card.linkLabel)
+        assertEquals("", page.sections.flatMap { it.cards }.first { it.id == "question:q1" }.link)
+    }
 }

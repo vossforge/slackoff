@@ -31,6 +31,7 @@ struct ErrorsScreen: View {
             }
         }
         .refreshable { await store.refresh() }
+        .overlay(alignment: .bottomTrailing) { AskButton(page: "errors") }
     }
 }
 

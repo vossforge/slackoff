@@ -48,7 +48,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Answers
+import com.vossforge.slackoff.model.CodeHost
 import com.vossforge.slackoff.model.Deed
+import com.vossforge.slackoff.model.KnowledgePart
+import com.vossforge.slackoff.model.LearnedPart
 import com.vossforge.slackoff.model.SystemPage
 import kotlinx.coroutines.delay
 
@@ -83,7 +87,10 @@ fun SystemScreen(part: String? = null) {
         modifier = Modifier.fillMaxSize(),
     ) {
         Page(Modifier.padding(top = 6.dp), scroll) {
-            Text("System", Modifier.semantics { heading() }, style = Type.heading)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("System", Modifier.weight(1f).semantics { heading() }, style = Type.heading)
+                AskButton("system")
+            }
             page.change?.let { change ->
                 val ways = LocalWays.current
                 RowCard({ ways.go(change.to) }) {
@@ -97,7 +104,7 @@ fun SystemScreen(part: String? = null) {
                     }
                 }
             }
-            if (page.own) Own(page, ::send) else Test(page, ::send) { Modifier.part(it) }
+            if (page.own) Own(page, ::send) { Modifier.part(it) } else Test(page, ::send) { Modifier.part(it) }
 
             SectionTitle("Theme")
             Segments("Theme", SystemPage.THEMES, page.theme) { send(Action("settings.update", settings = Action.Change(theme = it))) }
@@ -105,7 +112,7 @@ fun SystemScreen(part: String? = null) {
             Box(Modifier.part("phone")) { SectionTitle("This phone") }
             RowCard {
                 Text("This phone reads ${shown.address?.shown.orEmpty()}.", style = Type.body)
-                Text("Only the address is kept on the phone.", style = Type.small, color = palette.soft)
+                Text("Only the address and the length of the answers are kept on the phone.", style = Type.small, color = palette.soft)
                 Flow(Modifier.padding(top = 4.dp)) {
                     PlainButton("Change the address") { phone.store.forget() }
                     if (page.own) {
@@ -142,7 +149,8 @@ private fun Test(page: SystemPage, send: (Action, String?) -> Unit, part: (Strin
     for (row in page.schedule) SwitchRow(row)
 
     SectionTitle("Settings")
-    page.answerStyle?.let { AnswerStyleRow(it) }
+    page.answerStyle?.let { Box(part("Answers")) { AnswersRow(it) } }
+    Knowing(page, part)
 
     SectionTitle("Your own data")
     OwnDataRow(page.ownData)
@@ -150,7 +158,7 @@ private fun Test(page: SystemPage, send: (Action, String?) -> Unit, part: (Strin
 
 // with the owner's own data
 @Composable
-private fun Own(page: SystemPage, send: (Action, String?) -> Unit) {
+private fun Own(page: SystemPage, send: (Action, String?) -> Unit, part: (String) -> Modifier) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { SectionTitle("Agent") }
         Text(
@@ -172,16 +180,15 @@ private fun Own(page: SystemPage, send: (Action, String?) -> Unit) {
         }
     }
 
-    SectionTitle("Code hosts")
-    for (row in page.accesses) AccessRowView(row)
-    Text("A token is entered or changed in the browser, on the computer.", style = Type.small, color = palette.soft)
+    Box(part(CodeHost.TITLE)) { SectionTitle(CodeHost.TITLE) }
+    for (host in page.codeHosts) CodeHostRow(host)
 
     SectionTitle(page.insideTitle)
     Text(page.inside, style = Type.body)
 
     page.answerStyle?.let { style ->
-        SectionTitle("The assistant")
-        AnswerStyleRow(style)
+        Box(part("Answers")) { SectionTitle("The assistant") }
+        AnswersRow(style)
         if (page.models.isNotEmpty()) {
             RowCard {
                 Text("Which model does what", style = Type.title)
@@ -195,16 +202,15 @@ private fun Own(page: SystemPage, send: (Action, String?) -> Unit) {
         page.shorter?.let { SwitchRow(it) }
     }
 
-    page.reads?.let { reads ->
-        SectionTitle("What the app reads")
-        RowCard {
-            Text("Tasks come from", style = Type.title)
-            Text("Without a tracker, tasks are not read.", style = Type.small, color = palette.soft)
-            Box(Modifier.padding(top = 4.dp)) {
-                Segments("Tasks come from", SystemPage.TRACKERS, reads.tracker) { send(Action("settings.update", settings = Action.Change(tracker = it)), null) }
-            }
+    Knowing(page, part)
+
+    page.settings?.let { lead ->
+        val ways = LocalWays.current
+        SectionTitle(SystemPage.READS)
+        RowCard({ ways.go(lead.to) }) {
+            Text(SystemPage.READS_TEXT, style = Type.body)
+            LeadLink(lead.label) { ways.go(lead.to) }
         }
-        ErrorsFromRow(reads.errorsFrom)
     }
 
     SectionTitle("Server")
@@ -268,57 +274,16 @@ private fun SwitchRow(row: SystemPage.Switch) {
     }
 }
 
-/** How the assistant should talk to the owner, in the owner's own words; it goes along with every request. */
+/** What the assistant knows and has learned, where the app keeps it. */
 @Composable
-private fun AnswerStyleRow(saved: String) {
-    val phone = LocalPhone.current
-    var writing by remember { mutableStateOf(false) }
-    val typed = rememberTextFieldState()
-    RowCard {
-        Text("How the assistant answers", style = Type.title)
-        if (writing) {
-            Box(Modifier.padding(top = 4.dp)) { InputBox(typed, SystemPage.STYLE_PLACEHOLDER) }
-            Flow {
-                PrimaryButton("Save", typed.typed.take(2000) != saved.trim()) {
-                    phone.launch {
-                        if (act(Action("settings.update", settings = Action.Change(answerStyle = typed.typed.take(2000))), "Saved")) writing = false
-                    }
-                }
-                PlainButton("Discard") { writing = false }
-            }
-        } else {
-            Text(
-                if (saved.isBlank()) "Nothing in your own words yet" else "In your words: “${saved.trim()}”",
-                style = Type.small, color = palette.soft, maxLines = 3,
-            )
-            Flow(Modifier.padding(top = 4.dp)) {
-                PlainButton("Change") {
-                    typed.setTextAndPlaceCursorAtEnd(saved)
-                    writing = true
-                }
-            }
-        }
+private fun Knowing(page: SystemPage, part: (String) -> Modifier) {
+    page.knowledge?.let {
+        Box(part("Knowledge")) { SectionTitle(KnowledgePart.TITLE) }
+        KnowledgeView(it)
     }
-}
-
-@Composable
-private fun ErrorsFromRow(saved: String) {
-    val phone = LocalPhone.current
-    val typed = remember(saved) { TextFieldState(saved) }
-    RowCard {
-        Text("Errors are read from", style = Type.title)
-        Text(
-            "Name the place, such as the alerts channel of your team chat. Leave it empty and errors are not read.",
-            style = Type.small, color = palette.soft,
-        )
-        Box(Modifier.padding(top = 4.dp)) {
-            Field(typed, hint = "The alerts channel", label = "Errors are read from", keyboard = KeyboardType.Text) {}
-        }
-        Flow {
-            PlainButton("Save", typed.typed.take(120) != saved.trim()) {
-                phone.launch { act(Action("settings.update", settings = Action.Change(errorsFrom = typed.typed.take(120))), "Saved") }
-            }
-        }
+    page.learned?.let {
+        SectionTitle(LearnedPart.TITLE)
+        LearnedView(it)
     }
 }
 

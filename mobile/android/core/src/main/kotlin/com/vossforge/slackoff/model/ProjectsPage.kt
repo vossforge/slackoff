@@ -95,7 +95,32 @@ data class ProjectPage(
     val decisions: List<String> = emptyList(),
     val documents: List<DocRow> = emptyList(),
     val add: Action,
+    /** Asks the assistant for a document about the project; null where the web has no such button. */
+    val writeDocument: DocumentAsk? = null,
+    /** The order the owner gave to every task, with the tasks no one placed after it. */
+    val order: List<String> = emptyList(),
+    /** This project's tasks in that order. */
+    val keys: List<String> = emptyList(),
 ) {
+    /**
+     * The task [key] moved [by] places among this project's tasks: the settings change with the whole new order.
+     * Null at an edge, or for a task that is not here.
+     */
+    fun moved(key: String, by: Int): Action? {
+        val i = keys.indexOf(key)
+        val j = i + by
+        if (i < 0 || by == 0 || j !in keys.indices) return null
+        val other = keys[j]
+        val all = order.toMutableList()
+        val a = all.indexOf(key)
+        val b = all.indexOf(other)
+        if (a < 0 || b < 0) return null
+        // the tasks of this project between the two keep their places; the moved one jumps over them
+        all.removeAt(a)
+        all.add(if (by > 0) all.indexOf(other) + 1 else all.indexOf(other), key)
+        return Action("settings.update", settings = Action.Change(taskOrder = all))
+    }
+
     /** `soon`: two weeks away or closer. */
     data class Deadline(val date: String, val what: String, val left: String, val soon: Boolean)
 
@@ -138,6 +163,8 @@ data class ProjectPage(
     data class DocRow(val id: String, val title: String, val note: String = "", val to: Place? = null, val link: String? = null, val writing: Boolean = false)
 
     companion object {
+        const val MOVE_UP = "Move up"
+        const val MOVE_DOWN = "Move down"
         const val NEW_TASK = "New task"
         const val NEW_TASK_PLACEHOLDER = "What should be done? The first line becomes the title."
         const val NEW_TASK_NOTE = "Nothing starts yet: you start it from the task, and the assistant begins with a plan."
@@ -210,6 +237,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
     }
 
     val hasOverview = !s.isOwn || p.brief != null // one's own projects have no overview and no documents until something writes them
+    val allOrder = order + s.tasks.map { it.key }.filter { it !in order }
     return ProjectPage(
         id = id,
         name = p.name,
@@ -281,6 +309,9 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
                 }
         },
         add = Action("task.add", scope = id),
+        writeDocument = if (hasOverview) DocumentAsk(id) else null,
+        order = allOrder,
+        keys = tasks.map { it.key },
     )
 }
 

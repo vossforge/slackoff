@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vossforge.slackoff.model.CodeWords
 import com.vossforge.slackoff.model.DiffFile
 
 /** A line of a file, on one side of the change. */
@@ -58,6 +59,7 @@ private val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp
  * @param editing the line whose box for a new comment is open.
  * @param writes whether a line can be pressed at all.
  * @param place where a line stands on the page, for scrolling to it.
+ * @param whole opens a whole file as the pull request leaves it; a file that is gone has no whole to show.
  * @param under what stands under a line; the flag says that the line's own box is open.
  */
 @Composable
@@ -69,6 +71,7 @@ fun DiffList(
     edit: (Spot?) -> Unit,
     writes: Boolean = true,
     place: (Spot, androidx.compose.ui.layout.LayoutCoordinates) -> Unit = { _, _ -> },
+    whole: ((String) -> Unit)? = null,
     under: @Composable ColumnScope.(Spot, Boolean) -> Unit,
 ) {
     val line = palette.line
@@ -95,6 +98,13 @@ fun DiffList(
             ) {
                 Chevron(unfolded)
                 Text(file.name, Modifier.weight(1f), style = Type.small.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold))
+                if (whole != null && file.lines.any { it.new > 0 }) {
+                    Text(
+                        CodeWords.WHOLE_FILE,
+                        Modifier.clickable(role = Role.Button) { whole(file.name) }.heightIn(min = 40.dp).padding(horizontal = 6.dp, vertical = 10.dp),
+                        style = Type.small, color = palette.accent,
+                    )
+                }
                 Text(
                     buildAnnotatedString {
                         withStyle(SpanStyle(color = good)) { append("+${file.added}") }

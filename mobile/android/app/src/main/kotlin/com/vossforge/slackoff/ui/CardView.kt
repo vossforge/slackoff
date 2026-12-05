@@ -68,6 +68,7 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
     val phone = LocalPhone.current
     val ways = LocalWays.current
     val clipboard = LocalClipboardManager.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val busy = rememberBusy()
     val asking = rememberAsking()
     var answering by remember(card.id) { mutableStateOf(false) }
@@ -111,6 +112,8 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
             if (answering && question != null) OwnAnswer(question, busy)
             card.talk?.let { TalkView(it) }
             card.leads?.let { lead -> LeadLink(lead.label) { ways.go(lead.to) } }
+            // the message's original, opened outside the app
+            if (card.link.startsWith("https://")) LeadLink(card.linkLabel) { runCatching { uri.openUri(card.link) } }
         }
     }
 }

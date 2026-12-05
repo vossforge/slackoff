@@ -6,6 +6,7 @@
 
 package com.vossforge.slackoff
 
+import com.vossforge.slackoff.model.Attached
 import com.vossforge.slackoff.model.ChatLine
 import com.vossforge.slackoff.model.Conversation
 import com.vossforge.slackoff.model.Conversation.Said
@@ -52,13 +53,13 @@ class ChatPageTest {
         val talk = Conversation(
             state = "working",
             turns = listOf(
-                Said("owner", "> form.ts, line 14: timer = window.setTimeout\n> second line\nWhy wait?", "2026-12-04T19:00:00Z", files = 2),
+                Said("owner", "> form.ts, line 14: timer = window.setTimeout\n> second line\nWhy wait?", "2026-12-04T19:00:00Z", files = listOf(Attached("f1", "picture", "shot.png"))),
                 Said("assistant", "Because.", "2026-12-04T19:01:00Z", tokens = 1840),
                 Said("assistant", "Yes.", "2026-12-04T19:02:00Z", tokens = 310),
             ),
         )
         val page = chatPage(talk, now = now, zone = utc)
-        assertEquals(ChatLine.Mine("form.ts, line 14: timer = window.setTimeout\nsecond line", "Why wait?", "2 files · 19:00"), page.lines[1])
+        assertEquals(ChatLine.Mine("form.ts, line 14: timer = window.setTimeout\nsecond line", "Why wait?", "19:00", listOf(Attached("f1", "picture", "shot.png"))), page.lines[1])
         assertEquals(ChatLine.Answer("", emptyList(), "Because.", "19:01 · 1.8k tokens"), page.lines[2])
         assertEquals(ChatLine.Answer("", emptyList(), "Yes.", "19:02 · 310 tokens"), page.lines[3])
         assertTrue(page.working)

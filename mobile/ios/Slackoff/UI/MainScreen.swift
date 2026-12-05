@@ -21,13 +21,17 @@ extension EnvironmentValues {
 struct MainScreen: View {
     @Environment(Store.self) private var store
     // A page can be named at the start (-page projects, -task LAN-232, -chat LAN-204, -changes <id> -thread <id>, -review <id>,
-    // -project <id>, -note <id> with it, -errors yes), which is how the pictures of the pages are taken.
-    @State private var page = UserDefaults.standard.string(forKey: "page") ?? "home"
-    @State private var opened: [Place] = Self.asked("task").map { [.task($0)] } ?? Self.asked("chat").map { [.chat(task: $0)] } ?? (Self.asked("errors") == nil ? [] : [.errors])
+    // -project <id>, -note <id> with it, -errors yes, -page settings, -ask yes, -wholeFile <path>, -allFiles yes, -changesTab tests or -askReview yes with -changes <id>,
+    // -writeDocument yes with -project <id>, -taskPart ticket|plan|close with -task <key>),
+    // which is how the pictures of the pages are taken.
+    @State private var page = UserDefaults.standard.string(forKey: "page").map { $0 == "settings" ? "system" : $0 == "errors" ? "home" : $0 } ?? "home"
+    @State private var opened: [Place] = Self.asked("task").map { [.task($0)] } ?? Self.asked("chat").map { [.chat(task: $0)] } ?? (Self.asked("errors") == nil && Self.asked("page") != "errors" ? [] : [.errors])
     @State private var openedFromProjects: [Place] = Self.asked("project").map { p in [.project(p)] + (Self.asked("note").map { [.note(project: p, note: $0)] } ?? []) } ?? []
-    @State private var openedFromPulls: [Place] = Self.asked("changes").map { [.changes($0, thread: Self.asked("thread"))] } ?? Self.asked("review").map { [.review($0)] } ?? []
+    @State private var openedFromPulls: [Place] = Self.asked("changes").map { id in
+        [.changes(id, thread: Self.asked("thread"))] + (Self.asked("wholeFile").map { [.code(id, view: .file($0))] } ?? (Self.asked("allFiles") == "yes" ? [.code(id, view: .allFiles)] : []))
+    } ?? Self.asked("review").map { [.review($0)] } ?? []
     @State private var openedFromAssistant: [Place] = []
-    @State private var openedFromSystem: [Place] = []
+    @State private var openedFromSystem: [Place] = Self.asked("page") == "settings" ? [.settings] : []
 
     private static func asked(_ name: String) -> String? { UserDefaults.standard.string(forKey: name) }
 
@@ -37,11 +41,11 @@ struct MainScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack { // every page stays as it was left
-                shown("home") { pages($opened) { HomeScreen() } }
-                shown("pulls") { pages($openedFromPulls) { PullsScreen() } }
-                shown("projects") { pages($openedFromProjects) { ProjectsScreen() } }
+                shown("home") { pages($opened, ask: "home") { HomeScreen() } }
+                shown("pulls") { pages($openedFromPulls, ask: "pulls") { PullsScreen() } }
+                shown("projects") { pages($openedFromProjects, ask: "projects") { ProjectsScreen() } }
                 if canAsk { shown("assistant") { pages($openedFromAssistant) { AssistantScreen() } } }
-                shown("system") { pages($openedFromSystem) { SystemScreen() } }
+                shown("system") { pages($openedFromSystem, ask: "system") { SystemScreen() } }
             }
             if !typing {
                 HStack(spacing: 0) {
@@ -92,9 +96,11 @@ struct MainScreen: View {
         id == "home" ? $opened : id == "pulls" ? $openedFromPulls : id == "assistant" ? $openedFromAssistant : id == "system" ? $openedFromSystem : $openedFromProjects
     }
 
-    private func pages(_ path: Binding<[Place]>, @ViewBuilder first: () -> some View) -> some View {
+    /// A section's pages; its first one has the button that asks the assistant about it, where there is one.
+    private func pages(_ path: Binding<[Place]>, ask: String? = nil, @ViewBuilder first: () -> some View) -> some View {
         NavigationStack(path: path) {
             first()
+                .overlay(alignment: .bottomTrailing) { if let ask { AskButton(page: ask) } }
                 .background(Palette.paper)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Place.self) { place in
@@ -108,6 +114,8 @@ struct MainScreen: View {
                     case .note(let project, let note): NoteScreen(project: project, note: note)
                     case .errors: ErrorsScreen()
                     case .appChat: AppChatScreen()
+                    case .settings: SettingsScreen()
+                    case .code(let id, let view): CodeScreen(id: id, view: view)
                     }
                 }
         }

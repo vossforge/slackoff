@@ -14,6 +14,80 @@ final class TaskPageTests: XCTestCase {
         TaskPage(s, key: key, now: Fixture.now, zone: utc)
     }
 
+    private func withTask(_ key: String, _ change: @escaping (inout [String: Any]) -> Void) -> Snapshot {
+        Fixture.changed { tree in
+            var tasks = tree["tasks"] as! [[String: Any]]
+            let i = tasks.firstIndex { $0["key"] as? String == key }!
+            change(&tasks[i])
+            tree["tasks"] = tasks
+        }
+    }
+
+    func testTheTicketIsShownShortAndAsWrittenWithItsComments() throws {
+        let reading = try XCTUnwrap(page("LAN-204"))
+        XCTAssertTrue(reading.readingTicket)
+        XCTAssertNil(reading.ticket)
+        let p = try XCTUnwrap(TaskPage(Fixture.snapshot, key: "LAN-204", ticket: .read(Fixture.taskExtras.ticket), now: Fixture.now, zone: utc))
+        XCTAssertFalse(p.readingTicket)
+        XCTAssertEqual(p.ticketTitle, "Ticket")
+        XCTAssertEqual(p.tracker, "https://tracker.example.test/LAN-204")
+        let ticket = try XCTUnwrap(p.ticket)
+        XCTAssertTrue(ticket.hasShort)
+        XCTAssertEqual(ticket.what, "Let a returning buyer pay without getting up.")
+        XCTAssertEqual(ticket.needed.count, 4)
+        XCTAssertTrue(ticket.original.hasPrefix("## Why"))
+        XCTAssertEqual(ticket.byline, "Reported by Mira Okafor · 28 Nov")
+        XCTAssertEqual(ticket.comments, [TicketText.Comment(id: 0, head: "Tomas Lind · 29 Nov", text: "The provider's sandbox allows 20 requests a second and holds grudges. Cache the list call.")])
+        XCTAssertEqual(TaskPage.commentsTitle(1), "Comments (1)")
+        XCTAssertEqual(TaskPage.commentPlaceholder("LAN-204"), "Your comment on LAN-204")
+        XCTAssertEqual([TaskPage.shortVersion, TaskPage.originalText, TicketText.neededTitle, TaskPage.reply, TaskPage.postInTracker],
+                       ["Short version", "Original text", "Must be true when done:", "Reply", "Post in the tracker"])
+        XCTAssertEqual(TicketText.posting("Cached.", on: "LAN-204"),
+                       Confirm(title: "Post this comment?", lines: ["It will be posted on LAN-204 in the tracker, under your name."], quote: "Cached.", yes: "Post my comment"))
+        XCTAssertNil(TaskPage(Fixture.snapshot, key: "LAN-204", ticket: .read(nil), now: Fixture.now, zone: utc)?.ticket, "no ticket: the summary stays")
+    }
+
+    func testATaskIsClosedAfterSayingWhatIsLost() throws {
+        XCTAssertNil(page("LAN-204")?.close, "a task the server does not let close")
+        let safe = withTask("LAN-204") { $0["closing"] = ["safe": true, "text": "Nothing is lost."] }
+        XCTAssertEqual(page("LAN-204", safe)?.close, CardButton(label: "Close the task", does: .send(Action(type: "task.close", task: "LAN-204")),
+            confirm: Confirm(title: "Close LAN-204?", lines: ["Nothing is lost.", "The task leaves your lists; what was said in its chat stays."], yes: "Close the task"), done: "The task is closed"))
+        let losing = withTask("LAN-204") { $0["closing"] = ["safe": false, "text": "Two local branches are deleted."] }
+        var lose = Action(type: "task.close", task: "LAN-204")
+        lose.mode = "lose"
+        XCTAssertEqual(page("LAN-204", losing)?.close, CardButton(label: "Close the task", does: .send(lose),
+            confirm: Confirm(title: "Close LAN-204?", lines: ["The task leaves your lists; what was said in its chat stays."], warning: "Two local branches are deleted.", yes: "Close it and lose that work"), done: "The task is closed"))
+    }
+
+    func testATaskNotStartedCanBePlannedOvernight() throws {
+        let p = try XCTUnwrap(page("LAN-215"))
+        XCTAssertEqual(p.night, CardButton(label: "Plan overnight", does: .send(Action(type: "task.night", task: "LAN-215"))))
+        XCTAssertNil(p.queuedForNight)
+        XCTAssertEqual(TaskPage.nightTitle, "The plan is written in the quiet hours, while Overnight work is on")
+        let queued = Fixture.changed { tree in
+            tree["queue"] = (tree["queue"] as! [[String: Any]]) + [["text": "Plan it", "when": "overnight", "task": "LAN-215"]]
+        }
+        let later = try XCTUnwrap(page("LAN-215", queued))
+        XCTAssertNil(later.night)
+        XCTAssertEqual(later.queuedForNight, "Queued for the night")
+    }
+
+    func testThePlanCanBeEditedAndTheDocumentsAreListed() throws {
+        let plan = try XCTUnwrap(page("LAN-232"))
+        XCTAssertEqual(plan.planEdit, Action(type: "task.plan", task: "LAN-232"))
+        XCTAssertTrue(plan.planOpen)
+        XCTAssertEqual([TaskPage.editPlan, TaskPage.editPlanNote, TaskPage.savePlan, TaskPage.cancel, TaskPage.planChanged],
+                       ["Edit the plan", "Or tell the assistant in the chat what to change.", "Save the plan", "Cancel", "The plan is changed"])
+        XCTAssertNil(page("LAN-204")?.planEdit, "past the plan it is not edited")
+
+        let docs = try XCTUnwrap(page("LAN-204")).documents
+        XCTAssertEqual(docs, [TaskDocument(id: 0, label: "Saved cards: the API on a napkin", note: "document · 29 Nov · discussed in Sync that could be an e-mail",
+                                           to: nil, link: "https://docs.example.test/d/saved-cards-api")])
+        XCTAssertEqual(TaskPage.documentsTitle, "Documents and threads")
+        XCTAssertNotNil(page("LAN-204")?.writeDocument, "a document can be asked for in the demo")
+        XCTAssertNil(page("LAN-204", Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] })?.writeDocument)
+    }
+
     func testAPlanWaitsForTheOwnersYes() throws {
         let p = try XCTUnwrap(page("LAN-232"))
         XCTAssertEqual(p.crumb, "Checkout rewrite, take 3 › LAN-232", "the parent ticket is named only when it says more than the project")

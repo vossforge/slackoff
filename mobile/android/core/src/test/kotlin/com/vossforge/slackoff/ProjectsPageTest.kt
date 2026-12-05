@@ -7,6 +7,8 @@
 package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.DocumentAsk
+import com.vossforge.slackoff.model.Picker
 import com.vossforge.slackoff.model.MarkdownBlock
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.ProjectPage
@@ -274,5 +276,46 @@ class ProjectsPageTest {
             ),
             MarkdownBlock.parse(text),
         )
+    }
+
+    @Test
+    fun `the assistant writes a document about the project`() {
+        val ask = checkNotNull(checkNotNull(project("checkout")).writeDocument)
+        assertEquals(DocumentAsk("checkout"), ask)
+        assertEquals("A document about this project", ask.title)
+        assertEquals("Who is it for, and how long? (optional)", ask.placeholder("summary"))
+        assertEquals("What should the document be about?", ask.placeholder("other"))
+        assertEquals(listOf("Summary", "Design note", "Release notes", "Handover", "Something else"), DocumentAsk.kinds.map { it.second })
+        assertNull("something else needs words", ask.action("other", "  "))
+        assertEquals(
+            Action("document.write", scope = "checkout", task = "", mode = "summary", text = "", model = "", effort = ""),
+            ask.action("summary", " "),
+        )
+        assertEquals(
+            Action("document.write", scope = "checkout", task = "", mode = "other", text = "A map", model = "opus", effort = "high"),
+            ask.action("other", " A map ", Picker("opus", "high")),
+        )
+        assertEquals("A document about this task", DocumentAsk("checkout", "LAN-204").title)
+        assertNull("one's own project without an overview has no documents", project("other", Fixture.own)?.writeDocument)
+        assertEquals(DocumentAsk("checkout"), project("checkout", Fixture.own)?.writeDocument)
+    }
+
+    @Test
+    fun `tasks keep the order the owner gave them`() {
+        val page = checkNotNull(project("checkout"))
+        assertEquals(listOf("LAN-204", "LAN-198", "LAN-187", "LAN-211", "LAN-215", "LAN-176", "LAN-232", "LAN-228", "LAN-169"), page.keys)
+        assertNull("the first cannot go up", page.moved("LAN-204", -1))
+        assertNull(page.moved("LAN-169", 1))
+        assertNull(page.moved("LAN-999", 1))
+        val down = checkNotNull(page.moved("LAN-204", 1)).settings?.taskOrder.orEmpty()
+        assertEquals(listOf("LAN-198", "LAN-204", "LAN-187"), down.take(3))
+        assertTrue("the whole order travels, the other projects' tasks too", "LAN-219" in down)
+        assertEquals("settings.update", page.moved("LAN-204", 1)?.type)
+
+        val ordered = Fixture.changed { it.inside("settings") { st -> st.with("taskOrder", json("[\"LAN-169\", \"LAN-221\", \"LAN-228\"]")) } }
+        val again = checkNotNull(project("checkout", ordered))
+        assertEquals("the named come first, the rest keep their places", listOf("LAN-169", "LAN-228", "LAN-204"), again.keys.take(3))
+        val up = checkNotNull(again.moved("LAN-228", -1)).settings?.taskOrder.orEmpty()
+        assertEquals("another project's task between them stays where it was", listOf("LAN-228", "LAN-169", "LAN-221"), up.take(3))
     }
 }

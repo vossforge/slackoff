@@ -206,4 +206,64 @@ class SystemPageTest {
         assertEquals(emptyList<SystemPage.Switch>(), page.schedule)
         assertNull(page.cleanup)
     }
+
+    @Test
+    fun `code hosts take a token once, and say how to let it go`() {
+        val hosts = page(Fixture.ownData).codeHosts
+        assertEquals(listOf("github", "gitlab"), hosts.map { it.id })
+        val github = hosts[0]
+        assertTrue(github.connected)
+        assertEquals("Connected as demo-owner.", github.text)
+        assertEquals("Change the token", github.open)
+        assertEquals("Paste a GitHub token", github.placeholder)
+        val off = checkNotNull(github.disconnect)
+        assertEquals("Disconnect GitHub?", off.confirm?.title)
+        assertEquals("GitHub is disconnected", off.done)
+        assertEquals(Deed.Send(Action("integration.disconnect", id = "github")), off.does)
+        assertEquals("no address travels where none is asked for", Action("integration.connect", id = "github", secret = "ghp-pretend", address = ""), github.action(" ghp-pretend ", "elsewhere"))
+
+        val gitlab = hosts[1]
+        assertFalse(gitlab.connected)
+        assertTrue(gitlab.asksAddress)
+        assertEquals("Connect GitLab", gitlab.open)
+        assertNull(gitlab.disconnect)
+        assertNull("nothing pasted, nothing sent", gitlab.action("  "))
+        assertEquals(Action("integration.connect", id = "gitlab", secret = "glpat-x", address = "gitlab.example.test"), gitlab.action("glpat-x", " gitlab.example.test "))
+        assertTrue(page().codeHosts.none { it.connected && it.asking })
+    }
+
+    @Test
+    fun `what the assistant knows and what it learned`() {
+        val p = page(Fixture.ownData)
+        val k = checkNotNull(p.knowledge)
+        assertEquals("Only text is kept, up to 256 MB per upload. What the assistant reads there goes to its provider, like anything else you ask it.", k.note)
+        assertEquals("team-notes.zip", k.archives[0].name)
+        assertEquals("42 files · 2 MB · added ${com.vossforge.slackoff.model.Words.ago("2026-12-03T10:00:00Z", Fixture.now)} · 3 files were left out (not text, or too large)", k.archives[0].text)
+        assertEquals("Remove “team-notes.zip”?", k.archives[0].remove.confirm?.title)
+        assertEquals("Read it again", k.read?.label)
+        assertFalse(checkNotNull(k.read).primary)
+        assertNull(k.hint)
+        assertFalse(k.choosePrimary)
+        assertTrue(k.summary.orEmpty().startsWith("The team ships the web shop"))
+
+        val l = checkNotNull(p.learned)
+        assertEquals("Study everything again", l.study?.label)
+        assertEquals(listOf("lantern/web", "How you write"), l.notes.map { it.name })
+        assertEquals("Edit", l.notes[0].edit)
+        assertEquals("The note: lantern/web", l.notes[0].label)
+        assertTrue(l.notes[0].note.startsWith("written "))
+        assertEquals(Action("learn.edit", id = "voice", text = "Short."), l.notes[1].save(" Short. "))
+        assertEquals(Action("learn.study", id = "repo:lantern/web"), (l.notes[0].again?.does as Deed.Send).action)
+    }
+
+    @Test
+    fun `how the assistant answers, and where the settings are`() {
+        val p = page(Fixture.ownData)
+        assertEquals("Detailed answers · in your words: “Short, plain sentences.”", p.answers(true))
+        assertEquals("Short answers · in your words: “Short, plain sentences.”", p.answers(false))
+        assertEquals("Short answers · nothing in your own words yet", com.vossforge.slackoff.model.Answers.line(false, "  "))
+        assertEquals("Detailed answers · in your words: “" + "a".repeat(70) + "…”", com.vossforge.slackoff.model.Answers.line(true, "a".repeat(80)))
+        assertEquals(Lead("Open Settings", Place.Settings), p.settings)
+        assertEquals("What the app reads", SystemPage.READS)
+    }
 }

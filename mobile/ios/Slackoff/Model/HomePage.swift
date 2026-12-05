@@ -13,14 +13,24 @@ struct HomePage: Equatable, Sendable {
     var summary = ""
     /// What is said instead of the cards when nothing waits.
     var nothing: String?
-    /// How fresh the look into the chat is, and whether the last look failed.
-    var looked = ""
-    var lookFailed = false
+    /// How fresh the look into the chat is, with the button that looks again; with the test data only, as on the web.
+    var chatLook: ChatLook?
     /// The line about the assistant; nil while it has nothing to say.
     var live: String?
     /// "3 errors this week", and the way to them.
     var errors: Lead?
     var sections: [HomeSection] = []
+}
+
+/// The look into the chat, the code host and the tracker: how fresh it is, and the way to look again.
+struct ChatLook: Equatable, Sendable {
+    /// "Last checked 5 min ago", "Looking, about a minute…", "The last look failed: …"
+    var text: String
+    /// The last look failed.
+    var wrong = false
+    /// A look is under way: the button waits.
+    var looking = false
+    var button: CardButton
 }
 
 struct HomeSection: Equatable, Identifiable, Sendable {
@@ -44,6 +54,8 @@ struct HomeCard: Equatable, Identifiable, Sendable {
     var leads: Lead?
     /// For a colleague's message: the ways to answer it.
     var talk: Talk?
+    /// The message where it was written, opened outside the app; empty when there is none.
+    var link = ""
 }
 
 /// What the owner can do about a colleague's message, right on its card.
@@ -72,6 +84,13 @@ struct Talk: Equatable, Sendable {
 
     /// The reactions the server accepts.
     static let reactions = ["👍", "✅", "👀", "🙏", "❤️"]
+}
+
+extension ChatLook {
+    /// What the button does, said to a screen reader.
+    static let again = "Read the chat, the code host and the tracker again"
+    /// The words of the way to the message where it was written.
+    static let openInChat = "Open in the chat"
 }
 
 extension HomeCard {
@@ -164,10 +183,12 @@ extension HomePage {
         if summary.isEmpty { nothing = idle }
 
         let chat = s.chat
-        lookFailed = !chat.looking && !chat.error.isEmpty
-        looked = chat.looking ? "Looking, about a minute…"
-            : !chat.error.isEmpty ? "The last look failed: " + chat.error
-            : chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now)
+        chatLook = ChatLook(
+            text: chat.looking ? "Looking, about a minute…"
+                : !chat.error.isEmpty ? "The last look failed: " + chat.error
+                : chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now),
+            wrong: !chat.looking && !chat.error.isEmpty, looking: chat.looking,
+            button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))))
 
         // By where it comes from: the assistant, the code host, the chat.
         sections = [
@@ -336,6 +357,7 @@ private struct Builder {
                          draft: c.draft, drafting: c.drafting, reaction: c.reaction, first: first,
                          hidden: "Hidden. It comes back if \(first) writes again",
                          pull: pullRequest(c.pr).map { .changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) })
+        card.link = c.link
         return card
     }
 }
