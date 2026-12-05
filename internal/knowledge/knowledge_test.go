@@ -6,11 +6,14 @@ package knowledge
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 var day = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -98,7 +101,7 @@ func TestAnArchiveIsUnpackedAndIndexed(t *testing.T) {
 	if info, _ := os.Stat(filepath.Join(s.Dir(), "team-notes", "export.json")); info.Mode().Perm() != 0o600 {
 		t.Errorf("a file is readable by others: %v", info.Mode())
 	}
-	if list := s.List(); len(list) != 1 || list[0] != a {
+	if list := s.List(); len(list) != 1 || !reflect.DeepEqual(list[0], a) {
 		t.Errorf("the list: %+v", list)
 	}
 }
@@ -150,6 +153,11 @@ func TestOnlyTextOfAnAllowedSizeIsKept(t *testing.T) {
 	}
 	if a.Files != 2 || a.Skipped != 4 || a.Bytes != 160 {
 		t.Errorf("kept %d (%d bytes), left out %d", a.Files, a.Bytes, a.Skipped)
+	}
+
+	want := []LeftOut{{"picture.png", "not a text file"}, {"broken.txt", "not a text file"}, {"big.txt", "larger than 100 bytes"}, {"three.txt", "the archive's limit was reached"}}
+	if !reflect.DeepEqual(a.Left, want) {
+		t.Errorf("left out: %+v", a.Left)
 	}
 
 	many := shelf(t, Limits{Upload: 1 << 20, File: 100, Total: 1000, Read: 1 << 20, Files: 2})
@@ -278,5 +286,38 @@ func TestALargeArchiveIsIndexedByFolder(t *testing.T) {
 	index, _ := os.ReadFile(filepath.Join(s.Dir(), IndexName))
 	if !strings.Contains(string(index), "`journal/daily/`: 301") || strings.Contains(string(index), ".md`") {
 		t.Errorf("the index of a large archive:\n%.600s", index)
+	}
+}
+
+func TestTheFilesLeftOutAreNamedWithWhyUpToALimit(t *testing.T) {
+	s := shelf(t, DefaultLimits)
+	entries := []entry{{name: "notes.md", data: "kept"}, {name: "repo.bundle", data: "# v2 git bundle\n\x00PACK"}, {name: ".git/config", data: "hidden"}}
+	for i := 0; i < ListedLeft+3; i++ {
+		entries = append(entries, entry{name: fmt.Sprintf("photo-%02d.jpg", i), data: "\xff\xd8\xff\x00jpeg"})
+	}
+	a, err := s.Add("x.zip", archive(t, entries...), day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Files != 1 || a.Skipped != ListedLeft+5 || len(a.Left) != ListedLeft {
+		t.Fatalf("kept %d, left out %d, named %d", a.Files, a.Skipped, len(a.Left))
+	}
+	if a.Left[0] != (LeftOut{"repo.bundle", "not a text file"}) || a.Left[1] != (LeftOut{".git/config", "a hidden file or an unsafe name"}) {
+		t.Errorf("left out: %+v", a.Left[:2])
+	}
+	if list := s.List(); !reflect.DeepEqual(list[0].Left, a.Left) {
+		t.Error("the list of left-out files is not kept")
+	}
+	if got := shown("bad\x1bname\xff" + strings.Repeat("a", 200)); strings.ContainsAny(got, "\x1b") || !utf8.ValidString(got) || utf8.RuneCountInString(got) > maxPart+1 {
+		t.Errorf("shown = %q", got)
+	}
+}
+
+func TestAnArchiveWithoutTextSaysWhatItHad(t *testing.T) {
+	s := shelf(t, DefaultLimits)
+	_, err := s.Add("x.zip", archive(t, entry{name: "a.bundle", data: "\x00"}, entry{name: "b.bundle", data: "\x00"}, entry{name: "c.png", data: "\x00"}, entry{name: "d.png", data: "\x00"}), day)
+	want := "no text files were found in the archive: a.bundle (not a text file), b.bundle (not a text file), c.png (not a text file), and 1 more"
+	if err == nil || err.Error() != want {
+		t.Errorf("error = %v", err)
 	}
 }

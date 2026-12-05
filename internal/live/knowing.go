@@ -83,9 +83,13 @@ func (l *Live) knowledge(f *model.Facts, in *Inputs) {
 	if shelf == nil {
 		return
 	}
-	k := &model.Knowledge{Archives: []model.KnowledgeArchive{}, MaxUpload: shelf.MaxUpload()}
+	k := &model.Knowledge{Archives: []model.KnowledgeArchive{}, MaxUpload: shelf.MaxUpload(), MaxFile: shelf.MaxFile()}
 	for _, a := range shelf.List() {
-		k.Archives = append(k.Archives, model.KnowledgeArchive(a))
+		ka := model.KnowledgeArchive{ID: a.ID, Name: a.Name, Files: a.Files, Bytes: a.Bytes, Skipped: a.Skipped, Added: a.Added}
+		for _, o := range a.Left {
+			ka.Left = append(ka.Left, model.LeftOut(o))
+		}
+		k.Archives = append(k.Archives, ka)
 	}
 	if s := l.summary(); len(k.Archives) > 0 {
 		k.Summary, k.Problem = s.Text, s.Problem

@@ -37,8 +37,10 @@ services:
       # The repositories the agents work in: each task gets its own folder
       # and branch inside the app's data. They commit there; you push.
       # - ./repos:/repos
-      # To let the agent change the app itself, mount its code and name it:
-      # - .:/src
+      # To let the agent change the app itself, give it a clone of its own,
+      # not this folder: its commits would land in your working copy and
+      # break your next git pull. Once: git clone <repo> ~/src/slackoff-self
+      # - ~/src/slackoff-self:/src
     # command: ["-source", "/src"]
     #
     # An Android emulator needs hardware virtualisation from the host. It

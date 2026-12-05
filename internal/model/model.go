@@ -982,6 +982,7 @@ type Knowledge struct {
 	Reading   bool       `json:"reading"`           // an assistant is reading them now
 	Problem   string     `json:"problem,omitempty"` // why the last reading gave no summary
 	MaxUpload int64      `json:"maxUpload"`         // bytes one upload may have
+	MaxFile   int64      `json:"maxFile"`           // bytes of one file kept from inside an archive
 	// Pretend: the test data. A file that is chosen stays on the owner's
 	// disk, and only its name and size are shown.
 	Pretend bool `json:"pretend,omitempty"`
@@ -1015,6 +1016,13 @@ type KnowledgeArchive struct {
 	Name    string    `json:"name"`
 	Files   int       `json:"files"`
 	Bytes   int64     `json:"bytes"`
-	Skipped int       `json:"skipped"` // left out: not text, too large, or unsafe
+	Skipped int       `json:"skipped"`        // left out: not text, too large, or unsafe
+	Left    []LeftOut `json:"left,omitempty"` // the first of them, each with why
 	Added   time.Time `json:"added"`
+}
+
+// LeftOut is a file of an archive that was not kept, and why.
+type LeftOut struct {
+	Name string `json:"name"`
+	Why  string `json:"why"`
 }
