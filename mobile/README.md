@@ -155,6 +155,95 @@ The aim is everything the browser client does, one page after another. Where thi
 
 The first set-up of your own data (the passphrase, what to connect) stays on the computer.
 
+## Notifications
+
+**Tell me when something new waits for me** (System, This phone) has the phone told when
+something lands on the home page that waits for you: a question of the assistant, a plan
+or a message waiting for your yes, a review asked of you, a pull request that needs you. It is off until you turn it on; the phone then asks
+for permission to show notifications. Turning it off, signing out, forgetting the
+passphrase or changing the address tells the server to forget the phone.
+
+- The notification names only the kind of thing that waits ("A question waits for your
+  answer"), never its title or anyone's words, so the lock screen shows nothing of your
+  work. More than three at once become one: "5 new things wait for you".
+- A tap opens that thing: the task, the pull request's changes, the review, or the home
+  page.
+- With your own data only a phone that signed in with the passphrase is told anything.
+  The server gives each phone a key of its own (`POST /api/devices`), which it sends
+  back as a bearer token to ask what waits (`GET /api/attention`) and to leave
+  (`DELETE /api/devices`). The phones are kept in `devices.json` in the data folder.
+
+There are two ways a phone hears of it:
+
+1. **Pushes**, at once, when the server holds keys of **your own** Apple and Firebase
+   accounts (below). The project ships with none: no key, team, Firebase project or
+   signing of anyone else.
+2. **A look of its own** without them: the phone asks the server now and then what waits
+   and shows a notification itself. On Android every 15 minutes with a network
+   (WorkManager); on the iPhone when iOS grants a background refresh, at the soonest after
+   15 minutes and less often when you seldom open the app. Nothing more is needed for it,
+   but the phone has to reach the server at the time (Tailscale, or the forwarded port).
+
+The server looks for news every ten seconds and sends a push only for what is new since
+it last looked; the first look after the start only takes note of what is there.
+
+### Pushes to an iPhone (APNs)
+
+You need an Apple developer account of your own; nothing of it goes into the repository.
+
+1. In Xcode, Signing & Capabilities, choose **your** team and a bundle ID of yours if
+   `com.vossforge.slackoff` is not available to you. The project declares the Push
+   Notifications capability (`Slackoff/Slackoff.entitlements`, `aps-environment`) and
+   leaves the team, the provisioning profile and the signing to you. Do not commit them.
+2. In your account (Certificates, Identifiers & Profiles, Keys) make a key with **Apple
+   Push Notifications service (APNs)**, download the `.p8` file once, and note its Key ID
+   and your Team ID. Keep the file outside the repository (`*.p8` is ignored anyway).
+3. Start the server with it:
+
+   ```sh
+   ./build/slackoff -apns-key ~/keys/AuthKey_XXXXXXXXXX.p8 -apns-key-id XXXXXXXXXX \
+     -apns-team YYYYYYYYYY -apns-topic <your bundle ID>
+   ```
+
+   or with `SLACKOFF_APNS_KEY`, `SLACKOFF_APNS_KEY_ID`, `SLACKOFF_APNS_TEAM` and
+   `SLACKOFF_APNS_TOPIC`. `-apns-topic` is the bundle ID the app is signed with
+   (`com.vossforge.slackoff` unless you changed it).
+
+A Debug build registers with Apple's sandbox, a Release build with production; the phone
+tells the server which, and the server sends to the right one. The simulator gets no
+pushes from Apple; it uses the look of its own.
+
+### Pushes to Android (Firebase Cloud Messaging)
+
+You need a Firebase project of your own; nothing of it goes into the repository.
+
+1. In the Firebase console make a project, add an Android app with the package
+   `com.vossforge.slackoff`, and download its `google-services.json` into
+   `mobile/android/app/`. The file is ignored by git. With it the build takes in the
+   module `fcm` (Firebase Messaging, read from Google's Maven repository); without it the
+   module is left out and the app has no Firebase in it at all.
+2. In Project settings, Service accounts, **Generate new private key**, and keep the
+   `.json` file outside the repository. Start the server with it:
+
+   ```sh
+   ./build/slackoff -fcm-credentials ~/keys/my-project-firebase-adminsdk.json
+   ```
+
+   or with `SLACKOFF_FCM_CREDENTIALS`. The server signs in to Google with it and sends
+   through the HTTP v1 API.
+
+The push is a data message: the app shows it in its own channel, **Something new waits**,
+which you can silence in the phone's settings.
+
+### Signing is yours
+
+The project builds and tests unsigned (`CODE_SIGNING_ALLOWED=NO`, debug builds on
+Android) and names no team, provisioning profile, keystore, Apple key or Firebase project.
+To put the app on your own phone, sign it yourself: your team in Xcode; on Android the
+debug build is signed with the SDK's own debug key, and a release build needs a keystore
+of yours, set up outside the repository. Nothing is uploaded to TestFlight or Google Play
+from here.
+
 ## iOS
 
 Built and tested with Xcode 27.2; the app runs on iOS 17 and newer. Nothing is fetched from the network: the app uses the
@@ -198,7 +287,7 @@ xcrun simctl launch booted com.vossforge.slackoff -page assistant -picker yes
 ```
 
 For a real phone, choose your own development team in Xcode (Signing & Capabilities). The
-project names none.
+project names none (see **Signing is yours** above).
 
 The project file is made from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 (`xcodegen generate`); change that file, not the project. A new source file needs it run
@@ -209,6 +298,7 @@ once.
 | `Slackoff/Model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`, `ProjectsPage`, `PullsPage`, `ChangesPage`, `ReviewPage`, `ChatPage`, `ErrorsPage`, `SystemPage`, `SettingsPage`, `CodePage`, `AskPanel`), what a button does (`Action`) |
 | `Slackoff/Net` | the address and its two rules, the stream of events, the server's addresses |
 | `Slackoff/Store.swift` | what the app knows and how it stays fresh |
+| `Slackoff/Bell.swift` | the notifications: permission, the push token, the look in a background refresh, the tap that opens the item |
 | `Slackoff/UI` | the screens; they only draw |
 | `SlackoffTests` | each page's words against `../fixtures/snapshot.json` and `../fixtures/diff.json`, the store against a pretend server, the client against a real connection |
 
@@ -273,7 +363,10 @@ The other arguments of iOS (`wholeFile`, `askReview`, `writeDocument`, `taskPart
 | Folder | What lives there |
 | ------ | ---------------- |
 | `app/.../ui` | the screens; they only draw |
+| `app/.../PhoneBell.kt` | the notifications themselves: the channel, the tap that opens the item, the look every 15 minutes |
+| `fcm` | pushes from your own Firebase project; built only when `app/google-services.json` is there |
 | `core/.../model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`, `ProjectsPage`, `PullsPage`, `ChangesPage`, `ReviewPage`, `ChatPage`, `ErrorsPage`, `SystemPage`, `SettingsPage`, `CodePage`, `AskPanel`), what a button does (`Action`) |
 | `core/.../net` | the address and its two rules, the stream of events, the server's addresses |
 | `core/.../Store.kt` | what the app knows and how it stays fresh |
+| `core/.../Bell.kt` | turning notifications on and off with the server, and what is new since the last look |
 | `core/src/test` | the same tests as for iOS: each page's words against `../fixtures`, the store against a pretend server and a clock of its own, the client against a real connection |
