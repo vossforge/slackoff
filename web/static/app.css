@@ -265,8 +265,8 @@ summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
 .list-title { margin: 0 0 6px; padding: 0 10px; font-size: 12.5px; color: var(--soft); }
 .task-list .list-title a { display: inline; padding: 0; text-decoration: underline; }
 .pr-row > .dot { margin-top: 8px; }
-.dot.state-ok { background: var(--good); } .dot.state-expiring { background: var(--amber); } .dot.state-expired, .dot.state-missing { background: var(--warn); }
-strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amber); } strong.state-expired, strong.state-missing { color: var(--warn); }
+.dot.state-ok { background: var(--good); } .dot.state-expiring { background: var(--amber); } .dot.state-expired, .dot.state-missing { background: var(--warn); } .dot.state-off { background: var(--line-strong); }
+strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amber); } strong.state-expired, strong.state-missing { color: var(--warn); } strong.state-off { color: var(--soft); font-weight: normal; }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 12px; }
 .filters .segments { margin: 0; }
 .filters input { width: 200px; margin-left: auto; padding: 4px 10px; min-height: 32px; font-size: 13.5px; border-radius: 9px; }

@@ -108,15 +108,16 @@ const SIGNED = {
 const signing = {}; // which sign-in is being started or answered right now, so its button waits
 
 /** Sign an agent in from the page; the terminal way stays folded away. */
-export function signInBox(id) {
-  if (id === "codex") return codexSignIn(id);
-  if (id === "gemini") return geminiKey(id);
+export function signInBox(id, { quiet = false } = {}) {
+  const go = quiet ? "" : "primary"; // an agent the app does not use gets a plain button
+  if (id === "codex") return codexSignIn(id, go);
+  if (id === "gemini") return geminiKey(id, go);
   if (id !== "claude-code") return signInSteps(id);
-  return claudeSignIn(id);
+  return claudeSignIn(id, go);
 }
 
 /** Claude Code: the app starts its sign-in, shows the claude.ai page as a button and hands it the code that page shows. */
-function claudeSignIn(id) {
+function claudeSignIn(id, go = "primary") {
   const s = state.snap?.setup?.signIn?.engine === id ? state.snap.setup.signIn : null;
   const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
   const start = busy("start", () => act({ type: "setup.signin", id }, undefined, 30000));
@@ -132,7 +133,7 @@ function claudeSignIn(id) {
   if (!s?.running) {
     return h("div", { class: "signin" },
       s?.problem ? h("p", { class: "small warn" }, s.problem) : null,
-      h("div", { class: "row" }, h("button", { class: "primary", disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with claude.ai")),
+      h("div", { class: "row" }, h("button", { class: go, disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with claude.ai")),
       terminal);
   }
   if (!s.link) {
@@ -153,7 +154,7 @@ function claudeSignIn(id) {
 }
 
 /** Codex: the app starts its sign-in with a device code, shows the OpenAI page as a button and the code to type there, and waits. */
-function codexSignIn(id) {
+function codexSignIn(id, go = "primary") {
   const s = state.snap?.setup?.signIn?.engine === id ? state.snap.setup.signIn : null;
   const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
   const start = busy("start", () => act({ type: "setup.signin", id }, undefined, 30000));
@@ -162,7 +163,7 @@ function codexSignIn(id) {
   if (!s?.running) {
     return h("div", { class: "signin" },
       s?.problem ? h("p", { class: "small warn" }, s.problem) : null,
-      h("div", { class: "row" }, h("button", { class: "primary", disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with ChatGPT")),
+      h("div", { class: "row" }, h("button", { class: go, disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with ChatGPT")),
       terminal);
   }
   if (!s.link || !s.device) {
@@ -179,7 +180,7 @@ function codexSignIn(id) {
 }
 
 /** Gemini: a key from Google AI Studio, checked with Google and kept sealed. Its Google sign-in works only in a terminal. */
-function geminiKey(id) {
+function geminiKey(id, go = "primary") {
   const a = AGENTS[id], e = state.snap?.setup?.engines?.find((x) => x.id === id);
   const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
   const terminal = forTerminal("signin-terminal:" + id, "For advanced users: sign in with Google in a terminal", () => signInSteps(id));
@@ -200,7 +201,7 @@ function geminiKey(id) {
     h("p", { class: "small" }, "2. Paste it here. It is kept encrypted."),
     h("form", { class: "token", onsubmit: save },
       h("div", { class: "row" }, h("div", { class: "grow" }, secret("agent-key:" + id, { placeholder: "Gemini API key", autocomplete: "off", "aria-label": "Gemini API key" })),
-        h("button", { class: "primary", disabled: !!signing[id] }, signing[id] === "save" ? "Checking…" : "Save"))),
+        h("button", { class: go, disabled: !!signing[id] }, signing[id] === "save" ? "Checking…" : "Save"))),
     terminal);
 }
 

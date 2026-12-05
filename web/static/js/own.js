@@ -83,9 +83,12 @@ export function ownSystem() {
   const agents = setup.engines.map((e) => h("article", { class: "row-item" },
     h("div", { class: "grow" }, h("p", { class: "title" }, e.name),
       h("p", { class: "muted" }, e.installed ? "Found on this machine" + (e.version ? ", version " + e.version : "") : "Not found on this machine"),
-      e.installed && e.signed === "none" ? h("p", { class: "warn" }, h("span", { class: "state-missing" }, "! "), "Installed, but not signed in.") : null,
+      // only the main agent has to be signed in: another one says so calmly, with a plain button
+      e.installed && e.signed === "none" ? (setup.engine === e.id
+        ? h("p", { class: "warn" }, h("span", { class: "state-missing" }, "! "), "Installed, but not signed in.")
+        : h("p", { class: "muted" }, "Not signed in.")) : null,
       part(e) && e.signed !== "none" ? h("p", { class: "small" }, "It " + part(e) + ".") : null,
-      e.installed && (e.signed === "none" || e.keySaved) ? signInBox(e.id) : null,
+      e.installed && (e.signed === "none" || e.keySaved) ? signInBox(e.id, { quiet: setup.engine !== e.id }) : null,
       e.installed ? null : fold("help:" + e.id, "How to install it", () => agentHelp(e.id))),
     h("div", { class: "actions" }, setup.engine === e.id ? h("span", { class: "chip on" }, "Main agent")
       : !e.installed || e.readsOnly ? null : h("button", { onclick: () => use(e) }, "Make it the main one"))));

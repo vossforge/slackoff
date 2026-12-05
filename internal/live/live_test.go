@@ -208,7 +208,8 @@ func TestAFreshStartShowsNothingItHasNotRead(t *testing.T) {
 	if a := access(f, "claude-code"); a.Status != model.AccessOk || !strings.Contains(a.Note, "2.0.0") {
 		t.Errorf("claude = %+v", a)
 	}
-	if a := access(f, "codex"); a.Status != model.AccessMissing || a.Fix == "" {
+	// Codex is not installed, but it is not the main agent: nothing to fix.
+	if a := access(f, "codex"); a.Status != model.AccessOff || a.Fix != "" || a.Note != "Not found on this machine." {
 		t.Errorf("codex = %+v", a)
 	}
 	if a := access(f, "github"); a.Status != model.AccessMissing || a.SignIn != "token" {

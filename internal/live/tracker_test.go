@@ -482,13 +482,18 @@ func TestTheAgentStepSaysWhenClaudeCodeIsInstalledButNotSignedIn(t *testing.T) {
 	if !e.Installed || e.Checking {
 		t.Errorf("engine = %+v", e)
 	}
-	if a.Status != model.AccessExpired || !strings.Contains(a.Note, "not signed in") {
+	// No agent is the main one yet, so none is a problem.
+	if a.Status != model.AccessOff || a.Note != "Not signed in." {
 		t.Errorf("access = %+v", a)
 	}
 
-	// It may still be chosen: the owner can sign in later.
+	// It may still be chosen: the owner can sign in later. As the main
+	// agent, its missing sign-in is a problem now.
 	if err := f.do(t, action.Action{Type: "setup.engine", ID: "claude-code"}); err != nil {
 		t.Fatalf("an agent that is not signed in could not be chosen: %v", err)
+	}
+	if _, a := claude(); a.Status != model.AccessExpired || !strings.Contains(a.Note, "not signed in") {
+		t.Errorf("as the main agent, access = %+v", a)
 	}
 
 	// Signed in now: checking again says so.

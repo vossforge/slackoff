@@ -58,6 +58,7 @@ const (
 	AccessExpiring = "expiring"
 	AccessExpired  = "expired"
 	AccessMissing  = "missing" // not connected, or not installed
+	AccessOff      = "off"     // an agent the app does not use now: never a problem, whatever its state
 )
 
 // Capability states.

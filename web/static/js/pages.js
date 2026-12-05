@@ -527,11 +527,11 @@ export function errors() {
 
 // --- System ---
 
-const ACCESS = { ok: "Connected", expiring: "Expires soon", expired: "Sign-in needed" };
-const RANK = { expired: 0, expiring: 1, ok: 2 };
+const ACCESS = { ok: "Connected", expiring: "Expires soon", expired: "Sign-in needed", missing: "Not connected", off: "Not in use" };
+const RANK = { expired: 0, missing: 1, expiring: 2, ok: 3, off: 4 };
 
 export function accessButton(a) {
-  if (a.status === "ok") return null;
+  if (a.status === "ok" || a.status === "off") return null; // an agent the app does not use needs nothing
   return h("button", { class: "primary", onclick: () => act({ type: "access.signIn", id: a.id }, "Signed in to " + a.name) }, "Sign in to " + a.name);
 }
 
@@ -559,9 +559,9 @@ export function answerStyle(st) {
 export function system() {
   const s = state.snap, st = s.settings, se = state.session;
   const accesses = [...s.accesses].sort((a, b) => RANK[a.status] - RANK[b.status]);
-  const allOk = accesses.every((a) => a.status === "ok");
+  const allOk = accesses.every((a) => a.status === "ok" || a.status === "off");
   const sw = (key, on, label) => h("input", { type: "checkbox", class: "toggle", checked: on, "aria-label": label, onchange: (e) => act({ type: "settings.update", settings: { [key]: e.target.checked } }) });
-  // green when it works, amber when it is about to end, red when it does not work
+  // green when it works, amber when it is about to end, red when it does not work, grey when the app does not use it
   const integrations = () => h("div", { class: "group" }, accesses.map((a) => h("div", { class: "pr-row" },
     h("span", { class: "dot state-" + a.status, "aria-hidden": "true" }),
     h("div", { class: "grow" }, h("p", { class: "title" }, a.name),

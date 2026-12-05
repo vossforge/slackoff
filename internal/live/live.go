@@ -298,6 +298,15 @@ func (l *Live) Facts() model.Facts {
 				a.Fix = "Sign in on the System page, then check again."
 			}
 		}
+		// Only the main agent has to work. Another one, signed in or not,
+		// installed or not, is there to use when the owner wants it: it is
+		// never a problem, so it never asks for a fix.
+		if e.ID != chosen && a.Status != model.AccessOk {
+			a.Status, a.Fix = model.AccessOff, ""
+			if e.Installed {
+				a.Note = "Not signed in."
+			}
+		}
 		if e.ID == chosen {
 			in.Engine, in.EngineOK = e.Name, e.Installed
 		}
