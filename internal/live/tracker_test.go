@@ -626,3 +626,65 @@ func TestAClaudeAIConnectorIsFoundByItsPlainName(t *testing.T) {
 		}
 	}
 }
+
+// The tracker was read before Claude Code was signed in, so it had no
+// connector then. Signing in brings the claude.ai ones: the tracker is read
+// again at once, and the note that it isn't connected goes, so the page
+// never says so beside a list that shows it connected.
+func TestATrackerMissingItsConnectorIsReadAgainWhenTheConnectorComes(t *testing.T) {
+	f, agent, p := withConnectors(t)
+	var signed atomic.Value // the looks run in the background
+	signed.Store(agents.SignedNone)
+	f.o.SignedIn = func(context.Context, string, string) string { return signed.Load().(string) }
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+	facts := settledFeed(t, f, feedTracker)
+	if n := trackerNote(facts); !strings.Contains(n.Text, "isn't signed in") {
+		t.Fatalf("before the sign-in, the note = %+v", n)
+	}
+
+	p.mu.Lock()
+	p.names = []string{"claude.ai Linear", "claude.ai Gmail"}
+	p.mu.Unlock()
+	signed.Store(agents.SignedClaudeAI)
+	agent.answers = []answer{said(linearAnswer)}
+	f.lookPlugs(true) // what the end of a sign-in does
+	until(t, "the tracker is read through the new connector", func() bool {
+		return len(readsOf(agent, "claude.ai Linear")) == 1 && !f.feeding(plugFeed) && !f.feeding(feedTracker)
+	})
+	facts = f.Facts()
+	if n := trackerNote(facts); n.Text != "" {
+		t.Errorf("the tracker still has a note beside a connected Linear: %+v", n)
+	}
+	if task(facts, "ENG-7") == nil {
+		t.Error("the tracker's tasks were not read")
+	}
+}
+
+// When the agent itself said the tracker is not connected, a new list of
+// the same connectors does not start another read by itself; Check again on
+// the connectors does.
+func TestCheckAgainReadsAgainWhatWasNotConnected(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Linear")
+	agent.answers = []answer{said(`{"connected": false}`)}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+	facts := settledFeed(t, f, feedTracker)
+	if n := trackerNote(facts); !strings.Contains(n.Text, "isn't connected") {
+		t.Fatalf("the note = %+v", n)
+	}
+	f.lookPlugs(true)
+	until(t, "the look ends", func() bool { return !f.feeding(plugFeed) })
+	if got := len(readsOf(agent, "Linear")); got != 1 {
+		t.Fatalf("a look at the same connectors read the tracker again: %d reads", got)
+	}
+
+	agent.answers = []answer{said(linearAnswer)}
+	if err := f.do(t, action.Action{Type: "setup.connectors"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the tracker is read again", func() bool {
+		return len(readsOf(agent, "Linear")) == 2 && !f.feeding(plugFeed) && !f.feeding(feedTracker)
+	})
+	if n := trackerNote(f.Facts()); n.Text != "" {
+		t.Errorf("after Check again, the note = %+v", n)
+	}
+}

@@ -61,6 +61,9 @@ type fed struct {
 	Failed  bool       `json:"failed,omitempty"`
 	Problem string     `json:"problem,omitempty"`
 	Missing bool       `json:"missing,omitempty"` // the agent has no fitting connector
+	// Said is set when the agent had a fitting connector but answered that
+	// it is not connected: a new list of connectors does not change that.
+	Said bool `json:"said,omitempty"`
 	// Waits names the fitting connector the agent has but cannot use yet,
 	// and WaitState says why (agents.PlugSignIn and the like).
 	Waits     string `json:"waits,omitempty"`
@@ -112,7 +115,7 @@ func (l *Live) feedsAnew() {
 	}
 	for _, id := range ids {
 		if s := l.fed(id); s.Tried != nil {
-			s.Tried, s.Failed, s.Problem, s.Missing, s.Waits, s.WaitState, s.Signed = nil, false, "", false, "", "", ""
+			s.Tried, s.Failed, s.Problem, s.Missing, s.Said, s.Waits, s.WaitState, s.Signed = nil, false, "", false, false, "", "", ""
 			l.saveFed(id, s)
 		}
 	}
@@ -220,16 +223,8 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	for _, c := range p.list {
 		names = append(names, c.Name)
 	}
-	var fits, use, commands []string
-	switch {
-	case k.connector != "":
-		fits = named(names, k.connector, "")
-	case len(k.words) > 0:
-		fits = fitting(names, k.words)
-	default:
-		fits = named(names, "", k.about)
-	}
-	for _, n := range fits { // only the ones that answer: one waiting for a sign-in would only fail
+	var use, commands []string
+	for _, n := range k.fits(names) { // only the ones that answer: one waiting for a sign-in would only fail
 		if c := p.find(n); c.Usable() {
 			use = append(use, n)
 		} else if s.Waits == "" {
@@ -245,7 +240,15 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 		}
 	}
 	if len(use) == 0 && len(commands) == 0 {
-		s.Missing, s.Failed, s.Problem = true, false, ""
+		l.mu.Lock()
+		newer := l.plugs[engine.ID].at.After(p.at)
+		l.mu.Unlock()
+		if newer { // the list changed while this read ran: it is read again with the new one
+			s.Tried = nil
+			l.saveFed(k.id, s)
+			return
+		}
+		s.Missing, s.Said, s.Failed, s.Problem = true, false, false, ""
 		l.saveFed(k.id, s)
 		return
 	}
@@ -276,7 +279,7 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	}
 	_ = json.Unmarshal(answer, &said)
 	if said.Connected != nil && !*said.Connected {
-		s.Missing, s.Failed, s.Problem = true, false, ""
+		s.Missing, s.Said, s.Failed, s.Problem = true, true, false, ""
 		l.saveFed(k.id, s)
 		return
 	}
@@ -285,8 +288,65 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 		fail(the(k.what) + " could not be read: " + err.Error() + ".")
 		return
 	}
-	s.At, s.Data, s.Failed, s.Problem, s.Missing, s.Waits, s.WaitState = &now, data, false, "", false, "", ""
+	s.At, s.Data, s.Failed, s.Problem, s.Missing, s.Said, s.Waits, s.WaitState = &now, data, false, "", false, false, "", ""
 	l.saveFed(k.id, s)
+}
+
+// fits gives the connectors among names that fit this feed.
+func (k feed) fits(names []string) []string {
+	switch {
+	case k.connector != "":
+		return named(names, k.connector, "")
+	case len(k.words) > 0:
+		return fitting(names, k.words)
+	}
+	return named(names, "", k.about)
+}
+
+// missingAgain reads again, at once, each feed that was not read for want of
+// a connector, now that the agent's connectors were listed anew and hold a
+// fitting one that answers: the owner never sees "isn't connected" beside a
+// list that shows it connected. With all, because the owner asked to check
+// again, it reads every such feed again, fitting or not.
+func (l *Live) missingAgain(p plugged, all bool) {
+	if p.err != nil {
+		return
+	}
+	names := make([]string, 0, len(p.list))
+	for _, c := range p.list {
+		names = append(names, c.Name)
+	}
+	usable := func(k feed) bool {
+		for _, n := range k.fits(names) {
+			if p.find(n).Usable() {
+				return true
+			}
+		}
+		return false
+	}
+	set, now := l.settings(), l.o.Now().UTC()
+	type missed struct {
+		k    feed
+		read func()
+	}
+	var feeds []missed
+	if k, ok := trackerFeed(set); ok {
+		feeds = append(feeds, missed{k, func() { l.readTracker(false) }})
+	}
+	feeds = append(feeds, missed{chatFeed, func() { l.readChat(false) }})
+	for _, src := range set.AlertSources {
+		k := sourceFeed(src)
+		feeds = append(feeds, missed{k, func() { l.readFeed(k, feedRead{prompt: alertsPrompt(src), keep: keepAlerted(src, now)}, false) }})
+	}
+	for _, m := range feeds {
+		s := l.fed(m.k.id)
+		if !s.Missing || l.feeding(m.k.id) || !all && (s.Said || !usable(m.k)) {
+			continue
+		}
+		s.Tried, s.Missing, s.Said, s.Waits, s.WaitState, s.Signed = nil, false, false, "", "", ""
+		l.saveFed(m.k.id, s)
+		m.read()
+	}
 }
 
 // jsonObject takes the one JSON object out of an answer, also when the

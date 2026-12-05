@@ -384,7 +384,7 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 	case "setup.engine":
 		err = l.chooseEngine(a.ID)
 	case "setup.connectors":
-		l.lookPlugs(true)
+		l.lookPlugsThen(true, true)
 	case "setup.signin":
 		err = l.startSignIn(a.ID)
 	case "setup.signin.code":

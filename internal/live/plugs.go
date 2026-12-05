@@ -62,8 +62,13 @@ func (l *Live) connectors(ctx context.Context, engine agents.Engine, program str
 }
 
 // lookPlugs looks at the chosen agent's connectors in the background,
-// unless a look runs already; the pages are told when it is done.
-func (l *Live) lookPlugs(fresh bool) {
+// unless a look runs already; the pages are told when it is done. A feed
+// that was missing its connector is read again when the new list has one.
+func (l *Live) lookPlugs(fresh bool) { l.lookPlugsThen(fresh, false) }
+
+// lookPlugsThen is lookPlugs; with again, because the owner asked to check
+// again, it also reads again every feed that was missing its connector.
+func (l *Live) lookPlugsThen(fresh, again bool) {
 	engine, _, err := l.pick("")
 	if err != nil {
 		return
@@ -86,7 +91,8 @@ func (l *Live) lookPlugs(fresh bool) {
 			delete(l.feeds, plugFeed)
 			l.mu.Unlock()
 		}()
-		l.connectors(context.Background(), engine, program, fresh)
+		p := l.connectors(context.Background(), engine, program, fresh)
+		l.missingAgain(p, again)
 	}()
 	go l.changed() // not here and now: this may be called while the facts are read
 }
