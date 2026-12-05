@@ -88,7 +88,17 @@ textarea, input[type="text"], input[type="password"], input:not([type]), select 
   width: 100%; padding: 9px 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius);
 }
 textarea:focus, input:focus { outline: none; border-color: var(--soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
-select { width: auto; padding: 4px 8px; border-radius: 8px; }
+/* one border and a drawn chevron in every browser; focus shows the same ring as the other fields, hugging the border */
+select {
+  appearance: none; -webkit-appearance: none; width: auto; min-height: 34px; padding: 4px 30px 4px 10px; border-radius: 8px; cursor: pointer;
+  background-color: var(--surface); background-repeat: no-repeat; background-size: 5px 5px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(135deg, var(--soft) 50%, transparent 50%);
+  background-position: calc(100% - 16px) calc(50% + 1px), calc(100% - 11px) calc(50% + 1px);
+}
+select:hover { border-color: var(--soft); }
+select:focus { outline: none; }
+select:focus-visible { outline: none; border-color: var(--soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
+select:disabled { opacity: 0.5; cursor: not-allowed; }
 textarea { resize: vertical; display: block; }
 input[type="checkbox"] { accent-color: var(--clay); width: 16px; height: 16px; }
 
@@ -860,6 +870,7 @@ dialog.palette input:focus { box-shadow: none; border-color: var(--line); }
 .add-source .row.end { margin: 12px 0 0; }
 .form-rows .setting-control { width: 320px; max-width: 50%; }
 .setting-control select, .setting-control input[type="text"] { height: 36px; padding: 0 12px; border-radius: var(--radius); }
+.setting-control select { padding-right: 32px; }
 .form-rows .setting-control select, .form-rows .setting-control input[type="text"] { width: 100%; min-width: 0; }
 .form-note { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
 .form-note > p { margin: 0 0 4px; }
