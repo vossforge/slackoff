@@ -28,7 +28,7 @@ Slackoff runs on your machine, for you alone. No cloud, no account, no telemetry
   worktree keeps tasks apart; it is not a sandbox.
 - The agent talks to its own model provider. What it reads is sent there.
 - The container is the stronger wall: it holds no key of yours and no way to push. See
-  [Configuration](configuration.md#in-a-container-experimental).
+  [Configuration](configuration.md#in-a-container).
 
 ## Who may publish what
 

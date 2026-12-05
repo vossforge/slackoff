@@ -5,7 +5,7 @@
 #
 #   docker compose up -d --build        build and start
 #   docker compose exec slackoff claude  sign Claude Code in, once (then /login)
-#   docker compose exec slackoff codex login
+#   docker compose exec slackoff codex login --device-auth
 #   open http://127.0.0.1:7878          (another port: SLACKOFF_PORT=9000 docker compose up -d)
 #
 # The container has no key of yours and no way to push: what an agent
@@ -22,6 +22,8 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:${SLACKOFF_PORT:-7878}:7878"   # this machine only; never publish it wider
+    environment:
+      SLACKOFF_PORT: "${SLACKOFF_PORT:-7878}"   # only for the address the app prints at start
     shm_size: "1gb"             # browsers need more shared memory than the default
     volumes:
       - data:/data              # the app's database and the key of saved sign-ins

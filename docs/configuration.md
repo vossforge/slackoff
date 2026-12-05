@@ -122,7 +122,7 @@ The app listens on `127.0.0.1` and answers only requests addressed to this machi
 private network, for example with an SSH tunnel, so that the phone's browser also opens
 `http://127.0.0.1:7878`. The host machine has to stay running.
 
-## In a container (experimental)
+## In a container
 
 One image with the app, both agents, Chromium, Firefox, a virtual display and `ffmpeg`:
 the agent can open what it built, look at it and record a video (`record-screen`). It
@@ -135,7 +135,12 @@ docker compose up -d --build
 docker compose exec slackoff claude     # sign the agent in, once
 ```
 
-For Codex: `docker compose exec slackoff codex login`. Another port:
+Both agents sign in inside the container, never with a key copied from your machine. Claude
+Code shows an address to open in your browser and asks for the code it gives back. For Codex,
+take the sign-in with a code, since its usual one waits for the browser on a port inside the
+container: `docker compose exec slackoff codex login --device-auth`. The sign-ins are kept in
+the `agent` volume. Commits made inside are signed `Slackoff agent`; to use your own name, run
+`git config --global user.name ...` inside the container once. Another port:
 `SLACKOFF_PORT=9000 docker compose up -d`. To give the agents repositories to work in,
 uncomment the `./repos:/repos` line in `compose.yaml`.
 
@@ -146,7 +151,13 @@ docker build -f docker/Dockerfile -t slackoff .
 docker run -d --name slackoff -p 127.0.0.1:7878:7878 --shm-size 1g -v slackoff-data:/data -v slackoff-agent:/agent -v "$PWD/repos":/repos slackoff
 ```
 
-The image is about 5 GB, most of it browsers.
+The image is about 5 GB, most of it browsers. With Colima on a Mac, give it 8 GB of memory
+and about 40 GB of disk.
+
+`make container-check` builds the image and checks it on port 7879, leaving an app on 7878
+alone: the address answers on `127.0.0.1` only, both agents start, an agent can commit, the
+browsers open the app, a screen recording and a voice transcription work, and `/data`
+survives `docker compose down` and `up`. It signs nothing in.
 
 ## Make it yours
 

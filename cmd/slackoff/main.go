@@ -172,7 +172,12 @@ func run() error {
 	}
 	if *inContainer {
 		// The address inside the container means nothing to a browser outside it.
-		fmt.Printf("%s %s is running in a container.\nOpen the address its port is published at, for example http://127.0.0.1:7878.\n", app.Name, app.Version)
+		// compose.yaml passes the host port it publishes to, when it knows it.
+		published := "7878"
+		if p := os.Getenv("SLACKOFF_PORT"); p != "" {
+			published = p
+		}
+		fmt.Printf("%s %s is running in a container.\nOpen the address its port is published at, for example http://127.0.0.1:%s.\n", app.Name, app.Version, published)
 	} else {
 		fmt.Printf("%s %s is running.\nOpen http://%s in your browser. Press Ctrl+C to stop.\n", app.Name, app.Version, ln.Addr())
 	}

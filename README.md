@@ -89,7 +89,7 @@ Install and authenticate Claude Code or Codex, then:
 
 Add `-source .` to let the assistant change the app itself.
 
-For experimental Docker support:
+In Docker, with the agents, browsers and speech to text inside:
 
 ```sh
 docker compose up -d --build

@@ -85,6 +85,15 @@ COPY --from=voice /out/ggml-voice.bin /opt/voice/ggml-voice.bin
 COPY --from=voice /out/whisper.cpp-LICENSE /usr/share/doc/slackoff/whisper.cpp-LICENSE
 RUN chmod 0755 /usr/local/bin/record-screen /usr/local/bin/whisper-cli
 
+# Agents finish with local commits, and git refuses to commit without a name.
+# This one says the commit was made in the container; your own, set with
+# `git config --global` inside it, is kept in /agent and wins. The folders
+# mounted at /repos belong to your user on the host, not to this one.
+RUN git config --system user.name "Slackoff agent" \
+ && git config --system user.email "agent@slackoff.invalid" \
+ && git config --system init.defaultBranch main \
+ && git config --system safe.directory '*'
+
 LABEL org.opencontainers.image.title="Slackoff" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.source="https://github.com/vossforge/slackoff"
