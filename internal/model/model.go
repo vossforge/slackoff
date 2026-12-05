@@ -520,7 +520,10 @@ type PickList struct {
 	Items   []PickItem `json:"items"`
 	Listed  bool       `json:"listed,omitempty"`  // a list was read at least once
 	Loading bool       `json:"loading,omitempty"` // a list is being read right now
-	ReadAt  *time.Time `json:"readAt,omitempty"`
+	// More says the list stopped before the end: a search with few matches
+	// asks the host for the rest by name. Nothing about it is shown.
+	More   bool       `json:"more,omitempty"`
+	ReadAt *time.Time `json:"readAt,omitempty"`
 	// Problem says in a few words that the last read failed; Why is the
 	// reason and what to do, shown only on a click.
 	Problem string `json:"problem,omitempty"`

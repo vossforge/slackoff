@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -217,11 +218,73 @@ type repoLook struct {
 	tried   time.Time
 	loading bool
 	problem error // why the last read failed; nil when it went well
+	// found are what searches on GitHub found beyond a list that stopped
+	// early; asked are the searches asked since the list was read, each once.
+	found []github.Repo
+	asked map[string]bool
 }
 
 // repoLister is a code host that can list the repositories a sign-in sees.
 type repoLister interface {
 	Repos(ctx context.Context, token string) (github.RepoList, error)
+}
+
+// repoSearcher is a code host that can find repositories by name.
+type repoSearcher interface {
+	SearchRepos(ctx context.Context, token, term string, owners []string) ([]github.Repo, error)
+}
+
+// maxAsked is how many searches are asked between two reads of the list.
+const maxAsked = 50
+
+// searchRepos asks GitHub for the repositories whose name holds the term,
+// when the list stopped before the end, and adds what it finds to the
+// list. Each term is asked once until the list is read again.
+func (l *Live) searchRepos(text string) {
+	searcher, ok := l.client(githubID).(repoSearcher)
+	term := github.SearchTerm(text)
+	if !ok || len(term) < 2 {
+		return
+	}
+	l.mu.Lock()
+	if !l.rlook.list.More || l.rlook.asked[term] || len(l.rlook.asked) >= maxAsked {
+		l.mu.Unlock()
+		return
+	}
+	if l.rlook.asked == nil {
+		l.rlook.asked = map[string]bool{}
+	}
+	l.rlook.asked[term] = true
+	owners := l.rlook.list.Owners
+	l.mu.Unlock()
+	go func() {
+		key, missing, err := l.token(githubID)
+		if err != nil || missing {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		repos, err := searcher.SearchRepos(ctx, key, term, owners)
+		if err != nil || len(repos) == 0 {
+			return
+		}
+		l.mu.Lock()
+		have := map[string]bool{}
+		for _, r := range l.rlook.list.Repos {
+			have[strings.ToLower(r.Name)] = true
+		}
+		for _, r := range l.rlook.found {
+			have[strings.ToLower(r.Name)] = true
+		}
+		for _, r := range repos {
+			if !have[strings.ToLower(r.Name)] {
+				have[strings.ToLower(r.Name)] = true
+				l.rlook.found = append(l.rlook.found, r)
+			}
+		}
+		l.mu.Unlock()
+		l.changed()
+	}()
 }
 
 // lookRepos reads the list of repositories from GitHub in the background,
@@ -252,6 +315,8 @@ func (l *Live) lookRepos(fresh bool) {
 		// the list is as GitHub gave it when the read began: the clock is not
 		// read again from the background
 		l.rlook.list, l.rlook.at, l.rlook.problem = list, now.UTC(), nil
+		l.rlook.asked = nil // what was found stays; a search may be asked again
+
 	}()
 }
 
@@ -370,13 +435,18 @@ func repoPicks(look repoLook, states map[string]string) *model.PickList {
 		out.ReadAt = &at
 	}
 	seen := map[string]bool{}
-	for _, r := range look.list.Repos {
+	for _, r := range append(slices.Clip(look.list.Repos), look.found...) {
 		id := strings.ToLower(r.Name)
+		if seen[id] {
+			continue
+		}
 		seen[id] = true
 		owner, _, _ := strings.Cut(r.Name, "/")
 		out.Items = append(out.Items, model.PickItem{ID: id, Name: r.Name, Owner: owner, State: stateOr(states[id]), Private: r.Private, Archived: r.Archived})
 	}
-	out.Items = append(out.Items, gone(states, seen, out.Listed)...)
+	// a list that stopped early cannot say a picked one is gone
+	out.Items = append(out.Items, gone(states, seen, out.Listed && !look.list.More)...)
+	out.More = look.list.More
 	if n := look.list.HiddenOrgs; n > 0 {
 		orgs := "1 organisation needs access"
 		if n > 1 {
@@ -388,9 +458,6 @@ func repoPicks(look repoLook, states map[string]string) *model.PickList {
 	// it; a fine-grained token that sees no repository at all is the sign.
 	if look.list.FineGrained && len(look.list.Repos) == 0 && out.Listed && look.problem == nil {
 		out.Access = append(out.Access, model.AccessNote{Note: model.Note{Text: "No repositories visible to this token", Label: "Why", Detail: github.PendingNote}})
-	}
-	if look.list.More {
-		out.Access = append(out.Access, model.AccessNote{Note: model.Note{Text: fmt.Sprintf("Only the first %d are listed", github.MaxRepoPages*100)}})
 	}
 	return out
 }

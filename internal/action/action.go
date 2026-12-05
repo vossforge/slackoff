@@ -255,8 +255,20 @@ var specs = map[string]spec{
 	"integration.disconnect": {need: []string{"id"}},
 	"integration.check":      {},
 
-	"pick.set":  {need: []string{"scope", "id", "mode"}, special: checkPick},
-	"pick.list": {need: []string{"scope"}, special: checkPickScope},
+	"pick.set":    {need: []string{"scope", "id", "mode"}, special: checkPick},
+	"pick.list":   {need: []string{"scope"}, special: checkPickScope},
+	"pick.search": {need: []string{"scope", "text"}, special: checkPickSearch},
+}
+
+// checkPickSearch lets a search of the repositories through, short.
+func checkPickSearch(a *Action) error {
+	if a.Scope != "repo" {
+		return errors.New("only repositories are searched on their host")
+	}
+	if utf8.RuneCountInString(a.Text) > 100 {
+		return errors.New("the search is too long")
+	}
+	return nil
 }
 
 // What can be picked, and the states it can be in.

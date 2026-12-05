@@ -243,6 +243,7 @@ func TestPickActions(t *testing.T) {
 		`{"type":"pick.set","scope":"project","id":"ENG","mode":"hidden"}`,
 		`{"type":"pick.list","scope":"repo"}`,
 		`{"type":"pick.list","scope":"project"}`,
+		`{"type":"pick.search","scope":"repo","text":"ios"}`,
 	} {
 		if _, err := Parse([]byte(body)); err != nil {
 			t.Errorf("%s: %v", body, err)
@@ -256,6 +257,9 @@ func TestPickActions(t *testing.T) {
 		`{"type":"pick.set","scope":"repo","id":"` + strings.Repeat("x", MaxName*2+1) + `","mode":"working"}`,
 		`{"type":"pick.list"}`,
 		`{"type":"pick.list","scope":"everything"}`,
+		`{"type":"pick.search","scope":"repo"}`,
+		`{"type":"pick.search","scope":"project","text":"ios"}`,
+		`{"type":"pick.search","scope":"repo","text":"` + strings.Repeat("x", 101) + `"}`,
 	} {
 		if _, err := Parse([]byte(body)); err == nil {
 			t.Errorf("accepted: %.70s", body)

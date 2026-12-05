@@ -56,6 +56,27 @@ function aboutList(scope, list, extra) {
   return said.length ? fold(`pick:${scope}:about`, "About this list", () => said.map((t) => h("p", {}, t)), "why") : null;
 }
 
+// When GitHub listed only the most recent repositories and a search finds
+// few of them, GitHub is asked for that search too, once a term, after the
+// typing stops; what it finds joins the list. Nothing about it is shown.
+const FEW = 5;
+const WAIT = 500;
+const askedGitHub = new Set();
+let askTimer = null;
+export function askGitHub() {
+  clearTimeout(askTimer);
+  askTimer = setTimeout(() => {
+    const list = state.snap?.setup?.picks?.repos;
+    const query = (state.drafts["pick:repo"] || "").trim();
+    const term = query.toLowerCase();
+    if (!list || !list.more || term.length < 2 || askedGitHub.has(term)) return;
+    const g = grouped(list.items, query, true);
+    if (g.working.length + g.other.length + g.hiddenCount >= FEW) return;
+    askedGitHub.add(term);
+    act({ type: "pick.search", scope: "repo", text: query });
+  }, WAIT);
+}
+
 // One list: its search, what it is worked on, the others folded, the hidden ones when asked.
 function pickList(scope, list, { unit, empty }) {
   const key = "pick:" + scope;
@@ -74,7 +95,7 @@ function pickList(scope, list, { unit, empty }) {
       : { text: list.problem, detail: list.why, label: "Details" }, "warn") : null,
     (list.access || []).map((a) => oneLine(`${key}:access:${a.text}`, a, "muted small")),
     h("div", { class: "row" },
-      input(key, { type: "search", placeholder: `Search ${unit} by name or owner`, "aria-label": `Search ${unit}`, oninput: () => changed(true) }, "input"),
+      input(key, { type: "search", placeholder: `Search ${unit} by name or owner`, "aria-label": `Search ${unit}`, oninput: () => { changed(true); if (scope === "repo") askGitHub(); } }, "input"),
       refresh),
     h("h3", {}, "Working on", h("span", { class: "muted" }, String(g.working.length))),
     g.working.length ? rows(scope, g.working) : h("p", { class: "muted" }, query ? "None that you work on matches." : empty),

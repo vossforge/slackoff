@@ -420,6 +420,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		l.hmu.Unlock()
 	case "pick.set":
 		err = l.setPick(a.Scope, a.ID, a.Mode)
+	case "pick.search":
+		l.searchRepos(a.Text)
 	case "pick.list":
 		if a.Scope == pickRepo {
 			l.lookRepos(true)

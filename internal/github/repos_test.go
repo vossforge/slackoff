@@ -97,6 +97,19 @@ func TestReposStopsAtTheLimit(t *testing.T) {
 	var ts *httptest.Server
 	n := 0
 	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// a list that stops early asks whose repositories a search looks in
+		switch r.URL.Path {
+		case "/user":
+			w.Write([]byte(`{"login":"example-user"}`))
+			return
+		case "/user/orgs":
+			w.Write([]byte(`[{"login":"example-org"},{"login":"not a login"},{"login":"example-user"}]`))
+			return
+		}
+		// the most recently pushed come first, so the cap keeps the ones worked on now
+		if n == 0 && (r.URL.Query().Get("sort") != "pushed" || r.URL.Query().Get("direction") != "desc") {
+			t.Errorf("the list is not asked most recent first: %s", r.URL.RawQuery)
+		}
 		n++
 		w.Header().Set("Link", fmt.Sprintf(`<%s/user/repos?page=%d>; rel="next"`, ts.URL, n+1))
 		fmt.Fprintf(w, `[{"full_name":"example-org/repo-%d"}]`, n)
@@ -105,6 +118,33 @@ func TestReposStopsAtTheLimit(t *testing.T) {
 	list, err := Client{Base: ts.URL}.Repos(context.Background(), "github_pat_"+testToken)
 	if err != nil || n != MaxRepoPages || len(list.Repos) != MaxRepoPages || !list.More || !list.FineGrained {
 		t.Errorf("%d pages, list = %+v, %v", n, list, err)
+	}
+	if strings.Join(list.Owners, " ") != "example-user example-org" {
+		t.Errorf("owners = %v", list.Owners)
+	}
+}
+
+// A search asks GitHub for names among the owner's and their organisations'
+// repositories, with plain words only, at this client's own address.
+func TestSearchReposAsksByName(t *testing.T) {
+	var asked string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/search/repositories" || r.Header.Get("Authorization") != "Bearer "+testToken {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		asked = r.URL.Query().Get("q")
+		w.Write([]byte(`{"total_count":2,"items":[{"full_name":"example-org/ios-app","private":true},{"full_name":"example-org/ios-app"},{"full_name":"bad name"}]}`))
+	}))
+	t.Cleanup(ts.Close)
+	got, err := Client{Base: ts.URL}.SearchRepos(context.Background(), testToken, `ios user:someone-else" OR`, []string{"example-user", "example-org", "bad login!"})
+	if err != nil || len(got) != 1 || got[0].Name != "example-org/ios-app" || !got[0].Private {
+		t.Errorf("found %+v, %v", got, err)
+	}
+	if asked != "ios user someone-else or in:name user:example-user user:example-org" {
+		t.Errorf("asked %q", asked)
+	}
+	if got, err := (Client{Base: ts.URL}).SearchRepos(context.Background(), testToken, ":: !!", []string{"example-user"}); got != nil || err != nil {
+		t.Errorf("an empty search was asked: %v, %v", got, err)
 	}
 }
 

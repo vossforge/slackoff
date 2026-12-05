@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -43,17 +44,125 @@ type RepoList struct {
 	// FineGrained says the token is a fine-grained one: an organisation may
 	// still have to approve it before its repositories are seen.
 	FineGrained bool
-	// More says there were more repositories than the app reads.
+	// More says there were more repositories than the app reads; the rest
+	// are found by name with SearchRepos.
 	More bool
+	// Owners are the token's own login and its organisations, read only
+	// when there are More: whose repositories a search looks in.
+	Owners []string
+}
+
+// repoAnswer is one repository as GitHub writes it.
+type repoAnswer struct {
+	FullName string     `json:"full_name"`
+	Private  bool       `json:"private"`
+	Archived bool       `json:"archived"`
+	Fork     bool       `json:"fork"`
+	Pushed   *time.Time `json:"pushed_at"`
+}
+
+// keepRepos adds the valid repositories not seen yet.
+func keepRepos(out []Repo, body []repoAnswer, seen map[string]bool) []Repo {
+	for _, r := range body {
+		key := strings.ToLower(r.FullName)
+		if !ValidRepo(r.FullName) || seen[key] {
+			continue
+		}
+		seen[key] = true
+		repo := Repo{Name: r.FullName, Private: r.Private, Archived: r.Archived, Fork: r.Fork}
+		if r.Pushed != nil {
+			repo.Pushed = r.Pushed.UTC()
+		}
+		out = append(out, repo)
+	}
+	return out
+}
+
+// owners asks GitHub the token's login and its organisations; what GitHub
+// does not answer is left out.
+func (c Client) owners(ctx context.Context, token string) []string {
+	var out []string
+	if a, err := c.Whoami(ctx, token); err == nil {
+		out = append(out, a.Login)
+	}
+	res, err := c.send(ctx, http.MethodGet, "/user/orgs?per_page=100", token, "application/vnd.github+json", nil)
+	if err != nil {
+		return out
+	}
+	defer res.Body.Close()
+	var orgs []struct {
+		Login string `json:"login"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&orgs) != nil {
+		return out
+	}
+	for _, o := range orgs {
+		if validLogin(o.Login) && !slices.Contains(out, o.Login) {
+			out = append(out, o.Login)
+		}
+	}
+	return out
+}
+
+// searchWord is what a search may hold: plain words, nothing GitHub would
+// read as a qualifier.
+var searchWord = regexp.MustCompile(`[A-Za-z0-9._-]+`)
+
+// MaxSearch is the longest search that is asked; GitHub takes 256
+// characters with its qualifiers.
+const MaxSearch = 60
+
+// SearchTerm is the search as it is asked: its plain words in lower case
+// (GitHub reads AND, OR and NOT as operators), joined by spaces, or
+// nothing when there is none.
+func SearchTerm(s string) string {
+	term := strings.ToLower(strings.Join(searchWord.FindAllString(s, 8), " "))
+	if len(term) > MaxSearch {
+		term = strings.TrimSpace(term[:MaxSearch])
+	}
+	return term
+}
+
+// SearchRepos asks GitHub for the repositories of these owners whose name
+// holds the term: the ones a list that stopped early left out. One page of
+// at most 100 is read, from this client's own address only.
+func (c Client) SearchRepos(ctx context.Context, token, term string, owners []string) ([]Repo, error) {
+	term = SearchTerm(term)
+	if term == "" || len(owners) == 0 {
+		return nil, nil
+	}
+	q := term + " in:name"
+	for _, o := range owners {
+		if !validLogin(o) {
+			continue
+		}
+		if len(q)+len(" user:")+len(o) > 256 {
+			break
+		}
+		q += " user:" + o
+	}
+	res, err := c.send(ctx, http.MethodGet, "/search/repositories?per_page=100&q="+url.QueryEscape(q), token, "application/vnd.github+json", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	var body struct {
+		Items []repoAnswer `json:"items"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, maxAnswer)).Decode(&body) != nil {
+		return nil, ErrUnreachable
+	}
+	return keepRepos(nil, body.Items, map[string]bool{}), nil
 }
 
 // Repos lists every repository the token can see: the owner's own, the ones
 // they work on with others, and their organisations' ones, private ones
-// too, page by page. A next page is asked only from this client's own
+// too, page by page, the most recently pushed first, so that a list that
+// stops early keeps the ones worked on now. A next page is asked only from this client's own
 // address, so the token never goes anywhere else.
 func (c Client) Repos(ctx context.Context, token string) (RepoList, error) {
 	out := RepoList{FineGrained: fineGrained(token)}
-	path := "/user/repos?per_page=" + strconv.Itoa(repoPage) + "&sort=full_name&affiliation=owner,collaborator,organization_member"
+	path := "/user/repos?per_page=" + strconv.Itoa(repoPage) + "&sort=pushed&direction=desc&affiliation=owner,collaborator,organization_member"
 	seen := map[string]bool{}
 	var hidden []string
 	for page := 0; path != ""; page++ {
@@ -65,13 +174,7 @@ func (c Client) Repos(ctx context.Context, token string) (RepoList, error) {
 		if err != nil {
 			return RepoList{}, err
 		}
-		var body []struct {
-			FullName string     `json:"full_name"`
-			Private  bool       `json:"private"`
-			Archived bool       `json:"archived"`
-			Fork     bool       `json:"fork"`
-			Pushed   *time.Time `json:"pushed_at"`
-		}
+		var body []repoAnswer
 		err = json.NewDecoder(io.LimitReader(res.Body, maxAnswer)).Decode(&body)
 		hidden = addNew(hidden, hiddenOrgs(res.Header.Get("X-GitHub-SSO")))
 		path = c.nextPage(res.Header.Get("Link"))
@@ -79,18 +182,10 @@ func (c Client) Repos(ctx context.Context, token string) (RepoList, error) {
 		if err != nil {
 			return RepoList{}, ErrUnreachable
 		}
-		for _, r := range body {
-			key := strings.ToLower(r.FullName)
-			if !ValidRepo(r.FullName) || seen[key] {
-				continue
-			}
-			seen[key] = true
-			repo := Repo{Name: r.FullName, Private: r.Private, Archived: r.Archived, Fork: r.Fork}
-			if r.Pushed != nil {
-				repo.Pushed = r.Pushed.UTC()
-			}
-			out.Repos = append(out.Repos, repo)
-		}
+		out.Repos = keepRepos(out.Repos, body, seen)
+	}
+	if out.More {
+		out.Owners = c.owners(ctx, token)
 	}
 	out.HiddenOrgs = len(hidden)
 	for i, id := range hidden {

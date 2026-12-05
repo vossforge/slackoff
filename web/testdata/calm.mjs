@@ -128,5 +128,31 @@ check(!el.classList.contains("flash"), "the fade stays after it ended");
 const [again2] = draw();
 check(!again2.className.includes("flash") && !again2.className.includes("lit"), "a redraw marks the card again");
 
+// a list GitHub cut short: a search that finds few asks GitHub, once a
+// term, after the typing stops; a whole list, or one that finds enough, never
+const { askGitHub } = await import("../static/js/pick.js");
+const posted = [];
+globalThis.fetch = async (path, init) => { posted.push(JSON.parse(init.body)); return { status: 200, ok: true, json: async () => ({}) }; };
+const settle = () => new Promise((r) => setTimeout(r, 700));
+const capped = state.snap.setup.picks.repos;
+capped.more = true;
+for (const q of ["i", "io", "ios"]) { state.drafts["pick:repo"] = q; askGitHub(); }
+await settle();
+check(posted.length === 1 && posted[0].type === "pick.search" && posted[0].text === "ios" && posted[0].scope === "repo", "the search was not asked once after typing: " + JSON.stringify(posted));
+askGitHub();
+await settle();
+check(posted.length === 1, "the same search was asked twice");
+state.drafts["pick:repo"] = "shop";
+capped.items = Array.from({ length: 6 }, (_, i) => ({ id: "example-org/shop-" + i, name: "example-org/shop-" + i, owner: "example-org", state: "other" }));
+askGitHub();
+await settle();
+check(posted.length === 1, "a search that found enough was asked of GitHub");
+capped.more = false;
+state.drafts["pick:repo"] = "android";
+askGitHub();
+await settle();
+check(posted.length === 1, "a whole list was searched on GitHub");
+check(!text(draw()[0]).includes("2000") && !text(draw()[0]).includes("first"), "the cap is said");
+
 if (failed) process.exit(1);
 console.log("ok");

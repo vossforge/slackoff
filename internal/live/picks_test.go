@@ -28,6 +28,22 @@ func (f *fakeGitHub) Repos(_ context.Context, key string) (github.RepoList, erro
 	return f.repos, f.reposErr
 }
 
+func (f *fakeGitHub) SearchRepos(_ context.Context, key, term string, owners []string) ([]github.Repo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if key != token {
+		return nil, host.ErrRejected
+	}
+	f.searched = append(f.searched, term+" @ "+strings.Join(owners, ","))
+	var out []github.Repo
+	for _, r := range f.found {
+		if strings.Contains(strings.ToLower(r.Name), term) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 func pick(t *testing.T, f *fixture, scope, id, mode string) {
 	t.Helper()
 	if err := f.do(t, action.Action{Type: "pick.set", Scope: scope, ID: id, Mode: mode}); err != nil {
@@ -312,6 +328,73 @@ func TestAListThatFailsNeverShowsTheToken(t *testing.T) {
 	}
 }
 
+// A list that stopped at the cap does not hide the rest from a search: the
+// search is asked of GitHub, once a term, and what it finds can be picked.
+// Nothing about the cap is said, and a picked one past it is not "gone".
+func TestASearchFindsRepositoriesPastTheCap(t *testing.T) {
+	f := newLive(t)
+	f.gh.repos = github.RepoList{Repos: []github.Repo{{Name: "example-org/web"}}, More: true, Owners: []string{"example-user", "example-org"}}
+	f.gh.found = []github.Repo{{Name: "example-org/ios-app", Private: true}, {Name: "example-org/web"}}
+	if err := f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token}); err != nil {
+		t.Fatal(err)
+	}
+	pick(t, f, "repo", "example-org/ios-old", model.PickWorking)
+	list := settledRepos(t, f).Setup.Picks.Repos
+	if !list.More || len(list.Access) != 0 {
+		t.Errorf("the cap is said or not known: more %v, %+v", list.More, list.Access)
+	}
+	for _, i := range list.Items {
+		if i.Gone {
+			t.Errorf("a picked one past the cap is called gone: %+v", i)
+		}
+	}
+
+	for range 2 {
+		if err := f.do(t, action.Action{Type: "pick.search", Scope: "repo", Text: "iOS"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until(t, "the search found the repository", func() bool {
+		for _, i := range f.Facts().Setup.Picks.Repos.Items {
+			if i.ID == "example-org/ios-app" {
+				return i.Private && i.State == model.PickOther && i.Owner == "example-org"
+			}
+		}
+		return false
+	})
+	items := f.Facts().Setup.Picks.Repos.Items
+	seen := map[string]int{}
+	for _, i := range items {
+		seen[i.ID]++
+	}
+	if seen["example-org/web"] != 1 || seen["example-org/ios-app"] != 1 {
+		t.Errorf("found twice or lost: %v", seen)
+	}
+	f.gh.mu.Lock()
+	searched := strings.Join(f.gh.searched, "; ")
+	f.gh.mu.Unlock()
+	if searched != "ios @ example-user,example-org" {
+		t.Errorf("searches asked: %s", searched)
+	}
+	pick(t, f, "repo", "example-org/ios-app", model.PickWorking)
+
+	// a list that is whole is never searched on GitHub
+	g := newLive(t)
+	g.gh.repos = github.RepoList{Repos: []github.Repo{{Name: "example-org/web"}}}
+	if err := g.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token}); err != nil {
+		t.Fatal(err)
+	}
+	settledRepos(t, g)
+	if err := g.do(t, action.Action{Type: "pick.search", Scope: "repo", Text: "ios"}); err != nil {
+		t.Fatal(err)
+	}
+	g.gh.mu.Lock()
+	defer g.gh.mu.Unlock()
+	if len(g.gh.searched) != 0 {
+		t.Errorf("a whole list was searched on GitHub: %v", g.gh.searched)
+	}
+}
+
 // The third step names the organisations GitHub named, and only when it
 // named every one of them.
 func TestTheSingleSignOnStepsNameWhatGitHubNamed(t *testing.T) {
@@ -351,8 +434,9 @@ func TestAnApprovalIsMentionedOnlyWhenAFineGrainedTokenSeesNothing(t *testing.T)
 			}
 		}
 	}
-	if got := repoPicks(repoLook{list: github.RepoList{More: true}, at: time.Unix(1764892800, 0)}, nil); len(got.Access) != 1 || got.Access[0].Detail != "" {
-		t.Errorf("more than the app reads: %+v", got.Access)
+	// more than the app reads is not said: a search finds the rest
+	if got := repoPicks(repoLook{list: github.RepoList{More: true}, at: time.Unix(1764892800, 0)}, nil); len(got.Access) != 0 || !got.More {
+		t.Errorf("more than the app reads: %+v", got)
 	}
 }
 
