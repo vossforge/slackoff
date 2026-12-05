@@ -832,3 +832,13 @@ dialog.palette input:focus { box-shadow: none; border-color: var(--line); }
   .art-track .stop { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* Settings: the owner's stage rules, how a connector is added, a new source of errors */
+.stage-rules ul { margin: 8px 0; }
+.stage-rules li { gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.stage-rules li input[type="text"] { flex: 1 1 180px; min-width: 0; }
+.help-steps { margin-top: 6px; }
+.help-steps .cmd { margin: 4px 0 10px; }
+.add-source { margin-top: 8px; }
+.add-source input[type="text"] { width: 100%; min-width: 0; }
+.setting-control select { max-width: 100%; }

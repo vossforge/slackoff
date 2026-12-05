@@ -639,6 +639,21 @@ func (m *Mock) do(a action.Action) error {
 	now := m.now().UTC()
 	switch a.Type {
 
+	case "task.night":
+		t := m.task(a.Task)
+		if t == nil {
+			return errNotFound
+		}
+		if t.Started {
+			return refuse("This task is already started")
+		}
+		for _, q := range m.st.Queue {
+			if q.Task == t.Key && q.When == "overnight" {
+				return nil
+			}
+		}
+		m.st.Queue = append(m.st.Queue, model.QueueItem{Text: t.Title, When: "overnight", Task: t.Key})
+
 	case "task.start":
 		t := m.task(a.Task)
 		if t == nil {
@@ -1369,7 +1384,20 @@ func (m *Mock) do(a action.Action) error {
 		set(&s.Favourites, p.Favourites)
 		set(&s.TaskOrder, p.TaskOrder)
 		set(&s.Tracker, p.Tracker)
-		set(&s.ErrorsFrom, p.ErrorsFrom)
+		set(&s.TrackerAbout, p.TrackerAbout)
+		set(&s.TrackerConnector, p.TrackerConnector)
+		set(&s.TrackerEvery, p.TrackerEvery)
+		set(&s.AlertSources, p.AlertSources)
+		if sp := p.TrackerStages; sp != nil {
+			if s.TrackerStages == nil {
+				s.TrackerStages = map[string][]model.StageRule{}
+			}
+			if len(sp.Rules) == 0 {
+				delete(s.TrackerStages, sp.Kind)
+			} else {
+				s.TrackerStages[sp.Kind] = sp.Rules
+			}
+		}
 		set(&s.AnswerStyle, p.AnswerStyle)
 
 	case "context.refresh":

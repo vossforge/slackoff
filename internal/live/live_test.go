@@ -159,7 +159,8 @@ func newLive(t *testing.T) *fixture {
 		return f.gl
 	}
 	f.Live, err = New(Options{Store: s, Vault: v, KeyPlace: vault.PlaceFile, GitHub: f.gh, GitLab: gitLab,
-		Detect: func() []agents.Found { return f.found }, Now: func() time.Time { return f.clock }, DiskFree: func() int { return 42 }})
+		Detect: func() []agents.Found { return f.found }, Now: func() time.Time { return f.clock }, DiskFree: func() int { return 42 },
+		Connectors: func(context.Context, string, string) ([]string, error) { return nil, nil }}) // the agent has none; tracker_test.go gives it some
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,11 +234,11 @@ func TestChoosingTheAgent(t *testing.T) {
 	if err := f.do(t, action.Action{Type: "setup.engine", ID: "codex"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.Facts(); got.Setup.Engine != "codex" || capability(got, "assistant").State != model.CapReady {
-		t.Errorf("setup = %+v", got.Setup)
-	}
 	if f.changes.Load() != 1 {
 		t.Errorf("the change was announced %d times", f.changes.Load())
+	}
+	if got := f.Facts(); got.Setup.Engine != "codex" || capability(got, "assistant").State != model.CapReady {
+		t.Errorf("setup = %+v", got.Setup)
 	}
 }
 
@@ -381,8 +382,9 @@ func TestCheckingAgain(t *testing.T) {
 
 func TestSettingsAreKept(t *testing.T) {
 	f := newLive(t)
-	theme, tracker, from := "dark", "github", "#alerts"
-	if err := f.do(t, action.Action{Type: "settings.update", Settings: &action.SettingsPatch{Theme: &theme, Tracker: &tracker, ErrorsFrom: &from}}); err != nil {
+	theme, tracker := "dark", "github"
+	sources := []model.AlertSource{{Kind: "chat", Place: "#alerts"}}
+	if err := f.do(t, action.Action{Type: "settings.update", Settings: &action.SettingsPatch{Theme: &theme, Tracker: &tracker, AlertSources: &sources}}); err != nil {
 		t.Fatal(err)
 	}
 	again, err := New(f.o)
@@ -390,7 +392,7 @@ func TestSettingsAreKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := again.Facts().Settings
-	if s.Theme != "dark" || s.Tracker != "github" || s.ErrorsFrom != "#alerts" || s.PingAfterDays != 2 {
+	if s.Theme != "dark" || s.Tracker != "github" || len(s.AlertSources) != 1 || s.AlertSources[0].Place != "#alerts" || s.AlertSources[0].ID == "" || s.PingAfterDays != 2 {
 		t.Errorf("settings = %+v", s)
 	}
 	if err := f.do(t, action.Action{Type: "settings.update"}); err == nil {
@@ -447,12 +449,21 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 		{"tasks need the folder of the repositories", Inputs{Engine: "Codex", EngineOK: true}, "tasks", model.CapNeeds, "-repos"},
 		{"tasks need a repository in that folder", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true}, "tasks", model.CapNeeds, "No git repository"},
 		{"tasks the owner writes work", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "a second agent reviews"},
-		{"a tracker is said to come later", Inputs{Tracker: "agent", Engine: "Claude Code", EngineOK: true, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "connected in Claude Code arrives in a later version"},
+		{"a tracker is read through the agent", Inputs{Tracker: "other", TrackerName: "Another tracker", Engine: "Claude Code", EngineOK: true, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "tracker connected in Claude Code are being read"},
+		{"a tracker that was read", Inputs{Tracker: "github", TrackerName: "GitHub Issues", TrackerEvery: "every 30 minutes", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true}, "tasks", model.CapReady, "GitHub Issues, through Codex's connector are read every 30 minutes"},
+		{"a tracker read only on refresh", Inputs{Tracker: "jira", TrackerName: "Jira", TrackerEvery: "when you press refresh", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true}, "tasks", model.CapReady, "are read when you press refresh"},
+		{"a tracker the agent has no connector for", Inputs{Tracker: "other", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: "Codex has no tracker connected."}, "tasks", model.CapReady, "are not read: Codex has no tracker connected."},
 		{"no place for alerts: errors are not read", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "errors are not read"},
-		{"alerts named, no agent", Inputs{ErrorsFrom: "#alerts"}, "errors", model.CapNeeds, "#alerts"},
-		{"alerts named, agent found", Inputs{ErrorsFrom: "#alerts", Engine: "Codex", EngineOK: true}, "errors", model.CapLater, "#alerts"},
+		{"no source for errors", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "Add one in Settings"},
+		{"alerts named, no agent", Inputs{Alerts: []sourceState{{Name: "#alerts"}}}, "errors", model.CapNeeds, "#alerts"},
+		{"alerts named, agent found", Inputs{Alerts: []sourceState{{Name: "#alerts"}}, Engine: "Codex", EngineOK: true}, "errors", model.CapReady, "#alerts"},
+		{"two sources, one read", Inputs{Alerts: []sourceState{{Name: "#alerts", Read: true}, {Name: "Sentry (acme)", Read: true}}, Engine: "Codex", EngineOK: true}, "errors", model.CapReady, "read from #alerts, Sentry (acme) through Codex"},
+		{"alerts named, no chat connector", Inputs{Alerts: []sourceState{{Name: "#alerts", Note: "Codex has no team chat connected."}, {Name: "Sentry (acme)", Read: true}}, Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "#alerts: Codex has no team chat"},
 		{"chat needs an agent", Inputs{}, "chat", model.CapNeeds, "team chat"},
 		{"overnight needs an agent", Inputs{Hosts: []string{"GitHub"}}, "overnight", model.CapNeeds, "Choose"},
+		{"overnight work is off", Inputs{Engine: "Codex", EngineOK: true}, "overnight", model.CapNeeds, "Switch on Overnight work"},
+		{"overnight work is on", Inputs{Engine: "Codex", EngineOK: true, Overnight: true, QuietFrom: "23:00", QuietTo: "07:00"}, "overnight", model.CapReady, "between 23:00 and 07:00"},
+		{"the tracker overnight", Inputs{Engine: "Codex", EngineOK: true, Overnight: true, TrackerSync: true, Tracker: "trello"}, "overnight", model.CapReady, "The tracker is read then too"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -463,8 +474,8 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 		})
 	}
 	// Only what the app does itself or really reads is ready; nothing else claims to be.
-	for _, c := range Capabilities(Inputs{Engine: "Codex", EngineOK: true, Hosts: []string{"GitHub"}, Tracker: "github", ErrorsFrom: "#alerts", ReposNamed: true, Repos: 1}) {
-		if c.State == model.CapReady && c.ID != "assistant" && c.ID != "tasks" && c.ID != "pulls" {
+	for _, c := range Capabilities(Inputs{Engine: "Codex", EngineOK: true, Hosts: []string{"GitHub"}, Tracker: "github", Alerts: []sourceState{{Name: "#alerts"}}, ReposNamed: true, Repos: 1}) {
+		if c.State == model.CapReady && c.ID != "assistant" && c.ID != "tasks" && c.ID != "pulls" && c.ID != "chat" && c.ID != "errors" {
 			t.Errorf("%s claims to be ready", c.ID)
 		}
 	}

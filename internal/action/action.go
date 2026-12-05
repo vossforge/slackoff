@@ -9,9 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vossforge/slackoff/internal/model"
 )
 
 // Limits, in characters.
@@ -52,7 +55,43 @@ const (
 )
 
 var threadWork = set(WorkDiscuss, WorkQuick, WorkFull)
-var trackers = set("none", "github", "agent")
+
+// Trackers are the trackers tasks can be read from; "agent" is how older
+// settings said "the tracker connected in the agent", read as "other".
+var Trackers = []string{"jira", "linear", "github", "gitlab", "youtrack", "asana", "clickup", "trello", "other"}
+
+var trackers = set(append([]string{"none", "agent"}, Trackers...)...)
+
+// AlertKinds are the kinds of place errors can be read from.
+var AlertKinds = []string{"chat", "sentry", "pagerduty", "datadog", "grafana", "gcp", "other"}
+
+var alertKinds = set(AlertKinds...)
+
+// TrackerEvery are how often, in minutes, the tracker may be read: 0 is
+// the usual 15, -1 only when the owner presses refresh.
+var TrackerEvery = []int{-1, 0, 2, 5, 15, 30, 60}
+
+// The bounds of what the owner writes into the settings of the reads.
+const (
+	MaxAbout        = 300 // a tracker or a source in the owner's words
+	MaxFilter       = 1000
+	MaxStageRules   = 30
+	MaxAlertSources = 10
+	maxConnector    = 80
+)
+
+var (
+	sentryPlace  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}(/[a-z0-9][a-z0-9._-]{0,99})?$`)
+	gcpProject   = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+	grafanaPlace = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*$`)
+)
+
+// StagesPatch sets the owner's rules for one kind of tracker; no rules
+// bring back its usual ones.
+type StagesPatch struct {
+	Kind  string            `json:"kind"`
+	Rules []model.StageRule `json:"rules"`
+}
 
 func set(v ...string) map[string]bool {
 	m := map[string]bool{}
@@ -77,7 +116,13 @@ type SettingsPatch struct {
 	Favourites    *[]string `json:"favourites"`
 	TaskOrder     *[]string `json:"taskOrder"`
 	Tracker       *string   `json:"tracker"`
-	ErrorsFrom    *string   `json:"errorsFrom"`
+	// TrackerAbout, TrackerConnector, TrackerEvery and TrackerStages are
+	// as in model.Settings.
+	TrackerAbout     *string              `json:"trackerAbout"`
+	TrackerConnector *string              `json:"trackerConnector"`
+	TrackerEvery     *int                 `json:"trackerEvery"`
+	TrackerStages    *StagesPatch         `json:"trackerStages"`
+	AlertSources     *[]model.AlertSource `json:"alertSources"`
 }
 
 // Action is one validated request.
@@ -131,6 +176,8 @@ var specs = map[string]spec{
 	// a task the owner writes in the app: the project it belongs to and what should be done
 	"task.add":   {need: []string{"scope", "text"}, cut: CutMessage, max: MaxBody},
 	"task.start": {need: []string{"task"}, picker: true},
+	// the plan is written overnight, in the quiet hours, instead of now
+	"task.night": {need: []string{"task"}},
 	// the owner agrees with the plan: the assistant may write code now
 	"task.build": {need: []string{"task"}, picker: true},
 	// the owner rewrites the plan with their own hands, before agreeing with it
@@ -510,12 +557,8 @@ func ParseSettings(body []byte) (*SettingsPatch, error) {
 	if p.Tracker != nil && !trackers[*p.Tracker] {
 		return nil, fmt.Errorf("unknown tracker %q", *p.Tracker)
 	}
-	if p.ErrorsFrom != nil {
-		v := strings.TrimSpace(*p.ErrorsFrom)
-		if utf8.RuneCountInString(v) > MaxName || strings.ContainsAny(v, "\n\r") {
-			return nil, errors.New("the place errors are read from is one short line")
-		}
-		p.ErrorsFrom = &v
+	if err := readsPatch(&p); err != nil {
+		return nil, err
 	}
 	if p.AnswerStyle != nil {
 		v := strings.TrimSpace(*p.AnswerStyle)
@@ -530,4 +573,127 @@ func ParseSettings(body []byte) (*SettingsPatch, error) {
 		}
 	}
 	return &p, nil
+}
+
+// line trims one line the owner wrote and checks its length.
+func line(v string, most int, what string) (string, error) {
+	v = strings.TrimSpace(v)
+	if utf8.RuneCountInString(v) > most || strings.ContainsAny(v, "\n\r\t") {
+		return "", fmt.Errorf("%s is one line of at most %d characters", what, most)
+	}
+	return v, nil
+}
+
+// readsPatch checks the settings of what the app reads: the tracker and
+// the alert sources.
+func readsPatch(p *SettingsPatch) error {
+	var err error
+	if p.TrackerAbout != nil {
+		v := strings.TrimSpace(*p.TrackerAbout)
+		if utf8.RuneCountInString(v) > MaxAbout {
+			return fmt.Errorf("the tracker in your words is at most %d characters", MaxAbout)
+		}
+		p.TrackerAbout = &v
+	}
+	if p.TrackerConnector != nil {
+		v, err := line(*p.TrackerConnector, maxConnector, "the connector's name")
+		if err != nil {
+			return err
+		}
+		p.TrackerConnector = &v
+	}
+	if p.TrackerEvery != nil && !slices.Contains(TrackerEvery, *p.TrackerEvery) {
+		return errors.New("the tracker is read every 2, 5, 15, 30 or 60 minutes, or only when you ask")
+	}
+	if sp := p.TrackerStages; sp != nil {
+		if !slices.Contains(Trackers, sp.Kind) {
+			return fmt.Errorf("unknown tracker %q", sp.Kind)
+		}
+		if len(sp.Rules) > MaxStageRules {
+			return fmt.Errorf("at most %d rules for the stages", MaxStageRules)
+		}
+		seen := map[string]bool{}
+		for i, r := range sp.Rules {
+			if r.State, err = line(r.State, 40, "the name of a state"); err != nil {
+				return err
+			}
+			low := strings.ToLower(r.State)
+			if r.State == "" || seen[low] {
+				return errors.New("each rule names a state of its own")
+			}
+			if r.Stage < 0 || r.Stage > 5 {
+				return errors.New("a stage is 0 to 5")
+			}
+			seen[low] = true
+			sp.Rules[i] = r
+		}
+	}
+	if p.AlertSources == nil {
+		return nil
+	}
+	list := *p.AlertSources
+	if len(list) > MaxAlertSources {
+		return fmt.Errorf("at most %d places to read errors from", MaxAlertSources)
+	}
+	for i := range list {
+		if list[i], err = alertSource(list[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// alertSource checks one place errors are read from. Its id is the app's
+// to give, so what the page sent is dropped.
+func alertSource(s model.AlertSource) (model.AlertSource, error) {
+	var err error
+	s.ID = ""
+	if !alertKinds[s.Kind] {
+		return s, fmt.Errorf("unknown kind of error source %q", s.Kind)
+	}
+	if s.Place, err = line(s.Place, MaxName, "the place"); err != nil {
+		return s, err
+	}
+	if s.Connector, err = line(s.Connector, maxConnector, "the connector's name"); err != nil {
+		return s, err
+	}
+	s.Filter = strings.TrimSpace(s.Filter)
+	if utf8.RuneCountInString(s.Filter) > MaxFilter {
+		return s, fmt.Errorf("a filter is at most %d characters", MaxFilter)
+	}
+	s.About = strings.TrimSpace(s.About)
+	if utf8.RuneCountInString(s.About) > MaxAbout {
+		return s, fmt.Errorf("the source in your words is at most %d characters", MaxAbout)
+	}
+	if s.Kind != "gcp" {
+		s.Filter = ""
+	}
+	if s.Kind != "other" {
+		s.About = ""
+	}
+	switch s.Kind {
+	case "chat":
+		if s.Place == "" {
+			return s, errors.New("name the channel the alerts are posted in")
+		}
+	case "sentry":
+		s.Place = strings.ToLower(s.Place)
+		if !sentryPlace.MatchString(s.Place) {
+			return s, errors.New("name the Sentry organization as in its address, or organization/project")
+		}
+	case "grafana":
+		s.Place = strings.TrimRight(strings.ToLower(s.Place), "/")
+		if !grafanaPlace.MatchString(s.Place) {
+			return s, errors.New("give Grafana's address, starting with https://")
+		}
+	case "gcp":
+		if !gcpProject.MatchString(s.Place) {
+			return s, errors.New("give the Google Cloud project's id, such as my-project-123")
+		}
+	case "other":
+		if s.About == "" {
+			return s, errors.New("say in your own words where the errors are and how they are read")
+		}
+	}
+	return s, nil
 }

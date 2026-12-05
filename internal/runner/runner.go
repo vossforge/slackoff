@@ -61,7 +61,15 @@ type Request struct {
 	Model   string // empty: the agent's own default
 	Effort  string // empty: the agent's own default
 	Access  Access
-	Timeout time.Duration // zero: DefaultTimeout
+	// Connectors names the agent's own connections (MCP servers, by the
+	// names the agent lists them under) a read-only run may use, such as the
+	// team chat. Other runs use none of them.
+	Connectors []string
+	// Commands are the commands a read-only run may also run, by how they
+	// begin, such as "gcloud logging read". Only Claude Code can be held to
+	// them; other agents' read-only runs get none.
+	Commands []string
+	Timeout  time.Duration // zero: DefaultTimeout
 	// Wrap, when set, changes how the program is started, for example
 	// inside a container. It gets the folder and the full command.
 	Wrap func(dir string, argv []string) []string

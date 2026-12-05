@@ -175,6 +175,7 @@ func run() error {
 		own := backup.Wrap(real, backup.New(backup.Options{Store: st, DataDir: dir, ReposDir: repos,
 			TasksDir: filepath.Join(dir, "tasks"), Dir: backups}))
 		go own.Nightly(make(chan struct{}))
+		go real.Night(make(chan struct{})) // the overnight work, in the quiet hours
 		sw, err := mode.New(demo, own, st)
 		if err != nil {
 			return err

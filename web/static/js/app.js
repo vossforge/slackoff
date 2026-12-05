@@ -10,6 +10,7 @@ import { logo, themeSwitch, chat, chatTools, radios } from "./parts.js";
 import { flowScreen, loginScreen, firstFlow, openTour } from "./setup.js";
 import { shown, can, ownHome, ownSystem } from "./own.js";
 import { searchButton, listenForPalette } from "./palette.js";
+import { settingsPage } from "./settings.js";
 
 const root = document.getElementById("app");
 const PHONE = 760;
@@ -28,6 +29,7 @@ function page(r) {
   if (isOwn()) {
     // one's own data: only the sections that can be read are open
     if (a === "system") return ["system", ownSystem()];
+    if (a === "settings") return ["settings", settingsPage()];
     if (!a || !(SECTION_OF[a] || [a]).some(shown)) return ["home", ownHome()];
   }
   switch (a) {
@@ -42,6 +44,7 @@ function page(r) {
     case "assistant": return ["assistant", assistant()];
     case "errors": return ["errors", errors()];
     case "system": return ["system", system()];
+    case "settings": return ["settings", settingsPage()];
     default: return ["", h("p", { class: "empty" }, "There is no such page. ", h("a", { href: "#/" }, "Go to the start."))];
   }
 }
@@ -164,7 +167,7 @@ function nav(current, r, phone) {
     item("home", "#/", "Home", count), item("prs", "#/prs", "My pull requests"), item("projects", "#/projects", "Projects"),
     !shown("projects") ? null : h("div", { class: "sub" }, fav.map((p) => h("a", { href: "#/project/" + p.id, class: "nav-item", "aria-current": here(p.id === inProject) }, p.name)),
       h("a", { href: "#/projects/all", class: "nav-item muted", "aria-current": here(kind === "projects" && id === "all") }, "All projects")),
-    item("assistant", "#/assistant", "Assistant"), item("errors", "#/errors", "Errors"), item("system", "#/system", "System", mark),
+    item("assistant", "#/assistant", "Assistant"), item("errors", "#/errors", "Errors"), item("system", "#/system", "System", mark), isOwn() ? item("settings", "#/settings", "Settings") : null,
     h("div", { class: "rail-foot" }, searchButton(), h("div", { class: "rail-row" }, themeSwitch())));
 }
 

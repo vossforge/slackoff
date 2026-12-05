@@ -18,16 +18,31 @@ type Inputs struct {
 	// PullsRefused says what to do when no connected code host lets the
 	// saved token read pull requests; empty when one does.
 	PullsRefused string
-	Tracker      string // none, github, agent, or empty when not chosen yet
-	ErrorsFrom   string // where alerts are read from, or empty
-	Source       bool   // the folder of the app's own code is known
-	ReposNamed   bool   // a folder with the owner's repositories was named
-	Repos        int    // how many repositories were found there
-	Knowledge    bool   // the app can keep what the owner gives the assistant to know
-	Archives     int    // how many archives the owner gave
-	Attachments  bool   // the app can keep what the owner attaches to a message
-	NoVoice      string // what is missing to turn speech into text; empty when nothing is
-	NoVideo      string // what is missing to take pictures out of a video; empty when nothing is
+	Tracker      string // the kind of tracker (jira, linear, …, other), none, or empty when not chosen yet
+	TrackerName  string // the tracker in words: Jira
+	TrackerEvery string // how often it is read, in words: every 15 minutes
+	// TrackerNote says why the tracker's tasks are not read; empty when
+	// they are, or when no read was tried yet. TrackerRead: a read went well.
+	TrackerNote string
+	TrackerRead bool
+	// ChatNote says why the team chat is not read; ChatRead: a look went well.
+	ChatNote string
+	ChatRead bool
+	// Alerts are the alert sources the owner named, and how their reads go.
+	Alerts []sourceState
+	// Overnight work is on; TrackerSync: the tracker is read overnight too.
+	// QuietFrom and QuietTo are the quiet hours it runs in.
+	Overnight          bool
+	TrackerSync        bool
+	QuietFrom, QuietTo string
+	Source             bool   // the folder of the app's own code is known
+	ReposNamed         bool   // a folder with the owner's repositories was named
+	Repos              int    // how many repositories were found there
+	Knowledge          bool   // the app can keep what the owner gives the assistant to know
+	Archives           int    // how many archives the owner gave
+	Attachments        bool   // the app can keep what the owner attaches to a message
+	NoVoice            string // what is missing to turn speech into text; empty when nothing is
+	NoVideo            string // what is missing to take pictures out of a video; empty when nothing is
 }
 
 // Capabilities says, for each thing the app can do, what it still needs.
@@ -42,15 +57,11 @@ func Capabilities(in Inputs) []model.Capability {
 	needs := func(id, name, text string) model.Capability {
 		return model.Capability{ID: id, Name: name, State: model.CapNeeds, Text: text}
 	}
-	later := func(id, name, text string) model.Capability {
-		return model.Capability{ID: id, Name: name, State: model.CapLater, Text: text}
-	}
 	noEngine := "Choose Claude Code or Codex first."
 	if in.Engine != "" && !in.EngineOK {
 		noEngine = in.Engine + " was not found on this machine."
 	}
 	engineReady := in.Engine != "" && in.EngineOK
-	const soon = " Reading it arrives in a later version."
 
 	var out []model.Capability
 
@@ -81,21 +92,33 @@ func Capabilities(in Inputs) []model.Capability {
 	}
 
 	// Tasks the owner writes in the app need an agent and a repository;
-	// tasks from a tracker come later and join the same list.
+	// tasks from a tracker are read through the agent and join the same list.
 	fromTracker := ""
-	switch in.Tracker {
-	case "github":
-		fromTracker = " Reading tasks from GitHub issues arrives in a later version."
-	case "agent":
-		fromTracker = " Reading tasks from the tracker connected in " + agent + " arrives in a later version."
+	if tracking(in.Tracker) {
+		where := in.TrackerName + ", through " + agent + "'s connector"
+		if in.Tracker == "other" || in.TrackerName == "" {
+			where = "the tracker connected in " + agent
+		}
+		every := in.TrackerEvery
+		if every == "" {
+			every = "every 15 minutes"
+		}
+		switch {
+		case in.TrackerNote != "":
+			fromTracker = " Tasks from " + where + " are not read: " + in.TrackerNote
+		case in.TrackerRead:
+			fromTracker = " Your tasks from " + where + " are read " + every + " while the app is open, and only read: they are changed in the tracker."
+		default:
+			fromTracker = " Your tasks from " + where + " are being read."
+		}
 	}
 	switch {
 	case !engineReady:
 		out = append(out, needs("tasks", "Tasks", noEngine))
 	case !in.ReposNamed:
-		out = append(out, needs("tasks", "Tasks", "Start the app with -repos and the folder that holds your repositories."))
+		out = append(out, needs("tasks", "Tasks", "Start the app with -repos and the folder that holds your repositories."+fromTracker))
 	case in.Repos == 0:
-		out = append(out, needs("tasks", "Tasks", "No git repository was found in the folder named with -repos."))
+		out = append(out, needs("tasks", "Tasks", "No git repository was found in the folder named with -repos."+fromTracker))
 	default:
 		out = append(out, ready("tasks", "Tasks", "Write a task on a project's page. "+in.Engine+" plans it, builds it in the task's own folder and branch, and a second agent reviews it before you do. Nothing is published."+fromTracker))
 	}
@@ -124,25 +147,66 @@ func Capabilities(in Inputs) []model.Capability {
 		}
 	}
 
-	if engineReady {
-		out = append(out, later("chat", "Messages that wait for you", "Read through the team chat connected in "+agent+"."+soon))
-	} else {
+	switch {
+	case engineReady && in.ChatNote != "":
+		out = append(out, needs("chat", "Messages that wait for you", in.ChatNote))
+	case engineReady:
+		text := "Read through the team chat connected in " + agent + ": direct messages, mentions and replies to you of the last days. " +
+			"It is read again when the last look is four hours old, or when you press refresh. Only a short summary and a link are kept of each message."
+		if !in.ChatRead {
+			text = "The first look at the team chat connected in " + agent + " is running. " + text
+		}
+		out = append(out, ready("chat", "Messages that wait for you", text))
+	default:
 		out = append(out, needs("chat", "Messages that wait for you", "Needs a team chat connected in your agent. "+noEngine))
 	}
 
+	var names, notes []string
+	first := false
+	for _, a := range in.Alerts {
+		names = append(names, a.Name)
+		if a.Note != "" {
+			notes = append(notes, a.Name+": "+a.Note)
+		}
+		first = first || !a.Read && a.Note == ""
+	}
+	from := strings.Join(names, ", ")
 	switch {
-	case in.ErrorsFrom == "":
-		out = append(out, needs("errors", "Errors", "No place for alerts is named, so errors are not read."))
+	case len(in.Alerts) == 0:
+		out = append(out, needs("errors", "Errors", "No source for errors is set, so errors are not read. Add one in Settings: a chat channel, Sentry, PagerDuty, Datadog, Grafana, Google Cloud Logging, or another you describe."))
 	case !engineReady:
-		out = append(out, needs("errors", "Errors", "Alerts are read from "+in.ErrorsFrom+" through your agent. "+noEngine))
+		out = append(out, needs("errors", "Errors", "Errors are read from "+from+" through your agent. "+noEngine))
+	case len(notes) > 0:
+		out = append(out, needs("errors", "Errors", "Errors are read from "+from+" through "+agent+". "+strings.Join(notes, " ")))
 	default:
-		out = append(out, later("errors", "Errors", "Alerts are read from "+in.ErrorsFrom+"."+soon))
+		text := "Errors are read from " + from + " through " + agent + "'s connectors, each at most once an hour, and grouped into one row per error per day."
+		if first {
+			text += " The first read is running."
+		}
+		out = append(out, ready("errors", "Errors", text))
 	}
 
-	if engineReady {
-		out = append(out, later("overnight", "Overnight and repeating work", "Runs on "+agent+". Arrives in a later version."))
-	} else {
+	quiet := "between " + in.QuietFrom + " and " + in.QuietTo
+	if in.QuietFrom == "" || in.QuietTo == "" {
+		quiet = "in your quiet hours"
+	}
+	switch {
+	case !engineReady:
 		out = append(out, needs("overnight", "Overnight and repeating work", noEngine))
+	case !in.Overnight:
+		out = append(out, needs("overnight", "Overnight and repeating work", "Switch on Overnight work in Settings. Then the tasks you queue for the night are started "+quiet+"."))
+	default:
+		text := "Once a night, " + quiet + ", " + in.Engine + " starts the tasks you queued for the night: it writes their plans, and nothing is built before your yes."
+		if in.TrackerSync && tracking(in.Tracker) {
+			text += " The tracker is read then too."
+		}
+		out = append(out, ready("overnight", "Overnight and repeating work", text+" The System page shows the last night's run."))
 	}
 	return out
+}
+
+// tracking says whether a tracker is chosen.
+func tracking(tracker string) bool {
+	_, ok := trackerKindOf(tracker)
+	return ok
 }

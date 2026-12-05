@@ -192,7 +192,10 @@ func TestModeSetupAndIntegrationActions(t *testing.T) {
 		`{"type":"integration.connect","id":"github","secret":"  ` + token + `\n"}`,
 		`{"type":"integration.disconnect","id":"github"}`,
 		`{"type":"integration.check"}`,
-		`{"type":"settings.update","settings":{"tracker":"github","errorsFrom":"  #alerts "}}`,
+		`{"type":"settings.update","settings":{"tracker":"github","alertSources":[{"kind":"chat","place":"  #alerts "}]}}`,
+		`{"type":"settings.update","settings":{"tracker":"youtrack","trackerEvery":-1,"trackerConnector":"yt"}}`,
+		`{"type":"settings.update","settings":{"trackerEvery":30,"trackerStages":{"kind":"jira","rules":[{"state":"Waiting for QA","stage":5}]}}}`,
+		`{"type":"settings.update","settings":{"alertSources":[{"kind":"sentry","place":"Acme/backend"},{"kind":"gcp","place":"my-project-123","filter":"resource.type=\"k8s_container\""},{"kind":"pagerduty","place":""},{"kind":"other","about":"Errors are mailed to us by the shop's host"}]}}`,
 	}
 	for _, body := range ok {
 		if _, err := Parse([]byte(body)); err != nil {
@@ -211,8 +214,20 @@ func TestModeSetupAndIntegrationActions(t *testing.T) {
 		`{"type":"integration.connect","id":"github","secret":"` + strings.Repeat("\u00e9", 30) + `"}`,
 		`{"type":"integration.disconnect"}`,
 		`{"type":"settings.update","settings":{"tracker":"somewhere"}}`,
-		`{"type":"settings.update","settings":{"errorsFrom":"` + strings.Repeat("x", MaxName+1) + `"}}`,
-		`{"type":"settings.update","settings":{"errorsFrom":"one\ntwo"}}`,
+		`{"type":"settings.update","settings":{"trackerEvery":7}}`,
+		`{"type":"settings.update","settings":{"trackerConnector":"one\ntwo"}}`,
+		`{"type":"settings.update","settings":{"trackerStages":{"kind":"notion","rules":[]}}}`,
+		`{"type":"settings.update","settings":{"trackerStages":{"kind":"jira","rules":[{"state":"Done","stage":6}]}}}`,
+		`{"type":"settings.update","settings":{"trackerStages":{"kind":"jira","rules":[{"state":"Done","stage":5},{"state":"done","stage":4}]}}}`,
+		`{"type":"settings.update","settings":{"alertSources":[{"kind":"chat","place":"` + strings.Repeat("x", MaxName+1) + `"}]}}`,
+		`{"type":"settings.update","settings":{"alertSources":[{"kind":"chat","place":"one\ntwo"}]}}`,
+		`{"type":"settings.update","settings":{"alertSources":[{"kind":"chat","place":""}]}}`,
+		`{"type":"settings.update","settings":{"alertSources":[{"kind":"email","place":"x"}]}}`,
+		`{"type":"settings.update","settings":{"alertSources":[{"kind":"sentry","place":"evil.example/steal?x="}]}}`,
+		`{"type":"settings.update","settings":{"alertSources":[{"kind":"grafana","place":"http://grafana.example.com"}]}}`,
+		`{"type":"settings.update","settings":{"alertSources":[{"kind":"gcp","place":"My Project"}]}}`,
+		`{"type":"settings.update","settings":{"alertSources":[{"kind":"other","place":"x"}]}}`,
+		`{"type":"settings.update","settings":{"alertSources":[` + strings.Repeat(`{"kind":"pagerduty"},`, MaxAlertSources) + `{"kind":"pagerduty"}]}}`,
 	}
 	for _, body := range bad {
 		if _, err := Parse([]byte(body)); err == nil {
@@ -241,9 +256,16 @@ func TestASecretIsTrimmedNeverQuotedAndDroppedElsewhere(t *testing.T) {
 			t.Errorf("the refusal quotes the secret or is missing: %v", err)
 		}
 	}
-	p, err := ParseSettings([]byte(`{"settings":{"errorsFrom":"  #alerts  "}}`))
-	if err != nil || *p.ErrorsFrom != "#alerts" {
-		t.Errorf("errorsFrom was not trimmed: %v", err)
+	p, err := ParseSettings([]byte(`{"settings":{"alertSources":[{"id":"mine","kind":"chat","place":"  #alerts  ","filter":"x","about":"y"}]}}`))
+	if err != nil || len(*p.AlertSources) != 1 {
+		t.Fatalf("alert sources: %v", err)
+	}
+	if got := (*p.AlertSources)[0]; got.Place != "#alerts" || got.ID != "" || got.Filter != "" || got.About != "" {
+		t.Errorf("an alert source was kept as sent: %+v", got)
+	}
+	p, err = ParseSettings([]byte(`{"settings":{"alertSources":[{"kind":"sentry","place":"Acme"},{"kind":"grafana","place":"https://Grafana.example.com/"}]}}`))
+	if err != nil || (*p.AlertSources)[0].Place != "acme" || (*p.AlertSources)[1].Place != "https://grafana.example.com" {
+		t.Errorf("places were not made plain: %+v %v", p.AlertSources, err)
 	}
 }
 

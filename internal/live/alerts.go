@@ -1,0 +1,470 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package live
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vossforge/slackoff/internal/model"
+)
+
+// This file reads the alerts from the place the owner named (a channel of
+// the team chat) through the chosen agent's chat connector, and groups them
+// into errors: one row per error per day. The agent sorts out what is an
+// alert and hands back each alert's ids, a short title and the error line;
+// the app groups by that line with ids, numbers and times taken out, keeps
+// only a fingerprint of it, and builds the links from the ids.
+
+const (
+	// AlertsEvery is how often the alerts are read at most, also after a
+	// read that failed.
+	AlertsEvery = time.Hour
+	// AlertDays is how far back alerts are read.
+	AlertDays = 7
+	// alertPages and alertPage bound one read: pages of messages.
+	alertPages, alertPage = 16, 25
+
+	alertsTimeout = 300 * time.Second
+)
+
+// sourceFeed is the read of one alert source.
+func sourceFeed(src model.AlertSource) feed {
+	k := alertKindOf(src.Kind)
+	f := feed{id: feedAlerts + ":" + src.ID, what: k.what, timeout: alertsTimeout, words: k.words, plug: k.plug, connector: src.Connector, about: src.About}
+	if src.Kind == "gcp" {
+		f.command = gcloudRead
+	}
+	return f
+}
+
+// sourceName is an alert source in a few words, for the owner.
+func sourceName(src model.AlertSource) string {
+	switch src.Kind {
+	case "chat":
+		return src.Place
+	case "grafana":
+		return "Grafana at " + strings.TrimPrefix(src.Place, "https://")
+	case "gcp":
+		return "Cloud Logging of " + src.Place
+	case "other":
+		return "“" + cut(src.About, 60) + "”"
+	}
+	name := alertKindOf(src.Kind).name
+	if src.Place != "" {
+		return name + " (" + src.Place + ")"
+	}
+	return name
+}
+
+// sourceID is the id of an alert source: what it is, so another place is
+// another source with reads of its own.
+func sourceID(src model.AlertSource) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{src.Kind, src.Place, src.Filter, src.Connector, src.About}, "\x00")))
+	return "s" + hex.EncodeToString(sum[:5])
+}
+
+// readsSettings brings settings saved by an older version to the present
+// shape, and gives the alert sources their ids.
+func readsSettings(s model.Settings) model.Settings {
+	switch s.Tracker {
+	case "agent":
+		s.Tracker = "other"
+	case "":
+		s.Tracker = "none"
+	}
+	if s.TrackerEvery != -1 && s.TrackerEvery != 0 && s.TrackerEvery != 2 && s.TrackerEvery != 5 && s.TrackerEvery != 15 && s.TrackerEvery != 30 && s.TrackerEvery != 60 {
+		s.TrackerEvery = 0
+	}
+	if place := strings.TrimSpace(s.ErrorsFrom); place != "" && s.AlertSources == nil {
+		s.AlertSources = []model.AlertSource{{Kind: "chat", Place: place}}
+	}
+	s.ErrorsFrom = ""
+	out := []model.AlertSource{}
+	seen := map[string]bool{}
+	for _, src := range s.AlertSources {
+		src.ID = sourceID(src)
+		if !seen[src.ID] {
+			seen[src.ID] = true
+			out = append(out, src)
+		}
+	}
+	s.AlertSources = out
+	return s
+}
+
+// forgetSources forgets what was read from alert sources that are gone.
+func (l *Live) forgetSources(before, after []model.AlertSource) {
+	kept := map[string]bool{}
+	for _, src := range after {
+		kept[src.ID] = true
+	}
+	for _, src := range before {
+		if !kept[src.ID] {
+			l.forgetFeed(feedAlerts + ":" + src.ID)
+		}
+	}
+	l.forgetFeed(feedAlerts) // the one place of older versions
+}
+
+// alerted is what is kept of one read of the alerts.
+type alerted struct {
+	Partial bool               `json:"partial,omitempty"`
+	Groups  []model.ErrorGroup `json:"groups"`
+}
+
+const readRules = `Read the messages of the last %d days there, newest first, in pages of %d, and at most %d pages. Only alerts count: messages written by people are not alerts.`
+
+func alertsPrompt(src model.AlertSource) func([]string) string {
+	return func(use []string) string {
+		through := "through the connector " + strings.Join(use, ", ")
+		if len(use) == 0 && src.Kind == "gcp" {
+			through = fmt.Sprintf("with the command %s and nothing else, as in: %s %q --project=%s --freshness=%dd --order=desc --limit=%d --format=json",
+				gcloudRead, gcloudRead, gcpFilter(src), src.Place, AlertDays, alertPages*alertPage)
+		}
+		if src.Kind == "chat" {
+			return fmt.Sprintf(`Read the alerts posted in %q of the owner's team chat, %s.
+
+`+readRules+`
+
+Answer with one JSON object of this shape:
+{"connected": true,
+ "team_domain": "the workspace's domain as in its links (acme for acme.slack.com)",
+ "complete": true when you reached messages %d days old or the start of the channel, false when the read stopped early for another reason than the page limit,
+ "partial": true when you stopped at the page limit,
+ "alerts": [{"ts": "the alert message's ts exactly as the chat gives it",
+   "channel_id": "the channel's id exactly as the chat gives it",
+   "title": "what failed, in your own words, 12 words at most, without ids, numbers or names of customers",
+   "signature": "the alert's error line (the exception or error message), as written",
+   "reacted": true when the alert has a reaction or a reply from a person}]}`, src.Place, through, AlertDays, alertPage, alertPages, AlertDays)
+		}
+		what, id, site, reacted := alertWords(src)
+		return fmt.Sprintf(`Read %s, %s.
+
+Read what happened in the last %d days, newest first, in pages of %d, and at most %d pages.
+
+Answer with one JSON object of this shape:
+{"connected": true,
+ "site": %s,
+ "complete": true when you got through the last %d days, false when the read stopped early for another reason than the page limit,
+ "partial": true when you stopped at the page limit,
+ "alerts": [{"id": %s,
+   "time": "when it happened, as 2026-03-01T12:00:00Z",
+   "title": "what failed, in your own words, 12 words at most, without ids, numbers or names of customers",
+   "signature": "the error line (the exception or error message), as written",
+   "reacted": %s}]}`, what, through, AlertDays, alertPage, alertPages, site, AlertDays, id, reacted)
+	}
+}
+
+// gcpFilter is what is read of Cloud Logging: errors, and the owner's filter.
+func gcpFilter(src model.AlertSource) string {
+	if f := strings.TrimSpace(src.Filter); f != "" {
+		return "severity>=ERROR AND (" + f + ")"
+	}
+	return "severity>=ERROR"
+}
+
+// alertWords say, for one kind of source, what is read and what the
+// answer's fields hold.
+func alertWords(src model.AlertSource) (what, id, site, reacted string) {
+	site = `""`
+	switch src.Kind {
+	case "sentry":
+		org, project, _ := strings.Cut(src.Place, "/")
+		what = fmt.Sprintf("the Sentry issues of the organization %q", org)
+		if project != "" {
+			what += fmt.Sprintf(" in the project %q", project)
+		}
+		what += " that had events, one alert for each issue, at the time of its last event"
+		id = `"the issue's numeric id exactly as Sentry gives it"`
+		reacted = `true when the issue is assigned, resolved, ignored or has a comment`
+	case "pagerduty":
+		what = "the PagerDuty incidents"
+		if src.Place != "" {
+			what += fmt.Sprintf(" of the service %q", src.Place)
+		}
+		what += ", one alert for each incident, at the time it was triggered"
+		id = `"the incident's id exactly as PagerDuty gives it (such as Q1ABC2DEF3GHI)"`
+		site = `"the account's subdomain as in its links (acme for acme.pagerduty.com)"`
+		reacted = `true when the incident was acknowledged, resolved or has a note`
+	case "datadog":
+		what = "the Datadog monitors that went into alert"
+		if src.Place != "" {
+			what += fmt.Sprintf(", those matching %q", src.Place)
+		}
+		what += ", one alert for each time a monitor triggered"
+		id = `"the monitor's numeric id"`
+		site = `"the Datadog site as in its links (datadoghq.com, us3.datadoghq.com, us5.datadoghq.com, datadoghq.eu, ap1.datadoghq.com or ddog-gov.com)"`
+		reacted = `true when the alert was acknowledged, muted, resolved or has a comment`
+	case "grafana":
+		what = fmt.Sprintf("the alerts that fired in the Grafana at %s, one alert for each time a rule fired", src.Place)
+		id = `"the alert rule's uid"`
+		reacted = `true when the alert was silenced, acknowledged or resolved by a person`
+	case "gcp":
+		what = fmt.Sprintf("the Cloud Logging entries of the Google Cloud project %q matching the filter %s, one alert for each entry", src.Place, gcpFilter(src))
+		id = `"the entry's insertId"`
+		reacted = `false`
+	default:
+		what = fmt.Sprintf("the errors the owner describes so: %q, one alert for each time an error happened", src.About)
+		id = `"the error's id where it has one, or empty"`
+		reacted = `true when a person reacted to it (acknowledged, assigned, resolved or commented)`
+	}
+	return
+}
+
+// The ids and sites a link may be built from.
+var (
+	digits      = regexp.MustCompile(`^[0-9]{1,20}$`)
+	incidentID  = regexp.MustCompile(`^[A-Z0-9]{5,20}$`)
+	ruleUID     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+	insertID    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	datadogApps = map[string]string{"datadoghq.com": "app.datadoghq.com", "us3.datadoghq.com": "us3.datadoghq.com", "us5.datadoghq.com": "us5.datadoghq.com",
+		"datadoghq.eu": "app.datadoghq.eu", "ap1.datadoghq.com": "ap1.datadoghq.com", "ddog-gov.com": "app.ddog-gov.com"}
+)
+
+// alertLink builds the address of one alert from its id and what the owner
+// named; never from a link the model wrote. Empty when it cannot.
+func alertLink(src model.AlertSource, site, id string, at time.Time) string {
+	switch src.Kind {
+	case "sentry":
+		org, _, _ := strings.Cut(src.Place, "/")
+		if slug.MatchString(org) && digits.MatchString(id) {
+			return "https://" + org + ".sentry.io/issues/" + id + "/"
+		}
+	case "pagerduty":
+		if slug.MatchString(site) && incidentID.MatchString(id) {
+			return "https://" + site + ".pagerduty.com/incidents/" + id
+		}
+	case "datadog":
+		if host := datadogApps[site]; host != "" && digits.MatchString(id) {
+			return "https://" + host + "/monitors/" + id
+		}
+	case "grafana":
+		if strings.HasPrefix(src.Place, "https://") && ruleUID.MatchString(id) {
+			return src.Place + "/alerting/grafana/" + id + "/view"
+		}
+	case "gcp":
+		if insertID.MatchString(id) {
+			span := at.Add(-5*time.Minute).Format(time.RFC3339) + "/" + at.Add(5*time.Minute).Format(time.RFC3339)
+			return "https://console.cloud.google.com/logs/query;query=" + url.PathEscape(`insertId="`+id+`"`) + ";timeRange=" + url.PathEscape(span) + "?project=" + url.QueryEscape(src.Place)
+		}
+	}
+	return ""
+}
+
+var (
+	// What changes from one alert of the same error to the next.
+	uuidish = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+	stamp   = regexp.MustCompile(`\d{4}-\d{2}-\d{2}[t ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(z|[+-]\d{2}:?\d{2})?`)
+	hexish  = regexp.MustCompile(`\b(0x)?[0-9a-f]*\d[0-9a-f]*[a-f][0-9a-f]*\b|\b(0x)?[0-9a-f]*[a-f][0-9a-f]*\d[0-9a-f]*\b`)
+	numbers = regexp.MustCompile(`\d+`)
+)
+
+// fingerprint is what alerts of the same error share: the error line with
+// ids, times, hex and numbers taken out. Only its hash is kept.
+func fingerprint(line string) string {
+	s := strings.ToLower(oneLine(line, 2000))
+	s = uuidish.ReplaceAllString(s, "#")
+	s = stamp.ReplaceAllString(s, "#")
+	s = hexish.ReplaceAllStringFunc(s, func(w string) string {
+		if len(strings.TrimPrefix(w, "0x")) >= 6 {
+			return "#"
+		}
+		return w
+	})
+	s = numbers.ReplaceAllString(s, "#")
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:6])
+}
+
+// keepAlerted checks the alerts' answer and groups them. A read that did
+// not get through the days keeps the last one.
+func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMessage) (json.RawMessage, error) {
+	return func(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
+		var got struct {
+			Domain   string `json:"team_domain"`
+			Site     string `json:"site"`
+			Complete *bool  `json:"complete"`
+			Partial  bool   `json:"partial"`
+			Alerts   []struct {
+				TS        string `json:"ts"`
+				Channel   string `json:"channel_id"`
+				ID        string `json:"id"`
+				Time      string `json:"time"`
+				Title     string `json:"title"`
+				Signature string `json:"signature"`
+				Reacted   bool   `json:"reacted"`
+			} `json:"alerts"`
+		}
+		if err := json.Unmarshal(answer, &got); err != nil || got.Alerts == nil || got.Complete == nil {
+			return nil, errors.New("the answer is not in the agreed shape")
+		}
+		if !*got.Complete && !got.Partial {
+			return nil, errors.New("the read stopped before it got through the last " + strconv.Itoa(AlertDays) + " days")
+		}
+		domain := strings.ToLower(strings.TrimSpace(got.Domain))
+		if !slackDomain.MatchString(domain) {
+			domain = ""
+		}
+		site := strings.ToLower(strings.TrimSpace(got.Site))
+		type one struct {
+			at      time.Time
+			link    string
+			title   string
+			reacted bool
+		}
+		groups := map[string][]one{}
+		seen := map[string]bool{}
+		since := now.Add(-AlertDays * 24 * time.Hour)
+		for _, a := range got.Alerts {
+			var o one
+			var key string
+			if src.Kind == "chat" {
+				ts, ch := strings.TrimSpace(a.TS), strings.TrimSpace(a.Channel)
+				if !slackTS.MatchString(ts) || !slackChannel.MatchString(ch) {
+					continue
+				}
+				key, o.at = ch+ts, tsTime(ts)
+				if domain != "" {
+					o.link = slackLink(domain, ch, ts, "")
+				}
+			} else {
+				at, err := time.Parse(time.RFC3339, strings.TrimSpace(a.Time))
+				if err != nil {
+					continue
+				}
+				id := strings.TrimSpace(a.ID)
+				o.at = at.UTC()
+				key = id + "@" + o.at.Format(time.RFC3339)
+				o.link = alertLink(src, site, id, o.at)
+			}
+			o.title, o.reacted = words(oneLine(a.Title, 200), 12), a.Reacted
+			if seen[key] || o.at.Before(since) || o.at.After(now.Add(time.Hour)) || o.title == "" || strings.TrimSpace(a.Signature) == "" {
+				continue
+			}
+			seen[key] = true
+			id := o.at.Format("2006-01-02") + "-" + fingerprint(a.Signature)
+			groups[id] = append(groups[id], o)
+		}
+		out := alerted{Partial: got.Partial, Groups: []model.ErrorGroup{}}
+		for id, list := range groups {
+			g := model.ErrorGroup{ID: id, Alerts: []model.Alert{}}
+			for _, o := range list {
+				g.Alerts = append(g.Alerts, model.Alert{Time: o.at, Link: o.link})
+			}
+			sort.SliceStable(list, func(a, b int) bool { return list[a].at.After(list[b].at) })
+			g.Title, g.Reacted = list[0].title, list[0].reacted
+			out.Groups = append(out.Groups, g)
+		}
+		return json.Marshal(out)
+	}
+}
+
+// mergeGroups puts the groups of all sources together: the same error on
+// the same day is one row, whichever source it came from.
+func mergeGroups(reads []alerted) []model.ErrorGroup {
+	byID := map[string]*model.ErrorGroup{}
+	latest := map[string]time.Time{}
+	var order []string
+	for _, r := range reads {
+		for _, g := range r.Groups {
+			if len(g.Alerts) == 0 {
+				continue
+			}
+			sort.SliceStable(g.Alerts, func(a, b int) bool { return g.Alerts[a].Time.After(g.Alerts[b].Time) })
+			m, ok := byID[g.ID]
+			if !ok {
+				c := g
+				c.Alerts = append([]model.Alert{}, g.Alerts...)
+				byID[g.ID], latest[g.ID] = &c, g.Alerts[0].Time
+				order = append(order, g.ID)
+				continue
+			}
+			m.Alerts = append(m.Alerts, g.Alerts...)
+			if g.Alerts[0].Time.After(latest[g.ID]) {
+				m.Title, m.Reacted, latest[g.ID] = g.Title, g.Reacted, g.Alerts[0].Time
+			}
+		}
+	}
+	out := []model.ErrorGroup{}
+	for _, id := range order {
+		g := byID[id]
+		sort.SliceStable(g.Alerts, func(a, b int) bool { return g.Alerts[a].Time.After(g.Alerts[b].Time) })
+		g.Text = fmt.Sprintf("%d alerts on %s.", len(g.Alerts), g.Alerts[0].Time.Format("2 January"))
+		if len(g.Alerts) == 1 {
+			g.Text = "One alert on " + g.Alerts[0].Time.Format("2 January") + "."
+		}
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(a, b int) bool {
+		x, y := out[a].Alerts[0].Time, out[b].Alerts[0].Time
+		if !x.Equal(y) {
+			return x.After(y)
+		}
+		return out[a].ID < out[b].ID
+	})
+	return out
+}
+
+// sourceState is how the reads of one alert source go, for the capabilities.
+type sourceState struct {
+	Name string
+	Note string // why it is not read; empty when it is
+	Read bool   // a read went well
+}
+
+// alertsFacts shows the errors read from the alert sources, and reads a
+// source again when its last try is an hour old.
+func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
+	var reads []alerted
+	var notes []string
+	now := l.o.Now().UTC()
+	for _, src := range f.Settings.AlertSources {
+		k := sourceFeed(src)
+		s := l.fed(k.id)
+		if engineReady && !l.feeding(k.id) && olderThan(s.Tried, now, AlertsEvery) {
+			l.readFeed(k, feedRead{prompt: alertsPrompt(src), keep: keepAlerted(src, now)}, false)
+		}
+		f.Errors.Reading = f.Errors.Reading || l.feeding(k.id)
+		if s.At != nil && (f.Errors.ReadAt == nil || s.At.Before(*f.Errors.ReadAt)) {
+			f.Errors.ReadAt = s.At
+		}
+		note := feedNote(s, k, in.Engine)
+		if note != "" {
+			notes = append(notes, sourceName(src)+": "+note)
+		}
+		in.Alerts = append(in.Alerts, sourceState{Name: sourceName(src), Note: note, Read: s.At != nil})
+		var a alerted
+		if len(s.Data) > 0 && json.Unmarshal(s.Data, &a) == nil && a.Groups != nil {
+			reads = append(reads, a)
+			f.Errors.Partial = f.Errors.Partial || a.Partial
+		}
+	}
+	f.Errors.Error = strings.Join(notes, " ")
+	if len(f.Settings.AlertSources) == 1 && len(notes) == 1 {
+		f.Errors.Error = feedNote(l.fed(sourceFeed(f.Settings.AlertSources[0]).id), sourceFeed(f.Settings.AlertSources[0]), in.Engine)
+	}
+	f.Errors.Groups = mergeGroups(reads)
+}
+
+// readAlerts reads every alert source in the background, each at most
+// once an hour: also the owner's refresh waits for the hour.
+func (l *Live) readAlerts(fresh bool) {
+	now := l.o.Now().UTC()
+	for _, src := range l.settings().AlertSources {
+		k := sourceFeed(src)
+		if olderThan(l.fed(k.id).Tried, now, AlertsEvery) {
+			l.readFeed(k, feedRead{prompt: alertsPrompt(src), keep: keepAlerted(src, now)}, fresh)
+		}
+	}
+}

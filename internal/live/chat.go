@@ -1,0 +1,192 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package live
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vossforge/slackoff/internal/model"
+)
+
+// This file reads, through the team chat connected inside the chosen agent,
+// which messages wait for the owner: someone asks them something, someone
+// answered their question, someone asks for work. The agent hands back a
+// short summary and the message's ids; the app builds the link and keeps
+// nothing of the message itself.
+//
+// A look is costly, so it is not repeated on every page: it runs when the
+// last good look is older than ChatEvery, or when the owner presses refresh.
+// A look that failed is not tried again by itself; the owner's refresh does.
+
+const (
+	// ChatEvery is how old the last look at the chat may be before the
+	// app looks again by itself.
+	ChatEvery = 4 * time.Hour
+	// MaxChatItems is how many waiting messages are shown.
+	MaxChatItems = 12
+	// chatWords is how long a summary of one message may be.
+	chatWords = 20
+
+	chatTimeout = 420 * time.Second
+)
+
+var chatFeed = feed{id: feedChat, what: "team chat", timeout: chatTimeout, words: []string{"slack", "chat", "teams", "mattermost"}, plug: plugSlack}
+
+// heard is what is kept of one look at the chat.
+type heard struct {
+	Items []model.ChatItem `json:"items"`
+}
+
+var (
+	slackDomain  = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62})$`)
+	slackChannel = regexp.MustCompile(`^[CDG][A-Z0-9]{5,20}$`)
+	slackTS      = regexp.MustCompile(`^[0-9]{9,11}\.[0-9]{6}$`)
+)
+
+func chatPrompt(use []string) string {
+	return fmt.Sprintf(`Find the messages in the owner's team chat that wait for the owner, through the connector %s.
+
+Look at direct messages to the owner, messages that mention the owner, and replies in threads the owner started or wrote in, from the last 5 days; and answers to questions the owner asked, from the last 2 days.
+Leave out: bots and integrations, announcements, thanks, acknowledgements, messages of only emoji, greetings, and messages the owner already answered or reacted to. A link sent to the owner counts as a request to look at it.
+
+Sort each one into a kind:
+- "wants_reply": someone asks the owner something or waits for their answer;
+- "answered_me": someone answered a question the owner asked;
+- "wants_work": someone asks the owner to do a piece of work.
+
+Answer with one JSON object of this shape, with at most %d items, the newest first:
+{"connected": true,
+ "team_domain": "the workspace's domain as in its links (acme for acme.slack.com)",
+ "items": [{"kind": "wants_reply" or "answered_me" or "wants_work",
+   "who": "the person's display name",
+   "channel_id": "the channel's id exactly as the chat gives it (C…, D… or G…)",
+   "channel_name": "the channel's name without #, or empty for a direct message",
+   "ts": "the message's ts exactly as the chat gives it",
+   "thread_ts": "the ts of the thread's first message, or empty",
+   "summary": "what they want from the owner, in your own words, %d words at most"}]}`, strings.Join(use, ", "), MaxChatItems, chatWords)
+}
+
+// keepHeard checks the chat's answer and keeps what may be kept.
+func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
+	var got struct {
+		Domain string `json:"team_domain"`
+		Items  []struct {
+			Kind, Who, Summary string
+			Channel            string `json:"channel_id"`
+			ChannelName        string `json:"channel_name"`
+			TS                 string `json:"ts"`
+			Thread             string `json:"thread_ts"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(answer, &got); err != nil || got.Items == nil {
+		return nil, errors.New("the answer is not in the agreed shape")
+	}
+	domain := strings.ToLower(strings.TrimSpace(got.Domain))
+	if !slackDomain.MatchString(domain) {
+		domain = "" // no links then, but the messages are still shown
+	}
+	h := heard{Items: []model.ChatItem{}}
+	seen := map[string]bool{}
+	for _, i := range got.Items {
+		ch, ts, thread := strings.TrimSpace(i.Channel), strings.TrimSpace(i.TS), strings.TrimSpace(i.Thread)
+		kind := strings.TrimSpace(i.Kind)
+		if !slackChannel.MatchString(ch) || !slackTS.MatchString(ts) || (thread != "" && !slackTS.MatchString(thread)) {
+			continue
+		}
+		if kind != "wants_reply" && kind != "answered_me" && kind != "wants_work" {
+			continue
+		}
+		id := ch + "/" + ts
+		text := words(oneLine(i.Summary, 400), chatWords)
+		if seen[id] || text == "" {
+			continue
+		}
+		seen[id] = true
+		item := model.ChatItem{ID: id, Kind: kind, Who: oneLine(i.Who, 60), Where: where(ch, i.ChannelName), Time: tsTime(ts), Text: text}
+		if domain != "" {
+			item.Link = slackLink(domain, ch, ts, thread)
+		}
+		h.Items = append(h.Items, item)
+	}
+	sort.SliceStable(h.Items, func(a, b int) bool { return h.Items[a].Time.After(h.Items[b].Time) })
+	if len(h.Items) > MaxChatItems {
+		h.Items = h.Items[:MaxChatItems]
+	}
+	return json.Marshal(h)
+}
+
+// where names a channel for the owner.
+func where(channel, name string) string {
+	name = strings.TrimPrefix(strings.TrimSpace(name), "#")
+	switch {
+	case strings.HasPrefix(channel, "D"):
+		return "direct message"
+	case name != "" && !strings.ContainsAny(name, " \t\n/:"):
+		return "#" + cut(name, 80)
+	}
+	return "a channel"
+}
+
+// words keeps the first n words of a text.
+func words(text string, n int) string {
+	f := strings.Fields(text)
+	if len(f) > n {
+		return strings.Join(f[:n], " ") + "…"
+	}
+	return strings.Join(f, " ")
+}
+
+// tsTime is the moment in a Slack ts ("1772366400.000100").
+func tsTime(ts string) time.Time {
+	sec, _, _ := strings.Cut(ts, ".")
+	n, _ := strconv.ParseInt(sec, 10, 64)
+	return time.Unix(n, 0).UTC()
+}
+
+// slackLink is the address of a message, built from its ids alone.
+func slackLink(domain, channel, ts, thread string) string {
+	link := "https://" + domain + ".slack.com/archives/" + channel + "/p" + strings.Replace(ts, ".", "", 1)
+	if thread != "" && thread != ts {
+		link += "?thread_ts=" + thread + "&cid=" + channel
+	}
+	return link
+}
+
+// chatDue says whether the app looks at the chat by itself: never looked,
+// or the last good look is old and nothing failed since.
+func chatDue(s fed, now time.Time) bool {
+	if s.Tried == nil {
+		return true
+	}
+	return !s.Failed && !s.Missing && olderThan(s.At, now, ChatEvery)
+}
+
+// chatFacts shows the messages that wait for the owner, and looks again
+// when it is time.
+func (l *Live) chatFacts(f *model.Facts, in *Inputs, engineReady bool) {
+	s := l.fed(feedChat)
+	if engineReady && !l.feeding(feedChat) && chatDue(s, l.o.Now().UTC()) {
+		l.readChat(false)
+	}
+	f.Chat.Looking = l.feeding(feedChat)
+	f.Chat.LookedAt = s.At
+	f.Chat.Error = feedNote(s, chatFeed, in.Engine)
+	in.ChatNote, in.ChatRead = f.Chat.Error, s.At != nil
+	var h heard
+	if len(s.Data) > 0 && json.Unmarshal(s.Data, &h) == nil && h.Items != nil {
+		f.Chat.Items = h.Items
+	}
+}
+
+// readChat looks at the chat in the background.
+func (l *Live) readChat(fresh bool) {
+	l.readFeed(chatFeed, feedRead{prompt: chatPrompt, keep: keepHeard}, fresh)
+}

@@ -991,3 +991,16 @@ func TestAFileGivenToTheDemoIsListedAndNeverKept(t *testing.T) {
 		t.Fatalf("after a stop: %+v", k)
 	}
 }
+
+func TestQueueingATaskForTheNight(t *testing.T) {
+	h := newHarness(t, "")
+	before := len(h.Facts().Queue)
+	h.mustDo(action.Action{Type: "task.night", Task: "LAN-230"})
+	h.mustDo(action.Action{Type: "task.night", Task: "LAN-230"}) // twice is still once
+	q := h.Facts().Queue
+	if len(q) != before+1 || q[len(q)-1].Task != "LAN-230" || q[len(q)-1].When != "overnight" {
+		t.Fatalf("queue = %+v", q)
+	}
+	h.mustDo(action.Action{Type: "task.start", Task: "LAN-215"})
+	h.refused(action.Action{Type: "task.night", Task: "LAN-215"}, "already started")
+}

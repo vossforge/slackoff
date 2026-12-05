@@ -1,0 +1,382 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package live
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/vossforge/slackoff/internal/action"
+	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/runner"
+)
+
+// plugs stands in for the agent's list of connectors and counts the asks.
+type plugs struct {
+	mu    sync.Mutex
+	names []string
+	err   error
+	asked int
+}
+
+func (p *plugs) list(context.Context, string, string) ([]string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.asked++
+	return p.names, p.err
+}
+
+func (p *plugs) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.asked
+}
+
+// withConnectors is a source whose agent has these connectors.
+func withConnectors(t *testing.T, names ...string) (*fixture, *fakeAgent, *plugs) {
+	t.Helper()
+	f, agent := talking(t)
+	p := &plugs{names: names}
+	f.o.Connectors = p.list
+	return f, agent, p
+}
+
+func choose(t *testing.T, f *fixture, patch action.SettingsPatch) {
+	t.Helper()
+	if err := f.do(t, action.Action{Type: "settings.update", Settings: &patch}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fed waits for the read of a feed that the facts started, and returns the facts after it.
+func settledFeed(t *testing.T, f *fixture, id string) model.Facts {
+	t.Helper()
+	f.Facts()
+	until(t, "the read of "+id+" ends", func() bool { return !f.feeding(id) })
+	return f.Facts()
+}
+
+// readsOf are the requests that read through one connector.
+func readsOf(a *fakeAgent, connector string) []runner.Request {
+	var out []runner.Request
+	for _, r := range a.requests() {
+		if len(r.Connectors) == 1 && r.Connectors[0] == connector {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func task(f model.Facts, key string) *model.Task {
+	for i := range f.Tasks {
+		if f.Tasks[i].Key == key {
+			return &f.Tasks[i]
+		}
+	}
+	return nil
+}
+
+const linearAnswer = "Here it is:\n```json\n" + `{"connected": true, "site": "acme",
+ "issues": [
+  {"key": "ENG-7", "title": "Round the tax per line", "state": "In Review", "category": "review", "parent": "ENG-1", "parentTitle": "Checkout"},
+  {"key": "ENG-8", "title": "Gift cards", "state": "In Progress", "category": "started", "link": "https://evil.example/ENG-8"},
+  {"key": "ENG-9", "title": "Shipped last week", "state": "Done", "category": "done", "resolved": "2026-02-26T10:00:00Z"},
+  {"key": "ENG-3", "title": "Shipped long ago", "state": "Done", "category": "done", "resolved": "2026-01-02T10:00:00Z"},
+  {"key": "ENG-11", "title": "Waiting for the owner", "state": "Waiting for QA", "category": "started"},
+  {"key": "https://evil.example", "title": "Not a key", "category": "todo"},
+  {"key": "ENG-7", "title": "Twice", "category": "todo"}
+ ]}` + "\n```"
+
+func TestTasksAreReadFromTheTrackerThroughTheAgent(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Notion", "Linear")
+	agent.answers = []answer{says(runner.Result{Answer: linearAnswer, Tokens: 300}, nil)}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+
+	facts := settledFeed(t, f, feedTracker)
+	asked := readsOf(agent, "Linear")
+	if len(asked) != 1 {
+		t.Fatalf("the agent was asked %d times", len(asked))
+	}
+	r := asked[0]
+	if r.Access != runner.ReadOnly || len(r.Connectors) != 1 || r.Connectors[0] != "Linear" || len(r.Commands) != 0 || !strings.Contains(r.Rules, "Never write a link") || !strings.Contains(r.Prompt, "Linear") {
+		t.Errorf("the read was asked as %+v", r)
+	}
+
+	review := task(facts, "ENG-7")
+	if review == nil || review.Link != "https://linear.app/acme/issue/ENG-7" || review.Stage != 3 || review.TrackerState != "In Review" || review.Parent != "ENG-1" || review.Project != "ENG" {
+		t.Fatalf("ENG-7 = %+v", review)
+	}
+	if g := task(facts, "ENG-8"); g == nil || g.Link != "https://linear.app/acme/issue/ENG-8" || g.Stage != 1 {
+		t.Errorf("a link the model wrote was taken: %+v", g)
+	}
+	if d := task(facts, "ENG-9"); d == nil || !d.Closed || d.Stage != 5 {
+		t.Errorf("a task resolved last week = %+v", d)
+	}
+	if task(facts, "ENG-3") != nil || task(facts, "https://evil.example") != nil {
+		t.Error("a task resolved long ago, or one with no key, is shown")
+	}
+	n := 0
+	for _, mt := range facts.Tasks {
+		if mt.Key == "ENG-7" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("ENG-7 is shown %d times", n)
+	}
+	found := false
+	for _, p := range facts.Projects {
+		found = found || p.ID == "ENG"
+	}
+	if !found {
+		t.Error("the tracker's project is not shown")
+	}
+	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "Linear, through Claude Code's connector are read every 15 minutes") {
+		t.Errorf("tasks capability: %q", c.Text)
+	}
+	if facts.Usage.Today == 0 {
+		t.Error("the read's tokens were not counted")
+	}
+}
+
+func TestTheOwnersRulesTurnStatesIntoStages(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Linear")
+	agent.answers = []answer{said(linearAnswer)}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+	facts := settledFeed(t, f, feedTracker)
+	if w := task(facts, "ENG-11"); w == nil || w.Stage != 1 {
+		t.Fatalf("a state no rule names goes by its category: %+v", w)
+	}
+
+	// The owner's rules replace the usual ones, at once and without a new read.
+	choose(t, f, action.SettingsPatch{TrackerStages: &action.StagesPatch{Kind: "linear", Rules: []model.StageRule{{State: "waiting for qa", Stage: 5}, {State: "In Review", Stage: 4}}}})
+	facts = f.Facts()
+	if w := task(facts, "ENG-11"); w == nil || w.Stage != 5 {
+		t.Errorf("ENG-11 = %+v", w)
+	}
+	if r := task(facts, "ENG-7"); r == nil || r.Stage != 4 {
+		t.Errorf("ENG-7 = %+v", r)
+	}
+	if len(agent.requests()) != 1 {
+		t.Error("changing the rules read the tracker again")
+	}
+	if got := facts.Settings.TrackerStages["linear"]; len(got) != 2 {
+		t.Errorf("rules kept = %+v", facts.Settings.TrackerStages)
+	}
+
+	// No rules sent: back to the usual ones.
+	choose(t, f, action.SettingsPatch{TrackerStages: &action.StagesPatch{Kind: "linear"}})
+	facts = f.Facts()
+	if _, ok := facts.Settings.TrackerStages["linear"]; ok {
+		t.Error("the owner's rules were not dropped")
+	}
+	if r := task(facts, "ENG-7"); r == nil || r.Stage != 3 {
+		t.Errorf("ENG-7 = %+v", r)
+	}
+	var linear model.TrackerKind
+	for _, k := range facts.Setup.Trackers {
+		if k.ID == "linear" {
+			linear = k
+		}
+	}
+	if len(linear.Stages) == 0 || len(linear.Help) == 0 || !strings.Contains(linear.Help[0].Command, "claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp") {
+		t.Errorf("the page is not told Linear's usual rules or how to connect it: %+v", linear)
+	}
+}
+
+func TestTheTrackerIsReadAsOftenAsTheOwnerChose(t *testing.T) {
+	f, agent, p := withConnectors(t, "Linear")
+	agent.answers = []answer{said(linearAnswer), said(linearAnswer), said(linearAnswer), said(linearAnswer)}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+	settledFeed(t, f, feedTracker)
+
+	f.clock = f.clock.Add(14 * time.Minute)
+	settledFeed(t, f, feedTracker)
+	if n := len(agent.requests()); n != 1 {
+		t.Fatalf("read %d times within a quarter hour", n)
+	}
+	f.clock = f.clock.Add(time.Minute)
+	settledFeed(t, f, feedTracker)
+	if n := len(agent.requests()); n != 2 {
+		t.Fatalf("read %d times after a quarter hour", n)
+	}
+	if p.count() != 1 {
+		t.Errorf("the connectors were listed %d times; the list is reused", p.count())
+	}
+
+	// The owner's refresh reads at once, with a fresh list of connectors.
+	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the refresh's read ends", func() bool { return !f.feeding(feedTracker) && len(agent.requests()) == 3 })
+	if p.count() < 2 {
+		t.Errorf("a refresh did not list the connectors again")
+	}
+
+	// Only on refresh: hours go by without a read.
+	choose(t, f, action.SettingsPatch{TrackerEvery: ptr(-1)})
+	f.clock = f.clock.Add(5 * time.Hour)
+	facts := settledFeed(t, f, feedTracker)
+	if n := len(agent.requests()); n != 3 {
+		t.Fatalf("read %d times though only the refresh reads", n)
+	}
+	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "read when you press refresh") {
+		t.Errorf("tasks capability: %q", c.Text)
+	}
+	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the refresh's read ends", func() bool { return !f.feeding(feedTracker) && len(agent.requests()) == 4 })
+}
+
+func TestABadAnswerKeepsTheLastRead(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Linear")
+	agent.answers = []answer{said(linearAnswer), said("I could not find the tracker, sorry."), said(`{"connected": true, "site": "acme"}`),
+		says(runner.Result{}, errors.New("timed out"))}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+	settledFeed(t, f, feedTracker)
+
+	for _, want := range []string{"did not answer in the agreed shape", "is not in the agreed shape", "timed out"} {
+		f.clock = f.clock.Add(TrackerDefault)
+		facts := settledFeed(t, f, feedTracker)
+		if task(facts, "ENG-7") == nil {
+			t.Fatalf("the last read was lost after %q", want)
+		}
+		if c := capability(facts, "tasks"); !strings.Contains(c.Text, "are not read") || !strings.Contains(c.Text, want) {
+			t.Errorf("tasks capability = %q, want %q", c.Text, want)
+		}
+	}
+}
+
+func TestWithoutATrackerConnectorTheOwnerIsToldHowToAddOne(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Notion")
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+	facts := settledFeed(t, f, feedTracker)
+	if len(agent.requests()) != 0 {
+		t.Error("the agent was started without a tracker connector")
+	}
+	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "Claude Code has no Linear connected") ||
+		!strings.Contains(c.Text, "claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp") || !strings.Contains(c.Text, "/mcp") {
+		t.Errorf("tasks capability = %q", c.Text)
+	}
+
+	// A tracker with no address of its own: the owner is sent to its guide.
+	choose(t, f, action.SettingsPatch{Tracker: ptr("clickup")})
+	facts = settledFeed(t, f, feedTracker)
+	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "ClickUp's documentation") || !strings.Contains(c.Text, "clickup <the address>") {
+		t.Errorf("tasks capability = %q", c.Text)
+	}
+
+	// Codex is told its own commands.
+	f.found[1].Installed = true
+	if err := f.do(t, action.Action{Type: "setup.engine", ID: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("jira")})
+	facts = settledFeed(t, f, feedTracker)
+	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "codex mcp add atlassian --url https://mcp.atlassian.com/v1/mcp") || !strings.Contains(c.Text, "codex mcp login atlassian") {
+		t.Errorf("tasks capability = %q", c.Text)
+	}
+
+	// A connector that fits by name but answers that it is not connected.
+	f2, agent2, _ := withConnectors(t, "jira")
+	agent2.answers = []answer{said(`{"connected": false}`)}
+	choose(t, f2, action.SettingsPatch{Tracker: ptr("jira")})
+	facts = settledFeed(t, f2, feedTracker)
+	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "has no Jira connected") {
+		t.Errorf("tasks capability = %q", c.Text)
+	}
+
+	// No tracker chosen: nothing is read.
+	f3, agent3, _ := withConnectors(t, "Linear")
+	settledFeed(t, f3, feedChat) // the chat's look runs too, and lists the connectors
+	if f3.feeding(feedTracker) || f3.fed(feedTracker).Tried != nil || len(agent3.requests()) != 0 {
+		t.Error("a tracker was read though none was chosen")
+	}
+}
+
+func TestTheConnectorTheOwnerNamedIsTheOneUsed(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Linear", "work-tracker")
+	agent.answers = []answer{said(linearAnswer)}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear"), TrackerConnector: ptr("Work-Tracker")})
+	settledFeed(t, f, feedTracker)
+	if len(readsOf(agent, "work-tracker")) != 1 || len(readsOf(agent, "Linear")) != 0 {
+		t.Errorf("asked %+v", agent.requests())
+	}
+
+	choose(t, f, action.SettingsPatch{TrackerConnector: ptr("tickets")})
+	facts := settledFeed(t, f, feedTracker)
+	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "has no connector named tickets") {
+		t.Errorf("tasks capability = %q", c.Text)
+	}
+
+	// Another tracker, in the owner's words: the connector those words name.
+	g, agent2, _ := withConnectors(t, "Linear", "Shortcut")
+	agent2.answers = []answer{said(`{"connected": true, "issues": [{"key": "sc-42", "title": "Fix the cart", "state": "Ready for Review", "category": "review", "project": "Web shop"}]}`)}
+	choose(t, g, action.SettingsPatch{Tracker: ptr("other"), TrackerAbout: ptr("Our stories are in Shortcut.")})
+	facts = settledFeed(t, g, feedTracker)
+	asked := readsOf(agent2, "Shortcut")
+	if len(asked) != 1 || !strings.Contains(asked[0].Prompt, "Our stories are in Shortcut.") || !strings.Contains(asked[0].Prompt, `"project"`) {
+		t.Fatalf("asked %+v", agent2.requests())
+	}
+	if s := task(facts, "sc-42"); s == nil || s.Project != "web-shop" || s.Stage != 3 || s.Link != "" {
+		t.Errorf("sc-42 = %+v", s)
+	}
+}
+
+func TestIssueLinksAreBuiltFromTheirKeys(t *testing.T) {
+	cases := []struct {
+		kind, answer, key, link, project string
+	}{
+		{"github", `{"site": "evil.example", "issues": [{"key": "vossforge/shop#12", "title": "Fix", "category": "todo"}]}`, "vossforge/shop#12", "https://github.com/vossforge/shop/issues/12", "shop"},
+		{"jira", `{"site": "example.atlassian.net", "issues": [{"key": "PAY-4", "title": "Fix", "category": "started"}]}`, "PAY-4", "https://example.atlassian.net/browse/PAY-4", "PAY"},
+		{"jira", `{"site": "evil.example/steal?x=", "issues": [{"key": "PAY-4", "title": "Fix", "category": "started"}]}`, "PAY-4", "", "PAY"},
+		{"linear", `{"site": "Acme Inc", "issues": [{"key": "ENG-1", "title": "Fix", "category": "todo"}]}`, "ENG-1", "", "ENG"},
+		{"gitlab", `{"site": "", "issues": [{"key": "acme/web/shop#7", "title": "Fix", "category": "todo"}]}`, "acme/web/shop#7", "https://gitlab.com/acme/web/shop/-/issues/7", "shop"},
+		{"gitlab", `{"site": "git.example.com", "issues": [{"key": "acme/shop#7", "title": "Fix", "category": "todo"}]}`, "acme/shop#7", "https://git.example.com/acme/shop/-/issues/7", "shop"},
+		{"youtrack", `{"site": "example.youtrack.cloud", "issues": [{"key": "App-3", "title": "Fix", "category": "todo"}]}`, "App-3", "https://example.youtrack.cloud/issue/App-3", "App"},
+		{"asana", `{"issues": [{"key": "1204567890123456", "title": "Fix", "category": "todo", "project": "Launch"}]}`, "1204567890123456", "https://app.asana.com/0/0/1204567890123456", "launch"},
+		{"clickup", `{"issues": [{"key": "86a1b2c3d", "title": "Fix", "category": "todo"}]}`, "86a1b2c3d", "https://app.clickup.com/t/86a1b2c3d", "clickup"},
+		{"trello", `{"issues": [{"key": "Ab3dE6gH", "title": "Fix", "category": "todo", "project": "Sprint board"}]}`, "Ab3dE6gH", "https://trello.com/c/Ab3dE6gH", "sprint-board"},
+		{"other", `{"issues": [{"key": "T-9", "title": "Fix", "category": "todo"}]}`, "T-9", "", "another-tracker"},
+	}
+	for _, c := range cases {
+		data, err := keepTracked(c.kind, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))([]byte(c.answer), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := newLive(t)
+		choose(t, f, action.SettingsPatch{Tracker: ptr(c.kind)})
+		f.saveFed(feedTracker, fed{At: ptr(f.clock), Tried: ptr(f.clock), Data: data}) // after choosing, which forgets the read before
+		got := task(f.Facts(), c.key)
+		if got == nil || got.Link != c.link || got.Project != c.project {
+			t.Errorf("%s %s: %+v, want link %q in %q", c.kind, c.key, got, c.link, c.project)
+		}
+	}
+	// Keys that are not the tracker's own are not shown.
+	for kind, key := range map[string]string{"asana": "abc", "trello": "https://trello.com/c/x", "clickup": "Has Space", "gitlab": "shop#1", "other": "https://evil.example"} {
+		data, _ := keepTracked(kind, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))([]byte(`{"issues": [{"key": "`+key+`", "title": "Fix", "category": "todo"}]}`), nil)
+		if strings.Contains(string(data), "Fix") {
+			t.Errorf("%s kept the key %q", kind, key)
+		}
+	}
+}
+
+func TestSettingsOfAnOlderVersionAreRead(t *testing.T) {
+	s := readsSettings(model.Settings{Tracker: "agent", ErrorsFrom: " #alerts ", TrackerEvery: 7})
+	if s.Tracker != "other" || s.ErrorsFrom != "" || s.TrackerEvery != 0 || len(s.AlertSources) != 1 || s.AlertSources[0].Kind != "chat" || s.AlertSources[0].Place != "#alerts" || s.AlertSources[0].ID == "" {
+		t.Errorf("settings = %+v", s)
+	}
+	s = readsSettings(model.Settings{AlertSources: []model.AlertSource{{Kind: "sentry", Place: "acme"}, {Kind: "sentry", Place: "acme", ID: "x"}, {Kind: "sentry", Place: "acme/web"}}})
+	if s.Tracker != "none" || len(s.AlertSources) != 2 || s.AlertSources[0].ID == s.AlertSources[1].ID {
+		t.Errorf("sources = %+v", s.AlertSources)
+	}
+	if s = readsSettings(model.Settings{}); s.AlertSources == nil {
+		t.Error("no sources is not an empty list")
+	}
+}
