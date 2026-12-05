@@ -139,7 +139,10 @@ kept.
   when Claude Code is signed in with that claude.ai account (`/login`): with an API key
   (`ANTHROPIC_API_KEY`), a long-lived token from `claude setup-token`, Bedrock or Vertex,
   or with `ENABLE_CLAUDEAI_MCP_SERVERS=false`, the connectors of claude.ai do not come
-  along, and only the ones added by hand work. The app's own `claude` is signed in on
+  along, and only the ones added by hand work. Without a terminal, Claude Code starts
+  the connectors of claude.ai in the background, so the app runs it with
+  `MCP_CONNECTION_NONBLOCKING=false` to have them ready before the agent's first step;
+  set that variable yourself and your value is kept. The app's own `claude` is signed in on
   its own: on the machine, the one on your `PATH` (not the Claude desktop app), and in
   the container, the one in it. Settings, the System page and the setup show what the
   agent has now: how it is signed in (`claude auth status`), and each connector it lists

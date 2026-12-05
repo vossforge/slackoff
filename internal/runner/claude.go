@@ -143,7 +143,7 @@ func (claudeCode) read(line []byte, r *reading) {
 					r.Tools = append(r.Tools, t)
 				}
 			}
-			r.Servers = r.Servers[:0]
+			r.Servers, r.Listed = r.Servers[:0], true
 			for _, sv := range l.Servers {
 				if sv.Name != "" && len(r.Servers) < maxTools {
 					r.Servers = append(r.Servers, sv)

@@ -701,12 +701,13 @@ func TestAConnectedConnectorTheAgentCouldNotReachIsNotCalledMissing(t *testing.T
 		res  runner.Result
 		want string
 	}{
-		{"still starting", runner.Result{Servers: linear("pending")}, "Linear was still starting in Claude Code"},
-		{"failed", runner.Result{Servers: linear("failed")}, "Linear did not start in Claude Code when it was asked (failed)"},
-		{"wants a sign-in", runner.Result{Servers: linear("needs-auth")}, "Linear asked Claude Code for a sign-in"},
-		{"not loaded", runner.Result{Servers: []runner.Server{{Name: "claude.ai Slack", Status: "connected"}}}, "Claude Code did not load it for the read"},
-		{"refused", runner.Result{Servers: linear("connected"), Blocked: []string{"mcp__claude_ai_Linear__issues_overview"}}, "kept it from Linear's issues_overview"},
-		{"there, but said not", runner.Result{Servers: linear("connected")}, "Linear was connected, but Claude Code answered that it could not reach it"},
+		{"still starting", runner.Result{Listed: true, Servers: linear("pending")}, "Linear was still starting in Claude Code"},
+		{"failed", runner.Result{Listed: true, Servers: linear("failed")}, "Linear did not start in Claude Code when it was asked (failed)"},
+		{"wants a sign-in", runner.Result{Listed: true, Servers: linear("needs-auth")}, "Linear asked Claude Code for a sign-in"},
+		{"not loaded", runner.Result{Listed: true, Servers: []runner.Server{{Name: "claude.ai Slack", Status: "connected"}}}, "not among the connectors Claude Code had started"},
+		{"none started", runner.Result{Listed: true}, "not among the connectors Claude Code had started"},
+		{"refused", runner.Result{Listed: true, Servers: linear("connected"), Blocked: []string{"mcp__claude_ai_Linear__issues_overview"}}, "kept it from Linear's issues_overview"},
+		{"there, but said not", runner.Result{Listed: true, Servers: linear("connected")}, "Linear was connected, but Claude Code answered that it could not reach it"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f, agent, _ := withConnectors(t, "claude.ai Linear")

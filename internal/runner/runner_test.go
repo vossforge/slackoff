@@ -287,3 +287,61 @@ func TestARunKeepsHowItsConnectorsStarted(t *testing.T) {
 		t.Errorf("servers = %+v, want %+v", res.Servers, want)
 	}
 }
+
+func TestClaudeCodeWaitsForItsConnectors(t *testing.T) {
+	const name = "MCP_CONNECTION_NONBLOCKING"
+	value := func(env []string) (string, bool) {
+		v, ok := "", false
+		for _, kv := range env { // the last one counts
+			if k, x, _ := strings.Cut(kv, "="); k == name {
+				v, ok = x, true
+			}
+		}
+		return v, ok
+	}
+	t.Setenv(name, "") // put back as it was afterwards
+	os.Unsetenv(name)
+	if v, ok := value(runEnv(Request{Engine: "claude-code"})); !ok || v != "false" {
+		t.Errorf("by default = %q, %v; want false", v, ok)
+	}
+	if env := runEnv(Request{Engine: "codex"}); env != nil {
+		t.Errorf("codex is given %v", env)
+	}
+	if v, _ := value(runEnv(Request{Engine: "claude-code", Env: []string{name + "=true"}})); v != "true" {
+		t.Errorf("a run that names it = %q", v)
+	}
+	t.Setenv(name, "true")
+	if env := runEnv(Request{Engine: "claude-code"}); env != nil {
+		t.Errorf("what the app was started with was not kept: %v", env)
+	}
+
+	// and the agent gets it
+	os.Unsetenv(name)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "claude")
+	script := "#!/bin/sh\necho \"$" + name + "\" > \"$0.seen\"\ncat > /dev/null\ncat \"$0.out\"\n"
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".out", []byte(claudeAnswer), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: path, Dir: dir, Prompt: "Hi"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := (fake{path}).read(t, ".seen"); got != "false\n" {
+		t.Errorf("the agent saw %q", got)
+	}
+}
+
+func TestARunWithNoConnectorsSaysSo(t *testing.T) {
+	f := newFake(t, "claude", `{"type":"system","subtype":"init","session_id":"s-1","tools":["Read"],"mcp_servers":[]}`+"\n"+`{"type":"result","subtype":"success","result":"{}","session_id":"s-1"}`+"\n", 0, false)
+	res, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Hi"}, nil)
+	if err != nil || !res.Listed || len(res.Servers) != 0 {
+		t.Errorf("listed = %v, servers = %v, err = %v", res.Listed, res.Servers, err)
+	}
+	c := newFake(t, "codex", codexAnswer, 0, false)
+	if res, _ := Run(context.Background(), Request{Engine: "codex", Program: c.path, Dir: t.TempDir(), Prompt: "Hi"}, nil); res.Listed {
+		t.Error("codex said which connectors it started")
+	}
+}

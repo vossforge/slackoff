@@ -315,9 +315,9 @@ func notReached(agent, what string, use []string, res runner.Result) string {
 		switch {
 		case len(blocked) > 0:
 			problems = append(problems, what+" could not be read: the app lets the agent only read there, and kept it from "+strings.Join(blocked, ", ")+", as their names do not say they only read.")
-		case len(res.Servers) == 0: // the run does not say
+		case !res.Listed: // the run does not say
 		case i < 0:
-			problems = append(problems, label+" is in the list of connectors, but "+agent+" did not load it for the read. Check again in a moment.")
+			problems = append(problems, label+" is in the list of connectors, but it was not among the connectors "+agent+" had started when the read began. Check again in a moment.")
 		case res.Servers[i].Status == "pending":
 			problems = append(problems, label+" was still starting in "+agent+" when it was asked, so it had none of its tools yet. Check again in a moment.")
 		case res.Servers[i].Status == "needs-auth":

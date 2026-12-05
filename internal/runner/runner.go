@@ -100,6 +100,38 @@ type Result struct {
 	// Servers are the agent's connectors as the run saw them at its start,
 	// with their state there; Claude Code says it, Codex does not.
 	Servers []Server
+	// Listed says the run named its connectors, even none: Claude Code does.
+	Listed bool
+}
+
+// runEnv is the environment of a run, or nil for the app's own. Claude
+// Code starts the connectors of claude.ai in the background when it runs
+// without a terminal, so the first turn of a run could go without their
+// tools: it is asked to wait for them, unless whoever started the app set
+// MCP_CONNECTION_NONBLOCKING themself.
+func runEnv(req Request) []string {
+	wait := req.Engine == "claude-code" && !setIn(req.Env, "MCP_CONNECTION_NONBLOCKING")
+	if _, set := os.LookupEnv("MCP_CONNECTION_NONBLOCKING"); set {
+		wait = false
+	}
+	if len(req.Env) == 0 && !wait {
+		return nil
+	}
+	env := append(os.Environ(), req.Env...)
+	if wait {
+		env = append(env, "MCP_CONNECTION_NONBLOCKING=false")
+	}
+	return env
+}
+
+// setIn says whether env names the variable.
+func setIn(env []string, name string) bool {
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); k == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Server is one connector as a run saw it: "connected", "pending",
@@ -191,8 +223,8 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = req.Dir
-	if len(req.Env) > 0 {
-		cmd.Env = append(os.Environ(), req.Env...)
+	if env := runEnv(req); env != nil {
+		cmd.Env = env
 	}
 	cmd.Stdin = strings.NewReader(d.stdin(req))
 	// The agent and what it starts form one group, so stopping it stops all of it.
