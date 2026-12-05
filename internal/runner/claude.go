@@ -6,6 +6,8 @@ package runner
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/vossforge/slackoff/internal/agents"
 )
 
 // claudeCode speaks to Claude Code's print mode, which answers as a stream
@@ -37,7 +39,11 @@ func (claudeCode) args(req Request) []string {
 		// anything else is refused by the agent itself.
 		a = append(a, "--permission-mode", "acceptEdits", "--allowedTools", "Bash Read Edit Write Grep Glob")
 	} else {
-		a = append(a, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob", "--allowedTools", "Read Grep Glob")
+		allowed := []string{"Read", "Grep", "Glob"}
+		for _, name := range req.Connectors { // the named connections, and no other
+			allowed = append(allowed, agents.ToolPrefix(name))
+		}
+		a = append(a, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob", "--allowedTools", strings.Join(allowed, " "))
 	}
 	if len(req.Also) > 0 {
 		a = append(append(a, "--add-dir"), req.Also...)

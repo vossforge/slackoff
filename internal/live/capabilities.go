@@ -19,15 +19,19 @@ type Inputs struct {
 	// saved token read pull requests; empty when one does.
 	PullsRefused string
 	Tracker      string // none, github, agent, or empty when not chosen yet
-	ErrorsFrom   string // where alerts are read from, or empty
-	Source       bool   // the folder of the app's own code is known
-	ReposNamed   bool   // a folder with the owner's repositories was named
-	Repos        int    // how many repositories were found there
-	Knowledge    bool   // the app can keep what the owner gives the assistant to know
-	Archives     int    // how many archives the owner gave
-	Attachments  bool   // the app can keep what the owner attaches to a message
-	NoVoice      string // what is missing to turn speech into text; empty when nothing is
-	NoVideo      string // what is missing to take pictures out of a video; empty when nothing is
+	// TrackerNote says why the tracker's tasks are not read; empty when
+	// they are, or when no read was tried yet. TrackerRead: a read went well.
+	TrackerNote string
+	TrackerRead bool
+	ErrorsFrom  string // where alerts are read from, or empty
+	Source      bool   // the folder of the app's own code is known
+	ReposNamed  bool   // a folder with the owner's repositories was named
+	Repos       int    // how many repositories were found there
+	Knowledge   bool   // the app can keep what the owner gives the assistant to know
+	Archives    int    // how many archives the owner gave
+	Attachments bool   // the app can keep what the owner attaches to a message
+	NoVoice     string // what is missing to turn speech into text; empty when nothing is
+	NoVideo     string // what is missing to take pictures out of a video; empty when nothing is
 }
 
 // Capabilities says, for each thing the app can do, what it still needs.
@@ -81,21 +85,29 @@ func Capabilities(in Inputs) []model.Capability {
 	}
 
 	// Tasks the owner writes in the app need an agent and a repository;
-	// tasks from a tracker come later and join the same list.
+	// tasks from a tracker are read through the agent and join the same list.
 	fromTracker := ""
-	switch in.Tracker {
-	case "github":
-		fromTracker = " Reading tasks from GitHub issues arrives in a later version."
-	case "agent":
-		fromTracker = " Reading tasks from the tracker connected in " + agent + " arrives in a later version."
+	if in.Tracker == "github" || in.Tracker == "agent" {
+		where := "the tracker connected in " + agent
+		if in.Tracker == "github" {
+			where = "GitHub issues, through " + agent + "'s GitHub connector"
+		}
+		switch {
+		case in.TrackerNote != "":
+			fromTracker = " Tasks from " + where + " are not read: " + in.TrackerNote
+		case in.TrackerRead:
+			fromTracker = " Your tasks from " + where + " are read every two minutes while the app is open, and only read: they are changed in the tracker."
+		default:
+			fromTracker = " Your tasks from " + where + " are being read."
+		}
 	}
 	switch {
 	case !engineReady:
 		out = append(out, needs("tasks", "Tasks", noEngine))
 	case !in.ReposNamed:
-		out = append(out, needs("tasks", "Tasks", "Start the app with -repos and the folder that holds your repositories."))
+		out = append(out, needs("tasks", "Tasks", "Start the app with -repos and the folder that holds your repositories."+fromTracker))
 	case in.Repos == 0:
-		out = append(out, needs("tasks", "Tasks", "No git repository was found in the folder named with -repos."))
+		out = append(out, needs("tasks", "Tasks", "No git repository was found in the folder named with -repos."+fromTracker))
 	default:
 		out = append(out, ready("tasks", "Tasks", "Write a task on a project's page. "+in.Engine+" plans it, builds it in the task's own folder and branch, and a second agent reviews it before you do. Nothing is published."+fromTracker))
 	}

@@ -95,3 +95,47 @@ func TestKnown(t *testing.T) {
 		t.Error("an unknown engine is known")
 	}
 }
+
+func TestConnectorNamesKeepOnlyTheNames(t *testing.T) {
+	claude := "Checking MCP server health…\n\nclaude.ai Slack: https://mcp.example.test/slack - ✓ Connected\nlinear: npx -y linear-mcp --token=abc - ✗ Failed to connect\nlinear: again - ✓ Connected\n"
+	got := ConnectorNames("claude-code", claude)
+	if strings.Join(got, "|") != "claude.ai Slack|linear" {
+		t.Errorf("claude: %q", got)
+	}
+	for _, n := range got {
+		if strings.Contains(n, "token") || strings.Contains(n, "http") {
+			t.Errorf("more than a name was kept: %q", n)
+		}
+	}
+	codex := "Name    Command  Args  Env\n----    -------  ----  ---\nslack   npx      -y    TOKEN=*****\njira    uvx      jira  -\n"
+	if got := ConnectorNames("codex", codex); strings.Join(got, "|") != "slack|jira" {
+		t.Errorf("codex: %q", got)
+	}
+	for _, none := range []string{"No MCP servers configured. Use `claude mcp add` to add a server.", ""} {
+		if got := ConnectorNames("claude-code", none); len(got) != 0 {
+			t.Errorf("%q gave %q", none, got)
+		}
+	}
+	if got := ConnectorNames("codex", "No MCP servers configured yet. Try `codex mcp add my-tool`."); len(got) != 0 {
+		t.Errorf("codex with none: %q", got)
+	}
+	if ToolPrefix("claude.ai Slack") != "mcp__claude_ai_Slack" || ToolPrefix("jira-cloud") != "mcp__jira-cloud" {
+		t.Errorf("tool prefixes: %s %s", ToolPrefix("claude.ai Slack"), ToolPrefix("jira-cloud"))
+	}
+}
+
+func TestListingConnectorsAsksTheAgent(t *testing.T) {
+	d := Detector{Run: func(_ context.Context, path string, args ...string) (string, error) {
+		if path != "/bin/claude" || strings.Join(args, " ") != "mcp list" {
+			t.Errorf("unexpected call: %s %v", path, args)
+		}
+		return "slack: https://example.test - ✓ Connected\n", nil
+	}}
+	if got, err := d.ListConnectors(context.Background(), "claude-code", "/bin/claude"); err != nil || len(got) != 1 || got[0] != "slack" {
+		t.Errorf("%q %v", got, err)
+	}
+	broken := Detector{Run: func(context.Context, string, ...string) (string, error) { return "", errors.New("no") }}
+	if _, err := broken.ListConnectors(context.Background(), "codex", "/bin/codex"); err == nil {
+		t.Error("a failed listing was taken as no connectors")
+	}
+}

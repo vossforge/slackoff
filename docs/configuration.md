@@ -111,7 +111,15 @@ kept.
 - **Long chats.** A conversation that grew long continues from a short hand-over note. You
   keep what you see; the agent gets the short version.
 
-Not built yet: reading your tracker, your team chat and alerts; overnight work. With your
+- **Tracker.** Choose on the System page where tasks come from: GitHub issues or the
+  tracker connected in your agent (Jira or Linear). The app asks the agent which
+  connectors it has (`claude mcp list`, `codex mcp list`) and, when one fits, starts it
+  read-only with only that connector allowed, asking for your open issues and those
+  resolved in the last 14 days. It does this every two minutes while the app is open, and
+  at once with the refresh button. The answer must be one JSON object; issue links are
+  built by the app from the keys. Tracker tasks are only read: change them in the tracker.
+
+Not built yet: reading your team chat and alerts; overnight work. With your
 own data the app shows nothing it has not read. The test data shows all of these, with an
 invented project and a pretend assistant.
 

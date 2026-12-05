@@ -8,8 +8,9 @@
 // folder and branch, then a second agent's review (file tasks.go). It reads
 // the owner's pull requests and the reviews asked of them from a code host
 // (file hub.go) and changes there only what the owner clicks (file
-// hostdo.go). It does not read a tracker or a chat yet, and it shows
-// nothing it has not read.
+// hostdo.go). It reads the tracker through the connectors set up in the
+// chosen agent (files feed.go and tracker.go), and it shows nothing it has
+// not read.
 package live
 
 import (
@@ -83,6 +84,10 @@ type Options struct {
 	// Media keeps the pictures, voice messages and videos the owner sends
 	// with a message; without it none can be sent.
 	Media *media.Box
+	// Connectors lists the connectors set up inside an agent (its MCP
+	// servers), by name; the tracker, the team chat and the alerts are read
+	// through them.
+	Connectors func(ctx context.Context, engine, program string) ([]string, error)
 }
 
 // Live implements source.Source over the app's own database.
@@ -98,8 +103,10 @@ type Live struct {
 	seq     int              // numbers the work in the background
 	repos   []repo.Repo      // the owner's repositories, as last found
 	reposAt time.Time
-	looks   map[string]looked // what was last seen in each task's folder
-	hubs    map[string]hub    // what was last read from each code host
+	looks   map[string]looked  // what was last seen in each task's folder
+	hubs    map[string]hub     // what was last read from each code host
+	feeds   map[string]bool    // the reads through a connector that run right now
+	plugs   map[string]plugged // the last list of each agent's connectors
 
 	tmu sync.Mutex // one change to a task at a time
 	nmu sync.Mutex // one change to what was learned at a time
@@ -139,7 +146,11 @@ func New(o Options) (*Live, error) {
 	if o.Repos == nil {
 		o.Repos = repo.Find
 	}
-	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, hubs: map[string]hub{}}
+	if o.Connectors == nil {
+		o.Connectors = agents.Detector{}.ListConnectors
+	}
+	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, hubs: map[string]hub{},
+		feeds: map[string]bool{}, plugs: map[string]plugged{}}
 	l.recover()
 	return l, nil
 }
@@ -288,6 +299,7 @@ func (l *Live) Facts() model.Facts {
 	}
 
 	l.work(&f, &in)
+	l.trackerFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.codeHost(&f, &in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
@@ -346,6 +358,7 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		l.check()
 		l.lookAgain()
 		l.readHubs()
+		l.readFeeds()
 	case "task.add":
 		err = l.addTask(a)
 	case "task.start":
@@ -417,6 +430,7 @@ func (l *Live) updateSettings(p *action.SettingsPatch) error {
 		return refuse("nothing to change")
 	}
 	s := l.settings()
+	before := s
 	put(&s.Theme, p.Theme)
 	put(&s.PingAfterDays, p.PingAfterDays)
 	put(&s.QuietHours.From, p.QuietFrom)
@@ -438,6 +452,13 @@ func (l *Live) updateSettings(p *action.SettingsPatch) error {
 	}
 	if err := l.o.Store.SetMeta(metaSetting, string(text)); err != nil {
 		return refuse("the settings could not be saved")
+	}
+	// What was read from another place is not shown as read from the new one.
+	if s.Tracker != before.Tracker {
+		l.forgetFeed(feedTracker)
+	}
+	if s.ErrorsFrom != before.ErrorsFrom {
+		l.forgetFeed(feedAlerts)
 	}
 	return nil
 }
@@ -471,6 +492,7 @@ func (l *Live) chooseEngine(id string) error {
 	if err := l.o.Store.SetMeta(metaEngine, id); err != nil {
 		return refuse("the choice could not be saved")
 	}
+	l.feedsAnew()
 	return nil
 }
 

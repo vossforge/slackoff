@@ -233,3 +233,20 @@ func TestWhatARunNeeds(t *testing.T) {
 		t.Errorf("the wrapper was not used: %v, %v", got, err)
 	}
 }
+
+func TestAReadMayUseOnlyTheNamedConnectors(t *testing.T) {
+	f := newFake(t, "claude", claudeAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Who waits?", Connectors: []string{"claude.ai Slack"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if args := f.read(t, ".args"); !strings.Contains(args, "--allowedTools\nRead Grep Glob mcp__claude_ai_Slack\n") || !strings.Contains(args, "dontAsk") {
+		t.Errorf("the connector was not allowed, or more was:\n%s", args)
+	}
+	plain := newFake(t, "claude", claudeAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: plain.path, Dir: t.TempDir(), Prompt: "Who waits?"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if args := plain.read(t, ".args"); strings.Contains(args, "mcp__") {
+		t.Errorf("a run without connectors may use one:\n%s", args)
+	}
+}

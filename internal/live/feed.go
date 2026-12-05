@@ -1,0 +1,280 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package live
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/vossforge/slackoff/internal/agents"
+	"github.com/vossforge/slackoff/internal/playbook"
+	"github.com/vossforge/slackoff/internal/runner"
+)
+
+// This file reads the owner's other services (the tracker, the team chat,
+// the alert channel) through the connectors the owner set up inside the
+// chosen agent. The app holds no sign-in for them: it asks the agent which
+// connectors it has, starts it read-only with only the fitting one allowed,
+// and asks for one JSON object in a fixed shape. That answer is checked
+// field by field; links are built here from the ids it holds, never taken
+// from what the model wrote. Only short summaries and ids are kept, never
+// the texts of messages.
+//
+// What was read is kept in the database, so a restart shows the last read
+// at once. Each kind of read says itself when it is due; a read that fails
+// keeps what was read before and says why.
+
+// The names the feeds are kept under.
+const (
+	feedTracker = "tracker"
+	feedChat    = "chat"
+	feedAlerts  = "alerts"
+)
+
+// ConnectorsEvery is how long the list of an agent's connectors is reused.
+const ConnectorsEvery = 10 * time.Minute
+
+// feed is one kind of read through a connector.
+type feed struct {
+	id      string   // tracker, chat, alerts; also the name it is kept under
+	what    string   // in words, for the owner: "team chat"
+	words   []string // a connector whose name holds one of these fits
+	timeout time.Duration
+}
+
+// fed is what is kept about one feed.
+type fed struct {
+	At      *time.Time      `json:"at,omitempty"`    // the last good read
+	Tried   *time.Time      `json:"tried,omitempty"` // the last try, good or not
+	Failed  bool            `json:"failed,omitempty"`
+	Problem string          `json:"problem,omitempty"`
+	Missing bool            `json:"missing,omitempty"` // the agent has no fitting connector
+	Engine  string          `json:"engine,omitempty"`  // the agent the last try went through
+	Data    json.RawMessage `json:"data,omitempty"`    // what the last good read kept, in the feed's own shape
+}
+
+// plugged is the last list of one agent's connectors.
+type plugged struct {
+	names []string
+	at    time.Time
+	err   error
+}
+
+func metaFeed(id string) string { return "feed." + id }
+
+func (l *Live) fed(id string) fed {
+	var s fed
+	if text, ok, _ := l.o.Store.Meta(metaFeed(id)); ok {
+		_ = json.Unmarshal([]byte(text), &s)
+	}
+	return s
+}
+
+func (l *Live) saveFed(id string, s fed) {
+	if data, err := json.Marshal(s); err == nil {
+		_ = l.o.Store.SetMeta(metaFeed(id), string(data))
+	}
+}
+
+// forgetFeed drops what was read, for example when the owner names another
+// place to read from.
+func (l *Live) forgetFeed(id string) { _ = l.o.Store.DeleteMeta(metaFeed(id)) }
+
+// readFeeds reads every feed the owner set up again, now, because the owner
+// asked: also one whose last read failed, and with a fresh list of the
+// agent's connectors.
+func (l *Live) readFeeds() {
+	if _, _, err := l.pick(""); err != nil {
+		return
+	}
+	l.readTracker(true)
+}
+
+// feedsAnew forgets how the last reads went, but not what they read, when
+// another agent is chosen: it may have other connectors.
+func (l *Live) feedsAnew() {
+	for _, id := range []string{feedTracker, feedChat, feedAlerts} {
+		if s := l.fed(id); s.Tried != nil {
+			s.Tried, s.Failed, s.Problem, s.Missing = nil, false, "", false
+			l.saveFed(id, s)
+		}
+	}
+}
+
+// feeding says whether a read of this feed runs right now.
+func (l *Live) feeding(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.feeds[id]
+}
+
+// connectors lists the chosen agent's connectors, reusing the last list for
+// ConnectorsEvery unless asked to look again.
+func (l *Live) connectors(ctx context.Context, engine agents.Engine, program string, fresh bool) ([]string, error) {
+	now := l.o.Now()
+	l.mu.Lock()
+	p, ok := l.plugs[engine.ID]
+	l.mu.Unlock()
+	if ok && !fresh && now.Sub(p.at) < ConnectorsEvery {
+		return p.names, p.err
+	}
+	names, err := l.o.Connectors(ctx, engine.ID, program)
+	l.mu.Lock()
+	l.plugs[engine.ID] = plugged{names: names, at: now, err: err}
+	l.mu.Unlock()
+	return names, err
+}
+
+// fitting keeps the connectors whose names hold one of the words.
+func fitting(names, words []string) []string {
+	var out []string
+	for _, n := range names {
+		low := strings.ToLower(n)
+		for _, w := range words {
+			if strings.Contains(low, w) {
+				out = append(out, n)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// errNotConnected is a read whose agent says the connector is not there.
+var errNotConnected = errors.New("not connected")
+
+// feedRead is one read: the request for the agent, and what keeps its
+// answer. keep gets the JSON object the agent answered and what the last
+// good read kept; it returns what to keep now.
+type feedRead struct {
+	prompt func(connectors []string) string
+	keep   func(answer []byte, before json.RawMessage) (json.RawMessage, error)
+}
+
+// readFeed starts one read in the background, unless one runs already. It
+// returns at once; the pages are told when the read is done.
+func (l *Live) readFeed(k feed, r feedRead, fresh bool) {
+	l.mu.Lock()
+	if l.feeds[k.id] {
+		l.mu.Unlock()
+		return
+	}
+	l.feeds[k.id] = true
+	l.mu.Unlock()
+	go func() {
+		defer l.changed()
+		defer func() {
+			l.mu.Lock()
+			delete(l.feeds, k.id)
+			l.mu.Unlock()
+		}()
+		l.feedOnce(k, r, fresh)
+	}()
+	l.changed()
+}
+
+// feedOnce reads one feed and keeps the outcome.
+func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
+	s := l.fed(k.id)
+	now := l.o.Now().UTC()
+	s.Tried = &now
+	fail := func(problem string) {
+		s.Failed, s.Problem = true, problem
+		l.saveFed(k.id, s)
+	}
+	engine, _, err := l.pick("")
+	if err != nil {
+		fail("Choose Claude Code or Codex first.")
+		return
+	}
+	s.Engine = engine.ID
+	program, ok := engine.Program(l.o.Look)
+	if !ok {
+		fail(engine.Name + " was not found on this machine.")
+		return
+	}
+	names, err := l.connectors(context.Background(), engine, program, fresh)
+	if err != nil {
+		fail(engine.Name + " could not list its connectors: " + err.Error() + ".")
+		return
+	}
+	use := fitting(names, k.words)
+	if len(use) == 0 {
+		s.Missing, s.Failed, s.Problem = true, false, ""
+		l.saveFed(k.id, s)
+		return
+	}
+	rules, err := playbook.Rules(playbook.Connector, "")
+	if err != nil {
+		fail("The assistant's rules could not be read.")
+		return
+	}
+	choice := playbook.For(engine.ID, playbook.Bulk)
+	res, err := l.o.Run(context.Background(), runner.Request{Engine: engine.ID, Program: program, Dir: l.o.WorkDir, Prompt: r.prompt(use),
+		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Timeout: k.timeout}, func(string) {})
+	_ = l.o.Store.AddSpent(l.today(), engine.ID, res.Tokens)
+	switch {
+	case errors.Is(err, runner.ErrSignIn):
+		fail(engine.Name + " is not signed in on this machine. Sign in once in a terminal there, then check again.")
+		return
+	case err != nil:
+		fail("The " + k.what + " could not be read: " + err.Error() + ".")
+		return
+	}
+	answer, err := jsonObject(res.Answer)
+	if err != nil {
+		fail("The " + k.what + " could not be read: " + engine.Name + " did not answer in the agreed shape.")
+		return
+	}
+	var said struct {
+		Connected *bool `json:"connected"`
+	}
+	_ = json.Unmarshal(answer, &said)
+	if said.Connected != nil && !*said.Connected {
+		s.Missing, s.Failed, s.Problem = true, false, ""
+		l.saveFed(k.id, s)
+		return
+	}
+	data, err := r.keep(answer, s.Data)
+	if err != nil {
+		fail("The " + k.what + " could not be read: " + err.Error() + ".")
+		return
+	}
+	s.At, s.Data, s.Failed, s.Problem, s.Missing = &now, data, false, "", false
+	l.saveFed(k.id, s)
+}
+
+// jsonObject takes the one JSON object out of an answer, also when the
+// agent put it in a code fence or wrote a line around it.
+func jsonObject(answer string) ([]byte, error) {
+	start, end := strings.IndexByte(answer, '{'), strings.LastIndexByte(answer, '}')
+	if start < 0 || end < start {
+		return nil, errors.New("no JSON object")
+	}
+	text := []byte(answer[start : end+1])
+	if !json.Valid(text) {
+		return nil, errors.New("not valid JSON")
+	}
+	return text, nil
+}
+
+// feedNote says to the owner what a feed's state means, or nothing when
+// the last read went well.
+func feedNote(s fed, k feed, agent string) string {
+	switch {
+	case s.Missing:
+		return agent + " has no " + k.what + " connected. Connect it in " + agent + ", then check again."
+	case s.Failed:
+		return s.Problem
+	}
+	return ""
+}
+
+// olderThan says whether a time is missing or further back than d.
+func olderThan(t *time.Time, now time.Time, d time.Duration) bool {
+	return t == nil || now.Sub(*t) >= d
+}
