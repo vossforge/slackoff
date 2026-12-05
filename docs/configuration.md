@@ -28,6 +28,7 @@ works as soon as it is saved, and **Change the token** replaces it.
 ./build/slackoff -reset-login     # forgot the passphrase
 ./build/slackoff -web web/static  # serve the client from disk (for development)
 ./build/slackoff -addr 127.0.0.1:9000   # another port; this machine only
+./build/slackoff -allow-host home-server.example-tailnet.ts.net:8449   # also answer to this name; see below
 ./build/slackoff -voice-model ggml-base.bin   # the speech model for voice messages
 ./build/slackoff -backup-dir ~/backups   # where the nightly backups go
 ./build/slackoff -restore slackoff-20260301-030000   # put a backup back, then exit
@@ -225,12 +226,35 @@ Branches that a repository lacks are put back into it; one it has already is lef
 Task folders are made again with their uncommitted changes. What was not committed in
 your own checkouts is not applied: the app prints where the patch is, for `git apply`.
 
-## From a phone
+## Open it from your other devices
 
 The app listens on `127.0.0.1` and answers only requests addressed to this machine itself
-(`127.0.0.1` or `localhost`). To open it on a phone, forward the port over your own
-private network, for example with an SSH tunnel, so that the phone's browser also opens
-`http://127.0.0.1:7878`. The host machine has to stay running.
+(`127.0.0.1` or `localhost`). To open it on your laptop or phone, put it on your own
+private network and name the address it is reached at. With
+[Tailscale](https://tailscale.com) on this machine and on the other device:
+
+```sh
+tailscale serve --bg --https=8449 http://127.0.0.1:8048
+./build/slackoff -addr 127.0.0.1:8048 -allow-host home-server.example-tailnet.ts.net:8449
+```
+
+Then open `https://home-server.example-tailnet.ts.net:8449` on the other device. The name is this
+machine's name in your tailnet, as `tailscale status` shows it. In a container, set
+`SLACKOFF_ALLOW_HOST` in `compose.yaml` instead (several names: separate them with commas)
+and publish the port to `127.0.0.1` as usual.
+
+- `-allow-host NAME` lets the app answer to that name at any port; `NAME:PORT` at that port
+  only. Repeat the flag for more names. The name is matched exactly, without regard to
+  case: no wildcards, and no names that merely end in it.
+- Requests from other sites are still refused (`Origin`, `Sec-Fetch-Site`), and your data
+  still needs your passphrase. Over `https` the sign-in cookie is sent over `https` only.
+- **Never use Tailscale Funnel** (`tailscale funnel`) for the app: it publishes the address
+  to the whole internet, and the app is made for you alone. `tailscale serve` keeps it
+  inside your tailnet.
+
+Without Tailscale, forward the port over a private network of your own, for example with
+an SSH tunnel, so that the other device's browser also opens `http://127.0.0.1:7878`;
+that needs no `-allow-host`. The host machine has to stay running.
 
 ## In a container
 

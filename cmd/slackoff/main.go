@@ -52,7 +52,14 @@ func run() error {
 	backupDir := flag.String("backup-dir", "", "the folder for the app's own nightly backups, which hold no key and no sign-in (default: the folder backups in the data folder)")
 	restore := flag.String("restore", "", "put back the backup in this folder (or of this name in the backup folder) into a new or emptied data folder, and exit")
 	version := flag.Bool("version", false, "print the version and exit")
+	var hosts hostList
+	flag.Var(&hosts, "allow-host", "one more name the app answers to besides 127.0.0.1 and localhost, as NAME or NAME:PORT, for a private proxy such as tailscale serve; repeat it for more names (also SLACKOFF_ALLOW_HOST, separated by commas)")
 	flag.Parse()
+	for _, h := range strings.Split(os.Getenv("SLACKOFF_ALLOW_HOST"), ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			hosts = append(hosts, h)
+		}
+	}
 
 	if *version {
 		fmt.Println(app.Name, app.Version)
@@ -185,6 +192,9 @@ func run() error {
 		srv.Knowledge(real, shelf.MaxUpload())
 		srv.Attachments(real)
 	}
+	if err := srv.AllowHosts(hosts); err != nil {
+		return err
+	}
 	go srv.Watch(make(chan struct{}))
 
 	ln, err := net.Listen("tcp", *addr)
@@ -204,6 +214,16 @@ func run() error {
 	}
 	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	return hs.Serve(ln)
+}
+
+// hostList is a flag that may be given more than once.
+type hostList []string
+
+func (l *hostList) String() string { return strings.Join(*l, ",") }
+
+func (l *hostList) Set(v string) error {
+	*l = append(*l, v)
+	return nil
 }
 
 // insideContainer says whether the program runs in a container, by the
