@@ -68,11 +68,27 @@ func (l *Live) folder(key string) string { return filepath.Join(l.o.TasksDir, ke
 func (l *Live) repositories() []repo.Repo {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.o.ReposDir == "" {
+	if l.o.ReposDir == "" && l.o.CopiesDir == "" {
 		return nil
 	}
 	if l.reposAt.IsZero() || time.Since(l.reposAt) > reposEvery {
-		l.repos, l.reposAt = l.o.Repos(l.o.ReposDir), time.Now()
+		// the owner's folder, and the copies the app made itself; one folder is read once
+		var found []repo.Repo
+		if l.o.ReposDir != "" {
+			found = l.o.Repos(l.o.ReposDir)
+		}
+		if l.o.CopiesDir != "" && l.o.CopiesDir != l.o.ReposDir {
+			names := map[string]bool{}
+			for _, r := range found {
+				names[r.Name] = true
+			}
+			for _, r := range l.o.Repos(l.o.CopiesDir) {
+				if !names[r.Name] { // a task names its repository by folder name
+					found = append(found, r)
+				}
+			}
+		}
+		l.repos, l.reposAt = found, time.Now()
 	}
 	return l.repos
 }
@@ -168,7 +184,8 @@ func ready(t store.Task, s looked) bool {
 
 func (l *Live) work(f *model.Facts, in *Inputs) {
 	repos := l.repositories()
-	in.ReposNamed, in.Repos = l.o.ReposDir != "", len(repos)
+	in.ReposNamed, in.Repos = l.o.ReposDir != "" || len(repos) > 0, len(repos) // copies the app made count as a named folder
+	in.CanCopy = l.copyDir() != ""
 	for _, r := range repos {
 		f.Repositories = append(f.Repositories, model.Repository{Name: r.Name, Kind: "code", DefaultBranch: r.DefaultBranch})
 		f.Projects = append(f.Projects, model.Project{ID: r.Name, Name: r.Name, DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})

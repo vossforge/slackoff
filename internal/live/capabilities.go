@@ -49,6 +49,9 @@ type Inputs struct {
 	Source         bool   // the folder of the app's own code is known
 	ReposNamed     bool   // a folder with the owner's repositories was named
 	Repos          int    // how many repositories were found there
+	CanCopy        bool   // the app has a folder to copy the picked repositories into
+	Copying        bool   // a copy of a picked repository is being made
+	CopyNote       string // why the last copy failed; empty when it did not
 	Knowledge      bool   // the app can keep what the owner gives the assistant to know
 	Archives       int    // how many archives the owner gave
 	Attachments    bool   // the app can keep what the owner attaches to a message
@@ -177,8 +180,18 @@ func Capabilities(in Inputs) []model.Capability {
 		out = append(out, optional("tasks", "Tasks", "Pick your repositories", "", pickPage))
 	case !engineReady && (in.Repos > 0 || in.GitHub):
 		out = append(out, waits("tasks", "Tasks"))
+	case in.GitHub && in.Copying && in.Repos == 0:
+		out = append(out, optional("tasks", "Tasks", "Getting a copy of the repo…", "", ""))
+	case in.GitHub && in.CopyNote != "":
+		c := needs("tasks", "Tasks", in.CopyNote, "A copy is read from GitHub with your token, which is not kept in it.")
+		c.Act = copyAction
+		out = append(out, c)
+	case in.Repos == 0 && in.GitHub && in.CanCopy:
+		c := optional("tasks", "Tasks", "Tasks need a copy of the repo", "", "")
+		c.Act = copyAction
+		out = append(out, c)
 	case in.Repos == 0 && in.GitHub:
-		out = append(out, optional("tasks", "Tasks", "No copies on this machine", "A task is built in a copy of its repository on this machine. Clone the repositories you picked into the folder the app was started with (its -repos option).", ""))
+		out = append(out, optional("tasks", "Tasks", "Tasks need a copy of the repo", "Start the app with -repos and a folder for the copies.", ""))
 	case !in.ReposNamed:
 		out = append(out, optional("tasks", "Tasks", "Connect GitHub", "Connect GitHub to pick the repositories you work on, or start the app with the folder that holds your git repositories (its -repos option).", hostsPage))
 	case !engineReady:
@@ -299,6 +312,8 @@ const (
 	projectsPickPage = "#/settings/scope?at=projects"
 	nightPage        = "#/settings/behaviour?at=night"
 	notesPage        = "#/assistant?at=knowledge"
+	// copyAction is the action that gets the copies of the picked repositories.
+	copyAction = "repos.get"
 )
 
 // tracking says whether a tracker is chosen.
