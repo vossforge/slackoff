@@ -111,13 +111,25 @@ kept.
 - **Long chats.** A conversation that grew long continues from a short hand-over note. You
   keep what you see; the agent gets the short version.
 
-- **Tracker.** Choose on the System page where tasks come from: GitHub issues or the
-  tracker connected in your agent (Jira or Linear). The app asks the agent which
-  connectors it has (`claude mcp list`, `codex mcp list`) and, when one fits, starts it
-  read-only with only that connector allowed, asking for your open issues and those
-  resolved in the last 14 days. It does this every two minutes while the app is open, and
-  at once with the refresh button. The answer must be one JSON object; issue links are
-  built by the app from the keys. Tracker tasks are only read: change them in the tracker.
+- **Tracker.** Choose your tracker on the **Settings** page: Jira, Linear, GitHub Issues,
+  GitLab Issues, YouTrack, Asana, ClickUp, Trello, or another one you describe in your
+  own words. The app asks the agent which connectors it has (`claude mcp list`,
+  `codex mcp list`) and, when one fits (or the one you named), starts it read-only with
+  only that connector allowed, asking for your open issues and those resolved in the last
+  14 days. It does this every 15 minutes while the app is open (or every 2, 5, 30 or 60
+  minutes, or only when you press refresh), and always at once with the refresh button.
+  Which tracker state is which stage has usual rules per tracker, and you can change
+  them. The answer must be one JSON object; issue links are built by the app from the
+  keys. Tracker tasks are only read: change them in the tracker. When the connector is
+  missing, Settings shows the commands that add it, for Claude Code and for Codex:
+
+  ```bash
+  claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp
+  ```
+
+  ```bash
+  codex mcp add linear --url https://mcp.linear.app/mcp
+  ```
 
 - **Messages that wait for you.** When your agent has a team chat connector (Slack), the
   app has it look, read-only, for direct messages, mentions and replies that wait for you,
@@ -126,15 +138,21 @@ kept.
   each message only a summary of at most 20 words, who wrote it, where and a link built
   from its ids are kept. Answering and reacting from the app are not built yet.
 
-- **Errors.** Name the place alerts are posted (a channel of the team chat) on the System
-  page. At most once an hour, also after a read that failed, the agent reads the last seven
-  days there through its chat connector and hands back each alert's ids, a short title and
-  its error line. The app groups the alerts into one row per error per day by that line,
+- **Errors.** Add the sources of your errors on the Settings page, as many as you use: a
+  channel of the team chat, Sentry, PagerDuty, Datadog, Grafana, Google Cloud Logging, or
+  another one you describe. At most once an hour each, also after a read that failed, the
+  agent reads the last seven days there through the source's connector and hands back
+  each alert's ids, a short title and its error line. Google Cloud Logging can also be
+  read without a connector by Claude Code, with the Google Cloud CLI (`gcloud auth login`
+  once): the run may then use `gcloud logging read` and no other command. Codex reads in
+  a sandbox without the network and needs a connector for it. Links to an alert are built
+  by the app from its ids, never taken from the answer. Errors from all sources form one
+  list. The app groups the alerts into one row per error per day by that line,
   with ids, numbers and times taken out, and keeps only a fingerprint of it. A read that
   stopped early keeps the last one; a read cut at the page limit says so.
 
 - **Overnight work.** On a task that is not started yet, **Plan overnight** queues it for
-  the night instead of now. While **Overnight work** is on (System page), once a night in
+  the night instead of now. While **Overnight work** is on (Settings page), once a night in
   your quiet hours (22:30 to 08:00 unless you set others) the app starts each queued task:
   the agent writes its plan, read-only, and nothing is built before your yes. With the
   tracker sync on, the tracker is read then too. The app has to be running at night. The

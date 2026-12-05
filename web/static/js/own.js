@@ -6,7 +6,7 @@
 // other part still needs; it shows nothing it has not read.
 import { h, span } from "./dom.js";
 import { state, act, changed, signOut, dialog, notice, followConversation, taskView, prView, person, isOwn } from "./store.js";
-import { section, fold, input, radios, setting, box, chat, chatTools, themeSwitch, turnMark, prName } from "./parts.js";
+import { section, fold, setting, box, chat, chatTools, themeSwitch, turnMark, prName } from "./parts.js";
 import { AGENTS, agentHelp, connectionsList, tokenForm, isCodeHost } from "./setup.js";
 import { knowledge } from "./knowing.js";
 import { learned } from "./learning.js";
@@ -64,7 +64,6 @@ export function ownHome() {
 }
 
 const KEY_PLACE = { keychain: "in the system keychain", file: "in the file master.key in the data folder" };
-const TRACKERS = [["none", "No tracker"], ["github", "GitHub issues"], ["agent", "The tracker connected in my agent"]];
 
 export function ownSystem() {
   const s = state.snap, st = s.settings, setup = s.setup || { engines: [] };
@@ -103,7 +102,6 @@ export function ownSystem() {
         connected ? h("button", { onclick: disconnect }, "Disconnect") : null));
   });
 
-  const saveErrors = () => act({ type: "settings.update", settings: { errorsFrom: (state.drafts.errorsFrom ?? st.errorsFrom ?? "").trim() } }, "Saved").then((ok) => { if (ok) delete state.drafts.errorsFrom; });
   const agentName = AGENTS[setup.engine]?.name || "your agent";
 
   const changing = can("app");
@@ -127,11 +125,8 @@ export function ownSystem() {
       setting("Shorter conversations", "When a chat with the assistant grows long, it continues from a short summary: answers stay quick and cost fewer tokens. What you see in the chat stays.",
         h("input", { type: "checkbox", class: "toggle", checked: !st.schedule?.noCleanup, "aria-label": "Shorter conversations", onchange: (e) => act({ type: "settings.update", settings: { cleanup: e.target.checked } }) }))) : null,
     section("What the app reads",
-      setting("Tasks come from", "Without a tracker, tasks are not read.", radios("Tasks come from", TRACKERS, st.tracker || "none", (v) => act({ type: "settings.update", settings: { tracker: v } }))),
-      setting("Errors are read from", "Name the place, such as the alerts channel of your team chat. Leave it empty and errors are not read.",
-        h("form", { class: "row", onsubmit: (e) => { e.preventDefault(); saveErrors(); } },
-          input("errorsFrom", { id: "errors-from", type: "text", "aria-label": "Errors are read from", value: st.errorsFrom || "", placeholder: "The alerts channel", maxlength: "120" }, "input"),
-          h("button", {}, "Save")))),
+      h("p", {}, "Your tracker, how often it is read, your sources of errors and the quiet hours are chosen in Settings."),
+      h("div", { class: "row" }, h("a", { class: "button", href: "#/settings" }, "Open Settings"))),
     section("Server",
       h("p", { class: "line-item" }, state.offline ? "Not reachable" : "Running", h("span", { class: "muted" }, ` · ${s.server.freeDiskGb} GB free`)),
       h("p", { class: "line-item" }, "Saved sign-ins are encrypted. ", h("span", { class: "muted" }, "Their key is kept " + (KEY_PLACE[setup.keyPlace] || "on this machine") + "."))),
