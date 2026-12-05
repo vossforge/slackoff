@@ -84,7 +84,7 @@ label.button.file.busy { opacity: 0.5; cursor: progress; }
 .knowledge > p { margin: 0 0 8px; }
 .knowledge > .row { margin: 4px 0 10px; }
 button[aria-pressed="true"] { border-color: var(--clay); font-weight: 600; }
-textarea, input[type="text"], input[type="password"], input:not([type]), select {
+textarea, input[type="text"], input[type="password"], input[type="search"], input:not([type]), select {
   width: 100%; padding: 9px 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius);
 }
 textarea:focus, input:focus { outline: none; border-color: var(--soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
@@ -113,6 +113,7 @@ input[type="checkbox"] { accent-color: var(--clay); width: 16px; height: 16px; }
 .loading.boot { position: fixed; inset: 0; margin: 0; padding: 16px; display: flex; align-items: center; justify-content: center; text-align: center; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .row.end { justify-content: flex-end; }
+.row > input[type="search"] { flex: 1 1 220px; width: auto; min-width: 0; }
 .row.between { justify-content: space-between; }
 .grow { flex: 1; min-width: 0; }
 .phone-only { display: none; }

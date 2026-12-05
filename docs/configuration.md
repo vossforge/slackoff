@@ -43,6 +43,18 @@ kept.
 
 ## What the app reads
 
+- **What you work on** is picked on the System page, under **Pick what you work on**.
+  It lists every repository your GitHub token can see (page by page, up to 2,000) and
+  every project of your tracker (teams in Linear, boards in Trello), each with a search by
+  name and owner. Each one is **Working on**, **Other** or **Hidden**, and one click moves
+  it. Everything starts as Other, so **nothing is read until you pick**: only the
+  repositories you work on show their pull requests and the reviews asked in them, and
+  only the projects you work on are read from the tracker. Other ones stay in a folded
+  list; hidden ones show only with **Show hidden**, where they can be un-hidden. The
+  choice is kept in the app's data. An organisation whose single sign-on has not
+  authorised the token, or that has not approved it yet, is named as needing access, with
+  what to do. The list of repositories is read again after an hour, or when you ask. A
+  git folder the app was started with (`-repos`) is used as well.
 - **Tasks** are written on a project's page. The agent answers with a plan and writes no
   code until you press **Build this plan**. Every task gets its own git worktree and
   branch, kept in the app's data folder; your checkout in the `-repos` folder is never

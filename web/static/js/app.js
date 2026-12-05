@@ -9,6 +9,7 @@ import { taskPage, taskChatPage, changesPage, reviewPage } from "./work.js";
 import { logo, themeSwitch, chat, chatTools, radios, newDrawing } from "./parts.js";
 import { flowScreen, loginScreen, firstFlow, openTour } from "./setup.js";
 import { shown, can, ownHome, ownSystem } from "./own.js";
+import { pickPage } from "./pick.js";
 import { searchButton, listenForPalette } from "./palette.js";
 import { settingsPage } from "./settings.js";
 
@@ -29,6 +30,7 @@ function page(r) {
   if (isOwn()) {
     // one's own data: only the sections that can be read are open
     if (a === "system") return ["system", ownSystem()];
+    if (a === "pick") return ["system", pickPage()];
     if (a === "settings") return ["settings", settingsPage()];
     if (!a || !(SECTION_OF[a] || [a]).some(shown)) return ["home", ownHome()];
   }
