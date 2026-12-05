@@ -24,8 +24,11 @@ type Inputs struct {
 	TrackerNote string
 	TrackerRead bool
 	// ChatNote says why the team chat is not read; ChatRead: a look went well.
-	ChatNote    string
-	ChatRead    bool
+	ChatNote string
+	ChatRead bool
+	// AlertsNote says why the alerts are not read; AlertsRead: a read went well.
+	AlertsNote  string
+	AlertsRead  bool
 	ErrorsFrom  string // where alerts are read from, or empty
 	Source      bool   // the folder of the app's own code is known
 	ReposNamed  bool   // a folder with the owner's repositories was named
@@ -158,8 +161,14 @@ func Capabilities(in Inputs) []model.Capability {
 		out = append(out, needs("errors", "Errors", "No place for alerts is named, so errors are not read."))
 	case !engineReady:
 		out = append(out, needs("errors", "Errors", "Alerts are read from "+in.ErrorsFrom+" through your agent. "+noEngine))
+	case in.AlertsNote != "":
+		out = append(out, needs("errors", "Errors", "Alerts are read from "+in.ErrorsFrom+" through "+agent+". "+in.AlertsNote))
 	default:
-		out = append(out, later("errors", "Errors", "Alerts are read from "+in.ErrorsFrom+"."+soon))
+		text := "Alerts are read from " + in.ErrorsFrom + " through the team chat connected in " + agent + ", at most once an hour, and grouped into one row per error per day."
+		if !in.AlertsRead {
+			text += " The first read is running."
+		}
+		out = append(out, ready("errors", "Errors", text))
 	}
 
 	if engineReady {

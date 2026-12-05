@@ -93,6 +93,7 @@ func (l *Live) readFeeds() {
 	}
 	l.readTracker(true)
 	l.readChat(true)
+	l.readAlerts(true)
 }
 
 // feedsAnew forgets how the last reads went, but not what they read, when

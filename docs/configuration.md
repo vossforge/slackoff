@@ -126,7 +126,14 @@ kept.
   each message only a summary of at most 20 words, who wrote it, where and a link built
   from its ids are kept. Answering and reacting from the app are not built yet.
 
-Not built yet: reading alerts; overnight work. With your
+- **Errors.** Name the place alerts are posted (a channel of the team chat) on the System
+  page. At most once an hour, also after a read that failed, the agent reads the last seven
+  days there through its chat connector and hands back each alert's ids, a short title and
+  its error line. The app groups the alerts into one row per error per day by that line,
+  with ids, numbers and times taken out, and keeps only a fingerprint of it. A read that
+  stopped early keeps the last one; a read cut at the page limit says so.
+
+Not built yet: overnight work. With your
 own data the app shows nothing it has not read. The test data shows all of these, with an
 invented project and a pretend assistant.
 

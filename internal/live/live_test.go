@@ -453,7 +453,8 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 		{"a tracker the agent has no connector for", Inputs{Tracker: "agent", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: "Codex has no tracker connected."}, "tasks", model.CapReady, "are not read: Codex has no tracker connected."},
 		{"no place for alerts: errors are not read", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "errors are not read"},
 		{"alerts named, no agent", Inputs{ErrorsFrom: "#alerts"}, "errors", model.CapNeeds, "#alerts"},
-		{"alerts named, agent found", Inputs{ErrorsFrom: "#alerts", Engine: "Codex", EngineOK: true}, "errors", model.CapLater, "#alerts"},
+		{"alerts named, agent found", Inputs{ErrorsFrom: "#alerts", Engine: "Codex", EngineOK: true}, "errors", model.CapReady, "#alerts"},
+		{"alerts named, no chat connector", Inputs{ErrorsFrom: "#alerts", Engine: "Codex", EngineOK: true, AlertsNote: "Codex has no team chat connected."}, "errors", model.CapNeeds, "Codex has no team chat"},
 		{"chat needs an agent", Inputs{}, "chat", model.CapNeeds, "team chat"},
 		{"overnight needs an agent", Inputs{Hosts: []string{"GitHub"}}, "overnight", model.CapNeeds, "Choose"},
 	}
@@ -467,7 +468,7 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 	}
 	// Only what the app does itself or really reads is ready; nothing else claims to be.
 	for _, c := range Capabilities(Inputs{Engine: "Codex", EngineOK: true, Hosts: []string{"GitHub"}, Tracker: "github", ErrorsFrom: "#alerts", ReposNamed: true, Repos: 1}) {
-		if c.State == model.CapReady && c.ID != "assistant" && c.ID != "tasks" && c.ID != "pulls" && c.ID != "chat" {
+		if c.State == model.CapReady && c.ID != "assistant" && c.ID != "tasks" && c.ID != "pulls" && c.ID != "chat" && c.ID != "errors" {
 			t.Errorf("%s claims to be ready", c.ID)
 		}
 	}
