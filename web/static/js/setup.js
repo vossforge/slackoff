@@ -296,6 +296,7 @@ export function connectionsList(id) {
 }
 
 const small = (...text) => h("p", { class: "muted small" }, text);
+const b = (text) => h("strong", {}, text);
 const KEPT = " Everything works right after you connect. The app keeps the token encrypted and never shows it again.";
 const withIt = (writes, readOnly) => "It reads your pull requests and the reviews asked of you. It writes only when you click and confirm: " + writes + " No agent can use the token. " + readOnly;
 
@@ -308,17 +309,34 @@ function gitlabTokens(typed) {
 // What each code host asks for, and how its token is made.
 const CODE_HOSTS = {
   github: {
-    how: () => small(link("https://github.com/settings/personal-access-tokens", "Create a token on GitHub"),
-      " for the repositories you work in, with these permissions: Pull requests, read and write; Contents, read and write; Commit statuses, read." + KEPT),
+    // the steps follow GitHub's page for a fine-grained token, field by field, in its words
+    how: () => h("div", { class: "token-help" },
+      h("ol", { class: "steps-list small" },
+        h("li", {}, "Open ", link("https://github.com/settings/personal-access-tokens", "GitHub's token page"), " and click ", b("Generate new token"), "."),
+        h("li", {}, b("Token name"), ": anything, for example slackoff. ", b("Expiration"), ": for example 90 days."),
+        h("li", {}, b("Resource owner"), ": your account, or the organisation that owns the repositories.",
+          h("span", { class: "muted" }, " An organisation may have to approve the token first: until then it shows as pending there, and its repositories stay hidden.")),
+        h("li", {}, b("Repository access"), ": ", b("Only select repositories"), ", then pick the ones you work in."),
+        h("li", {}, b("Repository permissions"), ": ", b("Pull requests"), " → Read and write; ", b("Contents"), " → Read and write; ", b("Commit statuses"), " → Read-only. ",
+          b("Metadata"), " turns on by itself. Leave everything else at No access."),
+        h("li", {}, "Click ", b("Generate token"), ", copy it and paste it here.")),
+      small("Only want Slackoff to read? Set Pull requests and Contents to Read-only: it then can't comment or merge." + KEPT)),
     more: () => [
       fold("token-writes:github", "What the app does with it", () => small(withIt("a reply, a comment, a review, a request for reviewers (these need Pull requests, read and write) or a merge (this needs Contents, read and write).",
         "With a token that may only read, everything is still shown, and each button says what the token lacks."))),
-      fold("token-checks", "About checks in private repositories", () => small(
-        "GitHub does not let a fine-grained token read the single checks of a private repository. Such a pull request shows “checks not readable” here, or only the overall result. A classic token with the repo scope reads them and can do everything above as well."))],
+      fold("token-checks", "Checks in private repositories, and classic tokens", () => small(
+        "A fine-grained token can't read the single checks of a private repository: they show as “checks not readable”. A classic token with the repo scope reads them and does everything above. ",
+        "If your organisation uses single sign-on, click Configure SSO, then Authorize next to a classic token once it is made."))],
   },
   gitlab: {
-    how: (typed) => { const page = gitlabTokens(typed); return small(page ? link(page, "Create a token on GitLab") : "Create a token on GitLab, under Edit profile, Personal access tokens,",
-      " with the api scope." + KEPT); },
+    // the steps follow GitLab's page for a personal access token, in its words
+    how: (typed) => { const page = gitlabTokens(typed); return h("div", { class: "token-help" },
+      h("ol", { class: "steps-list small" },
+        h("li", {}, "Open ", page ? link(page, "GitLab's token page") : "your GitLab's Edit profile, Access tokens,", " and click ", b("Add new token"), "."),
+        h("li", {}, b("Token name"), ": anything, for example slackoff. ", b("Expiration date"), ": for example 90 days ahead."),
+        h("li", {}, b("Select scopes"), ": ", b("api"), ". Nothing else."),
+        h("li", {}, "Click ", b("Create personal access token"), ", copy it and paste it here.")),
+      small("Only want Slackoff to read? Pick read_api instead of api: it then can't comment or merge." + KEPT)); },
     more: () => [
       fold("token-writes:gitlab", "What the app does with it", () => small(withIt("a reply, a comment, a review, a request for reviewers or a merge. All of these need the api scope.",
         "With the read_api scope alone everything is still shown, and each button says what the token lacks. Merge requests are shown here as pull requests."))),

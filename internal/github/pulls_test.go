@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vossforge/slackoff/internal/host"
 )
 
 // An invented answer in the form GitHub gives: one pull request of the
@@ -276,5 +278,45 @@ func TestRemarks(t *testing.T) {
 	}
 	if _, err := never.Remarks(context.Background(), testToken, "example-org/shop", 0); err == nil {
 		t.Error("nothing was asked for, and GitHub was asked")
+	}
+}
+
+func TestAnOrganisationsSingleSignOnAndApprovalAreNamed(t *testing.T) {
+	empty := `{"data":{"mine":{"nodes":[]},"merged":{"nodes":[]},"asked":{"nodes":[]}}}`
+	answer := func(code int, sso, body string) Client {
+		return serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if sso != "" {
+				w.Header().Set("X-GitHub-SSO", sso)
+			}
+			w.WriteHeader(code)
+			w.Write([]byte(body))
+		})
+	}
+	ctx := context.Background()
+
+	// A classic token not authorised for single sign-on: refused, and told why.
+	_, err := answer(403, "required; url=https://github.com/orgs/example-org/sso?authorization_request=x", `{"message":"Resource protected by organization SAML enforcement."}`).Pulls(ctx, testToken, "example-login", time.Now())
+	var no host.Refused
+	if !errors.As(err, &no) || no.Reason != SSONote || !strings.Contains(no.Reason, "Configure SSO") {
+		t.Errorf("a refusal by single sign-on: %v", err)
+	}
+	if err := (answer(403, "required; url=https://github.com/orgs/example-org/sso", `{}`)).Comment(ctx, testToken, prices(), host.Place{File: "price.go", Line: 1}, "Why?"); !errors.As(err, &no) || no.Reason != SSONote {
+		t.Errorf("a change refused by single sign-on: %v", err)
+	}
+	// GraphQL answers with what it may show, and says single sign-on hid the rest.
+	got, err := answer(200, "partial-results; organizations=1234", empty).Pulls(ctx, testToken, "example-login", time.Now())
+	if err != nil || got.Note != SSONote {
+		t.Errorf("a partial answer: %q, %v", got.Note, err)
+	}
+	// A fine-grained token that sees nothing may still wait for the organisation's approval.
+	got, err = answer(200, "", empty).Pulls(ctx, "github_pat_example", "example-login", time.Now())
+	if err != nil || !strings.Contains(got.Note, "may still need to approve this token") {
+		t.Errorf("a fine-grained token that sees nothing: %q, %v", got.Note, err)
+	}
+	if got, _ := answer(200, "", empty).Pulls(ctx, "ghp_example", "example-login", time.Now()); got.Note != "" {
+		t.Errorf("a classic token that sees nothing: %q", got.Note)
+	}
+	if got, _ := answer(200, "", pullsAnswer).Pulls(ctx, "github_pat_example", "example-login", time.Now()); got.Note != "" {
+		t.Errorf("a fine-grained token that sees pull requests: %q", got.Note)
 	}
 }

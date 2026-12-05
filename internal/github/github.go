@@ -102,6 +102,8 @@ func (c Client) send(ctx context.Context, method, path, token, accept string, bo
 		return res, nil
 	case res.StatusCode == http.StatusUnauthorized:
 		err = ErrRejected
+	case ssoBlocked(res):
+		err = host.Refused{Reason: SSONote}
 	case res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusNotFound:
 		err = ErrRefused // GitHub also answers "not found" for what a token may not see
 	default:
@@ -110,6 +112,24 @@ func (c Client) send(ctx context.Context, method, path, token, accept string, bo
 	res.Body.Close()
 	return nil, err
 }
+
+// SSONote is what to do when an organisation with SAML single sign-on
+// hides its repositories from a token that is not authorised for it.
+const SSONote = "Your organisation uses single sign-on: on GitHub's token page, click Configure SSO, then Authorize next to this token, or its repositories stay hidden."
+
+// PendingNote is what may be wrong when a fine-grained token sees none of
+// an organisation's repositories: the organisation has not approved it yet.
+const PendingNote = "If your repositories belong to an organisation, it may still need to approve this token: until then GitHub shows it as pending there and hides the repositories."
+
+// ssoBlocked says whether GitHub refused because the token is not
+// authorised for an organisation's single sign-on.
+func ssoBlocked(res *http.Response) bool {
+	return res.StatusCode == http.StatusForbidden && strings.HasPrefix(res.Header.Get("X-GitHub-SSO"), "required")
+}
+
+// fineGrained says whether a token is a fine-grained one, by the prefix
+// GitHub gives them; nothing else of the token is looked at.
+func fineGrained(token string) bool { return strings.HasPrefix(token, "github_pat_") }
 
 // do sends one request and returns whatever GitHub answered. GitHub never
 // redirects these requests, so a redirect is not followed: the token goes

@@ -134,6 +134,9 @@ type Pulls struct {
 	Mine   []Pull // open, written by the owner
 	Merged []Pull // written by the owner, merged lately
 	Asked  []Pull // open, the owner is personally asked to review
+	// Note says, in the owner's words, what the reading may not have seen
+	// and why; empty when nothing is known to be missing.
+	Note string
 }
 
 // Place is a line of a pull request's changes.
