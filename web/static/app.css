@@ -473,7 +473,7 @@ progress::-moz-progress-bar { background: var(--clay); }
 progress.full::-webkit-progress-value { background: var(--warn); }
 progress.full::-moz-progress-bar { background: var(--warn); }
 
-.block > .setting.tall { align-items: flex-start; border-top-width: 1px; border-radius: 12px 12px 0 0; }
+.setting.tall { align-items: flex-start; }
 .setting.tall textarea { width: 100%; margin-top: 8px; }
 .setting.tall .row { margin-top: 8px; }
 
@@ -733,10 +733,8 @@ kbd { font: 500 11px/1.4 var(--sans); padding: 1px 5px; border: 1px solid var(--
 .stage-ic.mine { color: var(--clay); } .stage-ic.bad { color: var(--warn); }
 
 /* settings */
-.block > .setting, .form-rows > .setting { display: flex; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-top-width: 0; }
-.block > .setting:first-of-type, .form-rows > .setting:first-of-type { border-top-width: 1px; border-radius: 12px 12px 0 0; }
-.block > .setting:last-of-type, .form-rows > .setting:last-of-type { border-radius: 0 0 12px 12px; }
-.block > .setting:first-of-type:last-of-type, .form-rows > .setting:first-of-type:last-of-type { border-radius: 12px; }
+/* a setting is a card of its own, like every card on these tabs (the cards themselves are at the end of this file) */
+.setting { display: flex; gap: 12px 24px; align-items: center; justify-content: space-between; }
 .setting-title { margin: 0; font-weight: 600; font-size: 14.5px; }
 .setting .small { margin: 2px 0 0; max-width: 520px; }
 .setting .model-uses { margin: 0; min-width: 300px; }
@@ -911,3 +909,48 @@ details.why > p { margin: 4px 0 0; }
 .agent-plugs p { margin: 0 0 8px; }
 .agent-plugs .dot { display: inline-block; vertical-align: middle; }
 .agent-plugs .row { margin-top: 4px; }
+
+/* Settings, every tab: one spacing scale and one card.
+   The scale is --gap and its parts: a quarter (4px) inside a line, a half (8px)
+   between cards and under a heading, one (16px) above a heading inside a part,
+   two (32px) between parts. Every card has one thin line, the same corners and
+   the same padding; nothing framed sits inside another frame. */
+.settings-tabs { margin-bottom: calc(var(--gap) * 1.5); }
+.settings-tab > .block, .settings-tab > .group { margin: 0 0 calc(var(--gap) * 2); }
+.settings-tab .block > h2 { margin: 0 0 calc(var(--gap) / 2); }
+.settings-tab :is(.row-item, .setting, .note-line, .agent-plugs) {
+  margin: 0 0 calc(var(--gap) / 2); padding: calc(var(--gap) * 0.75) var(--gap);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: none;
+}
+.settings-tab .note-line { background: var(--raised); }
+.settings-tab .note-line.broken { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.settings-tab .group { border-radius: var(--radius); box-shadow: none; }
+/* inside a card: no frame of its own, and no space left under the last line */
+.settings-tab :is(.row-item, .setting, .agent-plugs) .note-line { margin: calc(var(--gap) / 2) 0 0; padding: calc(var(--gap) / 2) calc(var(--gap) * 0.75); border: 0; }
+.settings-tab :is(.row-item, .setting, .note-line, .agent-plugs, .grow) > :last-child { margin-bottom: 0; }
+.settings-tab .row-item .title { margin-bottom: calc(var(--gap) / 4); }
+.settings-tab .row-item .grow > p { margin: 0 0 calc(var(--gap) / 4); }
+.settings-tab .row-item .grow > details { margin: calc(var(--gap) / 4) 0 0; }
+.settings-tab .row-item .grow > :last-child { margin-bottom: 0; }
+/* what is broken keeps its red edge, inside a card too */
+.settings-tab .note-line.broken, .settings-tab :is(.row-item, .setting, .agent-plugs) .note-line.broken { border-left: 3px solid var(--warn); }
+/* a part's own headings (Working on, Other, Hidden) and its folds: the same space above, the same below */
+.settings-tab .block > h3,
+.settings-tab .block > details:not(.why) > summary,
+.settings-tab .block > label.row { margin: var(--gap) 0 calc(var(--gap) / 2); }
+.settings-tab .block > h3 { display: flex; align-items: center; gap: calc(var(--gap) / 4); font-size: 14.5px; line-height: 1.4; }
+.settings-tab .block > h3 .muted { margin: 0; }
+.settings-tab .block > details:not(.why) { margin: 0; }
+.settings-tab .block > details:not(.why) > summary { padding: 0; line-height: 1.4; }
+.settings-tab .block > .row { margin: calc(var(--gap) / 2) 0; }
+.settings-tab .block > .row:first-child { margin-top: 0; }
+/* the search and its button on one line, the same height */
+.search-row { flex-wrap: nowrap; }
+.search-row > input[type="search"] { flex: 1 1 auto; height: 36px; padding: 0 12px; }
+.search-row > button { flex: none; height: 36px; min-height: 0; }
+@media (max-width: 760px) {
+  .settings-tab :is(.row-item, .setting, .note-line, .agent-plugs) { padding: calc(var(--gap) * 0.75); }
+  .settings-tab .row-item { gap: calc(var(--gap) / 2); }
+  .search-row > input[type="search"], .search-row > button { height: 44px; }
+  .settings-tab .setting { gap: calc(var(--gap) / 2); }
+}

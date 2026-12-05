@@ -94,7 +94,7 @@ function pickList(scope, list, { unit, empty }) {
       ? { text: list.problem, steps: list.fix, label: "How" }
       : { text: list.problem, detail: list.why, label: "Details" }, "warn") : null,
     (list.access || []).map((a) => oneLine(`${key}:access:${a.text}`, a, "muted small")),
-    h("div", { class: "row" },
+    h("div", { class: "row search-row" },
       input(key, { type: "search", placeholder: `Search ${unit} by name or owner`, "aria-label": `Search ${unit}`, oninput: () => { changed(true); if (scope === "repo") askGitHub(); } }, "input"),
       refresh),
     h("h3", {}, "Working on", h("span", { class: "muted" }, String(g.working.length))),
