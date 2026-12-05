@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -118,6 +119,70 @@ func TestAWritingRunMayEditButNeverPush(t *testing.T) {
 	args := f.read(t, ".args")
 	if !strings.Contains(args, "acceptEdits") || !strings.Contains(args, "Bash(git push:*)") || strings.Contains(args, "--resume") {
 		t.Errorf("wrong arguments for a new writing run:\n%s", args)
+	}
+}
+
+// denied reads Claude Code's rules as it does: "x:*" is every command that
+// begins with x, a "*" elsewhere stands for anything, and the rest is the
+// whole command.
+func denied(rules []string, cmd string) bool {
+	for _, r := range rules {
+		p, ok := strings.CutPrefix(r, "Bash(")
+		if !ok {
+			continue
+		}
+		p = strings.TrimSuffix(p, ")")
+		if pre, ok := strings.CutSuffix(p, ":*"); ok {
+			if strings.HasPrefix(cmd, pre) {
+				return true
+			}
+			continue
+		}
+		parts := strings.Split(p, "*")
+		for i := range parts {
+			parts[i] = regexp.QuoteMeta(parts[i])
+		}
+		if regexp.MustCompile("^" + strings.Join(parts, ".*") + "$").MatchString(cmd) {
+			return true
+		}
+	}
+	return false
+}
+
+// A run that builds a task may push its own branch, and nothing else: not
+// the default branch by any name, not with force, not by deleting.
+func TestAWritingRunPushesItsOwnBranchOnly(t *testing.T) {
+	f := newFake(t, "claude", claudeAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Build it", Access: Write, Push: "agent/a-1-cart", Protected: "trunk"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	args := f.read(t, ".args")
+	if strings.Contains(args, "Bash(git push:*)") || !strings.Contains(args, "Bash(gh pr create:*)") || !strings.Contains(args, "Bash(gh pr merge:*)") || !strings.Contains(args, "Bash(gh api:*)") {
+		t.Fatalf("wrong refusals for a run that may push:\n%s", args)
+	}
+	rules := pushRefused(Request{Access: Write, Push: "agent/a-1-cart", Protected: "trunk"})
+	for _, cmd := range []string{
+		"git push origin main", "git push origin master", "git push -u origin main", "git push origin HEAD:main", "git push origin agent/a-1-cart:main",
+		"git push origin trunk", "git push origin HEAD:trunk", "git push origin HEAD:refs/heads/trunk", "git push upstream trunk",
+		"git push --force origin agent/a-1-cart", "git push -f origin agent/a-1-cart", "git push origin agent/a-1-cart --force", "git push origin +agent/a-1-cart",
+		"git push --force-with-lease origin agent/a-1-cart", "git push origin --delete agent/a-1-cart", "git push origin :agent/a-1-cart",
+		"git push --no-verify origin agent/a-1-cart", "git push origin agent/a-1-cart --no-verify", "git push", "git push --mirror origin", "git push --tags origin",
+		"git -c core.hooksPath=/dev/null push origin agent/a-1-cart", "git config core.hooksPath /dev/null", "git config slackoff.protected nothing",
+	} {
+		if !denied(rules, cmd) {
+			t.Errorf("not refused: %s", cmd)
+		}
+	}
+	for _, cmd := range []string{"git push origin agent/a-1-cart", "git push -u origin agent/a-1-cart", "git push origin HEAD:agent/a-1-cart", "git status", "git commit -m fix"} {
+		if denied(rules, cmd) {
+			t.Errorf("refused: %s", cmd)
+		}
+	}
+	// without a branch of its own, or reading only, nothing is pushed at all
+	for _, req := range []Request{{Access: Write}, {Push: "agent/a-1-cart"}} {
+		if r := pushRefused(req); !denied(r, "git push origin agent/a-1-cart") {
+			t.Errorf("%+v may push", req)
+		}
 	}
 }
 
@@ -265,7 +330,7 @@ func TestAReadMayRunOnlyTheNamedCommand(t *testing.T) {
 	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: plain.path, Dir: t.TempDir(), Prompt: "Which errors?"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if args := plain.read(t, ".args"); strings.Contains(args, "Bash") && !strings.Contains(args, "--disallowedTools\nBash(git push") {
+	if args := plain.read(t, ".args"); strings.Contains(args, "Bash") && !strings.Contains(args, "Bash(git push:*)") {
 		t.Errorf("a read without commands may run one:\n%s", args)
 	}
 	if args := plain.read(t, ".args"); !strings.Contains(args, "--tools\nRead,Grep,Glob\n") {

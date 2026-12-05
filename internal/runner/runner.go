@@ -27,8 +27,9 @@ type Access int
 const (
 	// ReadOnly lets the agent look at the files of its folder and nothing else.
 	ReadOnly Access = iota
-	// Write lets it edit files and run the project's commands. Pushing and
-	// opening pull requests stay refused.
+	// Write lets it edit files and run the project's commands. It pushes
+	// only the one branch its request names (Request.Push); opening pull
+	// requests stays refused.
 	Write
 )
 
@@ -76,6 +77,11 @@ type Request struct {
 	// them; other agents' read-only runs get none.
 	Commands []string
 	Timeout  time.Duration // zero: DefaultTimeout
+	// Push is the one branch a writing run may push to origin; empty, it
+	// pushes nothing. Protected is the repository's default branch, which
+	// is never pushed to. The copy's own hook holds the same line (see
+	// repo.Guard); what Claude Code refuses here is the sign in front of it.
+	Push, Protected string
 	// Env adds to the program's environment, such as a key the app keeps
 	// for the agent ("NAME=value"). It is never printed or logged.
 	Env []string

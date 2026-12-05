@@ -90,6 +90,11 @@ type job struct {
 	fails func(err error)
 	files []media.Kept // what the owner attached to the message
 	skill string       // the rules of the skill the message asks for, if any
+	// A task's build in a copy the app made may push its own branch: push
+	// names it, protected the default branch, env the token for that
+	// repository only (see pushFor).
+	push, protected string
+	env             []string
 }
 
 // working lists the conversations an agent is answering in, oldest first.
@@ -446,7 +451,8 @@ func (l *Live) doing(t *talk, text string) {
 
 func (l *Live) run(ctx context.Context, t *talk, j job, session, prompt string) (runner.Result, error) {
 	res, err := l.o.Run(ctx, runner.Request{Engine: j.engine.ID, Program: j.program, Dir: j.dir, Session: session, Prompt: prompt,
-		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Access: j.access, Tools: l.readTools(j.engine.ID), Env: l.agentEnv(j.engine.ID)}, func(step string) { l.doing(t, step) })
+		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Access: j.access, Tools: l.readTools(j.engine.ID), Env: append(l.agentEnv(j.engine.ID), j.env...),
+		Push: j.push, Protected: j.protected}, func(step string) { l.doing(t, step) })
 	l.spend(j.engine.ID, res)
 	if line := runner.BlockedLine(res.Blocked); line != "" && err == nil && j.access == runner.ReadOnly {
 		res.Answer = strings.TrimSpace(res.Answer) + "\n\n" + line

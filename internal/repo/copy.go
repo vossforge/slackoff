@@ -6,7 +6,6 @@ package repo
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"os"
 	"os/exec"
@@ -27,10 +26,11 @@ func ValidGitHub(name string) bool {
 }
 
 // CopyGitHub makes a copy of a GitHub repository in a new folder inside
-// dir, for reading and for the tasks' own branches, and returns its folder.
-// The token goes to git in its environment only: it is not on the command
-// line, where every account on the machine could see it, and it is not
-// written into the copy, so nothing can be pushed with it from there.
+// dir, for the tasks' own branches, and returns its folder. The copy is
+// guarded (guard.go): agents push their own branches from it, never the
+// default one. The token goes to git in its environment only: it is not on
+// the command line, where every account on the machine could see it, and
+// it is not written into the copy; a run that may push is handed it again.
 // A half-made copy is never left where Find looks.
 func CopyGitHub(ctx context.Context, dir, name, token string) (string, error) {
 	if !ValidGitHub(name) {
@@ -51,10 +51,7 @@ func CopyGitHub(ctx context.Context, dir, name, token string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", "clone", "--quiet", "--", "https://github.com/"+name+".git", part)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "GIT_ASKPASS=", "SSH_ASKPASS=")
-	if token != "" {
-		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
-		cmd.Env = append(cmd.Env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+basic)
-	}
+	cmd.Env = append(cmd.Env, tokenEnv(token, "https://github.com/")...)
 	var trouble bytes.Buffer
 	cmd.Stderr = &trouble
 	if err := cmd.Run(); err != nil {
@@ -63,6 +60,14 @@ func CopyGitHub(ctx context.Context, dir, name, token string) (string, error) {
 			return "", errors.New("the copy took too long")
 		}
 		return "", errors.New(firstLine(trouble.String()))
+	}
+	head, err := git(part, "symbolic-ref", "--short", "HEAD")
+	if err == nil {
+		err = Guard(part, strings.TrimSpace(head))
+	}
+	if err != nil { // a copy without its guard is not kept
+		_ = os.RemoveAll(part)
+		return "", errors.New("the copy could not be guarded: " + err.Error())
 	}
 	if err := os.Rename(part, to); err != nil {
 		_ = os.RemoveAll(part)

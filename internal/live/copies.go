@@ -17,8 +17,9 @@ import (
 // A task is built in a copy of its repository on this machine. The app
 // makes that copy itself, of every repository picked on GitHub that has
 // none here yet: when it is picked, and when the app finds one missing.
-// It reads with the saved token, and keeps the token out of the copy, so
-// nothing can be pushed from it with the app's sign-in.
+// The copy is writable and guarded (repo.Guard): its pre-push hook
+// refuses the default branch, force and deletion, and only a task's build
+// gets the token, for its own branch of that repository.
 
 // copyState is the copying that runs, and how the last one went.
 type copyState struct {

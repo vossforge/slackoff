@@ -84,7 +84,8 @@ export function capsPart() {
   return [set.map(capRow), unset.length ? fold("caps:unset", `Not set up · ${unset.length}`, () => h("div", {}, unset.map(capRow))) : null];
 }
 
-const ACT = { "repos.get": [["Get it", "Getting a copy…"], ["Try again", "Getting a copy…"]] };
+// A copy is made without a step of the owner's; only one that failed has a button.
+const ACT = { "repos.get": [["Try again", "Getting a copy…"], ["Try again", "Getting a copy…"]] };
 
 // One part in one line: its name, its state in a few words, and why behind a toggle.
 // What works shows only its mark; the word is there for screen readers.

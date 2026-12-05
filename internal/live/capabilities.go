@@ -180,16 +180,12 @@ func Capabilities(in Inputs) []model.Capability {
 		out = append(out, optional("tasks", "Tasks", "Pick your repositories", "", pickPage))
 	case !engineReady && (in.Repos > 0 || in.GitHub):
 		out = append(out, waits("tasks", "Tasks"))
-	case in.GitHub && in.Copying && in.Repos == 0:
+	case in.GitHub && in.CopyNote != "": // the one line with an action: a copy that failed
+		c := needs("tasks", "Tasks", in.CopyNote, "")
+		c.Act = copyAction
+		out = append(out, c)
+	case in.GitHub && in.Repos == 0 && (in.Copying || in.CanCopy): // picked: the copy is made without a step of the owner's
 		out = append(out, optional("tasks", "Tasks", "Getting a copy of the repo…", "", ""))
-	case in.GitHub && in.CopyNote != "":
-		c := needs("tasks", "Tasks", in.CopyNote, "A copy is read from GitHub with your token, which is not kept in it.")
-		c.Act = copyAction
-		out = append(out, c)
-	case in.Repos == 0 && in.GitHub && in.CanCopy:
-		c := optional("tasks", "Tasks", "Tasks need a copy of the repo", "", "")
-		c.Act = copyAction
-		out = append(out, c)
 	case in.Repos == 0 && in.GitHub:
 		out = append(out, optional("tasks", "Tasks", "Tasks need a copy of the repo", "Start the app with -repos and a folder for the copies.", ""))
 	case !in.ReposNamed:
@@ -199,7 +195,7 @@ func Capabilities(in Inputs) []model.Capability {
 	case in.Repos == 0:
 		out = append(out, optional("tasks", "Tasks", "No repositories found", "No git repository was found in the folder the app was started with. Connect GitHub to pick the repositories you work on, or put copies of them there.", hostsPage))
 	default:
-		out = append(out, ready("tasks", "Tasks", "", "Write a task on a project's page. "+in.Engine+" plans it, builds it in the task's own folder and branch, and a second agent reviews it before you do. Nothing is published."))
+		out = append(out, ready("tasks", "Tasks", "", "Write a task on a project's page. "+in.Engine+" plans it, builds it in the task's own folder and branch, and a second agent reviews it before you do. Only its own branch is pushed, never the default one."))
 	}
 
 	const knows = "What the assistant knows about your work"

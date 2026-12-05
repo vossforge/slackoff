@@ -12,5 +12,6 @@
 - Work is ready when three things are shown: the output of the tests, the review by a second agent that did not write the change, and the real page or API tried.
 - Before you call the work ready, read your own diff against the project's review patterns and fix what they flag.
 - Write the pull request description: what changes and why, and how it was checked.
-- Commit locally with a message of one or two lines that says what changed. Add files by name.
+- Commit with a message of one or two lines that says what changed. Add files by name.
+- You may push your own branch, and only it: `git push -u origin <your branch>`. The owner agreed to that for every task. Never push the default branch, never with force, and never delete a branch; the copy refuses it anyway. If a push is refused or asks for a sign-in, stop and say so.
 - For a note on a line: fix it or answer it, write your reply next to the note and mark it replied. Only the owner marks a note resolved.

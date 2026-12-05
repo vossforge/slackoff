@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/repo"
+	"github.com/vossforge/slackoff/internal/store"
 )
 
 // A repository picked on GitHub gets its copy here without a step of the
@@ -102,6 +105,48 @@ func TestCopiesOfPickedRepositories(t *testing.T) {
 	settle(model.Capability{State: model.CapReady, Text: ""})
 	if _, err := os.Stat(f.o.CopiesDir); err != nil {
 		t.Errorf("the folder for copies is not made: %v", err)
+	}
+}
+
+// A task's build may push its own branch from a copy the app made, with
+// the token for that repository only; from the owner's own checkout it
+// pushes nothing.
+func TestATasksBuildPushesItsBranchFromACopyOnly(t *testing.T) {
+	f := newLive(t)
+	dir := filepath.Join(t.TempDir(), "shop")
+	if out, err := exec.Command("git", "init", "--quiet", "-b", "trunk", dir).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	mine := filepath.Join(t.TempDir(), "mine")
+	if out, err := exec.Command("git", "init", "--quiet", "-b", "trunk", mine).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	f.o.ReposDir = t.TempDir()
+	f.o.Repos = func(string) []repo.Repo {
+		return []repo.Repo{{Name: "shop", Dir: dir, DefaultBranch: "trunk", GitHub: "example-org/shop"}, {Name: "mine", Dir: mine, DefaultBranch: "trunk", GitHub: "example-org/mine"}}
+	}
+	if err := f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token}); err != nil {
+		t.Fatal(err)
+	}
+	on := func(key, repo, branch, base string) store.Task {
+		return store.Task{Key: key, Repo: repo, TaskState: store.TaskState{Branch: branch, Base: base}}
+	}
+	task := on("A-1", "shop", "agent/a-1-cart", "trunk")
+	if b, _, env := f.pushFor(task); b != "" || env != nil {
+		t.Fatalf("a repository the app did not copy may be pushed from: %q", b)
+	}
+	if err := repo.Guard(dir, "trunk"); err != nil {
+		t.Fatal(err)
+	}
+	b, protected, env := f.pushFor(task)
+	joined := strings.Join(env, "\n")
+	if b != "agent/a-1-cart" || protected != "trunk" || !strings.Contains(joined, repo.PushVar+"=agent/a-1-cart") || !strings.Contains(joined, "github.com/example-org/shop.git.extraHeader") {
+		t.Errorf("push = %q %q %v", b, protected, env)
+	}
+	for _, other := range []store.Task{on("A-2", "mine", "agent/a-2-x", "trunk"), on("A-3", "shop", "trunk", ""), on("A-4", "shop", "", "")} {
+		if b, _, env := f.pushFor(other); b != "" || env != nil {
+			t.Errorf("%s may push %q", other.Key, b)
+		}
 	}
 }
 
