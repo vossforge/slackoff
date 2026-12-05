@@ -5,6 +5,7 @@ package live
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -61,6 +62,31 @@ func withConnectors(t *testing.T, names ...string) (*fixture, *fakeAgent, *plugs
 func choose(t *testing.T, f *fixture, patch action.SettingsPatch) {
 	t.Helper()
 	if err := f.do(t, action.Action{Type: "settings.update", Settings: &patch}); err != nil {
+		t.Fatal(err)
+	}
+	// the owner works on the projects the answers here come from; picksTest says what is read of the others
+	if patch.Tracker != nil {
+		pickProjects(t, f, *patch.Tracker, testProjects[*patch.Tracker]...)
+	}
+}
+
+// testProjects are the projects the tests' answers come from, in each tracker.
+var testProjects = map[string][]string{
+	"linear": {"ENG"}, "jira": {"PAY"}, "youtrack": {"APP"}, "github": {"vossforge/shop"},
+	"gitlab": {"acme/web/shop", "acme/shop"}, "asana": {"Launch"}, "trello": {"Sprint board"}, "clickup": {"Sprint"}, "other": {"Web shop"},
+}
+
+// pickProjects marks projects of a tracker as worked on, without reading the tracker.
+func pickProjects(t *testing.T, f *fixture, kind string, ids ...string) {
+	t.Helper()
+	p := f.picks()
+	for _, id := range ids {
+		if err := p.pick(pickProject, kind, id, model.PickWorking); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, _ := json.Marshal(p)
+	if err := f.store.SetMeta(metaPicks, string(data)); err != nil {
 		t.Fatal(err)
 	}
 }

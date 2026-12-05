@@ -36,14 +36,21 @@ type Inputs struct {
 	Overnight          bool
 	TrackerSync        bool
 	QuietFrom, QuietTo string
-	Source             bool   // the folder of the app's own code is known
-	ReposNamed         bool   // a folder with the owner's repositories was named
-	Repos              int    // how many repositories were found there
-	Knowledge          bool   // the app can keep what the owner gives the assistant to know
-	Archives           int    // how many archives the owner gave
-	Attachments        bool   // the app can keep what the owner attaches to a message
-	NoVoice            string // what is missing to turn speech into text; empty when nothing is
-	NoVideo            string // what is missing to take pictures out of a video; empty when nothing is
+	// GitHub is connected; Picked: how many of its repositories the owner
+	// works on. ProjectsPicked: how many of the tracker's projects;
+	// TrackerUnit is what the tracker calls them: projects, teams, boards.
+	GitHub         bool
+	Picked         int
+	ProjectsPicked int
+	TrackerUnit    string
+	Source         bool   // the folder of the app's own code is known
+	ReposNamed     bool   // a folder with the owner's repositories was named
+	Repos          int    // how many repositories were found there
+	Knowledge      bool   // the app can keep what the owner gives the assistant to know
+	Archives       int    // how many archives the owner gave
+	Attachments    bool   // the app can keep what the owner attaches to a message
+	NoVoice        string // what is missing to turn speech into text; empty when nothing is
+	NoVideo        string // what is missing to take pictures out of a video; empty when nothing is
 }
 
 // Capabilities says, for each thing the app can do, what it still needs.
@@ -104,6 +111,8 @@ func Capabilities(in Inputs) []model.Capability {
 		out = append(out, optional("pulls", "Your pull requests and reviews", "Connect GitHub or GitLab.", "#/system"))
 	case in.PullsRefused != "":
 		out = append(out, needs("pulls", "Your pull requests and reviews", in.PullsRefused))
+	case in.GitHub && in.Picked == 0 && len(in.Hosts) == 1:
+		out = append(out, optional("pulls", "Your pull requests and reviews", "Pick the repositories you work on: only their pull requests and the reviews asked in them are read from GitHub.", pickPage))
 	default:
 		out = append(out, ready("pulls", "Your pull requests and reviews", "Your open pull requests and the reviews asked of you are read from "+strings.Join(in.Hosts, " and ")+": checks, reviewers, comments that wait for you. You reply, review, ask for reviewers and merge from here; nothing is sent there without your click."))
 	}
@@ -126,6 +135,15 @@ func Capabilities(in Inputs) []model.Capability {
 			out = append(out, waits("tracker", name))
 		case in.TrackerNote.Text != "":
 			out = append(out, needs("tracker", name, in.TrackerNote.Text))
+		case in.ProjectsPicked == 0:
+			unit, from := in.TrackerUnit, in.TrackerName
+			if unit == "" {
+				unit = "projects"
+			}
+			if in.Tracker == "other" || from == "" {
+				from = "your tracker"
+			}
+			out = append(out, optional("tracker", name, "Pick the "+unit+" you work on in "+from+": only their tasks are read.", pickPage))
 		case in.TrackerRead:
 			out = append(out, ready("tracker", name, "Your tasks from "+where+" are read "+every+" while the app is open, and only read: they are changed in the tracker."))
 		default:
@@ -134,13 +152,22 @@ func Capabilities(in Inputs) []model.Capability {
 	} else {
 		out = append(out, optional("tracker", "Tasks from your tracker", "Choose your tracker in Settings: Jira, Linear, GitHub Issues and others are read through "+agent+"'s connector.", "#/settings"))
 	}
+	// A task is built in a copy of its repository on this machine. With
+	// GitHub connected, the repositories the owner works on are picked from
+	// its list; a folder of copies is one more source, not a step.
 	switch {
+	case in.GitHub && in.Picked == 0 && in.Repos == 0:
+		out = append(out, optional("tasks", "Tasks", "Pick the repos you work on.", pickPage))
+	case !engineReady && (in.Repos > 0 || in.GitHub):
+		out = append(out, waits("tasks", "Tasks"))
+	case in.Repos == 0 && in.GitHub:
+		out = append(out, optional("tasks", "Tasks", "A task is built in a copy of its repository on this machine. Clone the repositories you picked into the folder the app was started with (its -repos option).", ""))
 	case !in.ReposNamed:
-		out = append(out, optional("tasks", "Tasks", "The app doesn't know where your git repositories are. Start it with the folder that holds them (its -repos option).", ""))
+		out = append(out, optional("tasks", "Tasks", "Connect GitHub to pick the repositories you work on, or start the app with the folder that holds your git repositories (its -repos option).", "#/system"))
 	case !engineReady:
 		out = append(out, waits("tasks", "Tasks"))
 	case in.Repos == 0:
-		out = append(out, needs("tasks", "Tasks", "No git repository was found in the folder the app was started with."))
+		out = append(out, optional("tasks", "Tasks", "No git repository was found in the folder the app was started with. Connect GitHub to pick the repositories you work on, or put copies of them there.", "#/system"))
 	default:
 		out = append(out, ready("tasks", "Tasks", "Write a task on a project's page. "+in.Engine+" plans it, builds it in the task's own folder and branch, and a second agent reviews it before you do. Nothing is published."))
 	}
@@ -232,6 +259,9 @@ func Capabilities(in Inputs) []model.Capability {
 	}
 	return out
 }
+
+// pickPage is where the repositories and projects are picked.
+const pickPage = "#/pick"
 
 // tracking says whether a tracker is chosen.
 func tracking(tracker string) bool {

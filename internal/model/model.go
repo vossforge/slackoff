@@ -513,6 +513,7 @@ type Picks struct {
 // PickList is one list to pick from.
 type PickList struct {
 	What    string     `json:"what"` // where the list comes from, in words: GitHub, Linear
+	Unit    string     `json:"unit"` // what it lists, in words: repositories, teams, boards
 	Items   []PickItem `json:"items"`
 	Listed  bool       `json:"listed,omitempty"`  // a list was read at least once
 	Loading bool       `json:"loading,omitempty"` // a list is being read right now

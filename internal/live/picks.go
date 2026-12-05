@@ -1,0 +1,529 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package live
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/vossforge/slackoff/internal/github"
+	"github.com/vossforge/slackoff/internal/host"
+	"github.com/vossforge/slackoff/internal/model"
+)
+
+// This file keeps which repositories on GitHub and which projects of the
+// tracker the owner works on. Every one the saved sign-in or the tracker's
+// connector can see is listed; each is either worked on, left among the
+// others, or hidden. Only the ones worked on are read: their pull requests,
+// the reviews asked in them, the tracker's tasks in them. Every one starts
+// among the others, so nothing is read before the owner picks.
+
+const (
+	metaPicks    = "picks"
+	feedProjects = "projects"
+	// ReposEvery is how long the list of repositories on GitHub is reused.
+	ReposEvery = time.Hour
+	// MaxProjects is how many of a tracker's projects are listed.
+	MaxProjects = 1000
+
+	pickRepo    = "repo"
+	pickProject = "project"
+)
+
+// pickStore is what is kept: the state of every repository and project
+// that is not among the others. Repositories are kept by owner/name in
+// lower case, projects by the kind of tracker and their id there.
+type pickStore struct {
+	Repos    map[string]string            `json:"repos,omitempty"`
+	Projects map[string]map[string]string `json:"projects,omitempty"`
+}
+
+func (l *Live) picks() pickStore {
+	var p pickStore
+	if text, ok, _ := l.o.Store.Meta(metaPicks); ok {
+		_ = json.Unmarshal([]byte(text), &p)
+	}
+	return p
+}
+
+// repoState is the state of one repository: PickOther unless it was picked.
+func (p pickStore) repoState(name string) string {
+	return stateOr(p.Repos[strings.ToLower(name)])
+}
+
+func stateOr(s string) string {
+	if s == model.PickWorking || s == model.PickHidden {
+		return s
+	}
+	return model.PickOther
+}
+
+// working lists the ids in a map of states that are worked on, sorted.
+func workingIDs(states map[string]string) []string {
+	var out []string
+	for id, s := range states {
+		if s == model.PickWorking {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// pick changes the state of one repository or project.
+func (p *pickStore) pick(scope, kind, id, state string) error {
+	if state != model.PickWorking && state != model.PickOther && state != model.PickHidden {
+		return refuse("a repository or a project is worked on, among the others, or hidden")
+	}
+	var states map[string]string
+	switch scope {
+	case pickRepo:
+		id = strings.ToLower(strings.TrimSpace(id))
+		if !github.ValidRepo(id) {
+			return refuse("this is not the name of a repository on GitHub")
+		}
+		if p.Repos == nil {
+			p.Repos = map[string]string{}
+		}
+		states = p.Repos
+	case pickProject:
+		var ok bool
+		if id, ok = projectKey(kind, id); !ok {
+			return refuse("this is not the id of a project in this tracker")
+		}
+		if p.Projects == nil {
+			p.Projects = map[string]map[string]string{}
+		}
+		if p.Projects[kind] == nil {
+			p.Projects[kind] = map[string]string{}
+		}
+		states = p.Projects[kind]
+	default:
+		return refuse("pick a repository or a project")
+	}
+	if state == model.PickOther {
+		delete(states, id)
+	} else {
+		states[id] = state
+	}
+	return nil
+}
+
+// setPick changes the state of one repository or of one project of the
+// chosen tracker. When the projects worked on change, the tracker is read
+// again at once.
+func (l *Live) setPick(scope, id, state string) error {
+	kind := ""
+	if scope == pickProject {
+		k, ok := trackerKindOf(l.settings().Tracker)
+		if !ok {
+			return refuse("choose your tracker in Settings first")
+		}
+		kind = k.id
+	}
+	l.pmu.Lock()
+	p := l.picks()
+	before := strings.Join(workingIDs(p.Projects[kind]), "\n")
+	err := p.pick(scope, kind, id, state)
+	if err == nil {
+		var data []byte
+		if data, err = json.Marshal(p); err == nil {
+			err = l.o.Store.SetMeta(metaPicks, string(data))
+		}
+		if err != nil {
+			err = refuse("the choice could not be saved")
+		}
+	}
+	l.pmu.Unlock()
+	if err == nil && scope == pickProject && before != strings.Join(workingIDs(p.Projects[kind]), "\n") {
+		l.readTracker(true)
+	}
+	return err
+}
+
+var (
+	projectKeyID = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,19}$`)
+	gitlabPath   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,100}(?:/[a-z0-9][a-z0-9._-]{0,100}){1,5}$`)
+)
+
+// projectKey is the id a project is kept under, from the id the list or
+// the owner gave: the key of a Jira or YouTrack project or of a Linear
+// team, as its issues' keys start; owner/repo on GitHub; the full path on
+// GitLab; for the other trackers, its name made fit for an address.
+func projectKey(kind, id string) (string, bool) {
+	id = strings.TrimSpace(id)
+	switch kind {
+	case "jira", "linear", "youtrack":
+		return strings.ToUpper(id), projectKeyID.MatchString(id)
+	case "github":
+		return strings.ToLower(id), github.ValidRepo(id)
+	case "gitlab":
+		id = strings.ToLower(id)
+		return id, gitlabPath.MatchString(id)
+	}
+	id = projectID(id)
+	return id, id != "" && len(id) <= 80
+}
+
+// issuePick is the project an issue of the tracker is picked by, in the
+// form projectKey gives.
+func issuePick(kind string, i trackedIssue) string {
+	switch kind {
+	case "jira", "linear", "youtrack":
+		p, _, _ := strings.Cut(i.Key, "-")
+		return strings.ToUpper(p)
+	case "github", "gitlab":
+		p, _, _ := strings.Cut(i.Key, "#")
+		return strings.ToLower(p)
+	}
+	return projectID(i.Project)
+}
+
+// projectWords is what a tracker calls the groups its tasks are in, and
+// what their id is, for the request that lists them.
+var projectWords = map[string][2]string{
+	"jira":     {"projects", "the project's key, such as PAY, as its issues' keys start"},
+	"linear":   {"teams", "the team's key, such as ENG, as its issues' identifiers start"},
+	"youtrack": {"projects", "the project's short name, such as APP, as its issues' ids start"},
+	"github":   {"repositories", "owner/repo"},
+	"gitlab":   {"projects", "the project's full path, such as group/project"},
+	"asana":    {"projects", "its name"},
+	"clickup":  {"lists", "its name"},
+	"trello":   {"boards", "its name"},
+	"other":    {"projects", "its name"},
+}
+
+// projectsUnit is what the chosen tracker calls its projects, in words.
+func projectsUnit(kind string) string {
+	if w, ok := projectWords[kind]; ok {
+		return w[0]
+	}
+	return "projects"
+}
+
+// --- the list of repositories on GitHub ---
+
+// repoLook is the last list of repositories read from GitHub.
+type repoLook struct {
+	list    github.RepoList
+	at      time.Time
+	tried   time.Time
+	loading bool
+	problem string
+}
+
+// repoLister is a code host that can list the repositories a sign-in sees.
+type repoLister interface {
+	Repos(ctx context.Context, token string) (github.RepoList, error)
+}
+
+// lookRepos reads the list of repositories from GitHub in the background,
+// unless a read runs, or the last one is fresh and no new one is asked.
+func (l *Live) lookRepos(fresh bool) {
+	lister, ok := l.client(githubID).(repoLister)
+	if !ok {
+		return
+	}
+	now := l.o.Now()
+	l.mu.Lock()
+	if l.rlook.loading || !fresh && !l.rlook.tried.IsZero() && now.Sub(l.rlook.tried) < ReposEvery {
+		l.mu.Unlock()
+		return
+	}
+	l.rlook.loading, l.rlook.tried = true, now
+	l.mu.Unlock()
+	go func() {
+		defer l.changed()
+		list, err := l.listRepos(lister)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.rlook.loading = false
+		if err != nil {
+			l.rlook.problem = reposProblem(err)
+			return
+		}
+		l.rlook.list, l.rlook.at, l.rlook.problem = list, l.o.Now().UTC(), ""
+	}()
+}
+
+func (l *Live) listRepos(lister repoLister) (github.RepoList, error) {
+	key, missing, err := l.token(githubID)
+	if err != nil || missing {
+		return github.RepoList{}, host.ErrRejected
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return lister.Repos(ctx, key)
+}
+
+// reposProblem says why the list could not be read; it never holds the
+// saved sign-in.
+func reposProblem(err error) string {
+	var refused host.Refused
+	switch {
+	case errors.Is(err, host.ErrRejected):
+		return "GitHub no longer accepts the saved token. Connect again with a new one on the System page."
+	case errors.As(err, &refused):
+		return refused.Reason
+	case errors.Is(err, host.ErrRefused):
+		return "The saved token may not list repositories. Give it read access to the repositories' metadata (or the repo scope), and connect again."
+	}
+	return "GitHub could not be reached. Try again in a moment."
+}
+
+// --- what the picker page is shown ---
+
+// pickFacts says what can be picked, and counts what is picked for the
+// home page. The list of repositories is read when it is not known or old.
+func (l *Live) pickFacts(f *model.Facts, setup *model.Setup, in *Inputs) {
+	p := l.picks()
+	out := &model.Picks{}
+	_, gh := connected(sites[0], l.integration(githubID), f.FetchedAt)
+	in.GitHub = gh
+	var look repoLook
+	if gh {
+		in.Picked = len(workingIDs(p.Repos))
+		l.mu.Lock()
+		look = l.rlook
+		l.mu.Unlock()
+		if !look.loading && (look.tried.IsZero() || l.o.Now().Sub(look.tried) >= ReposEvery) {
+			l.lookRepos(false)
+			look.loading = true
+		}
+		out.Repos = repoPicks(look, p.Repos)
+	}
+	if k, ok := trackerKindOf(f.Settings.Tracker); ok {
+		in.TrackerUnit = projectsUnit(k.id)
+		in.ProjectsPicked = len(workingIDs(p.Projects[k.id]))
+		if k.id == "github" && gh {
+			out.Projects = repoPicks(look, p.Projects[k.id])
+			out.Projects.Access = nil
+		} else {
+			out.Projects = l.projectPicks(k, p.Projects[k.id], in.Engine)
+		}
+		out.Projects.What = k.name
+		out.Projects.Unit = projectsUnit(k.id)
+		if k.id == "other" {
+			out.Projects.What = "your tracker"
+		}
+	}
+	if out.Repos != nil || out.Projects != nil {
+		setup.Picks = out
+	}
+}
+
+// repoPicks lists the repositories read from GitHub with their states.
+func repoPicks(look repoLook, states map[string]string) *model.PickList {
+	out := &model.PickList{What: "GitHub", Unit: "repositories", Items: []model.PickItem{}, Listed: !look.at.IsZero(), Loading: look.loading, Problem: look.problem}
+	if out.Listed {
+		at := look.at
+		out.ReadAt = &at
+	}
+	seen := map[string]bool{}
+	for _, r := range look.list.Repos {
+		id := strings.ToLower(r.Name)
+		seen[id] = true
+		owner, _, _ := strings.Cut(r.Name, "/")
+		out.Items = append(out.Items, model.PickItem{ID: id, Name: r.Name, Owner: owner, State: stateOr(states[id]), Private: r.Private, Archived: r.Archived})
+	}
+	out.Items = append(out.Items, gone(states, seen, out.Listed)...)
+	if n := look.list.HiddenOrgs; n > 0 {
+		orgs := "One organisation hides its repositories"
+		if n > 1 {
+			orgs = fmt.Sprintf("%d organisations hide their repositories", n)
+		}
+		out.Access = append(out.Access, orgs+" from this token, so they need access. "+github.SSONote)
+	}
+	if look.list.FineGrained {
+		out.Access = append(out.Access, github.PendingNote)
+	}
+	if look.list.More {
+		out.Access = append(out.Access, fmt.Sprintf("Only the first %d repositories are listed.", github.MaxRepoPages*100))
+	}
+	return out
+}
+
+// gone lists what was picked and is not in the list: still shown, so that
+// it can be left, and marked when a list was read.
+func gone(states map[string]string, seen map[string]bool, listed bool) []model.PickItem {
+	var out []model.PickItem
+	for id, s := range states {
+		if seen[id] {
+			continue
+		}
+		owner := ""
+		if o, _, ok := strings.Cut(id, "/"); ok {
+			owner = o
+		}
+		out = append(out, model.PickItem{ID: id, Name: id, Owner: owner, State: stateOr(s), Gone: listed})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// listedProjects is what a read of the tracker's projects keeps.
+type listedProjects struct {
+	System   string          `json:"system"`
+	Projects []listedProject `json:"projects"`
+}
+
+type listedProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// projectPicks lists the tracker's projects, as its connector last listed them.
+func (l *Live) projectPicks(k trackerKind, states map[string]string, agent string) *model.PickList {
+	s := l.fed(feedProjects)
+	out := &model.PickList{Items: []model.PickItem{}, Loading: l.feeding(feedProjects)}
+	var got listedProjects
+	if len(s.Data) > 0 && json.Unmarshal(s.Data, &got) == nil && got.System == k.id && s.At != nil {
+		out.Listed = true
+		at := *s.At
+		out.ReadAt = &at
+	}
+	if pf, ok := projectsFeed(l.settings()); ok {
+		out.Problem = feedNote(s, pf, agent).Text
+	}
+	seen := map[string]bool{}
+	if out.Listed {
+		for _, p := range got.Projects {
+			seen[p.ID] = true
+			out.Items = append(out.Items, model.PickItem{ID: p.ID, Name: p.Name, State: stateOr(states[p.ID])})
+		}
+	}
+	out.Items = append(out.Items, gone(states, seen, out.Listed)...)
+	return out
+}
+
+// projectsFeed is the read of the chosen tracker's projects.
+func projectsFeed(set model.Settings) (feed, bool) {
+	k, ok := trackerFeed(set)
+	if !ok {
+		return feed{}, false
+	}
+	kind, _ := trackerKindOf(set.Tracker)
+	k.id = feedProjects
+	k.what = "list of " + projectsUnit(kind.id) + " in " + kind.name
+	if kind.id == "other" {
+		k.what = "list of projects in your tracker"
+	}
+	return k, true
+}
+
+// readProjects lists the chosen tracker's projects: through its connector,
+// or for GitHub's issues, from GitHub itself when it is connected.
+func (l *Live) readProjects() {
+	set := l.settings()
+	k, ok := projectsFeed(set)
+	if !ok {
+		return
+	}
+	if set.Tracker == "github" {
+		if _, gh := connected(sites[0], l.integration(githubID), l.o.Now()); gh {
+			l.lookRepos(true)
+			return
+		}
+	}
+	l.readFeed(k, feedRead{prompt: projectsPrompt(set.Tracker), keep: keepProjects(set.Tracker)}, true)
+}
+
+func projectsPrompt(kind string) func([]string) string {
+	k, _ := trackerKindOf(kind)
+	words := projectWords[k.id]
+	where := k.name
+	if k.id == "other" {
+		where = "the tracker"
+	}
+	return func(use []string) string {
+		return fmt.Sprintf(`List the %s the owner can see in %s, through the connector %s; at most %d, by name. Change nothing.
+
+Answer with one JSON object of this shape:
+{"connected": true,
+ "projects": [{"id": "%s", "name": "its name, as %s shows it"}]}`, words[0], where, strings.Join(use, ", "), MaxProjects, words[1], where)
+	}
+}
+
+// keepProjects checks the list of projects and keeps what may be kept.
+func keepProjects(kind string) func([]byte, json.RawMessage) (json.RawMessage, error) {
+	return func(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
+		var got struct {
+			Projects []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"projects"`
+		}
+		if err := json.Unmarshal(answer, &got); err != nil || got.Projects == nil {
+			return nil, errors.New("the answer is not in the agreed shape")
+		}
+		k, ok := trackerKindOf(kind)
+		if !ok {
+			return nil, errors.New("no tracker is chosen")
+		}
+		out := listedProjects{System: k.id, Projects: []listedProject{}}
+		seen := map[string]bool{}
+		for _, p := range got.Projects {
+			raw := p.ID
+			if projectWords[k.id][1] == "its name" || raw == "" {
+				raw = p.Name
+			}
+			id, ok := projectKey(k.id, raw)
+			if !ok || seen[id] {
+				continue
+			}
+			seen[id] = true
+			name := oneLine(p.Name, 80)
+			if name == "" {
+				name = id
+			}
+			out.Projects = append(out.Projects, listedProject{ID: id, Name: name})
+			if len(out.Projects) == MaxProjects {
+				break
+			}
+		}
+		sort.Slice(out.Projects, func(i, j int) bool {
+			return strings.ToLower(out.Projects[i].Name) < strings.ToLower(out.Projects[j].Name)
+		})
+		return json.Marshal(out)
+	}
+}
+
+// workingProjects names the projects of the chosen tracker the owner works
+// on, with their names where the list has them, for the request that reads
+// the tracker.
+func (l *Live) workingProjects(kind string) []string {
+	ids := workingIDs(l.picks().Projects[kind])
+	byID := map[string]string{}
+	var got listedProjects
+	if s := l.fed(feedProjects); json.Unmarshal(s.Data, &got) == nil && got.System == kind {
+		for _, p := range got.Projects {
+			byID[p.ID] = p.Name
+		}
+	}
+	var names []string
+	for _, id := range ids {
+		if n := byID[id]; n != "" && n != id {
+			names = append(names, fmt.Sprintf("%s (%s)", n, id))
+		} else {
+			names = append(names, id)
+		}
+	}
+	return names
+}
+
+// workedOn says whether the pull requests of a repository on a code host
+// are shown: on GitHub only the ones of the repositories worked on.
+func (l *Live) workedOn(s site) func(repo string) bool {
+	if s.id != githubID {
+		return func(string) bool { return true }
+	}
+	p := l.picks()
+	return func(repo string) bool { return p.repoState(repo) == model.PickWorking }
+}

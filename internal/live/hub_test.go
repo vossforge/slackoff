@@ -48,6 +48,14 @@ func reading(t *testing.T, f *fixture, p github.Pulls) model.Facts {
 			t.Fatal(err)
 		}
 	}
+	// the owner works on every repository read here; workedOnTest says what is shown of the others
+	for _, list := range [][]github.Pull{p.Mine, p.Asked, p.Merged} {
+		for _, pr := range list {
+			if err := f.do(t, action.Action{Type: "pick.set", Scope: "repo", ID: pr.Repo, Mode: model.PickWorking}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	return again(t, f)
 }
 
@@ -319,6 +327,9 @@ func TestChangesAreReadFromGitHubOncePerCommit(t *testing.T) {
 func TestAnOldReadingIsRenewedInTheBackground(t *testing.T) {
 	f := newLive(t)
 	f.gh.set(github.Pulls{Mine: []github.Pull{rounding()}}, nil)
+	if err := f.do(t, action.Action{Type: "pick.set", Scope: "repo", ID: rounding().Repo, Mode: model.PickWorking}); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token}); err != nil {
 		t.Fatal(err)
 	}

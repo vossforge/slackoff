@@ -236,6 +236,33 @@ func TestModeSetupAndIntegrationActions(t *testing.T) {
 	}
 }
 
+func TestPickActions(t *testing.T) {
+	for _, body := range []string{
+		`{"type":"pick.set","scope":"repo","id":"example-org/shop","mode":"working"}`,
+		`{"type":"pick.set","scope":"repo","id":"example-org/shop","mode":"other"}`,
+		`{"type":"pick.set","scope":"project","id":"ENG","mode":"hidden"}`,
+		`{"type":"pick.list","scope":"repo"}`,
+		`{"type":"pick.list","scope":"project"}`,
+	} {
+		if _, err := Parse([]byte(body)); err != nil {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+	for _, body := range []string{
+		`{"type":"pick.set","scope":"repo","id":"example-org/shop"}`,
+		`{"type":"pick.set","scope":"repo","id":"example-org/shop","mode":"starred"}`,
+		`{"type":"pick.set","scope":"file","id":"example-org/shop","mode":"working"}`,
+		`{"type":"pick.set","scope":"repo","mode":"working"}`,
+		`{"type":"pick.set","scope":"repo","id":"` + strings.Repeat("x", MaxName*2+1) + `","mode":"working"}`,
+		`{"type":"pick.list"}`,
+		`{"type":"pick.list","scope":"everything"}`,
+	} {
+		if _, err := Parse([]byte(body)); err == nil {
+			t.Errorf("accepted: %.70s", body)
+		}
+	}
+}
+
 func TestASecretIsTrimmedNeverQuotedAndDroppedElsewhere(t *testing.T) {
 	token := strings.Repeat("s3cr3t", 6)
 	a, err := Parse([]byte(`{"type":"integration.connect","id":"github","secret":" ` + token + ` "}`))

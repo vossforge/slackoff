@@ -110,7 +110,7 @@ func (l *Live) readFeeds() {
 // feedsAnew forgets how the last reads went, but not what they read, when
 // another agent is chosen: it may have other connectors.
 func (l *Live) feedsAnew() {
-	ids := []string{feedTracker, feedChat}
+	ids := []string{feedTracker, feedProjects, feedChat}
 	for _, src := range l.settings().AlertSources {
 		ids = append(ids, sourceFeed(src).id)
 	}

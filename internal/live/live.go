@@ -119,6 +119,7 @@ type Live struct {
 	plugs   map[string]plugged  // the last list of each agent's connectors
 	signs   map[string]signLook // how each agent was last seen signed in
 	login   signInState         // the sign-in of an agent started from the page
+	rlook   repoLook            // the last list of repositories on GitHub
 
 	tmu     sync.Mutex // one change to a task at a time
 	nmu     sync.Mutex // one change to what was learned at a time
@@ -126,6 +127,7 @@ type Live struct {
 	emu     sync.Mutex // one change at a time to the list of work in the background that is kept
 	hmu     sync.Mutex // one change to a saved connection to a code host at a time
 	wmu     sync.Mutex // one change on a code host at a time
+	pmu     sync.Mutex // one change to the picked repositories and projects at a time
 }
 
 var _ source.Source = (*Live)(nil)
@@ -339,6 +341,7 @@ func (l *Live) Facts() model.Facts {
 	l.alertsFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
+	l.pickFacts(&f, setup, &in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
 	setupKinds(setup, chosen)
@@ -407,6 +410,14 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.o.Store.Disconnect(a.ID, a.ID)
 		l.forgetHub(a.ID)
 		l.hmu.Unlock()
+	case "pick.set":
+		err = l.setPick(a.Scope, a.ID, a.Mode)
+	case "pick.list":
+		if a.Scope == pickRepo {
+			l.lookRepos(true)
+		} else {
+			l.readProjects()
+		}
 	case "integration.check", "context.refresh":
 		l.check()
 		l.lookSigned(true)
@@ -531,6 +542,7 @@ func (l *Live) updateSettings(p *action.SettingsPatch) error {
 	// What was read from another place is not shown as read from the new one.
 	if s.Tracker != before.Tracker || s.TrackerConnector != before.TrackerConnector || s.TrackerAbout != before.TrackerAbout {
 		l.forgetFeed(feedTracker)
+		l.forgetFeed(feedProjects)
 	}
 	l.forgetSources(before.AlertSources, s.AlertSources)
 	return nil

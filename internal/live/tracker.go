@@ -126,8 +126,12 @@ var trackerSays = map[string][2]string{
 	"other":    {"the task's id or key exactly as the tracker shows it", `""`},
 }
 
-func trackerPrompt(set model.Settings) func([]string) string {
+func trackerPrompt(set model.Settings, only ...string) func([]string) string {
 	k, _ := trackerKindOf(set.Tracker)
+	in := ""
+	if len(only) > 0 {
+		in = fmt.Sprintf("\n\nRead only from these %s, and from no other: %s.", projectsUnit(k.id), strings.Join(only, ", "))
+	}
 	return func(use []string) string {
 		where := k.name
 		if k.id == "other" {
@@ -141,7 +145,7 @@ func trackerPrompt(set model.Settings) func([]string) string {
 		if k.id == "asana" || k.id == "clickup" || k.id == "trello" || k.id == "other" {
 			project = "\n   \"project\": \"the name of its project, list or board\","
 		}
-		return fmt.Sprintf(`Read the owner's tasks from %s through the connector %s.
+		return fmt.Sprintf(`Read the owner's tasks from %s through the connector %s.`+in+`
 
 Take the tasks assigned to the owner that are open, and those resolved in the last 14 days; at most %d, the most recently changed first.
 
@@ -340,6 +344,19 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	now := l.o.Now().UTC()
 	s := l.fed(k.id)
 	every, auto := trackerEvery(f.Settings)
+	picked := map[string]bool{}
+	for _, id := range workingIDs(l.picks().Projects[kind.id]) {
+		picked[id] = true
+	}
+	in.TrackerUnit, in.ProjectsPicked = projectsUnit(kind.id), len(picked)
+	if len(picked) == 0 {
+		// nothing is read, and nothing read before is shown, until the owner
+		// picks; a connector the list of projects could not use is a step
+		if pf, ok := projectsFeed(f.Settings); ok {
+			in.TrackerNote = feedNote(l.fed(feedProjects), pf, in.Engine)
+		}
+		return
+	}
 	if engineReady && !l.feeding(k.id) && (s.Tried == nil || auto && olderThan(s.Tried, now, every)) {
 		l.readTracker(false)
 	}
@@ -362,6 +379,11 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	for _, i := range t.Issues {
 		if own[i.Key] {
 			continue // a task written in the app has this key already
+		}
+		// from a project the owner does not work on; one whose project is not
+		// said was read from the picked ones only, and stays
+		if p := issuePick(kind.id, i); p != "" && !picked[p] {
+			continue
 		}
 		project, label := issueProject(t, i, kind.name)
 		if !projects[project] {
@@ -393,5 +415,11 @@ func (l *Live) readTracker(fresh bool) {
 	if !ok {
 		return
 	}
-	l.readFeed(k, feedRead{prompt: trackerPrompt(set), keep: keepTracked(set.Tracker, l.o.Now().UTC())}, fresh)
+	// only the projects the owner works on are read; none picked, none read
+	kind, _ := trackerKindOf(set.Tracker)
+	only := l.workingProjects(kind.id)
+	if len(only) == 0 {
+		return
+	}
+	l.readFeed(k, feedRead{prompt: trackerPrompt(set, only...), keep: keepTracked(set.Tracker, l.o.Now().UTC())}, fresh)
 }

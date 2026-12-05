@@ -254,6 +254,33 @@ var specs = map[string]spec{
 	"integration.connect":    {need: []string{"id", "secret"}, special: checkSecret},
 	"integration.disconnect": {need: []string{"id"}},
 	"integration.check":      {},
+
+	"pick.set":  {need: []string{"scope", "id", "mode"}, special: checkPick},
+	"pick.list": {need: []string{"scope"}, special: checkPickScope},
+}
+
+// What can be picked, and the states it can be in.
+var pickScopes = set("repo", "project")
+var pickModes = set(model.PickWorking, model.PickOther, model.PickHidden)
+
+func checkPickScope(a *Action) error {
+	if !pickScopes[a.Scope] {
+		return errors.New("pick a repository or a project")
+	}
+	return nil
+}
+
+func checkPick(a *Action) error {
+	if err := checkPickScope(a); err != nil {
+		return err
+	}
+	if !pickModes[a.Mode] {
+		return errors.New("a repository or a project is worked on, among the others, or hidden")
+	}
+	if utf8.RuneCountInString(a.ID) > MaxName*2 {
+		return errors.New("the name is too long")
+	}
+	return nil
 }
 
 // Types lists every known action type.

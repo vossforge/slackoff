@@ -514,13 +514,17 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 			put(p)
 		}
 	}
+	// on GitHub, only the repositories the owner works on are shown; what a task holds always is
+	worked := l.workedOn(s)
 	for _, p := range h.pulls.Mine {
-		put(p)
+		if _, mine := taskOf[pullKey(p)]; mine || worked(p.Repo) {
+			put(p)
+		}
 	}
 
 	notes := l.reviewNotes()
 	for _, p := range h.pulls.Asked {
-		if strings.EqualFold(p.Author, owner) {
+		if strings.EqualFold(p.Author, owner) || !worked(p.Repo) {
 			continue
 		}
 		asked := p.Updated

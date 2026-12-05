@@ -1,0 +1,269 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package live
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/vossforge/slackoff/internal/action"
+	"github.com/vossforge/slackoff/internal/github"
+	"github.com/vossforge/slackoff/internal/host"
+	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/runner"
+)
+
+func (f *fakeGitHub) Repos(_ context.Context, key string) (github.RepoList, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reposRead++
+	if key != token {
+		return github.RepoList{}, host.ErrRejected
+	}
+	return f.repos, f.reposErr
+}
+
+func pick(t *testing.T, f *fixture, scope, id, mode string) {
+	t.Helper()
+	if err := f.do(t, action.Action{Type: "pick.set", Scope: scope, ID: id, Mode: mode}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEveryRepositoryStartsAmongTheOthers(t *testing.T) {
+	var p pickStore
+	if s := p.repoState("example-org/shop"); s != model.PickOther {
+		t.Errorf("a repository never picked is %q", s)
+	}
+	if err := p.pick(pickRepo, "", "Example-Org/Shop", model.PickWorking); err != nil {
+		t.Fatal(err)
+	}
+	if p.repoState("example-org/SHOP") != model.PickWorking {
+		t.Errorf("the name of a repository is not told apart by case: %+v", p.Repos)
+	}
+	if err := p.pick(pickRepo, "", "example-org/shop", model.PickHidden); err != nil || p.repoState("example-org/shop") != model.PickHidden {
+		t.Errorf("hidden: %v %+v", err, p.Repos)
+	}
+	if err := p.pick(pickRepo, "", "example-org/shop", model.PickOther); err != nil || len(p.Repos) != 0 {
+		t.Errorf("among the others again, nothing is kept: %v %+v", err, p.Repos)
+	}
+	for _, bad := range []struct{ scope, kind, id, mode string }{
+		{pickRepo, "", "example-org/shop", "starred"},
+		{pickRepo, "", "../shop", model.PickWorking},
+		{pickRepo, "", "example-org", model.PickWorking},
+		{pickRepo, "", "https://github.com/example-org/shop", model.PickWorking},
+		{pickProject, "linear", "two words", model.PickWorking},
+		{pickProject, "gitlab", "example-org", model.PickWorking},
+		{"file", "", "example-org/shop", model.PickWorking},
+	} {
+		if err := p.pick(bad.scope, bad.kind, bad.id, bad.mode); err == nil {
+			t.Errorf("%+v was taken", bad)
+		}
+	}
+	if err := p.pick(pickProject, "linear", "eng", model.PickWorking); err != nil || p.Projects["linear"]["ENG"] != model.PickWorking {
+		t.Errorf("a Linear team is kept by its key: %v %+v", err, p.Projects)
+	}
+	if err := p.pick(pickProject, "trello", "Sprint board", model.PickWorking); err != nil || len(p.Projects["trello"]) != 1 {
+		t.Errorf("a Trello board is kept by its name: %v %+v", err, p.Projects)
+	}
+}
+
+func TestPicksAreSavedAndRefusedWhenWrong(t *testing.T) {
+	f := newLive(t)
+	pick(t, f, "repo", "example-org/shop", model.PickWorking)
+	pick(t, f, "repo", "example-user/notes", model.PickHidden)
+	if got := f.picks().Repos; len(got) != 2 || got["example-org/shop"] != model.PickWorking || got["example-user/notes"] != model.PickHidden {
+		t.Errorf("saved: %+v", got)
+	}
+	pick(t, f, "repo", "example-user/notes", model.PickOther)
+	if got := f.picks().Repos; len(got) != 1 {
+		t.Errorf("un-hidden: %+v", got)
+	}
+	if err := f.do(t, action.Action{Type: "pick.set", Scope: "project", ID: "ENG", Mode: model.PickWorking}); err == nil {
+		t.Error("a project was picked with no tracker chosen")
+	}
+	if err := f.do(t, action.Action{Type: "pick.set", Scope: "repo", ID: "not a repository", Mode: model.PickWorking}); err == nil {
+		t.Error("a wrong name was taken")
+	}
+}
+
+func TestTheTrackerIsReadOnlyFromThePickedProjects(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Linear")
+	text := "```json\n" + `{"connected": true, "issues": [
+  {"key": "ENG-7", "title": "Round the tax per line", "state": "In Review", "category": "review"},
+  {"key": "OPS-2", "title": "Someone else's work", "state": "In Progress", "category": "started"}]}` + "\n```"
+	agent.answers = []answer{says(runner.Result{Answer: text, Tokens: 300}, nil)}
+	if err := f.do(t, action.Action{Type: "settings.update", Settings: &action.SettingsPatch{Tracker: ptr("linear")}}); err != nil {
+		t.Fatal(err)
+	}
+
+	facts := settledFeed(t, f, feedTracker)
+	if n := len(readsOf(agent, "Linear")); n != 0 {
+		t.Fatalf("the tracker was read %d times before any team was picked", n)
+	}
+	c := capability(facts, "tracker")
+	if c.State != model.CapOptional || c.Link != "#/pick" || !strings.Contains(c.Text, "teams") {
+		t.Errorf("before a pick, a quiet step: %+v", c)
+	}
+
+	pick(t, f, "project", "eng", model.PickWorking)
+	facts = settledFeed(t, f, feedTracker)
+	asked := readsOf(agent, "Linear")
+	if len(asked) != 1 || !strings.Contains(asked[0].Prompt, "Read only from these teams") || !strings.Contains(asked[0].Prompt, "ENG") {
+		t.Fatalf("the read names the picked team: %+v", asked)
+	}
+	if task(facts, "ENG-7") == nil {
+		t.Error("a task of the picked team is not shown")
+	}
+	if task(facts, "OPS-2") != nil {
+		t.Error("a task of a team never picked is shown")
+	}
+	if c := capability(facts, "tracker"); c.State != model.CapReady {
+		t.Errorf("after a pick: %+v", c)
+	}
+}
+
+func TestOnlyThePickedRepositoriesShowTheirPullRequests(t *testing.T) {
+	f := newLive(t)
+	web := giftCards()
+	web.Repo, web.Link = "example-org/web", "https://github.com/example-org/web/pull/30"
+	facts := reading(t, f, github.Pulls{Mine: []github.Pull{rounding()}, Asked: []github.Pull{web}})
+	if hosted(facts, "example-org/shop#12") == nil || len(facts.ReviewRequests) != 1 {
+		t.Fatalf("both picked: %+v %+v", facts.PullRequests, facts.ReviewRequests)
+	}
+
+	pick(t, f, "repo", "example-org/web", model.PickOther)
+	pick(t, f, "repo", "example-org/shop", model.PickHidden)
+	facts = again(t, f)
+	if hosted(facts, "example-org/shop#12") != nil {
+		t.Error("the owner's pull request in a hidden repository is shown")
+	}
+	if len(facts.ReviewRequests) != 0 {
+		t.Errorf("a review asked in a repository among the others is shown: %+v", facts.ReviewRequests)
+	}
+}
+
+// settledRepos reads the facts until the list of repositories is read.
+func settledRepos(t *testing.T, f *fixture) model.Facts {
+	t.Helper()
+	f.Facts()
+	until(t, "the repositories are listed", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return !f.rlook.loading && !f.rlook.tried.IsZero()
+	})
+	return f.Facts()
+}
+
+func TestTheRepositoriesOnGitHubAreListedToPick(t *testing.T) {
+	f := newLive(t)
+	f.gh.repos = github.RepoList{Repos: []github.Repo{
+		{Name: "example-org/shop", Private: true},
+		{Name: "example-user/notes"},
+		{Name: "example-org/old", Archived: true},
+	}, HiddenOrgs: 2}
+	if f.Facts().Setup.Picks != nil {
+		t.Error("something to pick before GitHub is connected")
+	}
+	if err := f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token}); err != nil {
+		t.Fatal(err)
+	}
+	pick(t, f, "repo", "example-org/shop", model.PickWorking)
+	pick(t, f, "repo", "example-org/gone", model.PickHidden)
+
+	facts := settledRepos(t, f)
+	list := facts.Setup.Picks.Repos
+	if list == nil || !list.Listed || list.Loading || list.Problem != "" || list.ReadAt == nil {
+		t.Fatalf("the list: %+v", list)
+	}
+	states := map[string]model.PickItem{}
+	for _, i := range list.Items {
+		states[i.ID] = i
+	}
+	if len(states) != 4 || states["example-org/shop"].State != model.PickWorking || !states["example-org/shop"].Private ||
+		states["example-user/notes"].State != model.PickOther || states["example-user/notes"].Owner != "example-user" ||
+		!states["example-org/old"].Archived || !states["example-org/gone"].Gone || states["example-org/gone"].State != model.PickHidden {
+		t.Errorf("the repositories: %+v", list.Items)
+	}
+	if len(list.Access) != 1 || !strings.Contains(list.Access[0], "2 organisations") || !strings.Contains(list.Access[0], github.SSONote) {
+		t.Errorf("the organisations that need access: %+v", list.Access)
+	}
+	if capability(facts, "pulls").State != model.CapReady {
+		t.Errorf("one repository picked: %+v", capability(facts, "pulls"))
+	}
+
+	// the list is reused for an hour
+	f.Facts()
+	f.gh.mu.Lock()
+	n := f.gh.reposRead
+	f.gh.mu.Unlock()
+	if n != 1 {
+		t.Errorf("listed %d times", n)
+	}
+	if err := f.do(t, action.Action{Type: "pick.list", Scope: "repo"}); err != nil {
+		t.Fatal(err)
+	}
+	settledRepos(t, f)
+	f.gh.mu.Lock()
+	n = f.gh.reposRead
+	f.gh.mu.Unlock()
+	if n != 2 {
+		t.Errorf("listed again when asked: %d", n)
+	}
+}
+
+func TestAListThatFailsNeverShowsTheToken(t *testing.T) {
+	f := newLive(t)
+	f.gh.reposErr = errors.New("Get \"https://api.github.com/user/repos?access_token=" + token + "\": timeout")
+	if err := f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token}); err != nil {
+		t.Fatal(err)
+	}
+	facts := settledRepos(t, f)
+	list := facts.Setup.Picks.Repos
+	if list == nil || list.Problem == "" || list.Listed {
+		t.Fatalf("the failed list: %+v", list)
+	}
+	data, _ := json.Marshal(facts)
+	if strings.Contains(string(data), token) {
+		t.Error("the token is in what the page is shown")
+	}
+
+	f.gh.reposErr = host.Refused{Reason: github.SSONote}
+	if err := f.do(t, action.Action{Type: "pick.list", Scope: "repo"}); err != nil {
+		t.Fatal(err)
+	}
+	if p := settledRepos(t, f).Setup.Picks.Repos.Problem; p != github.SSONote {
+		t.Errorf("the help for an organisation's single sign-on: %q", p)
+	}
+}
+
+func TestTheListOfProjectsIsChecked(t *testing.T) {
+	keep := keepProjects("linear")
+	out, err := keep([]byte(`{"projects": [
+  {"id": "pay", "name": "Payments"},
+  {"id": "ENG", "name": "Engineering\nteam"},
+  {"id": "ENG", "name": "Twice"},
+  {"id": "https://evil.example", "name": "Not a key"},
+  {"id": "", "name": "No key"}]}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got listedProjects
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.System != "linear" || len(got.Projects) != 2 || got.Projects[0] != (listedProject{ID: "ENG", Name: "Engineering team"}) || got.Projects[1].ID != "PAY" {
+		t.Errorf("kept: %+v", got)
+	}
+	if _, err := keep([]byte(`{"issues": []}`), nil); err == nil {
+		t.Error("an answer of another shape was kept")
+	}
+	byName, _ := keepProjects("trello")([]byte(`{"projects": [{"id": "5f1a", "name": "Sprint board"}]}`), nil)
+	if !strings.Contains(string(byName), `"id":"sprint-board"`) {
+		t.Errorf("a Trello board is kept by its name: %s", byName)
+	}
+}

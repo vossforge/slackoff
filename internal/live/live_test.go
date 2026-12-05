@@ -46,6 +46,10 @@ type fakeGitHub struct {
 	head      string   // the commit a pull request stands on now; the reading's own when empty
 	changes   []string // every change the owner made, in plain words
 	changeErr error    // what the next change answers
+
+	repos     github.RepoList // the repositories the sign-in sees
+	reposErr  error
+	reposRead int
 }
 
 // changed remembers one change and answers as told.
@@ -264,7 +268,14 @@ func TestConnectingGitHub(t *testing.T) {
 	if facts.Owner.Name != "example-login" {
 		t.Errorf("owner = %+v", facts.Owner)
 	}
-	if capability(facts, "pulls").State != model.CapReady {
+	// connected, GitHub waits for the repositories the owner works on: a quiet step, not an error
+	if c := capability(facts, "pulls"); c.State != model.CapOptional || c.Link != "#/pick" {
+		t.Errorf("pull requests before any pick: %+v", c)
+	}
+	if err := f.do(t, action.Action{Type: "pick.set", Scope: "repo", ID: "example-org/shop", Mode: model.PickWorking}); err != nil {
+		t.Fatal(err)
+	}
+	if capability(f.Facts(), "pulls").State != model.CapReady {
 		t.Error("pull requests still ask for GitHub")
 	}
 
@@ -455,14 +466,22 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 		{"a token that may not read them", Inputs{Hosts: []string{"GitHub"}, PullsRefused: sites[0].noAccess()}, "pulls", model.CapNeeds, "may not read pull requests"},
 		{"tasks need an agent", Inputs{ReposNamed: true, Repos: 2}, "tasks", model.CapNeeds, "Choose Claude Code or Codex"},
 		{"tasks need the folder of the repositories", Inputs{Engine: "Codex", EngineOK: true}, "tasks", model.CapOptional, "-repos"},
-		{"tasks need a repository in that folder", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true}, "tasks", model.CapNeeds, "No git repository"},
+		{"a folder without repositories is not a step", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true}, "tasks", model.CapOptional, "No git repository"},
+		{"GitHub connected, nothing picked: pull requests", Inputs{Hosts: []string{"GitHub"}, GitHub: true}, "pulls", model.CapOptional, "Pick the repositories you work on"},
+		{"GitHub and GitLab, nothing picked on GitHub", Inputs{Hosts: []string{"GitHub", "GitLab"}, GitHub: true}, "pulls", model.CapReady, "read from GitHub and GitLab"},
+		{"GitHub with repositories picked", Inputs{Hosts: []string{"GitHub"}, GitHub: true, Picked: 2}, "pulls", model.CapReady, "read from GitHub"},
+		{"GitHub connected, nothing picked: tasks", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true, GitHub: true}, "tasks", model.CapOptional, "Pick the repos you work on"},
+		{"GitHub picked, no copy on this machine", Inputs{Engine: "Codex", EngineOK: true, GitHub: true, Picked: 1}, "tasks", model.CapOptional, "Clone the repositories you picked"},
+		{"GitHub picked and a copy here", Inputs{Engine: "Codex", EngineOK: true, GitHub: true, Picked: 1, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "a second agent reviews"},
+		{"a local folder alone still works", Inputs{Engine: "Codex", EngineOK: true, GitHub: true, ReposNamed: true, Repos: 3}, "tasks", model.CapReady, "a second agent reviews"},
+		{"a tracker with nothing picked", Inputs{Tracker: "linear", TrackerName: "Linear", TrackerUnit: "teams", Engine: "Codex", EngineOK: true}, "tracker", model.CapOptional, "Pick the teams you work on in Linear"},
 		{"tasks the owner writes work", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "a second agent reviews"},
-		{"a tracker is read through the agent", Inputs{Tracker: "other", TrackerName: "Another tracker", Engine: "Claude Code", EngineOK: true, ReposNamed: true, Repos: 1}, "tracker", model.CapReady, "tracker connected in Claude Code are being read"},
-		{"a tracker that was read", Inputs{Tracker: "github", TrackerName: "GitHub Issues", TrackerEvery: "every 30 minutes", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true}, "tracker", model.CapReady, "GitHub Issues, through Codex's connector are read every 30 minutes"},
-		{"a tracker read only on refresh", Inputs{Tracker: "jira", TrackerName: "Jira", TrackerEvery: "when you press refresh", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true}, "tracker", model.CapReady, "are read when you press refresh"},
+		{"a tracker is read through the agent", Inputs{Tracker: "other", TrackerName: "Another tracker", Engine: "Claude Code", EngineOK: true, ReposNamed: true, Repos: 1, ProjectsPicked: 1}, "tracker", model.CapReady, "tracker connected in Claude Code are being read"},
+		{"a tracker that was read", Inputs{Tracker: "github", TrackerName: "GitHub Issues", TrackerEvery: "every 30 minutes", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true, ProjectsPicked: 1}, "tracker", model.CapReady, "GitHub Issues, through Codex's connector are read every 30 minutes"},
+		{"a tracker read only on refresh", Inputs{Tracker: "jira", TrackerName: "Jira", TrackerEvery: "when you press refresh", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true, ProjectsPicked: 1}, "tracker", model.CapReady, "are read when you press refresh"},
 		{"a tracker the agent has no connector for", Inputs{Tracker: "other", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: model.Note{Text: "No tracker is connected in Codex yet."}}, "tracker", model.CapNeeds, "No tracker is connected in Codex yet."},
 		{"a tracker without a connector leaves the tasks as they are", Inputs{Tracker: "linear", TrackerName: "Linear", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: model.Note{Text: "Linear isn't connected in Codex yet."}}, "tasks", model.CapReady, "Nothing is published."},
-		{"no repositories and no tracker connector: the repositories alone", Inputs{Tracker: "linear", TrackerName: "Linear", Engine: "Codex", EngineOK: true, TrackerNote: model.Note{Text: "Linear isn't connected in Codex yet."}}, "tasks", model.CapOptional, "where your git repositories are"},
+		{"no repositories and no tracker connector: the repositories alone", Inputs{Tracker: "linear", TrackerName: "Linear", Engine: "Codex", EngineOK: true, TrackerNote: model.Note{Text: "Linear isn't connected in Codex yet."}}, "tasks", model.CapOptional, "-repos"},
 		{"no place for alerts: errors are not read", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapOptional, "errors are not read"},
 		{"no source for errors", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapOptional, "Add one in Settings"},
 		{"alerts named, no agent", Inputs{Alerts: []sourceState{{Name: "#alerts"}}}, "errors", model.CapNeeds, "#alerts"},
