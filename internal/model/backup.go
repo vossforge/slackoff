@@ -5,7 +5,7 @@ package model
 
 import "time"
 
-// Backup is what the System page shows about the app's own backup. Only
+// Backup is what Settings show about the app's own backup. Only
 // the owner's own data has one.
 type Backup struct {
 	// Folder is where the backups are kept, as the app sees it.

@@ -7,8 +7,9 @@
 // nodes only.
 import { h, ago } from "./dom.js";
 import { state, act, changed } from "./store.js";
-import { section, fold, why, input } from "./parts.js";
+import { part, fold, why, input } from "./parts.js";
 import { grouped } from "./search.js";
+import { settingsHref } from "./routes.js";
 
 // How many rows of the others are drawn at once: a search narrows the rest.
 const SHOWN = 200;
@@ -63,7 +64,8 @@ function pickList(scope, list, { unit, empty }) {
   ];
 }
 
-export function pickPage() {
+/** The tab "What I work on" of Settings: the repositories, then the tracker's projects. */
+export function pickParts(lit) {
   const s = state.snap, picks = s.setup?.picks || {};
   const projects = picks.projects;
   // the tracker's projects are listed once by themselves, the first time the page is opened
@@ -72,14 +74,13 @@ export function pickPage() {
     act({ type: "pick.list", scope: "project" });
   }
   const unit = projects?.unit || "projects";
-  return h("div", {},
-    h("header", { class: "page-head" }, h("h1", {}, "What you work on")),
+  return [
     h("p", { class: "muted" }, "Only what you pick is read."),
-    section("Repositories on GitHub",
+    part("repos", lit, "Repositories on GitHub",
       picks.repos ? pickList("repo", picks.repos, { unit: "repositories", empty: "None picked yet" })
-        : h("p", { class: "muted" }, "GitHub: not connected · ", h("a", { href: "#/system", "aria-label": "Connect GitHub" }, "Connect")),
+        : h("p", { class: "muted" }, "GitHub: not connected · ", h("a", { href: settingsHref("connections", "hosts"), "aria-label": "Connect GitHub" }, "Connect")),
       why("pick:repos", "A git folder the app was started with (its -repos option) is read as well.")),
-    section(projects ? `${unit[0].toUpperCase() + unit.slice(1)} in ${projects.what}` : "Projects in your tracker",
+    part("projects", lit, projects ? `${unit[0].toUpperCase() + unit.slice(1)} in ${projects.what}` : "Projects in your tracker",
       projects ? pickList("project", projects, { unit, empty: "None picked yet" })
-        : h("p", { class: "muted" }, "No tracker · ", h("a", { href: "#/settings", "aria-label": "Choose a tracker in Settings" }, "Choose"))));
+        : h("p", { class: "muted" }, "No tracker · ", h("a", { href: settingsHref("connections", "tracker"), "aria-label": "Choose a tracker" }, "Choose")))];
 }

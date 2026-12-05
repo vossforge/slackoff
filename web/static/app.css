@@ -271,6 +271,11 @@ summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
 .tab { min-height: 30px; padding: 3px 12px; border-radius: 8px; text-decoration: none; border-color: transparent; background: none; color: var(--soft); }
 .tab:hover { color: var(--ink); }
 .tab.on { background: var(--raised); color: var(--ink); border-color: var(--line); font-weight: 600; }
+/* Settings: its tabs stay in one row that scrolls on a phone; the item a link points at is lit */
+.settings-tabs { flex-wrap: nowrap; overflow-x: auto; margin-top: -12px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.settings-tabs .tab { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.block.lit { outline: 2px solid var(--accent); outline-offset: 8px; border-radius: 6px; scroll-margin-top: 24px; }
+.back-home { display: inline-block; margin-bottom: 6px; }
 .board { display: grid; grid-template-columns: repeat(6, minmax(190px, 1fr)); gap: 10px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 24px; }
 .column { background: var(--rail); border-radius: 14px; padding: 12px 10px 4px; }
 .column h3 { font-size: 13px; color: var(--soft); margin: 0 4px 10px; font-weight: 600; }

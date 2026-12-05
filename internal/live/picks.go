@@ -271,7 +271,7 @@ func reposProblem(err error) string {
 	var refused host.Refused
 	switch {
 	case errors.Is(err, host.ErrRejected):
-		return "GitHub no longer accepts the saved token. Connect again with a new one on the System page."
+		return "GitHub no longer accepts the saved token. Connect again with a new one in Settings, under Connections."
 	case errors.As(err, &refused):
 		return refused.Reason
 	case errors.Is(err, host.ErrRefused):

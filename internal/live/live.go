@@ -292,7 +292,7 @@ func (l *Live) Facts() model.Facts {
 			if info.Signed == agents.SignedNone {
 				a.Status = model.AccessExpired
 				a.Note = "Installed, but not signed in."
-				a.Fix = "Sign in on the System page, then check again."
+				a.Fix = "Sign in in Settings, under Connections, then check again."
 			}
 		}
 		// Only the main agent has to work. Another one, signed in or not,

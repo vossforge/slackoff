@@ -18,7 +18,7 @@ import (
 // night instead of starting it; while "Overnight work" is on, the app
 // starts each marked task once in the quiet hours (a plan only: nothing is
 // built before the owner's yes) and, when the tracker sync is on, reads
-// the tracker. What it did is shown on the System page and in the morning
+// the tracker. What it did is shown in Settings and in the morning
 // brief.
 
 const (

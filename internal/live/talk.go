@@ -209,7 +209,7 @@ func (l *Live) pickFrom(choice, usual string) (agents.Engine, string, error) {
 	}
 	e, ok := agents.Known(id)
 	if !ok {
-		return e, "", refuse("choose Claude Code or Codex first, on the System page")
+		return e, "", refuse("choose Claude Code or Codex first, in Settings")
 	}
 	installed := func() bool {
 		for _, f := range l.engines {

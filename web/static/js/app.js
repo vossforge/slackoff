@@ -4,14 +4,14 @@
 // The application frame: navigation, the live line, banners, and the router.
 import { h, ago, span, icon } from "./dom.js";
 import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, changed, needsLogin, notice, act, followConversation, isOwn } from "./store.js";
-import { home, pulls, projects, project, note, assistant, errors, system, accessButton } from "./pages.js";
+import { home, pulls, projects, project, note, assistant, assistantNotes, errors, accessButton } from "./pages.js";
 import { taskPage, taskChatPage, changesPage, reviewPage } from "./work.js";
 import { logo, themeSwitch, chat, chatTools, radios, newDrawing } from "./parts.js";
-import { flowScreen, loginScreen, firstFlow, openTour } from "./setup.js";
-import { shown, can, ownHome, ownSystem } from "./own.js";
-import { pickPage } from "./pick.js";
+import { flowScreen, loginScreen, firstFlow, openTour, isCodeHost } from "./setup.js";
+import { shown, can, ownHome } from "./own.js";
 import { searchButton, listenForPalette } from "./palette.js";
-import { settingsPage } from "./settings.js";
+import { settingsPage, needsMark } from "./settings.js";
+import { redirectOf, settingsHref } from "./routes.js";
 
 const root = document.getElementById("app");
 const PHONE = 760;
@@ -27,11 +27,11 @@ const SECTION_OF = { prs: ["prs"], changes: ["projects", "prs"], review: ["prs"]
 
 function page(r) {
   const [a, b, c] = r.parts;
+  if (a === "settings") return ["settings", settingsPage(b, r.query.at)];
   if (isOwn()) {
-    // one's own data: only the sections that can be read are open
-    if (a === "system") return ["system", ownSystem()];
-    if (a === "pick") return ["system", pickPage()];
-    if (a === "settings") return ["settings", settingsPage()];
+    // one's own data: only the sections that can be read are open; what the assistant knows is the owner's from the start
+    const s = state.snap;
+    if (a === "assistant" && !shown("assistant") && (s.knowledge || s.learned)) return ["assistant", assistantNotes(r.query.at)];
     if (!a || !(SECTION_OF[a] || [a]).some(shown)) return ["home", ownHome()];
   }
   switch (a) {
@@ -43,10 +43,8 @@ function page(r) {
     case "task": return ["projects", c === "chat" ? taskChatPage(b) : taskPage(b)];
     case "changes": return ["prs", changesPage(b, r.query)];
     case "review": return ["prs", reviewPage(b)];
-    case "assistant": return ["assistant", assistant()];
+    case "assistant": return ["assistant", assistant(r.query.at)];
     case "errors": return ["errors", errors()];
-    case "system": return ["system", system()];
-    case "settings": return ["settings", settingsPage()];
     default: return ["", h("p", { class: "empty" }, "There is no such page. ", h("a", { href: "#/" }, "Go to the start."))];
   }
 }
@@ -71,7 +69,7 @@ function liveLine() {
     h("button", { class: "live-line", "aria-expanded": String(!!open), onclick: () => { state.open.live = !open; changed(); } },
       h("span", { class: "dot " + (state.offline ? "off" : live.state), "aria-hidden": "true" }), text),
     open ? h("div", { class: "live-list" }, !s.assistant.agents.length ? h("p", { class: "muted" }, "Nothing is running.")
-      : s.assistant.agents.map((g) => h("a", { href: g.task ? `#/task/${g.task}/chat` : g.id === "general" ? "#/assistant" : "#/system", onclick: () => { state.open.live = false; } },
+      : s.assistant.agents.map((g) => h("a", { href: g.task ? `#/task/${g.task}/chat` : g.id === "general" ? "#/assistant" : settingsHref("connections", "agents"), onclick: () => { state.open.live = false; } },
         g.task ? g.task + " · " : "", g.text, h("span", { class: "muted" }, " · " + span(g.since))))) : null);
 }
 
@@ -95,7 +93,7 @@ function testInfo() {
         h("button", { onclick: openTour }, "Show the tour again"))));
 }
 
-const PAGE_NAME = { home: "Home", prs: "My pull requests", projects: "Projects", errors: "Errors", system: "System" };
+const PAGE_NAME = { home: "Home", prs: "My pull requests", projects: "Projects", errors: "Errors", settings: "Settings" };
 
 // The assistant is one click away on every page that has no chat of its own.
 // Only the page's name goes along with a question, never what is on the page.
@@ -148,7 +146,7 @@ function askPanel(current, r, phone) {
 }
 
 function nav(current, r, phone) {
-  const s = state.snap, expired = s.accesses.some((a) => a.status === "expired");
+  const s = state.snap;
   // the project the owner is in: its own page, or a task of it
   const [kind, id] = r.parts, inProject = kind === "project" ? id : kind === "task" ? s.tasks.find((t) => t.key === id)?.project : kind === "note" ? id : "";
   const fav = s.projects.filter((p) => s.settings.favourites.includes(p.id));
@@ -156,32 +154,34 @@ function nav(current, r, phone) {
   const here = (on) => (on ? "page" : null);
   const item = (id, href, label, extra) => (shown(id) ? h("a", { href, class: "nav-item", "aria-current": here(current === id && !(id === "projects" && sub)) }, label, extra) : null);
   const count = s.derived.home.count ? h("span", { class: "count", "aria-label": s.derived.home.count + " waiting" }, s.derived.home.count) : null;
-  const mark = expired ? h("span", { class: "count warn" }, "sign-in needed") : null;
   if (phone) {
     // on a phone the sections are pictures: five words do not fit in one row
     const tab = (id, href, label, picture, extra) => (shown(id) ? h("a", { href, class: "nav-item", title: label, "aria-label": label, "aria-current": here(current === id) }, icon(picture), extra) : null);
     return h("nav", { class: "tabbar", "aria-label": "Sections" },
       tab("home", "#/", "Home", "home", count), tab("prs", "#/prs", "My pull requests", "pr"), tab("projects", "#/projects", "Projects", "projects"),
-      tab("assistant", "#/assistant", "Assistant", "spark"), tab("system", "#/system", "System", "sliders", expired ? h("span", { class: "count warn", "aria-label": "sign-in needed" }, "!") : null));
+      tab("assistant", "#/assistant", "Assistant", "spark"), tab("settings", settingsHref("connections"), "Settings", "sliders", needsMark()));
   }
   return h("nav", { class: "rail", "aria-label": "Sections" },
     logo(s.app.name),
     item("home", "#/", "Home", count), item("prs", "#/prs", "My pull requests"), item("projects", "#/projects", "Projects"),
     !shown("projects") ? null : h("div", { class: "sub" }, fav.map((p) => h("a", { href: "#/project/" + p.id, class: "nav-item", "aria-current": here(p.id === inProject) }, p.name)),
       h("a", { href: "#/projects/all", class: "nav-item muted", "aria-current": here(kind === "projects" && id === "all") }, "All projects")),
-    item("assistant", "#/assistant", "Assistant"), item("errors", "#/errors", "Errors"), item("system", "#/system", "System", mark), isOwn() ? item("settings", "#/settings", "Settings") : null,
+    item("assistant", "#/assistant", "Assistant"), item("errors", "#/errors", "Errors"), item("settings", settingsHref("connections"), "Settings", needsMark()),
     h("div", { class: "rail-foot" }, searchButton(), h("div", { class: "rail-row" }, themeSwitch())));
 }
+
+// Where a sign-in that ended is made again: a code host's token, or the agent's sign-in.
+const fixOf = (a) => settingsHref("connections", !isOwn() || isCodeHost(a) ? "hosts" : "agents");
 
 function banners(current) {
   const s = state.snap, out = [];
   if (state.offline) out.push(h("div", { class: "banner warn", role: "status" }, "Offline · last saved data"));
   const expired = s.accesses.filter((a) => a.status === "expired");
   if (isOwn()) {
-    if (expired.length && current === "home") out.push(h("div", { class: "banner warn" }, expired[0].note, " ", h("a", { class: "button", href: "#/system" }, "Fix")));
-  } else if (expired.length && (current === "home" || current === "system"))
+    if (expired.length && current === "home") out.push(h("div", { class: "banner warn" }, expired[0].note, " ", h("a", { class: "button", href: fixOf(expired[0]) }, "Fix")));
+  } else if (expired.length && current === "home")
     out.push(h("div", { class: "banner warn" }, h("span", {}, expired.length === 1 ? `${expired[0].name}: sign-in ended` : "Sign-ins ended"), " ",
-      expired.map((a) => (a.signIn === "app" ? accessButton(a) : h("a", { class: "button", href: "#/system", "aria-label": "Fix " + a.name }, "Fix " + a.name)))));
+      expired.map((a) => (a.signIn === "app" ? accessButton(a) : h("a", { class: "button", href: fixOf(a), "aria-label": "Fix " + a.name }, "Fix " + a.name)))));
   return out;
 }
 
@@ -223,6 +223,9 @@ function render() {
     return;
   }
   const phone = window.innerWidth <= PHONE;
+  // an old address (the System page, the picker, Settings without a tab) is replaced by its tab, so Back does not return to it
+  const old = redirectOf(location.hash);
+  if (old) history.replaceState(history.state, "", old);
   const r = route(), navigated = location.hash !== lastHash;
   if (navigated) { state.open = {}; state.watching = null; state.scrolled = null; unwatchAll(); }
 
@@ -260,6 +263,9 @@ function render() {
     if (!was || was[1]) el.scrollTop = el.scrollHeight; // chats stay at their newest message
   }
   window.scrollTo(0, navigated ? 0 : scroll);
+  // a link that names an item (a "Fix" on Home, a banner) lands on it; it stays lit while the address names it
+  const lit = navigated && r.query.at && document.querySelector(`[data-at="${CSS.escape(r.query.at)}"]`);
+  if (lit) lit.scrollIntoView({ block: "start" });
   lastHash = location.hash;
   document.title = s_title(current);
 }

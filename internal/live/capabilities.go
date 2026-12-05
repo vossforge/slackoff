@@ -111,14 +111,14 @@ func Capabilities(in Inputs) []model.Capability {
 	const pulls = "Your pull requests and reviews"
 	switch {
 	case len(in.Hosts) == 0 && len(in.Ended) > 0:
-		c := needs("pulls", pulls, "Sign-in ended", "The sign-in to "+strings.Join(in.Ended, " and ")+" ended. Sign in again on the System page.")
-		c.Link = "#/system"
+		c := needs("pulls", pulls, "Sign-in ended", "The sign-in to "+strings.Join(in.Ended, " and ")+" ended. Sign in again in Settings, under Connections.")
+		c.Link = hostsPage
 		out = append(out, c)
 	case len(in.Hosts) == 0:
-		out = append(out, optional("pulls", pulls, "Connect GitHub or GitLab", "", "#/system"))
+		out = append(out, optional("pulls", pulls, "Connect GitHub or GitLab", "", hostsPage))
 	case in.PullsRefused != "":
 		c := needs("pulls", pulls, "The token can't read pull requests", in.PullsRefused)
-		c.Link = "#/system"
+		c.Link = hostsPage
 		out = append(out, c)
 	case in.GitHub && in.Picked == 0 && len(in.Hosts) == 1:
 		out = append(out, optional("pulls", pulls, "Pick your repositories", "Only the pull requests of the repositories you pick, and the reviews asked in them, are read from GitHub.", pickPage))
@@ -144,7 +144,7 @@ func Capabilities(in Inputs) []model.Capability {
 			out = append(out, waits("tracker", name))
 		case in.TrackerNote.Text != "":
 			c := needs("tracker", name, in.TrackerNote.Text, in.TrackerNote.Detail)
-			c.Link = "#/settings"
+			c.Link = trackerPage
 			out = append(out, c)
 		case in.ProjectsPicked == 0:
 			unit, from := in.TrackerUnit, in.TrackerName
@@ -154,14 +154,14 @@ func Capabilities(in Inputs) []model.Capability {
 			if in.Tracker == "other" || from == "" {
 				from = "your tracker"
 			}
-			out = append(out, optional("tracker", name, "Pick your "+unit, "Only the tasks of the "+unit+" you pick in "+from+" are read.", pickPage))
+			out = append(out, optional("tracker", name, "Pick your "+unit, "Only the tasks of the "+unit+" you pick in "+from+" are read.", projectsPickPage))
 		case in.TrackerRead:
 			out = append(out, ready("tracker", name, "", "Your tasks from "+where+" are read "+every+" while the app is open, and only read: they are changed in the tracker."))
 		default:
 			out = append(out, ready("tracker", name, "Reading…", "Your tasks from "+where+" are being read."))
 		}
 	} else {
-		out = append(out, optional("tracker", "Tasks from your tracker", "Choose one in Settings", "Jira, Linear, GitHub Issues and others are read through "+agent+"'s connector.", "#/settings"))
+		out = append(out, optional("tracker", "Tasks from your tracker", "Choose one in Settings", "Jira, Linear, GitHub Issues and others are read through "+agent+"'s connector.", trackerPage))
 	}
 	// A task is built in a copy of its repository on this machine. With
 	// GitHub connected, the repositories the owner works on are picked from
@@ -174,11 +174,11 @@ func Capabilities(in Inputs) []model.Capability {
 	case in.Repos == 0 && in.GitHub:
 		out = append(out, optional("tasks", "Tasks", "No copies on this machine", "A task is built in a copy of its repository on this machine. Clone the repositories you picked into the folder the app was started with (its -repos option).", ""))
 	case !in.ReposNamed:
-		out = append(out, optional("tasks", "Tasks", "Connect GitHub", "Connect GitHub to pick the repositories you work on, or start the app with the folder that holds your git repositories (its -repos option).", "#/system"))
+		out = append(out, optional("tasks", "Tasks", "Connect GitHub", "Connect GitHub to pick the repositories you work on, or start the app with the folder that holds your git repositories (its -repos option).", hostsPage))
 	case !engineReady:
 		out = append(out, waits("tasks", "Tasks"))
 	case in.Repos == 0:
-		out = append(out, optional("tasks", "Tasks", "No repositories found", "No git repository was found in the folder the app was started with. Connect GitHub to pick the repositories you work on, or put copies of them there.", "#/system"))
+		out = append(out, optional("tasks", "Tasks", "No repositories found", "No git repository was found in the folder the app was started with. Connect GitHub to pick the repositories you work on, or put copies of them there.", hostsPage))
 	default:
 		out = append(out, ready("tasks", "Tasks", "", "Write a task on a project's page. "+in.Engine+" plans it, builds it in the task's own folder and branch, and a second agent reviews it before you do. Nothing is published."))
 	}
@@ -187,7 +187,7 @@ func Capabilities(in Inputs) []model.Capability {
 	switch {
 	case !in.Knowledge:
 	case in.Archives == 0:
-		out = append(out, optional("knowledge", knows, "Add your notes", "Give it a .zip of your notes or exports on the System page. It stays on this machine.", "#/system"))
+		out = append(out, optional("knowledge", knows, "Add your notes", "Give it a .zip of your notes or exports on the Assistant page. It stays on this machine.", notesPage))
 	case in.Archives == 1:
 		out = append(out, ready("knowledge", knows, "1 archive", "One archive of your notes is on this machine; "+agent+" searches it when it answers."))
 	default:
@@ -214,10 +214,10 @@ func Capabilities(in Inputs) []model.Capability {
 	switch {
 	case engineReady && in.ChatNote.Broken:
 		c := needs("chat", chat, in.ChatNote.Text, in.ChatNote.Detail)
-		c.Link = "#/system"
+		c.Link = connectorsPage
 		out = append(out, c)
 	case engineReady && in.ChatNote.Text != "":
-		out = append(out, optional("chat", chat, in.ChatNote.Text, in.ChatNote.Detail, "#/system"))
+		out = append(out, optional("chat", chat, in.ChatNote.Text, in.ChatNote.Detail, connectorsPage))
 	case engineReady:
 		text, detail := "", "Read through the team chat connected in "+agent+": direct messages, mentions and replies to you of the last days. "+
 			"It is read again when the last look is four hours old, or when you press refresh. Only a short summary and a link are kept of each message."
@@ -226,7 +226,7 @@ func Capabilities(in Inputs) []model.Capability {
 		}
 		out = append(out, ready("chat", chat, text, detail))
 	default:
-		out = append(out, optional("chat", chat, "Needs your agent", "Needs a team chat connected in your agent. "+noEngine, "#/system"))
+		out = append(out, optional("chat", chat, "Needs your agent", "Needs a team chat connected in your agent. "+noEngine, agentsPage))
 	}
 
 	var names, notes, details []string
@@ -244,14 +244,14 @@ func Capabilities(in Inputs) []model.Capability {
 	from := strings.Join(names, ", ")
 	switch {
 	case len(in.Alerts) == 0:
-		out = append(out, optional("errors", "Errors", "No source set", "Errors are read only from a source you add in Settings: a chat channel, Sentry, PagerDuty, Datadog, Grafana, Google Cloud Logging, or another you describe.", "#/settings"))
+		out = append(out, optional("errors", "Errors", "No source set", "Errors are read only from a source you add in Settings: a chat channel, Sentry, PagerDuty, Datadog, Grafana, Google Cloud Logging, or another you describe.", errorsPage))
 	case !engineReady:
 		c := waits("errors", "Errors")
 		c.Detail = "Errors are read from " + from + " through your agent."
 		out = append(out, c)
 	case len(notes) > 0:
 		c := needs("errors", "Errors", strings.Join(notes, " · "), strings.Join(append([]string{"Errors are read from " + from + " through " + agent + "."}, details...), " "))
-		c.Link = "#/settings"
+		c.Link = errorsPage
 		out = append(out, c)
 	default:
 		text := ""
@@ -268,7 +268,7 @@ func Capabilities(in Inputs) []model.Capability {
 	const night = "Overnight and repeating work"
 	switch {
 	case !in.Overnight:
-		out = append(out, optional("overnight", night, "Off", "Switch on Overnight work in Settings. Then the tasks you queue for the night are started "+quiet+".", "#/settings"))
+		out = append(out, optional("overnight", night, "Off", "Switch on Overnight work in Settings. Then the tasks you queue for the night are started "+quiet+".", nightPage))
 	case !engineReady:
 		out = append(out, waits("overnight", night))
 	default:
@@ -276,13 +276,24 @@ func Capabilities(in Inputs) []model.Capability {
 		if in.TrackerSync && tracking(in.Tracker) {
 			detail += " The tracker is read then too."
 		}
-		out = append(out, ready("overnight", night, "", detail+" The System page shows the last night's run."))
+		out = append(out, ready("overnight", night, "", detail+" Settings show the last night's run, under App & account."))
 	}
 	return out
 }
 
-// pickPage is where the repositories and projects are picked.
-const pickPage = "#/pick"
+// Where each part is set up: a tab of Settings, and the item on it that
+// is scrolled to and lit. The web app reads the same addresses.
+const (
+	agentsPage       = "#/settings/connections?at=agents"
+	hostsPage        = "#/settings/connections?at=hosts"
+	trackerPage      = "#/settings/connections?at=tracker"
+	errorsPage       = "#/settings/connections?at=errors"
+	connectorsPage   = "#/settings/connections?at=connectors"
+	pickPage         = "#/settings/scope?at=repos"
+	projectsPickPage = "#/settings/scope?at=projects"
+	nightPage        = "#/settings/behaviour?at=night"
+	notesPage        = "#/assistant?at=knowledge"
+)
 
 // tracking says whether a tracker is chosen.
 func tracking(tracker string) bool {

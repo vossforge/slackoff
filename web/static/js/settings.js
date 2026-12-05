@@ -1,13 +1,19 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// Settings: what the app reads, how often, and when it works at night.
-// Everything here is read through the agent's own connectors; each part
-// says which connector it needs and how it is added.
-import { h, link } from "./dom.js";
-import { state, act, changed } from "./store.js";
-import { section, setting, input, command, fold, why, noteLine } from "./parts.js";
-import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs } from "./setup.js";
+// Settings: one page with four tabs. Connections: the agent, the code
+// hosts, the tracker, where errors come from and the agent's connectors.
+// What I work on: the picker. How it works: how often and at night. App &
+// account: one's own data, this browser, and Diagnostics folded at the
+// bottom. The test data has the same tabs (pages.js).
+import { h, link, span } from "./dom.js";
+import { state, act, changed, dialog, notice, signOut, followConversation, isOwn } from "./store.js";
+import { part, setting, input, command, fold, why, noteLine, box, chat, chatTools, themeSwitch } from "./parts.js";
+import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs, agentHelp, connectionsList, tokenForm, isCodeHost, signInBox } from "./setup.js";
+import { answerStyle, backupRow, demoTabs, diagnostics, lastNight } from "./pages.js";
+import { can, capRow, toDemo } from "./own.js";
+import { pickParts } from "./pick.js";
+import { TABS, settingsHref } from "./routes.js";
 
 const EVERY = [[2, "Every 2 minutes"], [5, "Every 5 minutes"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [-1, "Only when I press refresh"]];
 const save = (settings, done = "Saved") => act({ type: "settings.update", settings }, done);
@@ -60,7 +66,6 @@ function stagesEditor(kind, st) {
 function trackerPart(st, setup, agent) {
   const kinds = setup.trackers || [];
   const kind = kinds.find((k) => k.id === st.tracker);
-  const every = st.trackerEvery === 0 || st.trackerEvery === undefined ? 15 : st.trackerEvery;
   return [
     setting("Tracker", "",
       select("Tracker", [["none", "No tracker"], ...kinds.map((k) => [k.id, k.id === "other" ? "Another tracker" : k.name])], st.tracker || "none", (v) => save({ tracker: v }))),
@@ -68,7 +73,6 @@ function trackerPart(st, setup, agent) {
       line("trackerAbout", "Which tracker", st.trackerAbout, "Shortcut", (v) => save({ trackerAbout: v }), 200)) : null,
     kind ? setting("Its connector", "Optional",
       line("trackerConnector", "The tracker's connector", st.trackerConnector, kind.id === "other" ? "the connector's name" : kind.name.split(" ")[0].toLowerCase(), (v) => save({ trackerConnector: v }), 80)) : null,
-    kind ? setting("How often", "", select("How often", EVERY, every, (v) => save({ trackerEvery: Number(v) }))) : null,
     kind ? noteLine(setup.trackerNote) : null,
     // once the tracker is read, how to connect it is no longer needed
     kind && setup.trackerNote ? fold("tracker-connect:" + kind.id, `How to connect it in ${agent}`, () => help("tracker-help:" + kind.id, kind.help)) : null,
@@ -133,8 +137,9 @@ function alertsPart(st, setup) {
   ];
 }
 
+const sw = (key, on, label) => h("input", { type: "checkbox", class: "toggle", checked: on, "aria-label": label, onchange: (e) => save({ [key]: e.target.checked }) });
+
 function nightPart(st) {
-  const sw = (key, on, label) => h("input", { type: "checkbox", class: "toggle", checked: on, "aria-label": label, onchange: (e) => save({ [key]: e.target.checked }) });
   const time = (key, label, value) => h("input", { type: "time", "aria-label": label, value: value || "", onchange: (e) => save({ [key]: e.target.value }) });
   return [
     setting("Overnight work", "Plans only; nothing is built before your yes.", sw("overnight", !!st.schedule?.overnight, "Overnight work")),
@@ -143,15 +148,125 @@ function nightPart(st) {
   ];
 }
 
-export function settingsPage() {
-  const s = state.snap, st = s.settings, setup = s.setup || {};
-  const agent = AGENTS[setup.engine]?.name || "your agent";
-  if (!s.setup) return h("div", {}, h("header", { class: "page-head" }, h("h1", {}, "Settings")),
-    h("p", { class: "empty" }, "Only for your own data. ", h("a", { href: "#/system" }, "System")));
+// --- One's own data, tab by tab ---
+
+const KEY_PLACE = { keychain: "in the system keychain", file: "in the file master.key in the data folder" };
+
+// Every agent that is found works: the main one plans and writes, the other reviews it, and one that only
+// reads writes for people. The choice is which one is the main: the tracker, the chat and the rest are connected inside it.
+function agentRows(setup) {
+  const main = setup.engines.find((e) => e.id === setup.engine);
+  const role = (e) => !e.installed ? "" : e.id === setup.engine ? "Plans and writes the code."
+    : e.readsOnly ? "Writes your messages; changes no files."
+    : main ? `Reviews what ${main.name} writes.` : "";
+  const use = async (e) => {
+    if (!(await act({ type: "setup.engine", id: e.id }))) return;
+    notice(`${e.name} is the main agent`, "info");
+  };
+  // one line per agent: found and its version, or not; only the main agent not signed in is a warning
+  return setup.engines.map((e) => h("article", { class: "row-item" },
+    h("div", { class: "grow" }, h("p", { class: "title" }, e.name),
+      e.installed && e.signed === "none" && setup.engine === e.id
+        ? h("p", { class: "warn" }, h("span", { class: "state-missing", "aria-hidden": "true" }, "! "), "Not signed in")
+        : h("p", { class: "muted" }, !e.installed ? "Not found" : e.signed === "none" ? "Not signed in" : (e.version ? "Version " + e.version : "Found")),
+      why("agent:" + e.id, role(e) && e.signed !== "none" ? role(e) : ""),
+      e.installed && (e.signed === "none" || e.keySaved) ? signInBox(e.id, { quiet: setup.engine !== e.id }) : null,
+      e.installed ? null : fold("help:" + e.id, "How to install", () => agentHelp(e.id))),
+    h("div", { class: "actions" }, setup.engine === e.id ? h("span", { class: "chip on" }, "Main")
+      : !e.installed || e.readsOnly ? null : h("button", { onclick: () => use(e), "aria-label": `Make ${e.name} the main agent` }, "Make main"))));
+}
+
+// One row per code host. Its form opens with a button, so the tab stays short; a token that ended asks at once, in place.
+function hostRows() {
+  return state.snap.accesses.filter(isCodeHost).map((a) => {
+    const connected = a.status === "ok" || a.status === "expiring", asking = a.status === "expired" || state.open["connect:" + a.id];
+    const disconnect = () => dialog(`Disconnect ${a.name}?`, h("p", {}, `The saved token is deleted from this machine. The token itself stays valid on ${a.name} until you delete it there.`),
+      "Disconnect", () => act({ type: "integration.disconnect", id: a.id }, a.name + " is disconnected"));
+    return h("article", { class: "row-item" },
+      h("div", { class: "grow" }, h("p", { class: "title" }, a.name),
+        h("p", { class: a.status === "expired" || a.status === "expiring" ? "warn" : "muted" }, a.note, a.status === "expiring" && a.expires ? " · " + span(a.expires) + " left" : "",
+          connected && a.address ? " · " + a.address.replace(/^https:\/\//, "") : ""),
+        asking ? tokenForm(a, () => { delete state.open["connect:" + a.id]; }) : null),
+      // connected, the two buttons stand side by side, the same height; Disconnect is the quieter one
+      h("div", { class: "actions" + (connected && !asking ? " pair" : "") }, asking ? null : h("button", { onclick: () => { state.open["connect:" + a.id] = true; changed(); }, "aria-label": (connected ? "Change the token for " : "Connect ") + a.name }, connected ? "Change token" : "Connect"),
+        connected ? h("button", { class: "subtle", onclick: disconnect }, "Disconnect") : null));
+  });
+}
+
+const OWN = {
+  connections(lit) {
+    const s = state.snap, st = s.settings, setup = s.setup;
+    const agent = AGENTS[setup.engine]?.name || "your agent";
+    const check = () => act({ type: "integration.check" }, "Checked");
+    return [
+      part("agents", lit, "Agent", agentRows(setup), h("div", { class: "row" }, h("button", { onclick: check }, "Check again"))),
+      part("hosts", lit, "Code hosts", hostRows()),
+      part("tracker", lit, "Task tracker", trackerPart(st, setup, agent)),
+      part("errors", lit, "Errors", alertsPart(st, setup)),
+      part("connectors", lit, agent + "'s connectors",
+        setup.plugs ? agentPlugs() : null,
+        fold("inside", "What to connect, and how", () => h("div", {},
+          h("p", { class: "small" }, `Tracker, chat, mail, calendar and documents are read through ${agent}'s connectors, set up in ${agent}.`),
+          connectionsList(setup.engine)))),
+    ];
+  },
+  scope(lit) {
+    return pickParts(lit);
+  },
+  behaviour(lit) {
+    const s = state.snap, st = s.settings, setup = s.setup;
+    const kind = (setup.trackers || []).find((k) => k.id === st.tracker);
+    const every = st.trackerEvery === 0 || st.trackerEvery === undefined ? 15 : st.trackerEvery;
+    return [
+      kind ? part("every", lit, "Schedule", setting("Read the tracker", "", select("How often the tracker is read", EVERY, every, (v) => save({ trackerEvery: Number(v) })))) : null,
+      part("night", lit, "At night", nightPart(st),
+        s.backup ? setting("Backup", "", sw("backup", !st.schedule?.noBackup, "Backup")) : null),
+      can("assistant") ? part("assistant", lit, "The assistant",
+        answerStyle(st),
+        setup.models?.length ? setting("Models", "",
+          h("ul", { class: "plain small model-uses" }, setup.models.map((m) => h("li", {}, m.what + ": ", h("strong", {}, m.model))))) : null,
+        setting("Shorter conversations", "Long chats continue from a summary.", sw("cleanup", !st.schedule?.noCleanup, "Shorter conversations"))) : null,
+    ];
+  },
+  app(lit) {
+    const s = state.snap, setup = s.setup;
+    const changing = can("app");
+    if (changing) followConversation("app");
+    return [
+      part("own", lit, "Your own data",
+        h("p", { class: "muted" }, state.session?.passphraseSet ? "Behind your passphrase" : "On this machine"),
+        why("own:pass", "Forgot the passphrase? Run the app once with -reset-login on this machine, then choose a new one. Your connections are kept."),
+        h("div", { class: "row" }, h("button", { onclick: toDemo }, "Switch to test data"), h("button", { onclick: signOut }, "Sign out"))),
+      part("browser", lit, "This browser", setting("Theme", "", themeSwitch())),
+      changing ? box("Change this app", chat("app", (text) => ({ type: "ask", scope: "app", page: "Settings", text }), { last: 12, placeholder: "What should be different in this app?",
+        welcome: "Edits stay on this machine; nothing is published." }), { pad: true, note: chatTools("app") }) : null,
+      diagnostics(lit, [
+        setting(state.offline ? "Not reachable" : "Running", `${s.server.freeDiskGb} GB free`, null),
+        why("server:key", "Saved sign-ins are encrypted. Their key is kept " + (KEY_PLACE[setup.keyPlace] || "on this machine") + "."),
+        s.server.lastOvernight ? lastNight(s.server.lastOvernight) : null,
+        s.backup ? backupRow(s.backup) : null,
+        // what the app reads, each with why: the reasons Home keeps behind Details, all in one place
+        h("h3", {}, "What the app reads"),
+        (s.capabilities || []).map(capRow)]),
+    ];
+  },
+};
+
+/** Settings: one page, four tabs with addresses of their own. A link may name an item on its tab (?at=): it is lit, and Home is one click away. */
+export function settingsPage(tab, lit) {
+  const own = isOwn() && state.snap.setup;
+  const tabs = own ? OWN : demoTabs;
+  const current = TABS.some(([id]) => id === tab) ? tab : "connections";
   return h("div", {},
-    h("header", { class: "page-head" }, h("h1", {}, "Settings")),
-    setup.plugs ? h("div", { id: "agent-plugs" }, section(agent + "'s connectors", agentPlugs())) : null,
-    section("Tracker", trackerPart(st, setup, agent)),
-    section("Errors", alertsPart(st, setup)),
-    section("At night", nightPart(st)));
+    h("header", { class: "page-head" },
+      lit ? h("a", { class: "quiet-link back-home", href: "#/" }, "← Home") : null,
+      h("h1", {}, "Settings")),
+    h("nav", { class: "tabs settings-tabs", "aria-label": "Settings" },
+      TABS.map(([id, name]) => h("a", { class: id === current ? "tab on" : "tab", href: settingsHref(id), "aria-current": id === current ? "page" : null, "data-tab": id }, name, id === "connections" ? needsMark() : null))),
+    h("div", { class: "settings-tab", "data-tab": current }, tabs[current](lit)));
+}
+
+/** The "!" a sign-in that ended puts on Settings and its first tab. */
+export function needsMark() {
+  return state.snap.accesses.some((a) => a.status === "expired") ? h("span", { class: "count warn", "aria-label": "sign-in needed" }, "!") : null;
 }

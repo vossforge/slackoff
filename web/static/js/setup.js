@@ -288,7 +288,7 @@ export function connectionsList(id) {
       claude ? h("p", { class: "muted small" }, "Switch them on at claude.ai; Claude Code signed in with the same account gets them.") : null,
       h("ul", { class: "plain small" }, CONNECTIONS.map(([name, examples, unlocks]) =>
         h("li", { class: "line-item" }, h("strong", {}, name), examples ? h("span", { class: "muted" }, " · " + examples) : null, " — ", unlocks))),
-      h("p", { class: "muted small" }, "GitHub and GitLab are connected on the System page, with a token."))),
+      h("p", { class: "muted small" }, "GitHub and GitLab are connected in Settings, with a token."))),
     forTerminal("connect-commands:" + (claude ? "claude" : "codex"), "For advanced users: add a connector by hand" + (boxed ? " in Docker" : ""), () => h("div", {},
       h("p", { class: "muted small" }, boxed ? "In the app's container, from a terminal on your computer in the folder with compose.yaml. Add a connector, then see what is connected:"
         : "Add a connector in a terminal, then see what is connected:"),
@@ -363,7 +363,7 @@ export function tokenForm(access, done) {
       delete state.drafts[place]; done?.();
       // nothing of GitHub is read before the owner picks: the picker comes next, not a Home full of others' repositories
       const picked = (state.snap?.setup?.picks?.repos?.items || []).some((r) => r.state === "working");
-      if (access.id === "github" && !picked) location.hash = "#/pick";
+      if (access.id === "github" && !picked) location.hash = "#/settings/scope?at=repos";
     }
     changed();
   };
@@ -596,7 +596,7 @@ function know(f) {
   const given = state.snap?.knowledge?.archives?.length > 0;
   return h("section", { class: "panel" },
     h("h1", {}, "Your notes"),
-    h("p", { class: "lead" }, "Optional. You can add them later in System."),
+    h("p", { class: "lead" }, "Optional. You can add them later on the Assistant page."),
     knowledge(),
     h("div", { class: "row between" },
       h("button", { class: "quiet", onclick: () => { f.step = "connect"; changed(); } }, "Back"),

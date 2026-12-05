@@ -269,7 +269,7 @@ func TestConnectingGitHub(t *testing.T) {
 		t.Errorf("owner = %+v", facts.Owner)
 	}
 	// connected, GitHub waits for the repositories the owner works on: a quiet step, not an error
-	if c := capability(facts, "pulls"); c.State != model.CapOptional || c.Link != "#/pick" {
+	if c := capability(facts, "pulls"); c.State != model.CapOptional || c.Link != "#/settings/scope?at=repos" {
 		t.Errorf("pull requests before any pick: %+v", c)
 	}
 	if err := f.do(t, action.Action{Type: "pick.set", Scope: "repo", ID: "example-org/shop", Mode: model.PickWorking}); err != nil {

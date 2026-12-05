@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// The pages: Home, My pull requests, Projects, Assistant, Errors, System.
+// The pages: Home, My pull requests, Projects, Assistant, Errors, and the test data's tabs of Settings.
 import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledge, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 
 const go = (href, label, cls = "") => h("a", { class: "button " + cls, href }, label);
@@ -176,7 +176,7 @@ function mergeCard(p) {
 
 // What people talked about in the owner's channels: for reading, nothing to answer.
 function refresh(chat) {
-  // only a chat that is set up and broken is named here; one not set up is the System page's business
+  // only a chat that is set up and broken is named here; one not set up is Settings' business
   const note = chat.note ? (chat.note.broken ? chat.note : null) : chat.error ? { text: chat.error, broken: true } : null;
   const text = chat.looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) : "";
   const go = !chat.looking && note?.link ? [" · ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
@@ -487,7 +487,7 @@ function usageBox(u) {
 }
 
 // The chat is the page; what runs, what waits and what it costs stay in sight beside it.
-export function assistant() {
+export function assistant(lit) {
   const s = state.snap, a = s.assistant;
   followConversation("general");
   const dayAgo = Date.now() - 86400000;
@@ -508,7 +508,13 @@ export function assistant() {
         s.queue.length ? box("Waiting in the queue", s.queue.map((q) => h("div", { class: "pr-row" }, h("div", { class: "grow" }, q.task ? [h("a", { class: "key", href: "#/task/" + q.task }, q.task), " "] : null, q.text, " ", h("span", { class: q.when === "now" ? "chip on" : "chip" }, WHEN[q.when])),
           h("button", { class: "quiet", title: "The assistant will not start this", onclick: () => act({ type: "queue.remove", task: q.task || "", text: q.text }) }, "Remove"))), { count: s.queue.length }) : null,
         usageBox(s.usage),
-        done.length ? box("Done in the last 24 hours", done.map((x) => line(x, h("span", { class: "muted" }, " · " + ago(x.time), x.kind === "sandbox" ? " · sandbox test" : ""))), { key: "done-today", open: false, count: done.length }) : null)));
+        done.length ? box("Done in the last 24 hours", done.map((x) => line(x, h("span", { class: "muted" }, " · " + ago(x.time), x.kind === "sandbox" ? " · sandbox test" : ""))), { key: "done-today", open: false, count: done.length }) : null)),
+    knows(lit));
+}
+
+/** The Assistant page before the assistant can talk: only what it knows and learned. */
+export function assistantNotes(lit) {
+  return h("div", {}, h("header", { class: "page-head" }, h("h1", {}, "Assistant")), knows(lit));
 }
 
 // --- Errors ---
@@ -554,7 +560,7 @@ export function errors() {
         list.length ? list.map(row) : h("p", { class: "fact muted pad" }, "Nothing fits this filter."))]);
 }
 
-// --- System ---
+// --- Settings, for the test data ---
 
 const ACCESS = { ok: "Connected", expiring: "Expires soon", expired: "Sign-in needed", missing: "Not connected", off: "Not in use" };
 const RANK = { expired: 0, missing: 1, expiring: 2, ok: 3, off: 4 };
@@ -585,52 +591,81 @@ export function answerStyle(st) {
       changedText ? h("div", { class: "row" }, h("button", { class: "primary", onclick: save }, "Save ", sendKeys()), h("button", { onclick: () => { delete state.drafts[key]; changed(); } }, "Discard")) : null));
 }
 
-export function system() {
-  const s = state.snap, st = s.settings, se = state.session;
-  const accesses = [...s.accesses].sort((a, b) => RANK[a.status] - RANK[b.status]);
-  const allOk = accesses.every((a) => a.status === "ok" || a.status === "off");
-  const sw = (key, on, label) => h("input", { type: "checkbox", class: "toggle", checked: on, "aria-label": label, onchange: (e) => act({ type: "settings.update", settings: { [key]: e.target.checked } }) });
-  // green when it works, amber when it is about to end, red when it does not work, grey when the app does not use it
-  const integrations = () => h("div", { class: "group" }, accesses.map((a) => h("div", { class: "pr-row" },
-    h("span", { class: "dot state-" + a.status, "aria-hidden": "true" }),
-    h("div", { class: "grow" }, h("p", { class: "title" }, a.name),
-      h("p", { class: "next" }, h("strong", { class: "state-" + a.status }, ACCESS[a.status]), a.status === "expiring" && a.expires ? " · " + span(a.expires) + " left" : "", a.note ? " · " + a.note : "")),
-    h("div", { class: "actions" }, accessButton(a)))));
-  followConversation("app");
-  return h("div", {},
-    h("header", { class: "page-head" }, h("h1", {}, "System")),
-    // first, because it is how everything else on this page (and in the app) gets changed
-    // a chat and nothing else: its tools sit in the head, and what it is for is said only while it is empty
-    box("Change this app", chat("app", (text) => ({ type: "ask", scope: "app", page: "System", text }), { last: 12, placeholder: "What should be different in this app?",
-      welcome: "Say what should look or work differently. The assistant edits the app, runs its tests and saves the change on this machine. It never publishes anything." }),
-    { pad: true, note: chatTools("app") }),
-    section("Integrations", allOk ? fold("integrations", "Everything is connected", integrations) : integrations()),
-    s.knowledge ? section("What the assistant knows about your work", knowledge()) : null,
-    s.learned ? section("What the assistant learned from your repositories", learned()) : null,
-    section("Server",
-      setting(state.offline ? "Not reachable" : "Running", `${s.server.freeDiskGb} GB free · data: ${s.server.source}`, h("span", { class: "dot state-" + (state.offline ? "expired" : "ok"), "aria-hidden": "true" })),
-      s.server.lastOvernight ? setting("Last overnight run", ago(s.server.lastOvernight.time) + (s.server.lastOvernight.ok ? ": " : ", failed: ") + s.server.lastOvernight.text, null) : null,
-      setting("Conversation cleanup", "Long chats with the assistant are replaced by a short summary, so answers stay quick and cost fewer tokens. Code and tickets are not touched. " + (s.cleanup.lastRun ? "Last ran " + ago(s.cleanup.lastRun) : "Has not run yet") + ` · ${s.cleanup.compacted} made shorter · ${s.cleanup.stillLong} still long`,
-        h("button", { disabled: s.cleanup.running, onclick: () => act({ type: "cleanup.run" }) }, s.cleanup.running ? "Cleaning…" : "Clean now")),
-      s.backup ? backupRow(s.backup) : null),
-    section("Schedule",
-      setting("Sync with the tracker", "Tasks and their states are read again on a schedule.", sw("trackerSync", st.schedule.trackerSync, "Sync with the tracker")),
-      setting("Overnight work", "Tasks you marked for the night are taken while you are away.", sw("overnight", st.schedule.overnight, "Overnight work")),
-      setting("Nightly conversation cleanup", "Long chats with the assistant are replaced by a short summary every night.", sw("cleanup", !st.schedule.noCleanup, "Nightly conversation cleanup")),
-      s.backup ? setting("Backup", "Every night a copy of your data goes to the backup folder; the last 7 are kept.", sw("backup", !st.schedule.noBackup, "Backup")) : null),
-    section("Settings",
-      answerStyle(st),
-      h("div", { class: "phone-only" }, setting("Theme", "Light, dark, or whatever the device uses.", themeSwitch()))), // the theme: on a wide screen it sits in the side panel
-    section("Your own data", se?.canConnect
-      ? [h("p", { class: "muted" }, se.passphraseSet ? "Your connections are kept behind your passphrase." : "Connect the agent your work runs on and your own accounts. The test data stays available."),
-        h("div", { class: "row" }, h("button", { class: "primary", onclick: openOwnData }, se.passphraseSet ? "Switch to your own data" : "Set up your own data"),
-          se.signedIn ? h("button", { onclick: signOut }, "Sign out") : null)]
-      : h("p", { class: "muted" }, "This run of the app keeps nothing, so it shows the test data only. Start it without -memory to connect your own accounts.")));
+// The test data's Settings, tab by tab: the same four tabs as one's own data, with what the test data has.
+export const demoTabs = {
+  connections(lit) {
+    const accesses = [...state.snap.accesses].sort((a, b) => RANK[a.status] - RANK[b.status]);
+    const allOk = accesses.every((a) => a.status === "ok" || a.status === "off");
+    // green when it works, amber when it is about to end, red when it does not work, grey when the app does not use it
+    const integrations = () => h("div", { class: "group" }, accesses.map((a) => h("div", { class: "pr-row" },
+      h("span", { class: "dot state-" + a.status, "aria-hidden": "true" }),
+      h("div", { class: "grow" }, h("p", { class: "title" }, a.name),
+        h("p", { class: "next" }, h("strong", { class: "state-" + a.status }, ACCESS[a.status]), a.status === "expiring" && a.expires ? " · " + span(a.expires) + " left" : "", a.note ? " · " + a.note : "")),
+      h("div", { class: "actions" }, accessButton(a)))));
+    return [part("hosts", lit, "Integrations", allOk && lit !== "hosts" ? fold("integrations", "Everything is connected", integrations) : integrations())];
+  },
+  scope() {
+    return [section("", h("p", { class: "empty" }, "Picked in your own data"))];
+  },
+  behaviour(lit) {
+    const s = state.snap, st = s.settings;
+    return [
+      part("night", lit, "Schedule",
+        setting("Sync with the tracker", "", sw("trackerSync", st.schedule.trackerSync, "Sync with the tracker")),
+        setting("Overnight work", "Plans only; nothing is built before your yes.", sw("overnight", st.schedule.overnight, "Overnight work")),
+        setting("Nightly conversation cleanup", "", sw("cleanup", !st.schedule.noCleanup, "Nightly conversation cleanup")),
+        s.backup ? setting("Backup", "", sw("backup", !st.schedule.noBackup, "Backup")) : null),
+      section("The assistant", answerStyle(st))];
+  },
+  app(lit) {
+    const s = state.snap, se = state.session;
+    followConversation("app");
+    return [
+      section("Your own data", se?.canConnect
+        ? h("div", { class: "row" }, h("button", { class: "primary", onclick: openOwnData }, se.passphraseSet ? "Switch to your own data" : "Set up your own data"),
+          se.signedIn ? h("button", { onclick: signOut }, "Sign out") : null)
+        : [h("p", { class: "muted" }, "Test data only"), why("own:memory", "This run of the app keeps nothing. Start it without -memory to connect your own accounts.")]),
+      section("This browser", setting("Theme", "", themeSwitch())),
+      box("Change this app", chat("app", (text) => ({ type: "ask", scope: "app", page: "Settings", text }), { last: 12, placeholder: "What should be different in this app?",
+        welcome: "Edits stay on this machine; nothing is published." }), { pad: true, note: chatTools("app") }),
+      diagnostics(lit, [
+        setting(state.offline ? "Not reachable" : "Running", `${s.server.freeDiskGb} GB free · data: ${s.server.source}`, null),
+        s.server.lastOvernight ? lastNight(s.server.lastOvernight) : null,
+        setting("Conversation cleanup", (s.cleanup.lastRun ? "Last ran " + ago(s.cleanup.lastRun) : "Has not run yet") + ` · ${s.cleanup.compacted} made shorter · ${s.cleanup.stillLong} still long`,
+          h("button", { disabled: s.cleanup.running, onclick: () => act({ type: "cleanup.run" }) }, s.cleanup.running ? "Cleaning…" : "Clean now")),
+        s.backup ? backupRow(s.backup) : null]),
+    ];
+  },
+};
+
+const sw = (key, on, label) => h("input", { type: "checkbox", class: "toggle", checked: on, "aria-label": label, onchange: (e) => act({ type: "settings.update", settings: { [key]: e.target.checked } }) });
+
+/** What last night's run did, in one line. */
+export function lastNight(run) {
+  return setting("Last night's run", ago(run.time) + (run.ok ? " · " : " · failed: ") + run.text, null);
+}
+
+/** What only helps to find out why something does not work: folded at the bottom, opened by hand or by a link to it. */
+export function diagnostics(lit, rows) {
+  const s = state.snap;
+  const server = [
+    setting("Address", "", h("code", {}, location.origin)),
+    s.app?.version ? setting("Version", "", h("code", {}, s.app.version)) : null];
+  if (lit === "diagnostics") state.open.diagnostics ??= true; // a link to it opens it
+  return part("diagnostics", lit, "", fold("diagnostics", "Diagnostics", () => h("div", {}, server, rows)));
+}
+
+/** What the assistant knows and learned: the owner's own to see and change, on the Assistant page. */
+export function knows(lit) {
+  const s = state.snap;
+  return [
+    s.knowledge ? part("knowledge", lit, "What the assistant knows about your work", knowledge()) : null,
+    s.learned ? part("learned", lit, "What it learned from your repositories", learned()) : null];
 }
 
 // backupRow says how the last backup went. A backup holds no key and no
 // sign-in, so after a restore the connections are made again.
-function backupRow(b) {
+export function backupRow(b) {
   const last = b.last;
   const text = (last ? "Last " + ago(last.time) + (last.ok ? " · " + size(last.bytes) : ", failed: " + last.text) : "None yet")
     + " · in " + b.folder + ". It holds no passwords, tokens or keys: after a restore you connect again.";

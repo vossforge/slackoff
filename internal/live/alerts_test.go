@@ -298,7 +298,7 @@ func TestWithoutAPlaceOrAConnectorNoAlertsAreRead(t *testing.T) {
 	if len(facts.Errors.Groups) != 0 || len(facts.Settings.AlertSources) != 0 {
 		t.Error("alerts were read though no place is named")
 	}
-	if c := capability(facts, "errors"); c.Text != "No source set" || c.Link != "#/settings" {
+	if c := capability(facts, "errors"); c.Text != "No source set" || c.Link != "#/settings/connections?at=errors" {
 		t.Errorf("errors capability = %+v", c)
 	}
 	sources(t, f, model.AlertSource{Kind: "chat", Place: "#alerts"}, model.AlertSource{Kind: "pagerduty"})

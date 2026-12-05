@@ -473,7 +473,7 @@ func upper(what string) string {
 
 // signInPage is the page where the owner signs the agent in: its
 // connectors are shown there, with the sign-in when it is missing.
-const signInPage = "#/settings"
+const signInPage = connectorsPage
 
 // olderThan says whether a time is missing or further back than d.
 func olderThan(t *time.Time, now time.Time, d time.Duration) bool {
