@@ -93,6 +93,13 @@ type Server struct {
 	mu      sync.Mutex
 	clients map[chan []byte]bool
 	last    [sha256.Size]byte
+
+	// A source's announcement only asks for a push: kick wakes the one
+	// pusher goroutine. Asks that come while a push runs are joined into one
+	// more push. So reading the facts may announce a change, even on the very
+	// goroutine that is pushing, without waiting on itself.
+	kick   chan struct{}
+	pusher sync.Once
 }
 
 // Shelf takes one uploaded file for the assistant to know. A refusal's text
@@ -154,9 +161,27 @@ func loginNeeded(w http.ResponseWriter) {
 
 // New builds a server over a data source and the client's files.
 func New(src source.Source, static fs.FS) *Server {
-	s := &Server{src: src, static: static, started: time.Now(), now: time.Now, clients: map[chan []byte]bool{}}
-	src.Subscribe(func() { s.push(true) })
+	s := &Server{src: src, static: static, started: time.Now(), now: time.Now, clients: map[chan []byte]bool{},
+		kick: make(chan struct{}, 1)}
+	src.Subscribe(s.announced)
 	return s
+}
+
+// announced asks for the snapshot to be sent to the clients. It never waits
+// for the push, so it is safe from anywhere, also from inside a push.
+func (s *Server) announced() {
+	s.pusher.Do(func() { go s.pushes() })
+	select {
+	case s.kick <- struct{}{}:
+	default: // a push is asked for already; it reads the newest facts
+	}
+}
+
+// pushes is the one goroutine that sends what announced asked for.
+func (s *Server) pushes() {
+	for range s.kick {
+		s.push(true)
+	}
 }
 
 // Watch pushes a snapshot to the clients whenever something changed without

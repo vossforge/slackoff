@@ -214,13 +214,15 @@ and no way to push.
 
 ```sh
 docker compose up -d --build
-docker compose exec slackoff claude     # sign the agent in, once
+docker compose exec -it slackoff claude     # sign the agent in, once (then /login)
 ```
 
-Both agents sign in inside the container, never with a key copied from your machine. Claude
+Both agents sign in inside the container, never with a key copied from your machine. The
+agent in a fresh container is not signed in, and running `claude` in a terminal of your own
+machine does not change that; the first-start page says so and shows the command above. Claude
 Code shows an address to open in your browser and asks for the code it gives back. For Codex,
 take the sign-in with a code, since its usual one waits for the browser on a port inside the
-container: `docker compose exec slackoff codex login --device-auth`. The sign-ins are kept in
+container: `docker compose exec -it slackoff codex login --device-auth`. The sign-ins are kept in
 the `agent` volume. Commits made inside are signed `Slackoff agent`; to use your own name, run
 `git config --global user.name ...` inside the container once. Another port:
 `SLACKOFF_PORT=9000 docker compose up -d`. To give the agents repositories to work in,

@@ -4,8 +4,8 @@
 # Slackoff in a container, with the agents working inside it.
 #
 #   docker compose up -d --build        build and start
-#   docker compose exec slackoff claude  sign Claude Code in, once (then /login)
-#   docker compose exec slackoff codex login --device-auth
+#   docker compose exec -it slackoff claude  sign Claude Code in, once (then /login)
+#   docker compose exec -it slackoff codex login --device-auth
 #   open http://127.0.0.1:7878          (another port: SLACKOFF_PORT=9000 docker compose up -d)
 #
 # The container has no key of yours and no way to push: what an agent

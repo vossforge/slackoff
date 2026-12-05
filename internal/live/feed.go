@@ -187,7 +187,9 @@ func (l *Live) readFeed(k feed, r feedRead, fresh bool) {
 		}()
 		l.feedOnce(k, r, fresh)
 	}()
-	l.changed()
+	// Not here and now: readFeed is called while the facts are read, and
+	// whoever is told of the change may read the facts again.
+	go l.changed()
 }
 
 // feedOnce reads one feed and keeps the outcome.

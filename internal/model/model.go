@@ -462,6 +462,9 @@ type Setup struct {
 	Engine   string       `json:"engine"` // the agent the work runs on, or empty
 	Engines  []EngineInfo `json:"engines"`
 	KeyPlace string       `json:"keyPlace"` // where the key of the saved sign-ins is kept
+	// Container says the app runs in its container, where the agents are
+	// signed in with docker compose exec.
+	Container bool `json:"container,omitempty"`
 	// Models says which model the chosen agent uses for which kind of work.
 	Models []ModelUse `json:"models"`
 	// Skills are what the assistant does on request by rules of its own.

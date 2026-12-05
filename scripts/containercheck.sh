@@ -101,6 +101,6 @@ if [ "${KEEP:-}" != 1 ]; then
   docker compose down
 fi
 if [ "$failed" = 0 ]; then
-  echo "The container passes. Sign the agents in yourself: docker compose exec slackoff claude"
+  echo "The container passes. Sign the agents in yourself: docker compose exec -it slackoff claude"
 fi
 exit "$failed"

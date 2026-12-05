@@ -244,9 +244,9 @@ export async function start() {
 
 // --- acting ---
 
-/** Send one action. Resolves to true on success; a refusal is always announced. */
-export function act(action, done) {
-  return sent("api/action", { "Content-Type": "application/json" }, JSON.stringify(action), done);
+/** Send one action. Resolves to true on success; a refusal is always announced. With limit (ms), an answer that takes longer is given up and said so. */
+export function act(action, done, limit = 0) {
+  return sent("api/action", { "Content-Type": "application/json" }, JSON.stringify(action), done, limit);
 }
 
 /** Give the assistant one file to know: a zip of notes, or a text file. Its name travels in a header, so it is in no address. */
@@ -260,9 +260,11 @@ export function giveFile(file) {
 }
 
 /** Post something the owner did and take the new snapshot from the answer. */
-async function sent(path, headers, body, done) {
+async function sent(path, headers, body, done, limit = 0) {
+  const stop = limit ? new AbortController() : null;
+  const timer = stop ? setTimeout(() => stop.abort(), limit) : 0;
   try {
-    const res = await fetch(path, { method: "POST", headers: { ...headers, Accept: "application/json" }, body });
+    const res = await fetch(path, { method: "POST", headers: { ...headers, Accept: "application/json" }, body, signal: stop?.signal });
     const answer = await res.json().catch(() => ({}));
     if (res.status === 401 && answer.error === "login_needed") {
       if (state.session) state.session.signedIn = false;
@@ -279,9 +281,15 @@ async function sent(path, headers, body, done) {
     if (done) notice(done);
     return true;
   } catch {
+    if (stop?.signal.aborted) {
+      notice("The server did not answer in time. It may still finish: reload the page in a moment, and if this keeps happening, restart the app", "error");
+      return false;
+    }
     state.offline = true;
     notice("No connection to the server; nothing was changed", "error");
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -10,11 +10,11 @@ import { knowledge } from "./knowing.js";
 
 export const AGENTS = {
   "claude-code": {
-    name: "Claude Code", install: "npm install -g @anthropic-ai/claude-code", signIn: "claude",
+    name: "Claude Code", install: "npm install -g @anthropic-ai/claude-code", signIn: "claude", signInHint: "then /login",
     add: "claude mcp add", list: "claude mcp list", docs: "https://claude.com/claude-code",
   },
   codex: {
-    name: "Codex", install: "npm install -g @openai/codex", signIn: "codex login",
+    name: "Codex", install: "npm install -g @openai/codex", signIn: "codex login", boxSignIn: "codex login --device-auth",
     add: "codex mcp add", list: "codex mcp list", docs: "https://developers.openai.com/codex/cli/",
   },
   // Google's agent, reached through its program agy or the older one, gemini. It has no install line here: its own guide is the place for that.
@@ -50,12 +50,21 @@ function forget() {
 }
 
 
+/** The service of compose.yaml the app runs in. */
+const SERVICE = "slackoff";
+
+/** The command that signs an agent in where the app runs: in its container, through docker compose. */
+export function signInCommand(id) {
+  const a = AGENTS[id];
+  return state.snap?.setup?.container ? `docker compose exec -it ${SERVICE} ${a.boxSignIn || a.signIn}` : a.signIn;
+}
+
 /** How to get an agent onto this machine. The commands are the agents' own and may change with them. */
 export function agentHelp(id) {
   const a = AGENTS[id];
   return h("ol", { class: "steps-list" },
     a.install ? h("li", {}, "Install it in a terminal:", command(a.install)) : h("li", {}, "Install it as ", link(a.docs, "its own guide"), " says."),
-    h("li", {}, "Sign in once:", command(a.signIn)),
+    h("li", {}, "Sign in once:", command(signInCommand(id))),
     h("li", {}, "Come back here and check again. ", link(a.docs, "The agent's own guide"), "."));
 }
 
@@ -291,16 +300,29 @@ function pass(f) {
 
 function agent(f) {
   const a = AGENTS[f.agent], found = state.snap?.setup?.engines?.find((e) => e.id === f.agent);
-  const use = async () => { if (await act({ type: "setup.engine", id: f.agent })) { f.step = "connect"; changed(); } };
+  const boxed = !!state.snap?.setup?.container;
+  const use = async () => {
+    if (f.busy) return;
+    f.busy = true; f.slow = false; changed();
+    const slow = setTimeout(() => { if (f.busy) { f.slow = true; changed(); } }, 8000);
+    const ok = await act({ type: "setup.engine", id: f.agent }, undefined, 30000);
+    clearTimeout(slow);
+    f.busy = f.slow = false;
+    if (ok) f.step = "connect";
+    changed();
+  };
   return h("section", { class: "panel" },
     h("h1", {}, "Connect " + a.name),
     found?.installed
-      ? [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + " is on this machine" + (found.version ? ", version " + found.version : "") + "."),
-        h("p", { class: "muted" }, "It should be signed in: if you have not used it yet, run it once in a terminal first."), command(a.signIn)]
+      ? [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + (boxed ? " is in the app's container" : " is on this machine") + (found.version ? ", version " + found.version : "") + "."),
+        h("p", { class: "muted" }, boxed
+          ? `It must be signed in inside the container, once: run this in a terminal on your computer, in the folder with compose.yaml${a.signInHint ? ", " + a.signInHint : ""}.`
+          : "It should be signed in: if you have not used it yet, run it once in a terminal first."), command(signInCommand(f.agent))]
       : [h("p", { class: "lead" }, a.name + " was not found on this machine."), agentHelp(f.agent)],
+    f.slow ? h("p", { class: "muted", role: "status" }, "Still waiting for the server…") : null,
     h("div", { class: "row between" },
-      h("button", { class: "quiet", onclick: () => { f.step = "choose"; changed(); } }, "Back"),
-      found?.installed ? h("button", { class: "primary", autofocus: true, onclick: use }, "Use " + a.name)
+      h("button", { class: "quiet", disabled: f.busy, onclick: () => { f.step = "choose"; changed(); } }, "Back"),
+      found?.installed ? h("button", { class: "primary", autofocus: true, disabled: f.busy, onclick: use }, f.busy ? "One moment…" : "Use " + a.name)
         : h("button", { class: "primary", onclick: () => act({ type: "integration.check" }) }, "Check again")));
 }
 

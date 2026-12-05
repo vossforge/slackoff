@@ -6,6 +6,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"github.com/vossforge/slackoff/internal/live"
 	"github.com/vossforge/slackoff/internal/mock"
 	"github.com/vossforge/slackoff/internal/mode"
+	"github.com/vossforge/slackoff/internal/runner"
 	"github.com/vossforge/slackoff/internal/store"
 	"github.com/vossforge/slackoff/internal/vault"
 )
@@ -64,6 +66,10 @@ func newProtected(t *testing.T) *protected {
 	real, err := live.New(live.Options{Store: st, Vault: v, KeyPlace: vault.PlaceFile, GitHub: okGitHub{},
 		Detect: func() []agents.Found {
 			return []agents.Found{{ID: "claude-code", Name: "Claude Code", Command: "claude", Installed: true}}
+		},
+		// No agent is started from the tests; a read the app begins fails.
+		Run: func(context.Context, runner.Request, func(string)) (runner.Result, error) {
+			return runner.Result{}, errors.New("no agent in the tests")
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -304,6 +310,64 @@ func TestAnOpenDemoStreamNeverReceivesOnesOwnData(t *testing.T) {
 			}
 		case <-deadline:
 			t.Fatal("the stream without a login stayed open after the switch")
+		}
+	}
+}
+
+// On the first start the owner picks the agent while the page listens for
+// events. Reading the facts for that push starts the first read of the chat,
+// which announces a change at once; that must not wait on the push in
+// progress. It once did, and the button never answered.
+func TestChoosingTheAgentAnswersWhileTheEventsStreamIsOpen(t *testing.T) {
+	p := newProtected(t)
+	c := p.signIn(t)
+	if r := call(t, p.ts, "POST", "/api/action", `{"type":"mode.set","mode":"real"}`, "Cookie", c); r.status != 200 {
+		t.Fatalf("switching: %d", r.status)
+	}
+	req, _ := http.NewRequest("GET", p.ts.URL+"/api/events", nil)
+	req.Header.Set("Cookie", c)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	events := make(chan string, 200)
+	go func() {
+		sc := bufio.NewScanner(res.Body)
+		sc.Buffer(make([]byte, 0, 1<<20), 8<<20)
+		for sc.Scan() {
+			if strings.HasPrefix(sc.Text(), "data: ") {
+				events <- sc.Text()
+			}
+		}
+	}()
+	select {
+	case <-events:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the events stream did not start")
+	}
+
+	answered := make(chan reply, 1)
+	go func() {
+		answered <- call(t, p.ts, "POST", "/api/action", `{"type":"setup.engine","id":"claude-code"}`, "Cookie", c)
+	}()
+	select {
+	case r := <-answered:
+		if r.status != 200 {
+			t.Fatalf("choosing the agent: %d %.200s", r.status, r.raw)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("choosing the agent never answered")
+	}
+	// And the pages are still told about changes afterwards.
+	for {
+		select {
+		case e := <-events:
+			if strings.Contains(e, `"engine":"claude-code"`) {
+				return
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no event with the chosen agent reached the page")
 		}
 	}
 }

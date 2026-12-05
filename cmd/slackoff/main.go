@@ -166,7 +166,7 @@ func run() error {
 		if found, _ := filepath.Glob(filepath.Join(dir, "models", "ggml-*.bin")); speech == "" && len(found) > 0 {
 			speech = found[0]
 		}
-		real, err := live.New(live.Options{Store: st, Vault: v, KeyPlace: place, DiskFree: func() int { return live.DiskFreeGB(dir) },
+		real, err := live.New(live.Options{Store: st, Vault: v, KeyPlace: place, Container: *inContainer, DiskFree: func() int { return live.DiskFreeGB(dir) },
 			WorkDir: work, SourceDir: source, ReposDir: repos, TasksDir: filepath.Join(dir, "tasks"), Knowledge: shelf,
 			Media: media.New(filepath.Join(dir, "attachments"), media.LocalTools(speech))})
 		if err != nil {

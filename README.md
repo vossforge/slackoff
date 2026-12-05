@@ -93,9 +93,11 @@ In Docker, with the agents, browsers and speech to text inside:
 
 ```sh
 docker compose up -d --build
+docker compose exec -it slackoff claude   # sign Claude Code in inside the container, once (then /login)
 ```
 
-The app listens on `127.0.0.1` only.
+The agents in the container are not signed in until you do this; `claude` in a terminal of
+your own machine does not reach them. The app listens on `127.0.0.1` only.
 
 ## Principles
 

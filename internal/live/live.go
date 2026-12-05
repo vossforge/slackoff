@@ -63,6 +63,9 @@ type Options struct {
 	Detect   func() []agents.Found // looks for the agents on this machine
 	Now      func() time.Time
 	DiskFree func() int // free space of the data folder, in gigabytes
+	// Container says the app runs in its container: the agents are signed
+	// in there, with docker compose exec, not in a terminal of the machine.
+	Container bool
 
 	// Run sends one request to an agent; Look finds an agent's program.
 	Run  func(ctx context.Context, req runner.Request, onStep func(string)) (runner.Result, error)
@@ -250,7 +253,7 @@ func (l *Live) Facts() model.Facts {
 		_, in.NoVoice = l.o.Media.Hears()
 		_, in.NoVideo = l.o.Media.Watches()
 	}
-	setup := &model.Setup{Engine: chosen, Engines: []model.EngineInfo{}, KeyPlace: l.o.KeyPlace, Models: []model.ModelUse{}}
+	setup := &model.Setup{Engine: chosen, Engines: []model.EngineInfo{}, KeyPlace: l.o.KeyPlace, Models: []model.ModelUse{}, Container: l.o.Container}
 	if chosen != "" {
 		for _, u := range playbook.Uses(chosen, installed(engines, "gemini")) {
 			setup.Models = append(setup.Models, model.ModelUse{What: u.What, Model: u.Model})
