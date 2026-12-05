@@ -357,7 +357,7 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		}
 		return
 	}
-	if engineReady && !l.feeding(k.id) && (s.Tried == nil || auto && olderThan(s.Tried, now, every)) {
+	if last, ok := l.idle(k.id); engineReady && ok && (last.Tried == nil || auto && olderThan(last.Tried, now, every)) {
 		l.readTracker(false)
 	}
 	in.TrackerNote = feedNote(s, k, in.Engine)

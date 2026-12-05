@@ -249,7 +249,9 @@ func (l *Live) lookRepos(fresh bool) {
 			l.rlook.problem = reposProblem(err)
 			return
 		}
-		l.rlook.list, l.rlook.at, l.rlook.problem = list, l.o.Now().UTC(), ""
+		// the list is as GitHub gave it when the read began: the clock is not
+		// read again from the background
+		l.rlook.list, l.rlook.at, l.rlook.problem = list, now.UTC(), ""
 	}()
 }
 

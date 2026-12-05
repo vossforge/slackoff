@@ -129,6 +129,17 @@ func (l *Live) feeding(id string) bool {
 	return l.feeds[id]
 }
 
+// idle gives how the last read of a feed went, when none runs now. It
+// looks whether one runs first and only then at the outcome: a read saves
+// its outcome before it stops running, so one that ends in between is seen
+// with its outcome, never as a feed that was not tried and is read again.
+func (l *Live) idle(id string) (fed, bool) {
+	if l.feeding(id) {
+		return fed{}, false
+	}
+	return l.fed(id), true
+}
+
 // plugKey is a connector's name as it is compared: without case, without
 // the "claude.ai " that Claude Code puts before a claude.ai connector, and
 // without spaces, underscores and dashes. "claude.ai Linear",
@@ -381,8 +392,8 @@ func (l *Live) missingAgain(p plugged, all bool) {
 		feeds = append(feeds, missed{k, func() { l.readFeed(k, feedRead{prompt: alertsPrompt(src), keep: keepAlerted(src, now)}, false) }})
 	}
 	for _, m := range feeds {
-		s := l.fed(m.k.id)
-		if l.feeding(m.k.id) || !s.Missing && !(all && s.Failed) || !all && (s.Said || !usable(m.k)) {
+		s, ok := l.idle(m.k.id)
+		if !ok || !s.Missing && !(all && s.Failed) || !all && (s.Said || !usable(m.k)) {
 			continue
 		}
 		s.Tried, s.Missing, s.Said, s.Waits, s.WaitState, s.Signed = nil, false, false, "", "", ""

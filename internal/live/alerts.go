@@ -433,7 +433,7 @@ func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	for _, src := range f.Settings.AlertSources {
 		k := sourceFeed(src)
 		s := l.fed(k.id)
-		if engineReady && !l.feeding(k.id) && olderThan(s.Tried, now, AlertsEvery) {
+		if last, ok := l.idle(k.id); engineReady && ok && olderThan(last.Tried, now, AlertsEvery) {
 			l.readFeed(k, feedRead{prompt: alertsPrompt(src), keep: keepAlerted(src, now)}, false)
 		}
 		f.Errors.Reading = f.Errors.Reading || l.feeding(k.id)

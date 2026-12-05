@@ -173,7 +173,7 @@ func chatDue(s fed, now time.Time) bool {
 // when it is time.
 func (l *Live) chatFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	s := l.fed(feedChat)
-	if engineReady && !l.feeding(feedChat) && chatDue(s, l.o.Now().UTC()) {
+	if last, ok := l.idle(feedChat); engineReady && ok && chatDue(last, l.o.Now().UTC()) {
 		l.readChat(false)
 	}
 	f.Chat.Looking = l.feeding(feedChat)
