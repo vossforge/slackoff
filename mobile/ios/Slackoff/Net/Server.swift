@@ -12,6 +12,8 @@ struct SessionInfo: Decodable, Equatable, Sendable {
     var mode = "demo"
     var passphraseSet = false
     var signedIn = false
+    /// The server keeps what it is given, so the owner's own data can be connected to it.
+    var canConnect = false
 
     init() {}
 
@@ -21,6 +23,7 @@ struct SessionInfo: Decodable, Equatable, Sendable {
         mode = c.read("mode", or: "demo")
         passphraseSet = c.read("passphraseSet", or: false)
         signedIn = c.read("signedIn", or: false)
+        canConnect = c.read("canConnect", or: false)
     }
 
     /// The owner's own data is on the server and this phone has no login for it.
@@ -45,8 +48,18 @@ protocol Backend: Sendable {
     /// Every new snapshot, for as long as the connection holds.
     func events() -> AsyncThrowingStream<Snapshot, Error>
     func signIn(passphrase: String) async throws
+    /// Ends the login of this phone.
+    func signOut() async throws
     /// Sends one thing the owner did; the answer is everything as it stands after it.
     func act(_ action: Action) async throws -> Snapshot
+    /// The changes of a pull request, read when its page is opened.
+    func diff(_ id: String) async throws -> [DiffFile]
+    /// A conversation with the assistant by its name: "general", "review:<id>", "task:<key>".
+    func conversation(_ scope: String) async throws -> Conversation
+    /// What there is to read about one task beyond the snapshot: its ticket and its conversation.
+    func task(_ key: String) async throws -> TaskExtras
+    /// Something written down about a project, read when its page is opened.
+    func note(project: String, note: String) async throws -> NoteText
 }
 
 /// The app's server never sends the phone elsewhere; what does is not it.
@@ -70,8 +83,16 @@ struct Server: Backend {
         http = URLSession(configuration: config, delegate: StaysHere(), delegateQueue: nil)
     }
 
-    func request(_ path: String, post body: Data? = nil) -> URLRequest {
-        var r = URLRequest(url: address.base.appending(path: path))
+    func request(_ path: String, query: [String: String] = [:], post body: Data? = nil) -> URLRequest {
+        // every sign that means something in an address is written out, so an id with "#" or "&" in it arrives whole
+        var url = address.base.appending(path: path)
+        if !query.isEmpty {
+            var plain = CharacterSet.alphanumerics
+            plain.insert(charactersIn: "-._~")
+            let asked = query.sorted { $0.key < $1.key }.map { $0.key + "=" + ($0.value.addingPercentEncoding(withAllowedCharacters: plain) ?? "") }.joined(separator: "&")
+            url = URL(string: url.absoluteString + "?" + asked) ?? url
+        }
+        var r = URLRequest(url: url)
         r.setValue("application/json", forHTTPHeaderField: "Accept")
         if let host = address.hostHeader { r.setValue(host, forHTTPHeaderField: "Host") }
         if let body {
@@ -95,8 +116,30 @@ struct Server: Backend {
         _ = try await read(Empty.self, request("api/login", post: body))
     }
 
+    func signOut() async throws {
+        _ = try await read(Empty.self, request("api/logout", post: Data("{}".utf8)))
+    }
+
     func act(_ action: Action) async throws -> Snapshot {
         try await read(Done.self, request("api/action", post: try JSONEncoder().encode(action))).snapshot
+    }
+
+    func diff(_ id: String) async throws -> [DiffFile] {
+        try await read(Diff.self, request("api/diff", query: ["id": id])).files
+    }
+
+    func conversation(_ scope: String) async throws -> Conversation {
+        // a task's conversation comes with what else is read about the task
+        if scope.hasPrefix("task:") { return try await task(String(scope.dropFirst(5))).conversation }
+        return try await read(Conversation.self, request("api/conversation", query: ["scope": scope]))
+    }
+
+    func task(_ key: String) async throws -> TaskExtras {
+        try await read(TaskExtras.self, request("api/task", query: ["key": key]))
+    }
+
+    func note(project: String, note: String) async throws -> NoteText {
+        try await read(NoteText.self, request("api/note", query: ["project": project, "note": note]))
     }
 
     private struct Done: Decodable {

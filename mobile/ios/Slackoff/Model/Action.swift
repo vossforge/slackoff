@@ -13,11 +13,57 @@ struct Action: Encodable, Equatable, Sendable {
     var task: String?
     var answer: String?
     var days: Int?
+    var text: String?
+    var pr: String?
+    var file: String?
+    var line: Int?
+    var side: String?
+    var mode: String?
+    /// The conversation a question belongs to, and the page it was asked from.
+    var scope: String?
+    var page: String?
+    /// A comment of a review that is not posted yet.
+    var draft: String?
+    /// What a review says as a whole: approve, changes or comment.
+    var verdict: String?
+    var includeDrafts: Bool?
+    /// What a reminder is about.
+    var about: String?
+    /// The settings that change; the others stay as they are.
+    var settings: Change?
+    /// The owner's mark on an error: on_it, checked, fine, or empty to take it off.
+    var mark: String?
+
+    struct Change: Encodable, Equatable, Sendable {
+        var favourites: [String]?
+        var theme: String?
+        var trackerSync: Bool?
+        var overnight: Bool?
+        var cleanup: Bool?
+        var answerStyle: String?
+        var tracker: String?
+        var errorsFrom: String?
+    }
 }
 
 /// A page the app can open from another one.
 enum Place: Hashable, Sendable {
     case task(String)
+    /// The changes of a pull request; with a thread, the page opens at that comment.
+    case changes(String, thread: String? = nil)
+    /// A colleague's pull request the owner was asked to review.
+    case review(String)
+    /// The conversation with the assistant about one task.
+    case chat(task: String)
+    case project(String)
+    /// Every project, starred or not.
+    case allProjects
+    /// Something written down about a project.
+    case note(project: String, note: String)
+    /// The errors of the week.
+    case errors
+    /// The conversation about changing the app itself.
+    case appChat
 }
 
 /// What pressing a button means.
@@ -35,7 +81,18 @@ struct CardButton: Equatable, Identifiable, Sendable {
     /// The one the page expects: it is filled.
     var primary = false
     var does: Deed
+    /// Asked before it is done, when it leaves the phone for good.
+    var confirm: Confirm?
+    /// Said when the server took it.
+    var done: String?
     var id: String { label }
+}
+
+extension CardButton {
+    /// Something that can be done to a pull request as a whole, as a button on a card.
+    init(_ offer: Offer) {
+        self.init(label: offer.label, primary: offer.primary, does: .send(offer.action), confirm: offer.confirm, done: offer.done)
+    }
 }
 
 /// The way from a card into the thing it is about, named in words.

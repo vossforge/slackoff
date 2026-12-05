@@ -1,52 +1,10 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// A task's page and the list of all tasks, as words. The same sentences as
-// in the browser client, in the order a narrow screen shows them.
+// A task's page as words. The same sentences as in the browser client, in
+// the order a narrow screen shows them.
 
 import Foundation
-
-/// The list of tasks, project by project.
-struct TasksPage: Equatable, Sendable {
-    var sections: [TasksSection] = []
-}
-
-struct TasksSection: Equatable, Identifiable, Sendable {
-    var title: String
-    var rows: [TaskRow]
-    var id: String { title }
-}
-
-struct TaskRow: Equatable, Identifiable, Sendable {
-    var key: String
-    var title: String
-    var turn: Turn
-    /// What stands after the turn's word.
-    var text: String
-    var id: String { key }
-}
-
-extension TasksPage {
-    init(_ s: Snapshot, now: Date) {
-        guard s.can("tasks") else { return }
-        let open = s.tasks.filter { !$0.closed }
-        func rows(_ tasks: [WorkTask]) -> [TaskRow] {
-            tasks.map { t -> TaskRow in
-                let view = s.derived.tasks[t.key] ?? TurnView()
-                return TaskRow(key: t.key, title: t.title, turn: Turn(view.turn), text: Turn.line(view, now: now))
-            }
-            .enumerated().sorted { a, b in // tasks of one state keep their order
-                let (x, y) = (Turn.order.firstIndex(of: a.element.turn.kind) ?? 0, Turn.order.firstIndex(of: b.element.turn.kind) ?? 0)
-                return x == y ? a.offset < b.offset : x < y
-            }
-            .map(\.element)
-        }
-        sections = s.projects.map { p in TasksSection(title: p.name, rows: rows(open.filter { $0.project == p.id })) }
-        let loose = open.filter { t in !s.projects.contains { $0.id == t.project } }
-        if !loose.isEmpty { sections.append(TasksSection(title: "Project", rows: rows(loose))) }
-        sections.removeAll { $0.rows.isEmpty }
-    }
-}
 
 struct TaskPage: Equatable, Sendable {
     var key = ""
@@ -56,19 +14,30 @@ struct TaskPage: Equatable, Sendable {
     var turn = Turn("idle")
     /// What there is to do, each in a sentence; or the one line about whose turn it is.
     var lines: [String] = []
+    /// Where each of the lines is done, when that is another page; as many as there are lines.
+    var ways: [Place?] = []
     var problem: String?
     /// Said in place of everything else about a task that was closed before it began.
     var closedNote: String?
     /// The one thing the page expects the owner to do, with a sentence beside it.
     var button: CardButton?
     var buttonNote = ""
+    /// The way into the conversation about the task, once the task was started.
+    var chat: Lead?
     var stages: [String] = []
     var stage = 0
     /// "4 Dec": when the stage reached was reached, if that is known.
     var stageSince = ""
     var draftsNote: String?
+    /// Approved branches the owner publishes with a command of their own.
+    var publishes: [Publish] = []
     var ticketTitle = "Ticket"
     var summary = ""
+    /// The ticket is being read from the server.
+    var readingTicket = false
+    var ticket: TicketText?
+    /// The ticket in its tracker; only a secure address is ever opened.
+    var tracker: String?
     /// Nil for a task that was not started: it has no code to speak of.
     var code: [CodeRow]?
     var everythingMerged = false
@@ -76,7 +45,12 @@ struct TaskPage: Equatable, Sendable {
     var blocked = false
     var plan = ""
     var planOpen = false
+    /// The plan waits for the owner's yes: it can still be changed by hand. What saving it sends, without the text.
+    var planEdit: Action?
     var decisions: [String] = []
+    var documents: [TaskDocument] = []
+    /// Closing the task, with what would be lost by it said first; nil where a task cannot be closed.
+    var close: CardButton?
     /// What the assistant does right now, and the last things it did, newest first.
     var doing: String?
     var did: [String] = []
@@ -85,8 +59,46 @@ struct TaskPage: Equatable, Sendable {
     var notes: [String] = []
 }
 
+/// The ticket as its tracker has it.
+struct TicketText: Equatable, Sendable {
+    /// What the assistant made of it: what it is for, and what must be true when it is done.
+    var what = ""
+    var needed: [String] = []
+    var hasShort = false
+    /// The ticket's own words, in Markdown.
+    var original = ""
+    /// "Reported by Mira Okafor · 28 Nov"
+    var byline = ""
+    var comments: [Comment] = []
+
+    struct Comment: Equatable, Identifiable, Sendable {
+        var id: Int
+        /// "Tomas Lind · 29 Nov"
+        var head: String
+        var text: String
+    }
+
+    static let neededTitle = "Must be true when done:"
+
+    /// The question asked before a comment is posted in the tracker under the owner's name.
+    static func posting(_ text: String, on key: String) -> Confirm {
+        Confirm(title: "Post this comment?", lines: ["It will be posted on \(key) in the tracker, under your name."], quote: text, yes: "Post my comment")
+    }
+}
+
+/// A document or a thread the task goes back to.
+struct TaskDocument: Equatable, Identifiable, Sendable {
+    var id: Int
+    var label: String
+    /// "document · 29 Nov · discussed in the weekly sync"
+    var note: String
+    var to: Place?
+    var link: String?
+}
+
 /// A pull request of the task.
 struct CodeRow: Equatable, Identifiable, Sendable {
+    /// The pull request's own id: its changes open from here.
     var id: String
     var title: String
     /// "Draft", "In review", "Local"; empty when the state says nothing.
@@ -99,7 +111,7 @@ struct CodeRow: Equatable, Identifiable, Sendable {
 
 extension TaskPage {
     /// Nil when the task is not there any more.
-    init?(_ s: Snapshot, key: String, now: Date, zone: TimeZone = .current) {
+    init?(_ s: Snapshot, key: String, ticket read: TicketRead? = nil, now: Date, zone: TimeZone = .current) {
         guard let t = s.tasks.first(where: { $0.key == key }) else { return nil }
         let view = s.derived.tasks[key] ?? TurnView()
         let project = s.projects.first { $0.id == t.project }?.name ?? "Project"
@@ -108,6 +120,23 @@ extension TaskPage {
         title = t.title
         ticketTitle = t.link.isEmpty ? "The task" : "Ticket" // written in the app: there is no tracker to open
         summary = t.summary
+        tracker = t.link.hasPrefix("https://") ? t.link : nil
+        readingTicket = read == nil
+        if case .read(let ticket?) = read {
+            self.ticket = TicketText(
+                what: ticket.short?.what ?? "", needed: ticket.short?.needed ?? [], hasShort: ticket.short != nil, original: ticket.description,
+                byline: (t.link.isEmpty ? "Written by you" : "Reported by " + s.person(ticket.reporter)) + " · " + Words.day(ticket.created, zone: zone),
+                comments: ticket.comments.enumerated().map { i, c in
+                    TicketText.Comment(id: i, head: s.person(c.who) + " · " + Words.day(c.time, zone: zone), text: c.text)
+                })
+        }
+        if let closing = t.closing {
+            var action = Action(type: "task.close", task: key)
+            if !closing.safe { action.mode = "lose" }
+            close = CardButton(label: "Close the task", does: .send(action), confirm: Confirm(
+                title: "Close \(key)?", lines: (closing.safe ? [closing.text] : []) + ["The task leaves your lists; what was said in its chat stays."],
+                warning: closing.safe ? "" : closing.text, yes: closing.safe ? "Close the task" : "Close it and lose that work"), done: "The task is closed")
+        }
 
         guard t.started else {
             turn = Turn("not_started")
@@ -120,8 +149,18 @@ extension TaskPage {
             return
         }
 
+        chat = Lead(label: "Open the chat", to: .chat(task: key))
         turn = Turn(view.turn)
         lines = view.actions.isEmpty ? [view.text + (view.since.isEmpty ? "" : " · " + Words.span(view.since, now: now))] : view.actions
+        ways = view.todos.map { todo in
+            switch todo.kind {
+            case "review", "merge", "publish", "changes": todo.pr.isEmpty ? nil : .changes(todo.pr)
+            case "reply": todo.pr.isEmpty ? nil : .changes(todo.pr, thread: todo.ref.isEmpty ? nil : todo.ref)
+            case "chat": .chat(task: key)
+            default: nil // the plan stands on this very page, a question is answered on Home
+            }
+        }
+        if ways.count != lines.count { ways = lines.map { _ in nil } }
         if !view.problem.isEmpty, view.problem != view.text, !view.actions.contains(view.problem) { problem = view.problem }
 
         if t.stage == 0, !view.running {
@@ -141,6 +180,8 @@ extension TaskPage {
             draftsNote = "Still at “Assistant works” because some pull requests are drafts on the code host."
         }
 
+        publishes = pulls.compactMap(Publish.init)
+
         code = pulls.map { p in
             let v = s.derived.prs[p.id] ?? TurnView()
             return CodeRow(id: p.id, title: p.title, badge: p.number == 0 ? "Local" : Names.states[p.state] ?? "", name: Names.pullRequest(p),
@@ -153,7 +194,13 @@ extension TaskPage {
         blocked = !blockers.isEmpty
         plan = t.plan
         planOpen = t.stage == 0
+        if t.stage == 0, !view.running, !t.plan.isEmpty { planEdit = Action(type: "task.plan", task: key) }
         decisions = t.decisions
+        documents = t.artefacts.enumerated().map { i, a in
+            TaskDocument(id: i, label: a.label,
+                         note: [a.kind, a.date.isEmpty ? "" : Words.day(a.date, zone: zone), a.mentionedIn.isEmpty ? "" : "discussed in " + a.mentionedIn].filter { !$0.isEmpty }.joined(separator: " · "),
+                         to: ProjectPage.place(a.link), link: a.link.hasPrefix("https://") ? a.link : nil)
+        }
 
         if let activity = t.now, view.running { doing = "Now: \(activity.text) · \(Words.span(activity.since, now: now))" }
         did = t.steps.suffix(6).reversed().map { step in

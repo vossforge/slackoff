@@ -8,25 +8,48 @@
 import SwiftUI
 import UIKit
 
+/// The ways a page can send the owner on: to another page on top of it, or back to Home.
+struct Ways: Sendable {
+    var go: @MainActor (Place) -> Void = { _ in }
+    var home: @MainActor () -> Void = {}
+}
+
+extension EnvironmentValues {
+    @Entry var ways = Ways()
+}
+
 struct MainScreen: View {
-    // A page can be named at the start (-page tasks, -task LAN-232), which is how the pictures of the pages are taken.
+    @Environment(Store.self) private var store
+    // A page can be named at the start (-page projects, -task LAN-232, -chat LAN-204, -changes <id> -thread <id>, -review <id>,
+    // -project <id>, -note <id> with it, -errors yes), which is how the pictures of the pages are taken.
     @State private var page = UserDefaults.standard.string(forKey: "page") ?? "home"
-    @State private var opened: [Place] = UserDefaults.standard.string(forKey: "task").map { [.task($0)] } ?? []
-    @State private var openedFromTasks: [Place] = []
+    @State private var opened: [Place] = Self.asked("task").map { [.task($0)] } ?? Self.asked("chat").map { [.chat(task: $0)] } ?? (Self.asked("errors") == nil ? [] : [.errors])
+    @State private var openedFromProjects: [Place] = Self.asked("project").map { p in [.project(p)] + (Self.asked("note").map { [.note(project: p, note: $0)] } ?? []) } ?? []
+    @State private var openedFromPulls: [Place] = Self.asked("changes").map { [.changes($0, thread: Self.asked("thread"))] } ?? Self.asked("review").map { [.review($0)] } ?? []
+    @State private var openedFromAssistant: [Place] = []
+    @State private var openedFromSystem: [Place] = []
+
+    private static func asked(_ name: String) -> String? { UserDefaults.standard.string(forKey: name) }
 
     /// The keyboard is up: the bar gives its room to what is being typed.
     @State private var typing = false
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack { // both pages stay as they were left
+            ZStack { // every page stays as it was left
                 shown("home") { pages($opened) { HomeScreen() } }
-                shown("tasks") { pages($openedFromTasks) { TasksScreen() } }
+                shown("pulls") { pages($openedFromPulls) { PullsScreen() } }
+                shown("projects") { pages($openedFromProjects) { ProjectsScreen() } }
+                if canAsk { shown("assistant") { pages($openedFromAssistant) { AssistantScreen() } } }
+                shown("system") { pages($openedFromSystem) { SystemScreen() } }
             }
             if !typing {
                 HStack(spacing: 0) {
                     tab("home", "Home", "house")
-                    tab("tasks", "Tasks", "checklist")
+                    if store.snapshot?.can("pulls") ?? false { tab("pulls", "Pull requests", "arrow.triangle.branch") }
+                    tab("projects", "Projects", "square.grid.2x2")
+                    if canAsk { tab("assistant", "Assistant", "sparkles") }
+                    tab("system", "System", "slider.horizontal.3", mark: store.snapshot?.endedSignIn != nil)
                 }
                 .background(alignment: .top) { Palette.line.frame(height: 1) }
                 .background(Palette.surface.ignoresSafeArea(edges: .bottom))
@@ -37,16 +60,22 @@ struct MainScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
     }
 
+    /// The assistant has a page when there is one to talk to: always in the demo, by what is connected otherwise.
+    private var canAsk: Bool { store.snapshot?.can("assistant") ?? false }
+
     private func shown(_ id: String, @ViewBuilder content: () -> some View) -> some View {
         content().opacity(page == id ? 1 : 0).allowsHitTesting(page == id).accessibilityHidden(page != id)
     }
 
-    private func tab(_ id: String, _ name: String, _ icon: String) -> some View {
+    private func tab(_ id: String, _ name: String, _ icon: String, mark: Bool = false) -> some View {
         Button {
-            if page != id { page = id } else if id == "home" { opened = [] } else { openedFromTasks = [] } // a second press leads to the page's top
+            if page != id { page = id } else { path(id).wrappedValue = [] } // a second press leads to the page's top
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: icon).font(.system(size: 21)).accessibilityHidden(true)
+                    .overlay(alignment: .topTrailing) { // a sign-in has ended
+                        if mark { Circle().fill(Palette.warn).frame(width: 8, height: 8).offset(x: 6, y: -2) }
+                    }
                 Text(name).font(.caption2.weight(.medium))
             }
             .frame(maxWidth: .infinity, minHeight: 54)
@@ -56,6 +85,11 @@ struct MainScreen: View {
         .foregroundStyle(page == id ? Palette.ink : Palette.soft)
         .overlay(alignment: .top) { (page == id ? Palette.clay : .clear).frame(height: 2) }
         .accessibilityAddTraits(page == id ? .isSelected : [])
+        .accessibilityValue(mark ? "sign-in needed" : "")
+    }
+
+    private func path(_ id: String) -> Binding<[Place]> {
+        id == "home" ? $opened : id == "pulls" ? $openedFromPulls : id == "assistant" ? $openedFromAssistant : id == "system" ? $openedFromSystem : $openedFromProjects
     }
 
     private func pages(_ path: Binding<[Place]>, @ViewBuilder first: () -> some View) -> some View {
@@ -66,9 +100,18 @@ struct MainScreen: View {
                 .navigationDestination(for: Place.self) { place in
                     switch place {
                     case .task(let key): TaskScreen(key: key)
+                    case .changes(let id, let thread): ChangesScreen(id: id, thread: thread)
+                    case .review(let id): ReviewScreen(id: id)
+                    case .chat(let key): TaskChatScreen(key: key)
+                    case .project(let id): ProjectScreen(id: id)
+                    case .allProjects: AllProjectsScreen()
+                    case .note(let project, let note): NoteScreen(project: project, note: note)
+                    case .errors: ErrorsScreen()
+                    case .appChat: AppChatScreen()
                     }
                 }
         }
+        .environment(\.ways, Ways(go: { path.wrappedValue.append($0) }, home: { page = "home"; opened = [] }))
         .safeAreaInset(edge: .bottom, spacing: 0) { NoticeBar() }
     }
 }
@@ -81,6 +124,7 @@ private struct NoticeBar: View {
         if let notice = store.notice {
             HStack(spacing: 10) {
                 Text(notice.text).font(Type.body).frame(maxWidth: .infinity, alignment: .leading)
+                if let undo = notice.undo { Button("Undo") { Task { await store.act(undo) } }.buttonStyle(PlainButton()) }
                 Button("Close") { store.dismissNotice() }.buttonStyle(PlainButton())
             }
             .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
@@ -99,11 +143,13 @@ private struct NoticeBar: View {
 /// A line that opens to show what is under it.
 struct Fold<Content: View>: View {
     var title: String
+    var wrong = false
     @State private var open: Bool
     private let content: Content
 
-    init(_ title: String, open: Bool = false, @ViewBuilder content: () -> Content) {
+    init(_ title: String, open: Bool = false, wrong: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.wrong = wrong
         _open = State(initialValue: open)
         self.content = content()
     }
@@ -120,7 +166,7 @@ struct Fold<Content: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Palette.ink)
+            .foregroundStyle(wrong ? Palette.warn : Palette.ink)
             .accessibilityValue(open ? "open" : "closed")
             if open { content }
         }

@@ -8,8 +8,16 @@
 package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Changes
+import com.vossforge.slackoff.model.ChatLine
+import com.vossforge.slackoff.model.Conversation
+import com.vossforge.slackoff.model.DiffFile
 import com.vossforge.slackoff.model.HomeSection
+import com.vossforge.slackoff.model.NoteRead
+import com.vossforge.slackoff.model.NoteText
+import com.vossforge.slackoff.model.Pending
 import com.vossforge.slackoff.model.Snapshot
+import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.net.Backend
 import com.vossforge.slackoff.net.ServerProblem
 import com.vossforge.slackoff.net.SessionInfo
@@ -67,10 +75,47 @@ class PretendServer : Backend {
         return actAnswer.getOrThrow()
     }
 
+    /** Which changes were asked for, in order, and what the server says to the next asking. */
+    val diffsAsked = mutableListOf<String>()
+    var diffAnswer: Result<List<DiffFile>> = Result.success(Fixture.files)
+
+    override suspend fun diff(id: String): List<DiffFile> {
+        diffsAsked += id
+        return diffAnswer.getOrThrow()
+    }
+
+    /** The conversations the server holds by name, and which were asked for, in order. */
+    val talks = mutableMapOf("general" to Fixture.talk, "task:LAN-204" to Fixture.taskTalk)
+    val talksAsked = mutableListOf<String>()
+
+    override suspend fun conversation(scope: String): Conversation {
+        talksAsked += scope
+        return talks[scope] ?: throw ServerProblem.Refused("No such conversation")
+    }
+
+    /** Which notes were asked for, in order, and what the server says to the next asking. */
+    val notesAsked = mutableListOf<String>()
+    var noteAnswer: Result<NoteText> = Result.success(Fixture.note)
+
+    override suspend fun note(project: String, note: String): NoteText {
+        notesAsked += "$project/$note"
+        return noteAnswer.getOrThrow()
+    }
+
     override suspend fun signIn(passphrase: String) {
         if (passphrase != this.passphrase) throw ServerProblem.Refused("That is not the passphrase")
         sessionAnswer = Result.success(SessionInfo("real", passphraseSet = true, signedIn = true))
         snapshotAnswer = Result.success(Fixture.own)
+    }
+
+    /** How many times the login was ended. */
+    var signedOut = 0
+
+    override suspend fun signOut() {
+        signedOut++
+        val said = sessionAnswer.getOrNull() ?: return
+        sessionAnswer = Result.success(said.copy(signedIn = false))
+        if (said.mode == "real") snapshotAnswer = Result.failure(ServerProblem.LoginNeeded())
     }
 
     /** Sends a snapshot down the open stream. */
@@ -339,5 +384,168 @@ class StoreTest {
         assertEquals(Notice("Copied"), store.shown.notice)
         store.forget()
         assertNull("another server has nothing to say about this one", store.shown.notice)
+    }
+
+    @Test
+    fun `the changes of a pull request are read once and again after new commits`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        runCurrent()
+        val id = "lantern/web#388"
+        assertNull("nothing is read before its page is opened", store.shown.diffs[id])
+        store.loadChanges(id)
+        assertEquals(Changes.Files(Fixture.files), store.shown.diffs[id])
+        assertEquals(listOf("checkout/address-form.ts", "checkout/checkout-page.ts"), store.shown.changes(id)?.files?.map { it.name })
+        store.loadChanges(id)
+        assertEquals("what was read is kept while the app runs", listOf(id), server.diffsAsked)
+
+        // a new commit: the next snapshot names another tip, and the changes are read again
+        server.push(Fixture.changed { tree -> tree.with("fetchedAt", "2026-12-04T19:05:00Z").at("pullRequests", 2) { it.with("tip", "c0ffee1") } })
+        runCurrent()
+        assertEquals("the changes are read again", listOf(id, id), server.diffsAsked)
+
+        server.diffAnswer = Result.failure(ServerProblem.Unreachable())
+        store.loadChanges("lantern/api#405")
+        assertEquals(Changes.Failed, store.shown.diffs["lantern/api#405"])
+        assertEquals("The changes could not be loaded.", store.shown.changes("lantern/api#405")?.noCode)
+        server.diffAnswer = Result.success(emptyList())
+        store.loadChanges("lantern/api#405")
+        assertEquals("a read that failed is tried again when the page asks", Changes.Files(emptyList()), store.shown.diffs["lantern/api#405"])
+
+        store.forget()
+        assertEquals("another server has other changes", emptyMap<String, Changes>(), store.shown.diffs)
+    }
+
+    @Test
+    fun `a message to the assistant is shown at once and settles when it is read back`() = runTest {
+        val store = store { checkNotNull(Words.instant("2026-12-04T20:00:00Z")) }
+        store.connect("127.0.0.1")
+        assertTrue("nothing is read before its page is opened", store.shown.chat("general").empty)
+        store.readConversation("general")
+        assertEquals(Fixture.talk, store.shown.talks["general"])
+        assertEquals(3, store.shown.chat("general").lines.size)
+
+        // the server takes the message and has not written it into the conversation yet
+        val ask = Action("ask", text = "And the promo codes?", scope = "general", page = "Assistant")
+        assertTrue(store.send("general", ask))
+        assertEquals(listOf(ask), server.acted)
+        assertEquals(listOf("And the promo codes?"), store.shown.pending.map { it.text })
+        assertEquals(ChatLine.Mine("", "And the promo codes?", "sending…"), store.shown.chat("general").lines.last())
+        assertEquals("it belongs to one conversation", emptyList<ChatLine>(), store.shown.chat("task:LAN-204").lines)
+        assertEquals("the conversation is read again right after sending", listOf("general", "general"), server.talksAsked)
+
+        val asked = Conversation.Said("owner", "And the promo codes?", "2026-12-04T20:00:01Z")
+        server.talks["general"] = Fixture.talk.copy(state = "working", turns = Fixture.talk.turns + asked)
+        store.readConversation("general")
+        assertEquals(emptyList<Pending>(), store.shown.pending)
+        assertEquals(5, store.shown.chat("general").lines.size)
+        assertTrue(store.shown.chat("general").working)
+
+        // a refusal takes the message off again and is put into words
+        server.actAnswer = Result.failure(ServerProblem.Refused("The assistant is paused"))
+        assertFalse(store.send("general", Action("ask", text = "Hello?", scope = "general", page = "Assistant")))
+        assertEquals(emptyList<Pending>(), store.shown.pending)
+        assertEquals(Notice("The assistant is paused", wrong = true), store.shown.notice)
+
+        // a task's conversation goes by the task's name; one that cannot be read leaves the page as it was
+        store.readConversation("task:LAN-204")
+        assertEquals(7, store.shown.chat("task:LAN-204").lines.size)
+        server.talks -= "task:LAN-204"
+        store.readConversation("task:LAN-204")
+        assertEquals(7, store.shown.chat("task:LAN-204").lines.size)
+
+        store.forget()
+        assertEquals("another server has other conversations", emptyMap<String, Conversation>(), store.shown.talks)
+    }
+
+    @Test
+    fun `what was put away can be brought back`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        val hide = Action("chat.hide", id = "c4")
+        val back = Action("chat.unhide", id = "c4")
+        store.act(hide, done = "Hidden. It comes back if Jonas writes again", undo = back)
+        assertEquals(Notice("Hidden. It comes back if Jonas writes again", undo = back), store.shown.notice)
+        store.act(back)
+        assertEquals(listOf(hide, back), server.acted)
+        assertNull("the notice has done its work", store.shown.notice)
+        store.pause()
+    }
+
+    @Test
+    fun `a note is read once and a failed read is tried again`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        assertEquals(NoteRead.Opening, store.shown.note("checkout", "guest-checkout-rules"))
+        server.noteAnswer = Result.failure(ServerProblem.Unreachable())
+        store.loadNote("checkout", "guest-checkout-rules")
+        assertEquals(NoteRead.Failed, store.shown.note("checkout", "guest-checkout-rules"))
+        server.noteAnswer = Result.success(Fixture.note)
+        store.loadNote("checkout", "guest-checkout-rules")
+        store.loadNote("checkout", "guest-checkout-rules")
+        assertEquals(NoteRead.Text(Fixture.note), store.shown.note("checkout", "guest-checkout-rules"))
+        assertEquals(listOf("checkout/guest-checkout-rules", "checkout/guest-checkout-rules"), server.notesAsked)
+        store.forget()
+        assertEquals("what was read belongs to the server it was read from", emptyMap<String, NoteRead>(), store.shown.notes)
+    }
+
+    @Test
+    fun `a new task and a reminder go out in the owner's words`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        val page = checkNotNull(store.shown.project("checkout"))
+        assertTrue(store.act(page.add.copy(text = "Gift receipts\nWithout the price."), done = "The task is added"))
+        assertEquals(Notice("The task is added"), store.shown.notice)
+        store.act(page.waiting[0].action.copy(text = "Any news?"), done = page.waiting[0].done)
+        assertEquals(listOf("task.add", "remind"), server.acted.map { it.type })
+        assertEquals("checkout", server.acted[0].scope)
+        assertEquals("jonas-weber", server.acted[1].id)
+        assertEquals("My projects", store.shown.projects().title)
+        assertEquals(3, store.shown.projects(all = true).cards.size)
+        store.pause()
+    }
+
+    @Test
+    fun `a colleague's changes are read again after new commits`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        runCurrent()
+        store.loadChanges("rr2")
+        assertEquals(listOf("Request changes", "Approve"), store.shown.review("rr2")?.verdicts?.map { it.label })
+        server.push(Fixture.changed { tree -> tree.with("fetchedAt", "2026-12-04T19:05:00Z").at("reviewRequests", 0) { it.with("headCommit", "c0ffee2") } })
+        runCurrent()
+        assertEquals("the changes are read again", listOf("rr2", "rr2"), server.diffsAsked)
+    }
+
+    @Test
+    fun `signing out asks for the passphrase again`() = runTest {
+        server.asksForLogin()
+        server.passphrase = "correct horse battery staple"
+        val store = store()
+        store.connect("127.0.0.1")
+        assertNull(store.signIn("correct horse battery staple"))
+        assertNotNull(store.shown.snapshot)
+        assertTrue(store.shown.system.own)
+        store.signOut()
+        assertEquals(1, server.signedOut)
+        assertTrue(store.shown.needsLogin)
+        assertNull("nothing of the owner's own data stays on screen", store.shown.snapshot)
+        store.pause()
+    }
+
+    @Test
+    fun `switching the data forgets what was read and reads again`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        store.loadChanges("rr2")
+        assertEquals("That is not the passphrase", store.switchData("real", "not it"))
+        assertEquals("nothing is switched before the passphrase was taken", emptyList<Action>(), server.acted)
+        server.passphrase = "correct horse battery staple"
+        assertNull(store.switchData("real", "correct horse battery staple"))
+        assertEquals(listOf(Action("mode.set", mode = "real")), server.acted)
+        assertEquals(emptyMap<String, Changes>(), store.shown.diffs)
+        assertEquals(true, store.shown.snapshot?.isOwn)
+        assertEquals(3, store.shown.errors().rows.size)
+        store.pause()
     }
 }

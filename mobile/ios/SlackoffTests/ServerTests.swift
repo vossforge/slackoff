@@ -166,6 +166,51 @@ final class ServerTests: XCTestCase {
         XCTAssertEqual(request.components(separatedBy: "correct horse").count, 2, "once, in the body")
     }
 
+    func testTheChangesOfAPullRequestAreAskedForByItsWholeName() async throws {
+        listener.answer("/api/diff?id=lantern%2Fweb%23388", Listener.Answer(body: Fixture.diffJSON))
+        let files = try await server().diff("lantern/web#388")
+        XCTAssertEqual(files, Fixture.files)
+        XCTAssertEqual(files.map(\.name), ["checkout/address-form.ts", "checkout/checkout-page.ts"])
+        XCTAssertEqual(files[0].lines[13].number, 14)
+        XCTAssertTrue(listener.requests[0].hasPrefix("GET /api/diff?id=lantern%2Fweb%23388 HTTP/1.1\r\n"), "the sign that would end the address is written out")
+        listener.answer("/api/diff?id=gone", json: #"{"error":"not_found","message":"This pull request no longer exists"}"#, status: "404 Not Found")
+        await assertThrows(.refused("This pull request no longer exists")) { _ = try await self.server().diff("gone") }
+    }
+
+    func testAConversationIsAskedForByItsNameAndATasksComesWithTheTask() async throws {
+        listener.answer("/api/conversation?scope=review%3Arr2", Listener.Answer(body: Fixture.talkJSON))
+        let said = try await server().conversation("review:rr2")
+        XCTAssertEqual(said, Fixture.talk)
+        XCTAssertEqual(said.turns.map(\.role), ["owner", "assistant"])
+        XCTAssertEqual(said.turns[1].steps, ["Looked at the checkout tasks"])
+        XCTAssertFalse(said.busy)
+
+        listener.answer("/api/task?key=LAN-204", Listener.Answer(body: Fixture.taskJSON))
+        let about = try await server().conversation("task:LAN-204")
+        XCTAssertEqual(about.name, "task:LAN-204")
+        XCTAssertEqual(about.turns.count, 5)
+        XCTAssertTrue(listener.requests[1].hasPrefix("GET /api/task?key=LAN-204 HTTP/1.1\r\n"))
+
+        listener.answer("/api/conversation?scope=general", json: #"{"hello":"world"}"#)
+        await assertThrows(.notSlackoff) { _ = try await self.server().conversation("general") }
+    }
+
+    func testANoteIsAskedForByItsProjectAndItsName() async throws {
+        listener.answer("/api/note?note=guest-checkout-rules&project=checkout", Listener.Answer(body: Fixture.noteJSON))
+        let note = try await server().note(project: "checkout", note: "guest-checkout-rules")
+        XCTAssertEqual(note, Fixture.note)
+        XCTAssertEqual(note.updated, "2026-12-01T19:55:16Z")
+
+        listener.answer("/api/note?note=gone&project=checkout", json: #"{"error":"not_found","message":"No such note"}"#, status: "404 Not Found")
+        await assertThrows(.refused("No such note")) { _ = try await self.server().note(project: "checkout", note: "gone") }
+    }
+
+    func testSigningOutIsPosted() async throws {
+        listener.answer("/api/logout", json: #"{"ok":true}"#)
+        try await server().signOut()
+        XCTAssertTrue(listener.requests[0].hasPrefix("POST /api/logout HTTP/1.1\r\n"))
+    }
+
     func testWhatTheOwnerDoesIsPostedAndAnsweredWithEverything() async throws {
         listener.answer("/api/action", Listener.Answer(body: Data(#"{"snapshot":"#.utf8) + Fixture.json + Data("}".utf8)))
         let after = try await server().act(Action(type: "question.answer", id: "q1", answer: "yes"))

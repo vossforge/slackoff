@@ -1,48 +1,9 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// The list of tasks and one task's page. The words come from TasksPage and
-// TaskPage; this draws them.
+// One task's page. The words come from TaskPage; this draws them.
 
 import SwiftUI
-
-struct TasksScreen: View {
-    @Environment(Store.self) private var store
-
-    var body: some View {
-        let page = store.tasks
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Tasks").font(Type.heading).accessibilityAddTraits(.isHeader)
-                if page.sections.isEmpty { Text("No tasks yet.").font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 18) }
-                ForEach(page.sections) { section in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(section.title).font(Type.section).accessibilityAddTraits(.isHeader).padding(.bottom, 2)
-                        ForEach(section.rows) { row in
-                            NavigationLink(value: Place.task(row.key)) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    (Text(row.key + "  ").foregroundStyle(Palette.soft) + Text(row.title).fontWeight(.semibold))
-                                        .font(Type.body).multilineTextAlignment(.leading)
-                                    TurnLine(turn: row.turn, text: row.text).multilineTextAlignment(.leading)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 14).padding(.vertical, 12)
-                                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.top, 10)
-                }
-            }
-            .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 32)
-            .frame(maxWidth: 720, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .refreshable { await store.refresh() }
-    }
-}
 
 struct TaskScreen: View {
     @Environment(Store.self) private var store
@@ -86,11 +47,19 @@ struct TaskScreen: View {
                 ForEach(page.lines, id: \.self) { Text(page.lines.count > 1 ? "• " + $0 : $0).font(Type.body) }
                 if let problem = page.problem { Text("▲ " + problem).font(Type.body).foregroundStyle(Palette.warn) }
                 if !page.buttonNote.isEmpty { Text(page.buttonNote).font(Type.small).foregroundStyle(Palette.soft) }
-                if let button = page.button {
-                    Button(busy ? "One moment…" : button.label) { press(button) }.buttonStyle(PrimaryButton()).disabled(busy).padding(.top, 4)
+                if page.button != nil || page.chat != nil {
+                    Flow { // what the page expects, and the way to talk about it, in the box that says whose turn it is
+                        if let button = page.button {
+                            Button(busy ? "One moment…" : button.label) { press(button) }.buttonStyle(PrimaryButton()).disabled(busy)
+                        }
+                        if let chat = page.chat { NavigationLink(chat.label, value: chat.to).buttonStyle(PlainButton()) }
+                    }
+                    .padding(.top, 4)
                 }
             }
         }
+
+        ForEach(page.publishes) { PublishBox(publish: $0) }
 
         if !page.stages.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -149,12 +118,7 @@ struct TaskScreen: View {
         }
     }
 
-    private func plate(_ colour: Color, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 6, content: content)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(colour, in: RoundedRectangle(cornerRadius: 12))
-    }
+    private func plate(_ colour: Color, @ViewBuilder content: () -> some View) -> some View { Plate(colour: colour, content: content) }
 
     private func block(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -166,16 +130,15 @@ struct TaskScreen: View {
 
     private func rows(_ code: [CodeRow]) -> some View {
         ForEach(code) { row in
-            VStack(alignment: .leading, spacing: 4) {
-                Text(row.title).font(Type.title)
-                Text([row.badge, row.name].filter { !$0.isEmpty }.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft)
-                TurnLine(turn: row.turn, text: row.text)
-                if !row.reviewers.isEmpty { Text(row.reviewers).font(Type.small).foregroundStyle(Palette.soft) }
+            NavigationLink(value: Place.changes(row.id)) {
+                RowCard {
+                    Text(row.title).font(Type.title).multilineTextAlignment(.leading)
+                    Text([row.badge, row.name].filter { !$0.isEmpty }.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft)
+                    TurnLine(turn: row.turn, text: row.text).multilineTextAlignment(.leading)
+                    if !row.reviewers.isEmpty { Text(row.reviewers).font(Type.small).foregroundStyle(Palette.soft).multilineTextAlignment(.leading) }
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line))
+            .buttonStyle(.plain)
         }
     }
 }

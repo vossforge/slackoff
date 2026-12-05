@@ -31,6 +31,73 @@ final class PretendServer: Backend, @unchecked Sendable {
         return try actAnswer.get()
     }
 
+    private var _diffAnswer: Result<[DiffFile], ServerError> = .success(Fixture.files)
+    private var _diffsAsked: [String] = []
+
+    /// Which changes were asked for, in order, and what the server says to the next asking.
+    var diffsAsked: [String] { lock.withLock { _diffsAsked } }
+
+    var diffAnswer: Result<[DiffFile], ServerError> {
+        get { lock.withLock { _diffAnswer } }
+        set { lock.withLock { _diffAnswer = newValue } }
+    }
+
+    func diff(_ id: String) async throws -> [DiffFile] {
+        lock.withLock { _diffsAsked.append(id) }
+        return try diffAnswer.get()
+    }
+
+    private var _talks: [String: Conversation] = ["general": Fixture.talk, "task:LAN-204": Fixture.taskTalk]
+    private var _talksAsked: [String] = []
+
+    /// The conversations the server holds by name, and which were asked for, in order.
+    var talks: [String: Conversation] {
+        get { lock.withLock { _talks } }
+        set { lock.withLock { _talks = newValue } }
+    }
+
+    var talksAsked: [String] { lock.withLock { _talksAsked } }
+
+    private var _taskAnswer: Result<TaskExtras, ServerError> = .success(Fixture.taskExtras)
+    private var _tasksAsked: [String] = []
+
+    /// Which tasks were asked about, in order, and what the server says to the next asking.
+    var tasksAsked: [String] { lock.withLock { _tasksAsked } }
+
+    var taskAnswer: Result<TaskExtras, ServerError> {
+        get { lock.withLock { _taskAnswer } }
+        set { lock.withLock { _taskAnswer = newValue } }
+    }
+
+    func task(_ key: String) async throws -> TaskExtras {
+        lock.withLock { _tasksAsked.append(key) }
+        return try taskAnswer.get()
+    }
+
+    func conversation(_ scope: String) async throws -> Conversation {
+        try lock.withLock {
+            _talksAsked.append(scope)
+            guard let said = _talks[scope] else { throw ServerError.refused("No such conversation") }
+            return said
+        }
+    }
+
+    private var _noteAnswer: Result<NoteText, ServerError> = .success(Fixture.note)
+    private var _notesAsked: [String] = []
+
+    /// Which notes were asked for, in order, and what the server says to the next asking.
+    var notesAsked: [String] { lock.withLock { _notesAsked } }
+
+    var noteAnswer: Result<NoteText, ServerError> {
+        get { lock.withLock { _noteAnswer } }
+        set { lock.withLock { _noteAnswer = newValue } }
+    }
+
+    func note(project: String, note: String) async throws -> NoteText {
+        lock.withLock { _notesAsked.append(project + "/" + note) }
+        return try noteAnswer.get()
+    }
+
     var sessionAnswer: Result<SessionInfo, ServerError> {
         get { lock.withLock { _session } }
         set { lock.withLock { _session = newValue } }
@@ -65,6 +132,19 @@ final class PretendServer: Backend, @unchecked Sendable {
         said.mode = "real"; said.passphraseSet = true; said.signedIn = true
         sessionAnswer = .success(said)
         snapshotAnswer = .success(Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] })
+    }
+
+    private var _signedOut = 0
+
+    /// How many times the login was ended.
+    var signedOut: Int { lock.withLock { _signedOut } }
+
+    func signOut() async throws {
+        lock.withLock { _signedOut += 1 }
+        guard case .success(var said) = sessionAnswer else { return }
+        said.signedIn = false
+        sessionAnswer = .success(said)
+        if said.mode == "real" { snapshotAnswer = .failure(.loginNeeded) }
     }
 
     /// Sends a snapshot down the open stream.
@@ -300,6 +380,179 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(store.address)
         XCTAssertNil(store.snapshot)
         XCTAssertNil(self.store().address)
+    }
+
+    func testTheChangesOfAPullRequestAreReadOnceAndAgainAfterNewCommits() async throws {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        let id = "lantern/web#388"
+        XCTAssertNil(store.diffs[id], "nothing is read before its page is opened")
+        await store.loadChanges(id)
+        XCTAssertEqual(store.diffs[id], .files(Fixture.files))
+        XCTAssertEqual(store.changes(id)?.files.map(\.name), ["checkout/address-form.ts", "checkout/checkout-page.ts"])
+        await store.loadChanges(id)
+        XCTAssertEqual(server.diffsAsked, [id], "what was read is kept while the app runs")
+
+        // a new commit: the next snapshot names another tip, and the changes are read again
+        server.push(Fixture.changed { tree in
+            tree["fetchedAt"] = "2026-12-04T19:05:00Z"
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            pulls[2]["tip"] = "c0ffee1"
+            tree["pullRequests"] = pulls
+        })
+        await eventually("the changes are read again") { self.server.diffsAsked == [id, id] }
+
+        server.diffAnswer = .failure(.unreachable)
+        await store.loadChanges("lantern/api#405")
+        XCTAssertEqual(store.diffs["lantern/api#405"], .failed)
+        XCTAssertEqual(store.changes("lantern/api#405")?.noCode, "The changes could not be loaded.")
+        server.diffAnswer = .success([])
+        await store.loadChanges("lantern/api#405")
+        XCTAssertEqual(store.diffs["lantern/api#405"], .files([]), "a read that failed is tried again when the page asks")
+
+        store.forget()
+        XCTAssertEqual(store.diffs, [:], "another server has other changes")
+    }
+
+    func testAMessageToTheAssistantIsShownAtOnceAndSettlesWhenItIsReadBack() async throws {
+        let clock = MovingClock(Words.date("2026-12-04T20:00:00Z")!)
+        let server = server!
+        let store = Store(remembered: defaults, clock: { clock.now }, connectTo: { _ in server })
+        _ = await store.connect("127.0.0.1")
+        XCTAssertTrue(store.chat("general").empty, "nothing is read before its page is opened")
+        await store.readConversation("general")
+        XCTAssertEqual(store.talks["general"], Fixture.talk)
+        XCTAssertEqual(store.chat("general").lines.count, 3)
+
+        // the server takes the message and has not written it into the conversation yet
+        let ask = Action(type: "ask", text: "And the promo codes?", scope: "general", page: "Assistant")
+        let taken = await store.send("general", ask)
+        XCTAssertTrue(taken)
+        XCTAssertEqual(server.acted, [ask])
+        XCTAssertEqual(store.pending.map(\.text), ["And the promo codes?"])
+        XCTAssertEqual(store.chat("general").lines.last, .mine(quote: "", text: "And the promo codes?", note: "sending…"))
+        XCTAssertEqual(store.chat("task:LAN-204").lines, [], "it belongs to one conversation")
+        XCTAssertEqual(server.talksAsked, ["general", "general"], "the conversation is read again right after sending")
+
+        var answered = Fixture.talk
+        answered.state = "working"
+        answered.turns.append(Conversation.Said(role: "owner", text: "And the promo codes?", time: "2026-12-04T20:00:01Z"))
+        server.talks["general"] = answered
+        await store.readConversation("general")
+        XCTAssertEqual(store.pending, [])
+        XCTAssertEqual(store.chat("general").lines.count, 5)
+        XCTAssertTrue(store.chat("general").working)
+
+        // a refusal takes the message off again and is put into words
+        server.actAnswer = .failure(.refused("The assistant is paused"))
+        let refused = await store.send("general", Action(type: "ask", text: "Hello?", scope: "general", page: "Assistant"))
+        XCTAssertFalse(refused)
+        XCTAssertEqual(store.pending, [])
+        XCTAssertEqual(store.notice, Store.Notice(text: "The assistant is paused", wrong: true))
+
+        // a task's conversation goes by the task's name; one that cannot be read leaves the page as it was
+        await store.readConversation("task:LAN-204")
+        XCTAssertEqual(store.chat("task:LAN-204").lines.count, 7)
+        server.talks["task:LAN-204"] = nil
+        await store.readConversation("task:LAN-204")
+        XCTAssertEqual(store.chat("task:LAN-204").lines.count, 7)
+
+        store.forget()
+        XCTAssertEqual(store.talks, [:], "another server has other conversations")
+    }
+
+    func testWhatWasPutAwayCanBeBroughtBack() async {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        let hide = Action(type: "chat.hide", id: "c4"), back = Action(type: "chat.unhide", id: "c4")
+        await store.act(hide, done: "Hidden. It comes back if Jonas writes again", undo: back)
+        XCTAssertEqual(store.notice, Store.Notice(text: "Hidden. It comes back if Jonas writes again", undo: back))
+        await store.act(back)
+        XCTAssertEqual(server.acted, [hide, back])
+        XCTAssertNil(store.notice, "the notice has done its work")
+    }
+
+    func testAColleaguesChangesAreReadAgainAfterNewCommits() async throws {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        await store.loadChanges("rr2")
+        XCTAssertEqual(store.review("rr2")?.verdicts.map(\.label), ["Request changes", "Approve"])
+        server.push(Fixture.changed { tree in
+            tree["fetchedAt"] = "2026-12-04T19:05:00Z"
+            var requests = tree["reviewRequests"] as! [[String: Any]]
+            requests[0]["headCommit"] = "c0ffee2"
+            tree["reviewRequests"] = requests
+        })
+        await eventually("the changes are read again") { self.server.diffsAsked == ["rr2", "rr2"] }
+    }
+}
+
+extension StoreTests {
+    func testANoteIsReadOnceAndAFailedReadIsTriedAgain() async {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        XCTAssertEqual(store.note(project: "checkout", note: "guest-checkout-rules"), .opening)
+        server.noteAnswer = .failure(.unreachable)
+        await store.loadNote(project: "checkout", note: "guest-checkout-rules")
+        XCTAssertEqual(store.note(project: "checkout", note: "guest-checkout-rules"), .failed)
+        server.noteAnswer = .success(Fixture.note)
+        await store.loadNote(project: "checkout", note: "guest-checkout-rules")
+        await store.loadNote(project: "checkout", note: "guest-checkout-rules")
+        XCTAssertEqual(store.note(project: "checkout", note: "guest-checkout-rules"), .text(Fixture.note))
+        XCTAssertEqual(server.notesAsked, ["checkout/guest-checkout-rules", "checkout/guest-checkout-rules"])
+        store.forget()
+        XCTAssertEqual(store.notes, [:], "what was read belongs to the server it was read from")
+    }
+
+    func testANewTaskAndAReminderGoOutInTheOwnersWords() async throws {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        let page = try XCTUnwrap(store.project("checkout"))
+        var add = page.add
+        add.text = "Gift receipts\nWithout the price."
+        let added = await store.act(add, done: "The task is added")
+        XCTAssertTrue(added)
+        XCTAssertEqual(store.notice, Store.Notice(text: "The task is added"))
+        var remind = page.waiting[0].action
+        remind.text = "Any news?"
+        await store.act(remind, done: page.waiting[0].done)
+        XCTAssertEqual(server.acted.map(\.type), ["task.add", "remind"])
+        XCTAssertEqual(server.acted[0].scope, "checkout")
+        XCTAssertEqual(server.acted[1].id, "jonas-weber")
+        XCTAssertEqual(store.projects().title, "My projects")
+        XCTAssertEqual(store.projects(all: true).cards.count, 3)
+    }
+}
+
+extension StoreTests {
+    func testSigningOutAsksForThePassphraseAgain() async {
+        server = .asksForLogin()
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        let problem = await store.signIn("correct horse battery staple")
+        XCTAssertNil(problem)
+        XCTAssertNotNil(store.snapshot)
+        XCTAssertTrue(store.system.own)
+        await store.signOut()
+        XCTAssertEqual(server.signedOut, 1)
+        XCTAssertTrue(store.needsLogin)
+        XCTAssertNil(store.snapshot, "nothing of the owner's own data stays on screen")
+    }
+
+    func testSwitchingTheDataForgetsWhatWasReadAndReadsAgain() async {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        await store.loadChanges("rr2")
+        let wrong = await store.switchData(to: "real", passphrase: "not it")
+        XCTAssertEqual(wrong, "That is not the passphrase")
+        XCTAssertEqual(server.acted, [], "nothing is switched before the passphrase was taken")
+        server.passphrase = "correct horse battery staple"
+        let problem = await store.switchData(to: "real", passphrase: "correct horse battery staple")
+        XCTAssertNil(problem)
+        XCTAssertEqual(server.acted, [Action(type: "mode.set", mode: "real")])
+        XCTAssertEqual(store.diffs, [:])
+        XCTAssertEqual(store.snapshot?.isOwn, true)
+        XCTAssertEqual(store.errors().rows.count, 3)
     }
 }
 

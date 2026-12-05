@@ -16,6 +16,7 @@ import com.vossforge.slackoff.model.CardPiece.Title
 import com.vossforge.slackoff.model.CardSource
 import com.vossforge.slackoff.model.CardSource.Assistant
 import com.vossforge.slackoff.model.CardSource.CodeHost
+import com.vossforge.slackoff.model.Confirm
 import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.Deed.Send
 import com.vossforge.slackoff.model.HomeCard
@@ -23,10 +24,12 @@ import com.vossforge.slackoff.model.HomeSection
 import com.vossforge.slackoff.model.Lead
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.Snapshot
+import com.vossforge.slackoff.model.Talk
 import com.vossforge.slackoff.model.homePage
 import com.vossforge.slackoff.model.text
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -94,7 +97,7 @@ class HomePageTest {
             HomeCard(
                 "approval:LAN-204", Assistant, "Ready for your review", facts = listOf("LAN-204"),
                 pieces = listOf(Title("Pay without finding the wallet"), Muted("The assistant's own tests passed")),
-                leads = Lead("Open the task", Place.Task("LAN-204")),
+                leads = Lead("See the changes", Place.Changes("lantern/api@agent/LAN-204-saved-cards")),
             ),
             cards[2],
         )
@@ -124,7 +127,7 @@ class HomePageTest {
             HomeCard(
                 "problem:lantern/api#398", CodeHost(""), "Checks are failing", facts = listOf("LAN-176", "lantern/api #398"), wrong = true,
                 pieces = listOf(Title("Order confirmation, sent only once"), Muted("Failed: integration tests")),
-                leads = Lead("Open the task", Place.Task("LAN-176")),
+                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")),
             ),
             cards[0],
         )
@@ -135,7 +138,7 @@ class HomePageTest {
                     Title("Autocomplete that knows where you live"),
                     Said("Priya Raman", "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
                 ),
-                leads = Lead("Open the task", Place.Task("LAN-198")),
+                leads = Lead("Open the reply", Place.Changes("lantern/web#388", thread = "t1")),
             ),
             cards[1],
         )
@@ -143,10 +146,49 @@ class HomePageTest {
             HomeCard(
                 "merge:lantern/api#405", CodeHost(""), "Ready to merge", facts = listOf("LAN-187", "lantern/api #405"),
                 pieces = listOf(Title("Fix the one-cent bug accounting found"), Muted("Mira Okafor approved")),
-                leads = Lead("Open the task", Place.Task("LAN-187")),
+                buttons = listOf(
+                    CardButton(
+                        "Merge into main", primary = true, does = Send(Action("pr.merge", pr = "lantern/api#405")),
+                        confirm = Confirm(
+                            "Merge this pull request?",
+                            listOf("Fix the one-cent bug accounting found — lantern/api #405", "It merges agent/LAN-187-tax-rounding into main, under your name."),
+                            yes = "Merge into main",
+                        ),
+                        done = "Merged into main",
+                    ),
+                ),
+                leads = Lead("Open the pull request", Place.Changes("lantern/api#405")),
             ),
             cards[2],
         )
+    }
+
+    @Test
+    fun `a pull request that cannot merge says why and a conflict can be handed to the assistant`() {
+        val blocked = homePage(
+            Fixture.changed { tree ->
+                tree.inside("derived") { derived ->
+                    derived.inside("prs") { prs ->
+                        prs.inside("lantern/api#405") { it.with("mergeable", JsonPrimitive(false)).with("mergeBlock", "Waits for a second approval") }
+                    }
+                }.having("pullRequests", "lantern/api#405") { it.with("conflict", JsonPrimitive(true)) }
+            },
+            Fixture.now,
+        )
+        val card = blocked.sections[1].cards.first { it.id == "merge:lantern/api#405" }
+        assertEquals(Muted("Waits for a second approval"), card.pieces.last())
+        assertEquals(listOf(CardButton("Fix the conflict", does = Send(Action("task.fixConflicts", task = "LAN-187")))), card.buttons)
+
+        val asked = homePage(
+            Fixture.changed { tree ->
+                tree.having("pullRequests", "lantern/api#398") { it.with("conflict", JsonPrimitive(true)) }
+                    .with("tasks", JsonArray((tree.getValue("tasks") as JsonArray).map { if ((it as JsonObject).text("key") == "LAN-176") it.with("conflictAskedAt", "2026-12-04T17:57:50Z") else it }))
+            },
+            Fixture.now,
+        )
+        val problem = asked.sections[1].cards.first { it.id == "problem:lantern/api#398" }
+        assertEquals(Muted("The assistant was asked to fix the conflict 1 hour ago"), problem.pieces.last())
+        assertEquals("it is not asked twice within six hours", emptyList<CardButton>(), problem.buttons)
     }
 
     @Test
@@ -159,6 +201,7 @@ class HomePageTest {
                         Title("Skeleton loaders instead of the eternal spinner"),
                         Muted("Shows grey placeholders while products load, so the page at least looks fast."),
                     ),
+                    leads = Lead("Open the review", Place.Review("rr2")),
                 ),
             ),
             page.sections[2].cards,
@@ -172,6 +215,38 @@ class HomePageTest {
         )
         assertEquals("Viktor Brandt asks for work no task covers", colleagues[1].what)
         assertEquals(listOf("direct message", "1 hour ago"), colleagues[1].facts)
+    }
+
+    @Test
+    fun `a colleague's message can be answered, reacted to, made a task of or put away`() {
+        val colleagues = page.sections[3].cards
+        assertEquals(
+            Talk(
+                id = "c4", reply = "Reply", placeholder = "Your reply to Jonas", note = "Goes to #platform as your own message.",
+                sent = "With the test data nothing is really sent", task = null, taskDone = "The task is created in the test data",
+                first = "Jonas", hidden = "Hidden. It comes back if Jonas writes again",
+            ),
+            colleagues[0].talk,
+        )
+        assertEquals("work no task covers can become a task, under the title the assistant suggests", "Dark mode by tomorrow (how hard can it be)", colleagues[1].talk?.task)
+        assertEquals(5, Talk.reactions.size)
+
+        val later = homePage(
+            Fixture.changed { tree ->
+                tree.inside("chat") { chat ->
+                    chat.having("items", "c4") {
+                        it.with("reply", "Nobody. Promise.").with("reaction", "👀").with("draft", "It happens to the best of us.")
+                            .with("pr", "lantern/web#388").with("prThread", "t1")
+                    }
+                }
+            },
+            Fixture.now,
+        )
+        val talk = later.sections.flatMap { it.cards }.first { it.id == "chat:c4" }.talk
+        assertEquals("Reply again", talk?.reply)
+        assertEquals("👀", talk?.reaction)
+        assertEquals("It happens to the best of us.", talk?.draft)
+        assertEquals("the pull request the message is about opens at the comment it belongs to", Place.Changes("lantern/web#388", thread = "t1"), talk?.pull)
     }
 
     /** The fixture with more comments on its one pull request that waits for a reply. */
@@ -254,6 +329,7 @@ class HomePageTest {
             HomeCard(
                 "pr:lantern/api#398", CodeHost("GitLab"), "Problem", wrong = true,
                 pieces = listOf(Title("Order confirmation, sent only once"), Muted("lantern/api !398 · Checks are failing")),
+                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")),
             ),
             cards.first { it.id == "pr:lantern/api#398" },
         )
@@ -261,6 +337,7 @@ class HomePageTest {
             HomeCard(
                 "review:rr2", CodeHost(""), "Your turn",
                 pieces = listOf(Title("Skeleton loaders instead of the eternal spinner"), Muted("lantern/web #392 · Elif Kaya asks for your review")),
+                leads = Lead("Open the review", Place.Review("rr2")),
             ),
             cards.last(),
         )

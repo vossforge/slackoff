@@ -24,6 +24,24 @@ struct Snapshot: Decodable, Equatable, Sendable {
     /// The names of the stages a task goes through, first to last.
     var stages: [String] = []
     var projects: [Project] = []
+    /// What the owner wrote under lines of code: notes for the assistant, comments for colleagues.
+    var lineNotes: [LineNote] = []
+    var repositories: [Repository] = []
+    /// What the assistant works on right now, and what it will take up next.
+    var agents: [Agent] = []
+    var queue: [Queued] = []
+    var usage = Usage()
+    var waitingAnswers: [WaitingAnswer] = []
+    /// What the assistant did, newest first.
+    var activity: [Finished] = []
+    /// The alerts of the week, the same ones put together.
+    var errors = Errors()
+    /// The accounts the work runs on, and whether each is signed in.
+    var accesses: [Access] = []
+    var server = ServerState()
+    var cleanup = Cleanup()
+    /// What was set up for the owner's own data; empty with the test data.
+    var setup = Setup()
 
     init() {}
 
@@ -44,6 +62,28 @@ struct Snapshot: Decodable, Equatable, Sendable {
         app = c.read("app", or: AppInfo())
         stages = c.read("stages", or: [])
         projects = c.read("projects", or: [])
+        lineNotes = c.read("lineNotes", or: [])
+        repositories = c.read("repositories", or: [])
+        agents = c.read("assistant", or: Assistant()).agents
+        queue = c.read("queue", or: [])
+        usage = c.read("usage", or: Usage())
+        waitingAnswers = c.read("waitingAnswers", or: [])
+        activity = c.read("activity", or: [])
+        errors = c.read("errors", or: Errors())
+        accesses = c.read("accesses", or: [])
+        server = c.read("server", or: ServerState())
+        cleanup = c.read("cleanup", or: Cleanup())
+        setup = c.read("setup", or: Setup())
+    }
+
+    private struct Assistant: Decodable {
+        var agents: [Agent] = []
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            agents = try decoder.container(keyedBy: Field.self).read("agents", or: [])
+        }
     }
 
     /// The invented data of the demo, not the owner's own.
@@ -86,11 +126,224 @@ struct AppInfo: Decodable, Equatable, Sendable {
 
 struct Settings: Decodable, Equatable, Sendable {
     var theme = "system"
+    /// The projects the owner starred: "My projects".
+    var favourites: [String] = []
+    /// The order the owner gave to tasks; a task that is not named comes after those that are.
+    var taskOrder: [String] = []
+    /// What runs on a schedule.
+    var trackerSync = false
+    var overnight = false
+    var noCleanup = false
+    /// How the assistant should talk to the owner, in the owner's own words.
+    var answerStyle = ""
+    /// Where tasks come from: none, github or agent.
+    var tracker = ""
+    /// The place alerts are read from; empty when they are not read.
+    var errorsFrom = ""
+
+    init() {}
+
+    private struct Schedule: Decodable {
+        var trackerSync = false
+        var overnight = false
+        var noCleanup = false
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            trackerSync = c.read("trackerSync", or: false)
+            overnight = c.read("overnight", or: false)
+            noCleanup = c.read("noCleanup", or: false)
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        theme = c.read("theme", or: "system")
+        favourites = c.read("favourites", or: [])
+        taskOrder = c.read("taskOrder", or: [])
+        let schedule = c.read("schedule", or: Schedule())
+        (trackerSync, overnight, noCleanup) = (schedule.trackerSync, schedule.overnight, schedule.noCleanup)
+        answerStyle = c.read("answerStyle", or: "")
+        tracker = c.read("tracker", or: "")
+        errorsFrom = c.read("errorsFrom", or: "")
+    }
+}
+
+/// The alerts of the last week as the server read them.
+struct Errors: Decodable, Equatable, Sendable {
+    var readAt = ""
+    /// Why the alerts could not be read, when they could not.
+    var error = ""
+    /// Only the newest alerts were read.
+    var partial = false
+    var groups: [Group] = []
+
+    /// One error, however many times it was raised.
+    struct Group: Decodable, Equatable, Sendable {
+        var id = ""
+        var title = ""
+        var text = ""
+        var logs = ""
+        /// Somebody answered the alert where it was raised.
+        var reacted = false
+        /// The owner's own mark: on_it, checked, fine (hidden), or none.
+        var mark = ""
+        var alerts: [Alert] = []
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            id = c.read("id", or: "")
+            title = c.read("title", or: "")
+            text = c.read("text", or: "")
+            logs = c.read("logs", or: "")
+            reacted = c.read("reacted", or: false)
+            mark = c.read("mark", or: "")
+            alerts = c.read("alerts", or: [])
+        }
+    }
+
+    struct Alert: Decodable, Equatable, Sendable {
+        var time = ""
+        var link = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            time = c.read("time", or: "")
+            link = c.read("link", or: "")
+        }
+    }
 
     init() {}
 
     init(from decoder: Decoder) throws {
-        theme = try decoder.container(keyedBy: Field.self).read("theme", or: "system")
+        let c = try decoder.container(keyedBy: Field.self)
+        readAt = c.read("readAt", or: "")
+        error = c.read("error", or: "")
+        partial = c.read("partial", or: false)
+        groups = c.read("groups", or: [])
+    }
+}
+
+/// An account the work runs on.
+struct Access: Decodable, Equatable, Sendable {
+    var id = ""
+    var name = ""
+    var status = "" // ok, expiring, expired
+    var expires = ""
+    var note = ""
+    /// How the sign-in is renewed: in the app, on a page, or with a code on the computer.
+    var signIn = ""
+    /// Where a code host with an address of its own lives.
+    var address = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        name = c.read("name", or: "")
+        status = c.read("status", or: "")
+        expires = c.read("expires", or: "")
+        note = c.read("note", or: "")
+        signIn = c.read("signIn", or: "")
+        address = c.read("address", or: "")
+    }
+}
+
+/// The computer the server runs on.
+struct ServerState: Decodable, Equatable, Sendable {
+    var freeDiskGb = 0
+    /// Where the data comes from, in words.
+    var source = ""
+    var lastOvernight: Overnight?
+
+    struct Overnight: Decodable, Equatable, Sendable {
+        var time = ""
+        var ok = false
+        var text = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            time = c.read("time", or: "")
+            ok = c.read("ok", or: false)
+            text = c.read("text", or: "")
+        }
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        freeDiskGb = c.read("freeDiskGb", or: 0)
+        source = c.read("source", or: "")
+        lastOvernight = c.read("lastOvernight", or: nil)
+    }
+}
+
+/// Long conversations with the assistant made shorter.
+struct Cleanup: Decodable, Equatable, Sendable {
+    var lastRun = ""
+    var compacted = 0
+    var stillLong = 0
+    var running = false
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        lastRun = c.read("lastRun", or: "")
+        compacted = c.read("compacted", or: 0)
+        stillLong = c.read("stillLong", or: 0)
+        running = c.read("running", or: false)
+    }
+}
+
+/// What was set up for the owner's own data.
+struct Setup: Decodable, Equatable, Sendable {
+    /// The agent the work runs on; empty until one is chosen.
+    var engine = ""
+    var engines: [Engine] = []
+    /// Where the key of the saved sign-ins is kept: keychain or file.
+    var keyPlace = ""
+    var models: [ModelUse] = []
+
+    struct Engine: Decodable, Equatable, Sendable {
+        var id = ""
+        var name = ""
+        var installed = false
+        var version = ""
+        /// It answers and reviews when picked; it changes no files.
+        var readsOnly = false
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            id = c.read("id", or: "")
+            name = c.read("name", or: "")
+            installed = c.read("installed", or: false)
+            version = c.read("version", or: "")
+            readsOnly = c.read("readsOnly", or: false)
+        }
+    }
+
+    struct ModelUse: Decodable, Equatable, Sendable {
+        var what = ""
+        var model = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            what = c.read("what", or: "")
+            model = c.read("model", or: "")
+        }
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        engine = c.read("engine", or: "")
+        engines = c.read("engines", or: [])
+        keyPlace = c.read("keyPlace", or: "")
+        models = c.read("models", or: [])
     }
 }
 
@@ -108,11 +361,190 @@ struct Person: Decodable, Equatable, Sendable {
 struct Project: Decodable, Equatable, Sendable {
     var id = ""
     var name = ""
+    /// What the project is about right now, in one line.
+    var focus = ""
+    var nextMeeting: Dated?
+    var decisionsThisWeek: [Dated] = []
+    /// What was written down about the project, to be read in the app.
+    var notes: [Note] = []
+    /// The overview the assistant wrote from the project's tasks; nil until there is one.
+    var brief: Brief?
+
+    /// Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why).
+    struct Dated: Decodable, Equatable, Sendable {
+        var text = ""
+        var time = ""
+        var source = ""
+        var reason = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            text = c.read("text", or: c.read("title", or: c.read("what", or: "")))
+            time = c.read("time", or: c.read("date", or: ""))
+            source = c.read("source", or: "")
+            reason = c.read("reason", or: "")
+        }
+    }
+
+    struct Note: Decodable, Equatable, Sendable {
+        var id = ""
+        var title = ""
+        var updated = ""
+        var task = ""
+        /// The assistant is still writing it.
+        var writing = false
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            id = c.read("id", or: "")
+            title = c.read("title", or: "")
+            updated = c.read("updated", or: "")
+            task = c.read("task", or: "")
+            writing = c.read("writing", or: false)
+        }
+    }
+
+    struct Brief: Decodable, Equatable, Sendable {
+        var generatedAt = ""
+        var about = ""
+        var ownerPart = ""
+        var deadline: Dated?
+        var needs: [Need] = []
+        var blockers: [Blocker] = []
+        var areas: [Area] = []
+        var decisions: [Dated] = []
+        var documents: [Document] = []
+
+        /// Something the owner owes the project, and where it is done.
+        struct Need: Decodable, Equatable, Sendable {
+            var text = ""
+            var who = ""
+            var place = "" // "where": a page of the app, as the browser client names it
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: Field.self)
+                text = c.read("text", or: "")
+                who = c.read("who", or: "")
+                place = c.read("where", or: "")
+            }
+        }
+
+        /// Something somebody else owes the project.
+        struct Blocker: Decodable, Equatable, Sendable {
+            var text = ""
+            var who = ""
+            var since = ""
+            var reminded = ""
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: Field.self)
+                text = c.read("text", or: "")
+                who = c.read("who", or: "")
+                since = c.read("since", or: "")
+                reminded = c.read("reminded", or: "")
+            }
+        }
+
+        struct Area: Decodable, Equatable, Sendable {
+            var name = ""
+            var parts: [Part] = []
+
+            struct Part: Decodable, Equatable, Sendable {
+                var name = ""
+                var what = ""
+                var state = ""
+
+                init(from decoder: Decoder) throws {
+                    let c = try decoder.container(keyedBy: Field.self)
+                    name = c.read("name", or: "")
+                    what = c.read("what", or: "")
+                    state = c.read("state", or: "")
+                }
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: Field.self)
+                name = c.read("name", or: "")
+                parts = c.read("parts", or: [])
+            }
+        }
+
+        struct Document: Decodable, Equatable, Sendable {
+            var label = ""
+            var link = ""
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: Field.self)
+                label = c.read("label", or: "")
+                link = c.read("link", or: "")
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            generatedAt = c.read("generatedAt", or: "")
+            about = c.read("about", or: "")
+            ownerPart = c.read("ownerPart", or: "")
+            deadline = c.read("deadline", or: nil)
+            needs = c.read("needs", or: [])
+            blockers = c.read("blockers", or: [])
+            areas = c.read("areas", or: [])
+            decisions = c.read("decisions", or: [])
+            documents = c.read("documents", or: [])
+        }
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         id = c.read("id", or: "")
         name = c.read("name", or: "")
+        focus = c.read("focus", or: "")
+        nextMeeting = c.read("nextMeeting", or: nil)
+        decisionsThisWeek = c.read("decisionsThisWeek", or: [])
+        notes = c.read("notes", or: [])
+        brief = c.read("brief", or: nil)
+    }
+}
+
+/// How far a project is: its tasks counted by where they stand, and how many wait for the owner.
+struct Progress: Decodable, Equatable, Sendable {
+    var done = 0
+    var inReview = 0
+    var inProgress = 0
+    var notStarted = 0
+    var mine = 0
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        done = c.read("done", or: 0)
+        inReview = c.read("inReview", or: 0)
+        inProgress = c.read("inProgress", or: 0)
+        notStarted = c.read("notStarted", or: 0)
+        mine = c.read("mine", or: 0)
+    }
+}
+
+/// Somebody the owner asked something, or means to, and has no answer from yet.
+struct WaitingAnswer: Decodable, Equatable, Sendable {
+    var project = ""
+    var task = ""
+    var person = ""
+    var about = ""
+    var since = ""
+    var sent = false
+    var reminded = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        project = c.read("project", or: "")
+        task = c.read("task", or: "")
+        person = c.read("person", or: "")
+        about = c.read("about", or: "")
+        since = c.read("since", or: "")
+        sent = c.read("sent", or: false)
+        reminded = c.read("reminded", or: "")
     }
 }
 
@@ -138,6 +570,41 @@ struct WorkTask: Decodable, Equatable, Sendable {
     var now: Activity?
     /// Where the task is in a tracker; empty for a task written in the app.
     var link = ""
+    /// When the assistant was last asked to fix a conflict of this task's code; empty when it was not.
+    var conflictAskedAt = ""
+    /// Documents and threads the task goes back to.
+    var artefacts: [Artefact] = []
+    /// What closing the task would remove from the computer; nil where a task cannot be closed from the app.
+    var closing: Closing?
+
+    struct Artefact: Decodable, Equatable, Sendable {
+        var kind = ""
+        var label = ""
+        var link = ""
+        var date = ""
+        var mentionedIn = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            kind = c.read("kind", or: "")
+            label = c.read("label", or: "")
+            link = c.read("link", or: "")
+            date = c.read("date", or: "")
+            mentionedIn = c.read("mentionedIn", or: "")
+        }
+    }
+
+    struct Closing: Decodable, Equatable, Sendable {
+        /// Nothing would be lost.
+        var safe = false
+        var text = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            safe = c.read("safe", or: false)
+            text = c.read("text", or: "")
+        }
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -159,6 +626,9 @@ struct WorkTask: Decodable, Equatable, Sendable {
         openItems = c.read("openItems", or: [])
         now = try? c.decodeIfPresent(Activity.self, forKey: Field("assistantNow"))
         link = c.read("link", or: "")
+        conflictAskedAt = c.read("conflictAskedAt", or: "")
+        artefacts = c.read("artefacts", or: [])
+        closing = c.read("closing", or: nil)
     }
 
     private struct Checks: Decodable {
@@ -221,7 +691,25 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var state = ""
     var host = ""
     var checks: [Check] = []
+    /// What the checks say taken together: ok, fail, running, none, unknown.
+    var checksState = ""
     var reviewers: [Reviewer] = []
+    var kind = "" // code, docs, qa
+    var head = ""
+    var base = ""
+    var description = ""
+    var updated = ""
+    var conflict = false
+    /// New commits of a published pull request that wait for the owner's yes: "ready" when they do.
+    var unpublished = ""
+    var approved = false
+    var baseWarning = ""
+    /// The owner's own pull request, not the assistant's.
+    var yours = false
+    /// The commit its changes were last read at; a new one means the changes are to be read again.
+    var tip = ""
+    /// For an approved branch with the owner's own data: the command that publishes it. The app pushes nothing itself.
+    var publish = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -232,17 +720,34 @@ struct PullRequest: Decodable, Equatable, Sendable {
         repo = c.read("repo", or: "")
         state = c.read("state", or: "")
         host = c.read("host", or: "")
-        checks = c.read("ci", or: CI()).checks
+        let ci = c.read("ci", or: CI())
+        checks = ci.checks
+        checksState = ci.state
         reviewers = c.read("reviewers", or: [])
+        kind = c.read("kind", or: "")
+        head = c.read("head", or: "")
+        base = c.read("base", or: "")
+        description = c.read("description", or: "")
+        updated = c.read("updated", or: "")
+        conflict = c.read("conflict", or: false)
+        unpublished = c.read("unpublished", or: "")
+        approved = c.read("approved", or: false)
+        baseWarning = c.read("baseWarning", or: "")
+        yours = c.read("yours", or: false)
+        tip = c.read("tip", or: "")
+        publish = c.read("publish", or: "")
     }
 
     private struct CI: Decodable {
+        var state = ""
         var checks: [Check] = []
 
         init() {}
 
         init(from decoder: Decoder) throws {
-            checks = try decoder.container(keyedBy: Field.self).read("checks", or: [])
+            let c = try decoder.container(keyedBy: Field.self)
+            state = c.read("state", or: "")
+            checks = c.read("checks", or: [])
         }
     }
 }
@@ -250,11 +755,146 @@ struct PullRequest: Decodable, Equatable, Sendable {
 struct Check: Decodable, Equatable, Sendable {
     var name = ""
     var state = ""
+    /// Why it failed, in the code host's words.
+    var detail = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         name = c.read("name", or: "")
         state = c.read("state", or: "")
+        detail = c.read("detail", or: "")
+    }
+}
+
+struct Repository: Decodable, Equatable, Sendable {
+    var name = ""
+    var defaultBranch = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        name = c.read("name", or: "")
+        defaultBranch = c.read("defaultBranch", or: "")
+    }
+}
+
+/// What the assistant has used: tokens since midnight, and how full each of the agent's limits is.
+struct Usage: Decodable, Equatable, Sendable {
+    var today = 0
+    var limits: [Limit] = []
+
+    struct Limit: Decodable, Equatable, Sendable {
+        var name = ""
+        var used = 0 // percent
+        var resets = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            name = c.read("name", or: "")
+            used = c.read("used", or: 0)
+            resets = c.read("resets", or: "")
+        }
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        today = c.read("today", or: 0)
+        limits = c.read("limits", or: [])
+    }
+}
+
+/// Something the assistant finished, for the list of the last day.
+struct Finished: Decodable, Equatable, Sendable {
+    var text = ""
+    var time = ""
+    var task = ""
+    var kind = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        text = c.read("text", or: "")
+        time = c.read("time", or: "")
+        task = c.read("task", or: "")
+        kind = c.read("kind", or: "")
+    }
+}
+
+/// One run of the assistant.
+struct Agent: Decodable, Equatable, Sendable {
+    /// The name it is stopped by: the conversation it answers in, or its own when it works in the background.
+    var id = ""
+    var task = ""
+    var text = ""
+    var since = ""
+    /// What a background run is about; empty for the one that answers.
+    var about = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        about = c.read("about", or: "")
+        task = c.read("task", or: "")
+        text = c.read("text", or: "")
+        since = c.read("since", or: "")
+    }
+}
+
+/// Something the assistant will take up when it gets to it.
+struct Queued: Decodable, Equatable, Sendable {
+    var task = ""
+    var text = ""
+    var when = "" // now, background, overnight
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        when = c.read("when", or: "")
+        task = c.read("task", or: "")
+        text = c.read("text", or: "")
+    }
+}
+
+/// What the owner wrote under a line. `status` is new, fixed, answered, resolved (a dialogue with the assistant),
+/// or posted, waiting (a comment for colleagues).
+struct LineNote: Decodable, Equatable, Sendable {
+    var id = ""
+    var pr = ""
+    var file = ""
+    var line = 0
+    var side = "" // new, old
+    var text = ""
+    var status = ""
+    var time = ""
+    var messages: [Message] = []
+
+    struct Message: Decodable, Equatable, Sendable {
+        var from = "" // owner, assistant
+        var text = ""
+        var time = ""
+
+        init(from: String, text: String, time: String) {
+            self.from = from; self.text = text; self.time = time
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            from = c.read("from", or: "")
+            text = c.read("text", or: "")
+            time = c.read("time", or: "")
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        pr = c.read("pr", or: "")
+        file = c.read("file", or: "")
+        line = c.read("line", or: 0)
+        side = c.read("side", or: "")
+        text = c.read("text", or: "")
+        status = c.read("status", or: "")
+        time = c.read("time", or: "")
+        messages = c.read("messages", or: [])
     }
 }
 
@@ -274,6 +914,13 @@ struct ReviewerThread: Decodable, Equatable, Sendable {
     var pr = ""
     var person = ""
     var text = ""
+    var file = ""
+    var line = 0
+    /// The reply the assistant drafted; nothing is posted before the owner says so.
+    var draftReply = ""
+    var ownerReply = ""
+    var status = "" // open, published, answered, skipped
+    var time = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -281,6 +928,12 @@ struct ReviewerThread: Decodable, Equatable, Sendable {
         pr = c.read("pr", or: "")
         person = c.read("person", or: "")
         text = c.read("text", or: "")
+        file = c.read("file", or: "")
+        line = c.read("line", or: 0)
+        draftReply = c.read("draftReply", or: "")
+        ownerReply = c.read("ownerReply", or: "")
+        status = c.read("status", or: "")
+        time = c.read("time", or: "")
     }
 }
 
@@ -291,6 +944,7 @@ struct Question: Decodable, Equatable, Sendable {
     var recommendation = ""
     var reasoning = ""
     var asked = ""
+    var status = "" // open, answered
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -300,6 +954,7 @@ struct Question: Decodable, Equatable, Sendable {
         recommendation = c.read("recommendation", or: "")
         reasoning = c.read("reasoning", or: "")
         asked = c.read("asked", or: "")
+        status = c.read("status", or: "")
     }
 }
 
@@ -331,10 +986,71 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
     var host = ""
     /// The owner has said approve or changes.
     var judged = false
+    /// What the owner said ("approve" or "changes") and when; empty before that.
+    var verdict = ""
+    var verdictTime = ""
+    var head = ""
+    var base = ""
+    var status = "" // new, starting, working, ready, error
+    /// Comments on the code that are written and not posted yet: the owner's own, and what the assistant drafted.
+    var drafts: [Draft] = []
+    var description = ""
+    /// The commit the changes were read at.
+    var headCommit = ""
+    /// New commits arrived since the assistant read the changes.
+    var stale = false
+    /// What the assistant would say to the author, should the owner ask for changes.
+    var summaryForAuthor = ""
+    var tickets: [String] = []
+
+    struct Draft: Decodable, Equatable, Identifiable, Sendable {
+        var id = ""
+        var file = ""
+        var line = 0
+        var side = ""
+        var text = ""
+        /// The owner wrote it; the others were drafted by the assistant.
+        var mine = false
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            id = c.read("id", or: "")
+            file = c.read("file", or: "")
+            line = c.read("line", or: 0)
+            side = c.read("side", or: "")
+            text = c.read("text", or: "")
+            mine = c.read("mine", or: false)
+        }
+    }
+
+    private struct Verdict: Decodable {
+        var kind = ""
+        var time = ""
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            kind = c.read("kind", or: "")
+            time = c.read("time", or: "")
+        }
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         judged = (try? c.decodeIfPresent(Empty.self, forKey: Field("verdict"))) != nil
+        let said = c.read("verdict", or: Verdict())
+        verdict = said.kind
+        verdictTime = said.time
+        head = c.read("head", or: "")
+        base = c.read("base", or: "")
+        status = c.read("status", or: "")
+        drafts = c.read("drafts", or: [])
+        description = c.read("description", or: "")
+        headCommit = c.read("headCommit", or: "")
+        stale = c.read("stale", or: false)
+        summaryForAuthor = c.read("summaryForAuthor", or: "")
+        tickets = c.read("tickets", or: [])
         id = c.read("id", or: "")
         repo = c.read("repo", or: "")
         number = c.read("number", or: 0)
@@ -373,9 +1089,25 @@ struct ChatItem: Decodable, Equatable, Sendable {
     var quote = ""
     var reply = ""
     var reaction = ""
+    /// The title the assistant suggests for a task made from the message.
+    var taskTitle = ""
+    /// Where the message stands in the chat.
+    var link = ""
+    /// The owner's pull request the message is about, and the reviewer's comment it belongs to, when known.
+    var pr = ""
+    var prThread = ""
+    /// A reply the assistant wrote for the owner to change and send; `drafting` while it writes.
+    var draft = ""
+    var drafting = false
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
+        taskTitle = c.read("taskTitle", or: "")
+        link = c.read("link", or: "")
+        pr = c.read("pr", or: "")
+        prThread = c.read("prThread", or: "")
+        draft = c.read("draft", or: "")
+        drafting = c.read("drafting", or: false)
         id = c.read("id", or: "")
         kind = c.read("kind", or: "")
         who = c.read("who", or: "")
@@ -394,6 +1126,7 @@ struct Derived: Decodable, Equatable, Sendable {
     var live = Live()
     var prs: [String: TurnView] = [:]
     var tasks: [String: TurnView] = [:]
+    var projects: [String: Progress] = [:]
 
     init() {}
 
@@ -403,6 +1136,7 @@ struct Derived: Decodable, Equatable, Sendable {
         live = c.read("live", or: Live())
         prs = c.read("prs", or: [:])
         tasks = c.read("tasks", or: [:])
+        projects = c.read("projects", or: [:])
     }
 }
 
@@ -462,9 +1196,19 @@ struct TurnView: Decodable, Equatable, Sendable {
     var since = ""
     /// What there is for the owner to do, each in a sentence.
     var actions: [String] = []
+    /// The same, with where each is done.
+    var todos: [Todo] = []
     var problem = ""
     /// The assistant is at work on it right now.
     var running = false
+    /// For a pull request: which block of the list it belongs to, whether it can be merged now, and why not.
+    var group = ""
+    var mergeable = false
+    var mergeBlock = ""
+    /// Notes of the owner's that the assistant has not dealt with yet.
+    var unfixedNotes = 0
+    /// For a task: the column of the board it stands in, "Not started" first.
+    var column = 0
 
     init() {}
 
@@ -473,16 +1217,30 @@ struct TurnView: Decodable, Equatable, Sendable {
         turn = c.read("turn", or: "")
         text = c.read("text", or: "")
         since = c.read("since", or: "")
-        actions = c.read("actions", or: [Todo]()).map(\.text)
+        todos = c.read("actions", or: [])
+        actions = todos.map(\.text)
         problem = c.read("problem", or: "")
         running = c.read("running", or: false)
+        group = c.read("group", or: "")
+        mergeable = c.read("mergeable", or: false)
+        mergeBlock = c.read("mergeBlock", or: "")
+        unfixedNotes = c.read("unfixedNotes", or: 0)
+        column = c.read("column", or: 0)
     }
 
-    private struct Todo: Decodable {
+    struct Todo: Decodable, Equatable, Sendable {
+        var kind = "" // review, merge, publish, changes, reply, chat, plan, answer
         var text = ""
+        var pr = ""
+        /// The comment a reply is owed to.
+        var ref = ""
 
         init(from decoder: Decoder) throws {
-            text = try decoder.container(keyedBy: Field.self).read("text", or: "")
+            let c = try decoder.container(keyedBy: Field.self)
+            kind = c.read("kind", or: "")
+            text = c.read("text", or: "")
+            pr = c.read("pr", or: "")
+            ref = c.read("ref", or: "")
         }
     }
 }

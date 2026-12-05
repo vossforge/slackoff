@@ -1,0 +1,441 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The changes of one pull request as words: what it is, whose turn it is,
+// its checks, the code, and what was said under its lines. The same
+// sentences as in the browser client. What leaves the phone is always one
+// press of the owner's, and what goes to the code host is confirmed first.
+
+package com.vossforge.slackoff.model
+
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * A question the app asks before something leaves the phone for good.
+ *
+ * @property quote the owner's own words, as they will be posted.
+ * @property yes the button that says yes, in words that name the deed.
+ */
+data class Confirm(val title: String, val lines: List<String> = emptyList(), val quote: String = "", val warning: String = "", val yes: String)
+
+/**
+ * Something the owner can do to the pull request as a whole.
+ *
+ * @property done said when the server took it.
+ * @property then where the app goes afterwards.
+ */
+data class Offer(val label: String, val primary: Boolean = true, val confirm: Confirm? = null, val action: Action, val done: String? = null, val then: Place? = null)
+
+/** A way on for a pull request: a button, or the sentence that says why there is none. */
+sealed interface WayOn {
+    data class Button(val offer: Offer) : WayOn
+    data class Note(val text: String) : WayOn
+}
+
+/** The merge button of an approved pull request, or the reason there is none; null when it is not approved. */
+fun Snapshot.merging(p: PullRequest): WayOn? {
+    if (p.state != "approved") return null
+    val view = derived.prs[p.id] ?: TurnView()
+    if (!view.mergeable) return view.mergeBlock.takeIf { it.isNotEmpty() }?.let(WayOn::Note)
+    val usual = defaultBranch(p.repo)
+    val into = "Merge into " + p.base
+    return WayOn.Button(
+        Offer(
+            into,
+            confirm = Confirm(
+                "Merge this pull request?",
+                listOf("${p.title} — ${Names.pullRequest(p)}", "It merges ${p.head} into ${p.base}" + if (p.host.isEmpty()) ", under your name." else " on ${p.host}, under your name."),
+                warning = if (p.base == usual) "" else "Careful: ${p.base} is not the repository's default branch ($usual).",
+                yes = into,
+            ),
+            action = Action("pr.merge", pr = p.id),
+            done = "Merged into " + p.base,
+        ),
+    )
+}
+
+/** The way to have a conflict fixed by the assistant of the pull request's task, or when it was asked; null when there is nothing to fix. */
+fun Snapshot.fixingConflict(p: PullRequest, now: Instant): WayOn? {
+    // with one's own data nothing fixes a conflict by itself yet
+    val t = tasks.firstOrNull { it.key == p.task }?.takeIf { p.conflict && !isOwn } ?: return null
+    val asked = Words.instant(t.conflictAskedAt)?.takeIf { Duration.between(it, now) < conflictAskedFor }
+    return if (asked != null) {
+        WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now))
+    } else {
+        WayOn.Button(Offer("Fix the conflict", primary = false, action = Action("task.fixConflicts", task = t.key)))
+    }
+}
+
+/**
+ * @property task "LAN-198 · Address autocomplete": the task it belongs to, and the way there.
+ * @property name "lantern/web #388 · main ← agent/LAN-198"
+ * @property reviewers "Reviewers: Priya Raman commented"
+ * @property siblings the other pull requests of the same task; empty when this is the only one.
+ * @property plaque while the assistant has it in its hands: what happens now. Then there is no turn line.
+ * @property bare nothing is written yet: the plaque is the whole page.
+ * @property checksNote "2 failing", "all passed": the checks in two words.
+ * @property openThreads comments of reviewers that wait for a reply, named in one line each.
+ * @property hint said above the code: how to comment, on a branch nobody has commented yet.
+ * @property settled "1 answered comment is hidden." with [settledButton], which shows or hides it.
+ * @property noCode said in place of the code when there is none to show.
+ * @property editor what a comment on a line can become here.
+ * @property bottomNotes what stands at the bottom: words first, then the buttons in [offers].
+ */
+data class ChangesPage(
+    val id: String = "",
+    val task: Lead? = null,
+    val title: String = "",
+    val badge: String = "",
+    val name: String = "",
+    val baseWarning: String = "",
+    val reviewers: String = "",
+    val siblings: List<Sibling> = emptyList(),
+    val publish: Publish? = null,
+    val plaque: Plaque? = null,
+    val turn: Turn = Turn.of("idle"),
+    val turnText: String = "",
+    val wrong: Boolean = false,
+    val askFix: Offer? = null,
+    val bare: Boolean = false,
+    val description: String = "",
+    val checks: List<CheckRow> = emptyList(),
+    val checksEmpty: String = "",
+    val checksNote: String = "",
+    val checksWrong: Boolean = false,
+    val testsLine: String? = null,
+    val testsFailed: Boolean = false,
+    val openThreads: List<ThreadLine> = emptyList(),
+    val onlyLocal: Boolean = false,
+    val hint: String? = null,
+    val settled: String = "",
+    val settledButton: String = "",
+    val noCode: String? = null,
+    val files: List<DiffFile> = emptyList(),
+    val threads: List<ThreadBox> = emptyList(),
+    val notes: List<NoteBox> = emptyList(),
+    val editor: Editor = Editor(),
+    val bottomNotes: List<String> = emptyList(),
+    val offers: List<Offer> = emptyList(),
+    val approveDisabled: Boolean = false,
+)
+
+/** An approved branch: publishing is the owner's, so the page hands over the command. */
+data class Publish(val words: String, val command: String) {
+    companion object {
+        fun of(p: PullRequest): Publish? {
+            if (!p.approved || p.publish.isEmpty()) return null
+            val after = if (p.number != 0) "; its pull request picks the new commits up." else ", then open the pull request on the code host."
+            return Publish("You approved “${p.title}”. Publishing is yours: run this in a terminal$after", p.publish)
+        }
+    }
+}
+
+/** `kind` is "Code", "Docs". */
+data class Sibling(val id: String, val kind: String, val repo: String, val badge: String, val current: Boolean)
+
+/** `answer`: the assistant waits for an answer that is given on Home. */
+data class Plaque(val title: String, val text: String, val answer: Boolean = false)
+
+/**
+ * @property state "passed", "failed", "running"
+ * @property why why it failed, without a trip to the code host.
+ */
+data class CheckRow(val glyph: String, val name: String, val state: String, val failed: Boolean = false, val why: String = "")
+
+data class ThreadLine(val id: String, val file: String, val text: String)
+
+/**
+ * What a reviewer said under a line, and what can be answered.
+ *
+ * @property draft the reply the assistant drafted, with the sentence that introduces it in [draftNote].
+ * @property closed for a comment that is settled: what became of it.
+ * @property noDraft said next to the buttons when no reply is drafted.
+ * @property replyLabel the label of the button that opens a box for the owner's own reply.
+ * @property canHand the comment can be handed to the assistant of the pull request's task.
+ * @property publishLines said before a reply is posted; [publishDone] after.
+ */
+data class ThreadBox(
+    val id: String,
+    val file: String,
+    val line: Int,
+    val who: String,
+    val whenSaid: String,
+    val text: String,
+    val open: Boolean = false,
+    val draft: String = "",
+    val draftNote: String = "",
+    val closed: String = "",
+    val noDraft: String = "",
+    val replyLabel: String = "Reply myself",
+    val placeholder: String = "",
+    val canHand: Boolean = false,
+    val canSkip: Boolean = false,
+    val skipDone: String? = null,
+    val publishLines: List<String> = emptyList(),
+    val publishDone: String? = null,
+)
+
+/**
+ * What the owner wrote under a line.
+ *
+ * @property forReviewers for a comment meant for colleagues: "For reviewers · posted on the code host · 3 hours ago".
+ * @property said a dialogue with the assistant, oldest first.
+ * @property short the first words of a resolved dialogue, for the one line it folds to.
+ */
+data class NoteBox(
+    val id: String,
+    val file: String,
+    val line: Int,
+    val side: String,
+    val text: String,
+    val forReviewers: String = "",
+    val said: List<Said> = emptyList(),
+    val answering: Boolean = false,
+    val resolved: Boolean = false,
+    val short: String = "",
+) {
+    data class Said(val mine: Boolean, val who: String, val whenSaid: String, val text: String)
+}
+
+/**
+ * What a new comment on a line can become.
+ *
+ * @property discuss a comment for the assistant, answered under the line (a local branch) or in the task's chat.
+ * @property comment a comment for colleagues on the code host.
+ * @property there where a posted comment goes, for the question before posting; empty when nothing is posted yet.
+ * @property first the button the page expects.
+ */
+data class Editor(
+    val placeholder: String = "",
+    val hint: String = "",
+    val discuss: String = "",
+    val discussDone: String? = null,
+    val comment: String = "",
+    val commentDone: String? = null,
+    val there: String = "",
+    val onlyLocal: Boolean = false,
+    val task: String = "",
+    val first: String = "",
+)
+
+private val noteStates = mapOf(
+    "new" to "the assistant is on it", "fixed" to "fixed", "answered" to "answered", "resolved" to "resolved",
+    "posted" to "posted on the code host", "waiting" to "posted when you publish this",
+)
+private val checkWords = mapOf("ok" to "passed", "fail" to "failed", "running" to "running")
+private val conflictAskedFor = Duration.ofHours(6)
+
+/** Null when the pull request is not there any more. */
+fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean = false, thread: String? = null, now: Instant): ChangesPage? {
+    val p = s.pullRequests.firstOrNull { it.id == id } ?: return null
+    val v = s.derived.prs[id] ?: TurnView()
+    val t = s.tasks.firstOrNull { it.key == p.task }
+    val siblings = if (p.task.isEmpty()) listOf(p) else s.pullRequests.filter { it.task == p.task } // without a task a pull request stands alone
+    val own = s.isOwn
+    val onlyLocal = p.number == 0
+    val there = Names.codeHost(p.host)
+    val name = Names.pullRequest(p)
+    val assistant = v.turn == "assistant"
+    val failed = p.checks.filter { it.state == "fail" }
+
+    val head = ChangesPage(
+        id = id,
+        task = if (p.task.isEmpty()) null else Lead(p.task + t?.let { " · " + it.title }.orEmpty(), Place.Task(p.task)),
+        title = p.title,
+        badge = Names.badge(p),
+        name = name + " · " + Names.branches(p.base, p.head),
+        baseWarning = p.baseWarning,
+        reviewers = if (p.reviewers.isEmpty()) "" else "Reviewers: " + s.reviewers(p),
+        siblings = if (siblings.size < 2) emptyList() else siblings.map { Sibling(it.id, it.kind.replaceFirstChar { c -> c.uppercase() }, it.repo, Names.badge(it), it.id == id) },
+        publish = Publish.of(p),
+        plaque = if (assistant) plaque(s, p, t, now) else null,
+        turn = Turn.of(if (assistant) "idle" else v.turn),
+        turnText = if (assistant) "" else Turn.line(v, now) + if (v.mergeBlock.isEmpty()) "" else " · " + v.mergeBlock,
+        wrong = v.turn == "problem",
+        askFix = if (assistant || failed.isEmpty() || p.task.isEmpty()) {
+            null
+        } else {
+            val what = failed.joinToString("; ") { "the check “${it.name}” fails" + if (it.detail.isEmpty()) "" else ": " + it.detail }
+            Offer("Ask the assistant to fix it", primary = false, action = Action("task.message", task = p.task, text = "On $name $what Find the cause and fix it."), done = "Sent to the assistant")
+        },
+        onlyLocal = onlyLocal,
+    )
+    val files = (changes as? Changes.Files)?.files
+    if (assistant && files.isNullOrEmpty()) return head.copy(bare = true)
+
+    val tests = t?.let { Names.tests[it.tests] }
+    val notes = s.lineNotes.filter { it.pr == id }
+    val threads = s.reviewerThreads.filter { it.pr == id }
+    // What is settled (a resolved note, a reviewer's comment that got its answer) stays out of the code until the owner asks for it.
+    val settledNotes = notes.count { it.status == "resolved" }
+    val settledThreads = threads.count { it.status != "open" }
+    val settled = settledNotes + settledThreads
+
+    // a local branch, or new commits of a published one
+    fun toApprove(x: PullRequest) = x.state == "ready" || x.unpublished == "ready"
+    val ready = siblings.filter(::toApprove)
+    val unfixed = siblings.sumOf { s.derived.prs[it.id]?.unfixedNotes ?: 0 }
+    val approves = toApprove(p) && !p.approved && p.task.isNotEmpty()
+    val ways = listOfNotNull(s.merging(p), s.fixingConflict(p, now))
+
+    return head.copy(
+        description = p.description,
+        checks = p.checks.map {
+            CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")
+        },
+        checksEmpty = when {
+            p.checks.isNotEmpty() -> ""
+            onlyLocal -> "They start when it is published."
+            else -> "No checks ran on the code host."
+        },
+        checksNote = when {
+            failed.isNotEmpty() -> "${failed.size} failing"
+            p.checks.any { it.state == "running" } -> "running"
+            p.checks.isNotEmpty() -> "all passed"
+            onlyLocal -> "start when it is published"
+            p.checksState == "unknown" -> "not readable with this token"
+            else -> "none ran"
+        },
+        checksWrong = failed.isNotEmpty(),
+        testsLine = tests,
+        testsFailed = t?.tests == "failed",
+        openThreads = threads.filter { it.status == "open" }.map { ThreadLine(it.id, it.file, s.person(it.person) + ": " + it.text) },
+        hint = "Tap any line to comment on it. The assistant answers under the line.".takeIf { !files.isNullOrEmpty() && onlyLocal && notes.isEmpty() },
+        settled = if (settled == 0) {
+            ""
+        } else {
+            listOfNotNull("$settledNotes resolved".takeIf { settledNotes > 0 }, "$settledThreads answered".takeIf { settledThreads > 0 }).joinToString(" and ") +
+                (if (settled == 1) " comment is " else " comments are ") + if (showSettled) "shown." else "hidden."
+        },
+        settledButton = when {
+            settled == 0 -> ""
+            showSettled -> if (settled == 1) "Hide it" else "Hide them"
+            else -> if (settled == 1) "Show it" else "Show them"
+        },
+        noCode = when {
+            changes == Changes.Failed -> "The changes could not be loaded."
+            files == null || files.isNotEmpty() -> null
+            p.state == "draft" && !p.yours -> "The assistant has not written anything here yet. The changes appear as soon as it has."
+            else -> "This pull request has no changes to show."
+        },
+        files = files.orEmpty(),
+        // a link to one comment shows it whatever its state
+        threads = threads.filter { showSettled || it.status == "open" || it.id == thread }.map { threadBox(it, s, p, there, now) },
+        notes = notes.filter { showSettled || it.status != "resolved" }.map { noteBox(it, now) },
+        editor = editor(p, own, there),
+        bottomNotes = listOfNotNull(
+            when (unfixed) {
+                0 -> null
+                1 -> "The assistant is still fixing one note."
+                else -> "The assistant is still fixing $unfixed notes."
+            },
+            "You approved this; the command to publish it is above.".takeIf { toApprove(p) && p.approved },
+        ) + ways.filterIsInstance<WayOn.Note>().map { it.text },
+        offers = listOfNotNull(if (approves) approval(s, p, ready) else null) + ways.filterIsInstance<WayOn.Button>().map { it.offer },
+        approveDisabled = approves && unfixed > 0,
+    )
+}
+
+/** What a comment on a line can become: on a local branch only the assistant can answer; once published, a comment is for the people there. */
+private fun editor(p: PullRequest, own: Boolean, there: String): Editor {
+    if (p.number == 0) {
+        return Editor(
+            placeholder = "Your comment: the assistant answers here, under the line",
+            hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
+            discuss = "Comment",
+            // a note for colleagues is posted with the branch, which the app cannot do with one's own data yet
+            comment = if (own) "" else "Note for reviewers",
+            commentDone = if (own) null else "Kept. It is posted when you publish this branch",
+            onlyLocal = true,
+            task = p.task,
+            first = "Comment",
+        )
+    }
+    val talks = p.task.isNotEmpty()
+    return Editor(
+        placeholder = if (talks) "Your comment, or what to discuss about this line" else "Your comment on this line",
+        discuss = if (talks) "Discuss with the assistant" else "",
+        discussDone = if (talks) "Sent. The assistant answers in the task's chat" else null,
+        comment = "Leave a comment",
+        commentDone = if (own) "Your comment is posted" else null,
+        there = there,
+        task = p.task,
+        first = "Leave a comment",
+    )
+}
+
+/** The owner's yes to what is ready. With one's own data the app publishes nothing: the yes is recorded and the command to push is handed over. */
+private fun approval(s: Snapshot, p: PullRequest, ready: List<PullRequest>): Offer {
+    val approve = Action("task.approve", task = p.task)
+    if (s.isOwn) {
+        val lines = listOf("The app pushes nothing. After your yes you get the exact command to publish the branch yourself.") +
+            ready.map { "• ${it.title} — ${it.repo}, ${Names.branches(it.base, it.head)}" }
+        return Offer("Approve", confirm = Confirm("Approve these changes?", lines, yes = "Approve"), action = approve, then = Place.Task(p.task))
+    }
+    val waiting = s.lineNotes.count { n -> n.status == "waiting" && ready.any { it.id == n.pr } }
+    val lines = listOf("These changes will be published under your name:") + ready.map { "• ${it.title} — ${it.repo}, ${it.kind}" } +
+        "Code merges first; documentation and reports follow it." +
+        listOfNotNull(
+            when (waiting) {
+                0 -> null
+                1 -> "Your comment on the code is posted with them."
+                else -> "Your $waiting comments on the code are posted with them."
+            },
+            "With the test data nothing is really pushed.".takeIf { s.isDemo },
+        )
+    return Offer("Approve", confirm = Confirm("Approve and publish?", lines, yes = "Approve and publish"), action = approve)
+}
+
+/**
+ * One plaque that says the assistant has it and what exactly happens now:
+ * the running agent, a question it waits on, or its place in the queue.
+ */
+private fun plaque(s: Snapshot, p: PullRequest, t: WorkTask?, now: Instant): Plaque {
+    s.agents.firstOrNull { it.task == p.task }?.let { return Plaque("The assistant is working on this", it.text + " · " + Words.span(it.since, now)) }
+    s.questions.firstOrNull { it.task == p.task && it.status == "open" }?.let { return Plaque("The assistant waits for your answer", it.text, answer = true) }
+    s.queue.firstOrNull { it.task == p.task }?.let { return Plaque("The assistant has this in its queue", it.text) }
+    val last = t?.steps?.lastOrNull()
+    return Plaque("The assistant has not finished this", last?.let { "Last: ${it.text} · ${Words.ago(it.time, now)}" } ?: "Nothing is running for it right now.")
+}
+
+private fun threadBox(th: ReviewerThread, s: Snapshot, p: PullRequest, there: String, now: Instant): ThreadBox {
+    val own = s.isOwn
+    val who = s.person(th.person)
+    val box = ThreadBox(
+        th.id, th.file, th.line, who, Words.ago(th.time, now), th.text,
+        publishLines = listOf("It will be posted in the thread on $there, under your name."), publishDone = if (own) "Your reply is posted" else null,
+    )
+    if (th.status != "open") {
+        return box.copy(
+            closed = when (th.status) {
+                "published" -> "You published: " + th.ownerReply
+                "skipped" -> "You decided not to reply."
+                else -> "You already replied: " + th.ownerReply
+            },
+        )
+    }
+    val open = box.copy(open = true, placeholder = "Your reply to $who")
+    if (th.draftReply.isNotEmpty()) {
+        val note = "The assistant drafted this reply:" + if (p.unpublished.isEmpty()) "" else " The change it speaks of is not published yet."
+        return open.copy(draft = th.draftReply, draftNote = note, canSkip = true)
+    }
+    return open.copy(
+        noDraft = if (own) "" else "No reply drafted yet.", replyLabel = if (own) "Reply" else "Reply myself", canHand = p.task.isNotEmpty(), canSkip = own,
+        skipDone = "Left unanswered until somebody writes there again",
+    )
+}
+
+private fun noteBox(n: LineNote, now: Instant): NoteBox {
+    val box = NoteBox(n.id, n.file, n.line, n.side, n.text)
+    if (n.status == "posted" || n.status == "waiting") { // the owner's own comment for colleagues, not a note for the assistant
+        return box.copy(forReviewers = "For reviewers · ${noteStates[n.status] ?: n.status} · ${Words.ago(n.time, now)}")
+    }
+    val said = n.messages.ifEmpty { listOf(Message("owner", n.text, n.time)) }
+    return box.copy(
+        said = said.map { NoteBox.Said(it.from == "owner", if (it.from == "owner") "You" else "Assistant", Words.ago(it.time, now), it.text) },
+        answering = n.status == "new",
+        resolved = n.status == "resolved",
+        short = if (n.text.firstSigns(90) == n.text) n.text else n.text.firstSigns(90) + "…",
+    )
+}

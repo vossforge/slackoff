@@ -24,6 +24,7 @@ final class TaskPageTests: XCTestCase {
         XCTAssertNil(p.problem)
         XCTAssertEqual(p.button, CardButton(label: "Build this plan", primary: true, does: .send(Action(type: "task.build", task: "LAN-232"))))
         XCTAssertEqual(p.buttonNote, "No code is written before you agree.")
+        XCTAssertEqual(p.chat, Lead(label: "Open the chat", to: .chat(task: "LAN-232")))
         XCTAssertEqual(p.stages, ["Plan", "Assistant works", "Your review", "Colleagues' review", "Merge", "Release"])
         XCTAssertEqual(p.stage, 0)
         XCTAssertEqual(p.stageSince, "4 Dec")
@@ -100,21 +101,8 @@ final class TaskPageTests: XCTestCase {
         XCTAssertEqual(p.button, CardButton(label: "Start with a plan", primary: true, does: .send(Action(type: "task.start", task: "LAN-215"))))
         XCTAssertEqual(p.buttonNote, "The assistant begins with a plan. You see the plan before any code is written.")
         XCTAssertNil(p.code)
+        XCTAssertNil(p.chat, "there is nothing to talk about before the task is started")
         XCTAssertEqual(p.stages, [])
         XCTAssertNil(page("LAN-999"), "a task that is not there has no page")
-    }
-
-    func testTheListOfTasksPutsFirstWhatNeedsTheOwner() {
-        let list = TasksPage(Fixture.snapshot, now: Fixture.now)
-        XCTAssertEqual(list.sections.map(\.title), ["Checkout rewrite, take 3", "Search that finds things", "Other"])
-        XCTAssertEqual(list.sections[0].rows.map(\.key), ["LAN-176", "LAN-204", "LAN-198", "LAN-187", "LAN-232", "LAN-211", "LAN-228", "LAN-215", "LAN-169"])
-        XCTAssertFalse(list.sections.flatMap(\.rows).contains { $0.key == "LAN-150" }, "a closed task is not listed")
-        XCTAssertEqual(list.sections[0].rows[4], TaskRow(key: "LAN-232", title: "Remember the delivery address", turn: Turn("mine"),
-                                                         text: "Read the plan: build it, or say what to change"))
-        XCTAssertEqual(list.sections[0].rows[6].text, "Waiting for Jonas Weber · 2 days")
-        XCTAssertEqual(list.sections[2].rows.map(\.text), [""], "the word says it all")
-
-        let own = Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] }
-        XCTAssertEqual(TasksPage(own, now: Fixture.now).sections, [], "tasks that were not read are not shown")
     }
 }

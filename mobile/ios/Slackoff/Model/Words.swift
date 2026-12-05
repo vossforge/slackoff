@@ -39,11 +39,34 @@ enum Words {
 
     /// "4 Dec": the day a server time falls on, where the phone is.
     static func day(_ text: String, zone: TimeZone = .current) -> String {
+        written(text, "d MMM", zone, "en_GB") // the app speaks one language; the day is written in it
+    }
+
+    /// "14:05": the time of day a server time falls on, where the phone is.
+    static func clock(_ text: String, zone: TimeZone = .current) -> String {
+        written(text, "HH:mm", zone, "en_US_POSIX") // whatever the phone is set to, so that the pattern is kept
+    }
+
+    /// "Today", "Yesterday", or the date.
+    static func dayName(_ text: String, now: Date, zone: TimeZone = .current) -> String {
+        guard let then = date(text) else { return "" }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: then), to: calendar.startOfDay(for: now)).day ?? 0
+        return days == 0 ? "Today" : days == 1 ? "Yesterday" : day(text, zone: zone)
+    }
+
+    /// "184k", "1.2M": a count of tokens, short.
+    static func tokens(_ n: Int) -> String {
+        n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1_000_000) : n >= 1000 ? "\(Int((Double(n) / 1000).rounded()))k" : String(n)
+    }
+
+    private static func written(_ text: String, _ pattern: String, _ zone: TimeZone, _ locale: String) -> String {
         guard let then = date(text) else { return "" }
         let format = DateFormatter()
-        format.locale = Locale(identifier: "en_GB") // the app speaks one language; the day is written in it
+        format.locale = Locale(identifier: locale)
         format.timeZone = zone
-        format.dateFormat = "d MMM"
+        format.dateFormat = pattern
         return format.string(from: then)
     }
 }

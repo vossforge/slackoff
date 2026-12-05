@@ -21,11 +21,17 @@ data class HomePage(
     /** The line about the assistant; null while it has nothing to say. */
     val live: String? = null,
     val sections: List<HomeSection> = emptyList(),
+    /** "3 errors this week", and the way to them. */
+    val errors: Lead? = null,
 )
 
 data class HomeSection(val title: String, val cards: List<HomeCard>)
 
-/** One thing that waits: what it is in words first, then the thing itself. `wrong` is the only place a card turns red. */
+/**
+ * One thing that waits: what it is in words first, then the thing itself. `wrong` is the only place a card turns red.
+ *
+ * @property talk for a colleague's message: the ways to answer it.
+ */
 data class HomeCard(
     val id: String,
     val source: CardSource,
@@ -35,7 +41,48 @@ data class HomeCard(
     val pieces: List<CardPiece> = emptyList(),
     val buttons: List<CardButton> = emptyList(),
     val leads: Lead? = null,
-)
+    val talk: Talk? = null,
+) {
+    /** A way on for the card's pull request: its button, or the sentence that says why there is none. */
+    fun add(way: WayOn?): HomeCard = when (way) {
+        is WayOn.Button -> copy(buttons = buttons + CardButton(way.offer))
+        is WayOn.Note -> copy(pieces = pieces + CardPiece.Muted(way.text))
+        null -> this
+    }
+}
+
+/**
+ * What the owner can do about a colleague's message, right on its card.
+ *
+ * @property reply "Reply", or "Reply again" after a reply was sent.
+ * @property note "Goes to #platform as your own message."
+ * @property task the title the box for a new task starts with; null when the message asks for no work.
+ * @property draft a reply the assistant wrote, to be changed and sent; [drafting] while it writes.
+ * @property reaction the reaction that is on the message already, or empty.
+ * @property first "👍 is on Jonas's message": the name the reactions are reported with.
+ * @property hidden said after the card was put away, with the way to bring it back.
+ * @property pull the owner's pull request the message is about, at the comment it belongs to when that is known.
+ */
+data class Talk(
+    val id: String,
+    val reply: String,
+    val placeholder: String,
+    val note: String,
+    val sent: String,
+    val task: String? = null,
+    val taskDone: String,
+    val draft: String = "",
+    val drafting: Boolean = false,
+    val reaction: String = "",
+    val first: String,
+    val hidden: String,
+    val pull: Place? = null,
+) {
+    companion object {
+        /** The reactions the server accepts. */
+        val reactions = listOf("👍", "✅", "👀", "🙏", "❤️")
+    }
+}
 
 /** Where a card came from. */
 sealed interface CardSource {
@@ -83,7 +130,10 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
 
     if (s.isOwn) { // one's own data: one list of what waits, and nothing the app has not read
         val waiting = build.waiting()
-        return HomePage(nothing = idle.takeIf { waiting.isEmpty() }, live = liveLine, sections = if (waiting.isEmpty()) emptyList() else listOf(HomeSection("", waiting)))
+        return HomePage(
+            nothing = idle.takeIf { waiting.isEmpty() }, live = liveLine, sections = if (waiting.isEmpty()) emptyList() else listOf(HomeSection("", waiting)),
+            errors = s.errorsLead,
+        )
     }
 
     val assistant = lists.questions.mapNotNull(build::question) + lists.plans.mapNotNull(build::plan) +
@@ -119,6 +169,7 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
         },
         lookFailed = !chat.looking && chat.error.isNotEmpty(),
         live = liveLine,
+        errors = s.errorsLead,
         // By where it comes from: the assistant, the code host, the chat.
         sections = listOf(
             HomeSection("The assistant asks", assistant),
@@ -144,6 +195,11 @@ private class Builder(val s: Snapshot, val now: Instant) {
     /** The way into a task, for a card that belongs to one. */
     fun task(key: String, label: String = "Open the task") = if (key.isNotEmpty() && s.tasks.any { it.key == key }) Lead(label, Place.Task(key)) else null
 
+    /** The way to a pull request's changes: what is done about it is done there. */
+    fun toChanges(id: String) = Lead("Open the pull request", Place.Changes(id))
+
+    fun toReview(id: String) = Lead("Open the review", Place.Review(id))
+
     /** With one's own data: the tasks, the pull requests no task holds and the reviews that wait for the owner. */
     fun waiting(): List<HomeCard> {
         fun row(id: String, source: CardSource, title: String, text: String, turn: String, leads: Lead? = null) = HomeCard(
@@ -158,10 +214,11 @@ private class Builder(val s: Snapshot, val now: Instant) {
         }
         if (s.can("pulls")) { // both come from the code host
             rows += s.pullRequests.filter { it.task.isEmpty() && it.state != "merged" }.mapNotNull { p ->
-                s.derived.prs[p.id]?.takeIf(::waits)?.let { row("pr:" + p.id, CardSource.CodeHost(p.host), p.title, "${name(p)} · ${it.text}", it.turn) }
+                s.derived.prs[p.id]?.takeIf(::waits)?.let { row("pr:" + p.id, CardSource.CodeHost(p.host), p.title, "${name(p)} · ${it.text}", it.turn, toChanges(p.id)) }
             }
             rows += s.reviewRequests.filter { !it.judged }.map {
-                row("review:" + it.id, CardSource.CodeHost(it.host), it.title, "${name(it.repo, it.number, it.host)} · ${person(it.author)} asks for your review", "mine")
+                val text = "${name(it.repo, it.number, it.host)} · ${person(it.author)} asks for your review"
+                row("review:" + it.id, CardSource.CodeHost(it.host), it.title, text, "mine", toReview(it.id))
             }
         }
         return rows
@@ -199,7 +256,8 @@ private class Builder(val s: Snapshot, val now: Instant) {
         val checked = Names.tests[t.tests]?.let { if (t.tests == "failed") CardPiece.Warning(it) else CardPiece.Muted(it) }
         return HomeCard(
             "approval:$key", CardSource.Assistant, "Ready for your review", facts = listOf(key), pieces = listOfNotNull(CardPiece.Title(t.title), checked),
-            leads = task(key),
+            // what is approved is read first: the way leads to the changes that are ready
+            leads = s.pullRequests.firstOrNull { it.task == key && it.state == "ready" }?.let { Lead("See the changes", Place.Changes(it.id)) },
         )
     }
 
@@ -226,8 +284,8 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 if (failed.isEmpty()) null else CardPiece.Muted("Failed: " + failed.joinToString(", ")),
                 threads?.let { CardPiece.Muted(if (it.size == 1) "1 comment from a reviewer also waits for your reply." else "${it.size} comments from reviewers also wait for your reply.") },
             ),
-            leads = task(p.task),
-        )
+            leads = toChanges(id),
+        ).add(s.fixingConflict(p, now))
     }
 
     fun replies(id: String, threads: List<ReviewerThread>): HomeCard? {
@@ -238,7 +296,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
             facts = listOf(if (n == 1) "1 comment from a reviewer" else "$n comments from reviewers", if (n == 1) "a reply is drafted" else "replies are drafted"),
             pieces = listOf(CardPiece.Title(p.title)) + threads.take(2).map { CardPiece.Said(person(it.person), it.text) } +
                 if (n > 2) listOf(CardPiece.Muted("and ${n - 2} more ${Words.plural(n - 2, "comment", "comments")}")) else emptyList(),
-            leads = task(p.task),
+            leads = Lead(if (n == 1) "Open the reply" else "Open the replies", Place.Changes(id, thread = threads.firstOrNull()?.id)),
         )
     }
 
@@ -247,8 +305,9 @@ private class Builder(val s: Snapshot, val now: Instant) {
         val reviewers = if (p.reviewers.isEmpty()) null else CardPiece.Muted(s.reviewers(p))
         return HomeCard(
             "merge:$id", CardSource.CodeHost(p.host), "Ready to merge",
-            facts = listOf(p.task, name(p)).filter { it.isNotEmpty() }, pieces = listOfNotNull(CardPiece.Title(p.title), reviewers), leads = task(p.task),
-        )
+            facts = listOf(p.task, name(p)).filter { it.isNotEmpty() }, pieces = listOfNotNull(CardPiece.Title(p.title), reviewers),
+            leads = toChanges(id),
+        ).add(s.merging(p)).add(s.fixingConflict(p, now)) // merging is asked once more, with what merges into what
     }
 
     fun review(id: String): HomeCard? {
@@ -257,11 +316,14 @@ private class Builder(val s: Snapshot, val now: Instant) {
             "review:$id", CardSource.CodeHost(r.host), person(r.author) + " asks for your review",
             facts = listOf(name(r.repo, r.number, r.host), Words.ago(r.time, now)).filter { it.isNotEmpty() },
             pieces = listOfNotNull(CardPiece.Title(r.title), r.explanation.takeIf { it.isNotEmpty() }?.let(CardPiece::Muted)),
+            leads = toReview(id),
         )
     }
 
     fun chat(id: String): HomeCard? {
         val c = s.chat.items.firstOrNull { it.id == id } ?: return null
+        val first = c.who.split(" ").firstOrNull { it.isNotEmpty() } ?: c.who
+        val demo = s.isDemo
         // the person's own words say what there is to answer; the summary stands in when they are not known
         return HomeCard(
             "chat:$id", CardSource.Chat, c.who + (chatKinds[c.kind] ?: " wrote to you"),
@@ -270,6 +332,14 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 if (c.quote.isEmpty()) CardPiece.Text(c.text) else CardPiece.Quote(c.quote),
                 c.reply.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You replied: $it") },
                 c.reaction.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You reacted $it") },
+            ),
+            talk = Talk(
+                id = c.id, reply = if (c.reply.isEmpty()) "Reply" else "Reply again", placeholder = "Your reply to $first",
+                note = "Goes to ${c.place} as your own message.", sent = if (demo) "With the test data nothing is really sent" else "Your reply is sent",
+                task = c.taskTitle.takeIf { c.kind == "wants_work" }, taskDone = if (demo) "The task is created in the test data" else "The task is created",
+                draft = c.draft, drafting = c.drafting, reaction = c.reaction, first = first,
+                hidden = "Hidden. It comes back if $first writes again",
+                pull = pullRequest(c.pr)?.let { p -> Place.Changes(p.id, thread = s.reviewerThreads.firstOrNull { it.id == c.prThread }?.id) },
             ),
         )
     }

@@ -1,0 +1,234 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The projects and one project's page say what the browser client says for
+// the same snapshot.
+
+import XCTest
+@testable import Slackoff
+
+final class ProjectsPageTests: XCTestCase {
+    private let utc = TimeZone(identifier: "UTC")!
+
+    private func project(_ id: String, in snapshot: Snapshot = Fixture.snapshot) -> ProjectPage? {
+        ProjectPage(snapshot, id: id, now: Fixture.now, zone: utc)
+    }
+
+    func testTheStarredProjectsSayHowFarTheyAre() {
+        let page = ProjectsPage(Fixture.snapshot, now: Fixture.now, zone: utc)
+        XCTAssertEqual(page.title, "My projects")
+        XCTAssertTrue(page.others, "the way to the other projects is offered")
+        XCTAssertNil(page.nothing)
+        XCTAssertEqual(page.cards.map(\.id), ["checkout", "search"])
+        let first = page.cards[0]
+        XCTAssertEqual(first.name, "Checkout rewrite, take 3")
+        XCTAssertEqual(first.focus, "Saved cards and guest checkout, by a date the CEO announced on stage")
+        XCTAssertEqual(first.waiting, "4 waiting for you")
+        XCTAssertTrue(first.waits)
+        XCTAssertEqual(first.parts, [0, 5, 3, 1])
+        XCTAssertEqual(first.progress, "0 done · 5 in review · 3 in progress · 1 not started")
+        XCTAssertEqual(first.meeting, "Sync that could be an e-mail · 5 Dec")
+        XCTAssertEqual(page.cards[1].waiting, "1 waiting for you")
+        XCTAssertEqual(page.cards[1].parts, [1, 0, 3, 0])
+    }
+
+    func testWithNothingStarredEveryProjectIsShown() {
+        let plain = Fixture.changed { tree in
+            var settings = tree["settings"] as! [String: Any]
+            settings["favourites"] = [String]()
+            tree["settings"] = settings
+        }
+        let page = ProjectsPage(plain, now: Fixture.now, zone: utc)
+        XCTAssertEqual(page.title, "Projects")
+        XCTAssertFalse(page.others)
+        XCTAssertEqual(page.cards.map(\.id), ["checkout", "search", "other"])
+        XCTAssertEqual(page.cards[2].waiting, "Nothing waits for you")
+        XCTAssertFalse(page.cards[2].waits)
+        XCTAssertEqual(page.cards[2].meeting, "")
+
+        let none = Fixture.changed { $0["projects"] = [[String: Any]]() }
+        XCTAssertEqual(ProjectsPage(none, now: Fixture.now).nothing, "No projects yet.")
+    }
+
+    func testAllProjectsAreListedInShortWithTheirStars() {
+        let page = ProjectsPage(Fixture.snapshot, all: true, now: Fixture.now, zone: utc)
+        XCTAssertEqual(page.title, "All projects")
+        XCTAssertFalse(page.others)
+        XCTAssertEqual(page.cards.map(\.waiting), ["9 tasks · 4 waiting for you", "4 tasks · 1 waiting for you", "1 tasks · 0 waiting for you"])
+        XCTAssertEqual(page.cards.map(\.starred), [true, true, false])
+        XCTAssertEqual(page.cards[2].star, Action(type: "settings.update", settings: Action.Change(favourites: ["checkout", "search", "other"])))
+        XCTAssertEqual(page.cards[0].star, Action(type: "settings.update", settings: Action.Change(favourites: ["search"])), "a second press takes the star off")
+    }
+
+    func testOnlyTheFavouritesTravelWhenAStarIsPressed() throws {
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Fixture.snapshot.starring("other"))) as! [String: Any]
+        XCTAssertEqual(sent["type"] as? String, "settings.update")
+        XCTAssertEqual(sent["settings"] as? [String: [String]], ["favourites": ["checkout", "search", "other"]])
+        XCTAssertEqual(sent.count, 2)
+    }
+
+    func testAProjectsHeadSaysWhatItIsAboutAndWhenItIsDue() throws {
+        let page = try XCTUnwrap(project("checkout"))
+        XCTAssertEqual(page.name, "Checkout rewrite, take 3")
+        XCTAssertTrue(page.starred)
+        XCTAssertEqual(page.focus, "Saved cards and guest checkout, by a date the CEO announced on stage")
+        XCTAssertEqual(page.deadline, ProjectPage.Deadline(date: "16 Dec", what: "Feature freeze. A real one this time, they say", left: "in 11 days", soon: true))
+        XCTAssertEqual(page.facts, ["Sync that could be an e-mail · 5 Dec", "2 knowledge notes"])
+        XCTAssertEqual(page.add, Action(type: "task.add", scope: "checkout"))
+        XCTAssertEqual(project("search")?.deadline?.soon, false, "twenty days away is not soon")
+        XCTAssertNil(project("gone"), "a project that is not there has no page")
+    }
+
+    func testTheBoardShowsTheTasksByStage() throws {
+        let page = try XCTUnwrap(project("checkout"))
+        XCTAssertEqual(page.board.map(\.name), ["Not started", "Assistant works", "Your review", "Colleagues' review", "Merge", "Release"])
+        XCTAssertEqual(page.board.map { $0.cards.map(\.key) }, [["LAN-215", "LAN-232"], ["LAN-211"], ["LAN-204"], ["LAN-198", "LAN-176", "LAN-228"], ["LAN-187"], ["LAN-169"]])
+        XCTAssertEqual(page.board[0].cards[0], ProjectPage.BoardCard(key: "LAN-215", title: "Promo codes (marketing wants it yesterday)"))
+        XCTAssertEqual(page.board[0].cards[1].mark, "●")
+        XCTAssertEqual(page.board[0].cards[1].says, "Your turn: Read the plan: build it, or say what to change")
+        let failing = page.board[3].cards[1]
+        XCTAssertEqual(failing.mark, "▲")
+        XCTAssertTrue(failing.wrong)
+        XCTAssertEqual(failing.says, "Checks are failing on “Order confirmation, sent only once”")
+        XCTAssertNil(page.noTasks)
+
+        let search = try XCTUnwrap(project("search"))
+        XCTAssertEqual(search.board.map(\.name), ["Not started", "Assistant works", "Your review"], "a stage with no task is left out, and so is what is done")
+        XCTAssertFalse(search.board.flatMap(\.cards).contains { $0.key == "LAN-150" })
+    }
+
+    func testTheListShowsTheTasksByWhoseTurnItIs() throws {
+        let page = try XCTUnwrap(project("checkout"))
+        XCTAssertEqual(page.list.map(\.turn.word), ["Your turn", "Problem", "Assistant", "Colleagues", "Idle", "Not started"])
+        XCTAssertEqual(page.list.map { $0.rows.map(\.key) }, [["LAN-204", "LAN-198", "LAN-187", "LAN-232"], ["LAN-176"], ["LAN-211"], ["LAN-228"], ["LAN-169"], ["LAN-215"]])
+        XCTAssertEqual(page.list[3].rows[0], ProjectPage.Row(key: "LAN-228", title: "Receipts as PDF, because accounting prints them", stage: "Colleagues' review", text: "Waiting for Jonas Weber · 2 days"))
+        XCTAssertEqual(page.list[2].rows[0].text, "Testing the guest form with emoji in every field · 14 min")
+        XCTAssertEqual(page.list[5].rows[0].stage, "", "a task that was not started stands at no stage")
+    }
+
+    func testTheOwnersOrderOfTasksIsKept() throws {
+        let ordered = Fixture.changed { tree in
+            var settings = tree["settings"] as! [String: Any]
+            settings["taskOrder"] = ["LAN-232", "LAN-187", "LAN-204"]
+            tree["settings"] = settings
+        }
+        let page = try XCTUnwrap(project("checkout", in: ordered))
+        XCTAssertEqual(page.list[0].rows.map(\.key), ["LAN-232", "LAN-187", "LAN-204", "LAN-198"])
+        XCTAssertEqual(page.board[0].cards.map(\.key), ["LAN-232", "LAN-215"])
+    }
+
+    func testWhoTheOwnerWaitsForCanBeReminded() throws {
+        let page = try XCTUnwrap(project("checkout"))
+        let about = "a release date for the currency switcher; “soon” does not count"
+        XCTAssertEqual(page.waiting, [WaitRow(
+            who: "jonas-weber", name: "Jonas Weber", about: about, meta: "LAN-169 · 2 days · asked", button: "Remind", to: .task("LAN-169"),
+            start: "Hi Jonas, a reminder: \(about). Is there any news?", placeholder: "Your reminder to Jonas", note: "Goes to Jonas as your own message.",
+            action: Action(type: "remind", id: "jonas-weber", scope: "checkout", about: about), done: "With the test data nothing is really sent")])
+        XCTAssertEqual(page.decisions, ["Guests give the e-mail first, the address second, their life story never · Sync that could be an e-mail",
+                                        "Saved cards show the last four digits only. Legal asked twice. · Design review"])
+        XCTAssertEqual(project("search")?.waiting, [])
+
+        let reminded = Fixture.changed { tree in
+            tree["app"] = ["name": "Slackoff", "mode": "real"]
+            var waiting = tree["waitingAnswers"] as! [[String: Any]]
+            waiting[0]["reminded"] = "2026-12-04T15:57:50Z"
+            waiting[0]["task"] = ""
+            waiting[0]["sent"] = false
+            tree["waitingAnswers"] = waiting
+        }
+        let row = try XCTUnwrap(project("checkout", in: reminded)?.waiting.first)
+        XCTAssertEqual(row.meta, "reminded 3 hours ago")
+        XCTAssertEqual(row.button, "Remind again")
+        XCTAssertNil(row.to)
+        XCTAssertEqual(row.done, "The reminder is sent")
+    }
+
+    func testTheOverviewIsWhatTheAssistantWrote() throws {
+        let page = try XCTUnwrap(project("checkout"))
+        XCTAssertTrue(page.hasOverview)
+        let o = try XCTUnwrap(page.overview)
+        XCTAssertEqual(o.about, "A new checkout: fewer steps, saved cards, buying without an account. The old one has been “temporary” since 2019.")
+        XCTAssertEqual(o.ownerPart, "You own the payment API and the checkout forms. Also the blame.")
+        XCTAssertEqual(o.blockers.map(\.name), ["Jonas Weber"])
+        XCTAssertEqual(o.blockers[0].about, "A release date for the currency switcher (“soon” is not a date)")
+        XCTAssertEqual(o.blockers[0].meta, "since 2 Dec")
+        XCTAssertEqual(o.blockers[0].action, Action(type: "remind", id: "Jonas Weber", scope: "checkout", about: "A release date for the currency switcher (“soon” is not a date)"))
+        XCTAssertEqual(o.needs, [
+            ProjectPage.Need(text: "Merge the one-cent fix before accounting calls again", who: "Mira Okafor is waiting", to: .task("LAN-187")),
+            ProjectPage.Need(text: "Answer Priya before she asks again in the public channel", who: "Priya Raman is waiting", to: .task("LAN-198")),
+        ])
+        XCTAssertEqual(o.areas.map(\.name), ["Payments", "Forms"])
+        XCTAssertEqual(o.areas[0].parts[0], ProjectPage.Part(name: "Saved cards", text: "Pay without hunting for the wallet · in review"))
+        XCTAssertEqual(o.decisions, ["Guests give the e-mail first — The receipt arrives even if the buyer runs away · Sync that could be an e-mail"])
+        XCTAssertEqual(o.written, "Written 5 hours ago")
+    }
+
+    func testDocumentsAreTheOnesTheOverviewNamesAndTheNotes() throws {
+        let page = try XCTUnwrap(project("checkout"))
+        XCTAssertEqual(page.documents, [
+            ProjectPage.DocRow(id: "doc:0", title: "Checkout: what is in scope, and what marketing thinks is", link: "https://docs.example.test/d/checkout-scope"),
+            ProjectPage.DocRow(id: "note:payment-provider-limits", title: "Payment provider limits", note: "updated 28 Nov", to: .note(project: "checkout", note: "payment-provider-limits")),
+            ProjectPage.DocRow(id: "note:guest-checkout-rules", title: "Guest checkout rules", note: "updated 1 Dec", to: .note(project: "checkout", note: "guest-checkout-rules")),
+        ])
+
+        let changed = Fixture.changed { tree in
+            var projects = tree["projects"] as! [[String: Any]]
+            var brief = projects[0]["brief"] as! [String: Any]
+            brief["documents"] = [["label": "Not a secure address", "link": "http://docs.example.test/d/plain"]]
+            projects[0]["brief"] = brief
+            projects[0]["notes"] = [["id": "n1", "title": "Being written", "writing": true], ["id": "n2", "title": "For a task", "task": "LAN-204", "updated": "2026-12-03T10:00:00Z"]]
+            tree["projects"] = projects
+        }
+        let docs = try XCTUnwrap(project("checkout", in: changed)).documents
+        XCTAssertNil(docs[0].link, "only a secure address is ever opened")
+        XCTAssertEqual(docs[1], ProjectPage.DocRow(id: "note:n1", title: "Being written", note: "the assistant is writing it…", writing: true))
+        XCTAssertEqual(docs[2].note, "LAN-204 · updated 3 Dec")
+    }
+
+    func testAProjectWithoutAnOverviewSaysSo() throws {
+        let other = try XCTUnwrap(project("other"))
+        XCTAssertTrue(other.hasOverview, "with the test data the overview can always be asked for")
+        XCTAssertNil(other.overview)
+        XCTAssertEqual(other.noOverview, "No overview yet. With your agents connected, one can be written from this project's tasks.")
+        XCTAssertNil(other.deadline)
+        XCTAssertEqual(other.facts, [])
+        XCTAssertEqual(other.board.map(\.name), ["Not started"])
+        XCTAssertEqual(other.documents, [])
+
+        let own = Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] }
+        XCTAssertEqual(project("other", in: own)?.hasOverview, false, "one's own project has no overview until something writes it")
+        XCTAssertEqual(project("checkout", in: own)?.hasOverview, true)
+
+        let empty = Fixture.changed { $0["tasks"] = [[String: Any]]() }
+        XCTAssertEqual(project("other", in: empty)?.noTasks, "No tasks yet. Write the first one: say what should be done, in your own words.")
+    }
+
+    func testAnAddressOfTheBrowserClientNamesAPageOfTheApp() {
+        XCTAssertEqual(ProjectPage.place("#/task/LAN-187"), .task("LAN-187"))
+        XCTAssertEqual(ProjectPage.place("#/task/LAN-204/chat"), .chat(task: "LAN-204"))
+        XCTAssertEqual(ProjectPage.place("#/review/rr2"), .review("rr2"))
+        XCTAssertEqual(ProjectPage.place("#/changes/lantern%2Fweb%23388"), .changes("lantern/web#388"))
+        XCTAssertEqual(ProjectPage.place("#/project/search"), .project("search"))
+        XCTAssertNil(ProjectPage.place("#/errors"))
+        XCTAssertNil(ProjectPage.place("https://example.test/#/task/LAN-1"))
+    }
+
+    func testANoteIsCutIntoWhatAPageShows() {
+        XCTAssertEqual(Fixture.note.title, "Guest checkout rules")
+        XCTAssertEqual(MarkdownBlock.parse(Fixture.note.markdown), [
+            .heading(level: 1, text: "Guest checkout rules"),
+            .item(mark: "1.", text: "The e-mail comes first."),
+            .item(mark: "2.", text: "An address is asked only for physical goods. A PDF needs no doorstep."),
+            .item(mark: "3.", text: "No account is created without an explicit choice. We are a shop, not a cult."),
+        ])
+        let text = "## Why\nOne line\nand the next.\n\n- first\n* second\n\n```\nlet a = 1\n\n# not a heading\n```\n#hashtag stays\n2019. A year, not a list"
+        XCTAssertEqual(MarkdownBlock.parse(text), [
+            .heading(level: 2, text: "Why"),
+            .text("One line and the next."),
+            .item(mark: "•", text: "first"),
+            .item(mark: "•", text: "second"),
+            .code("let a = 1\n\n# not a heading"),
+            .text("#hashtag stays 2019. A year, not a list"),
+        ])
+    }
+}

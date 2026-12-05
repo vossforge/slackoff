@@ -1,0 +1,485 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The changes of a pull request: what it is, whose turn it is, its checks,
+// then the code with what was said under its lines. The words come from
+// ChangesPage; this draws them and sends what the owner presses.
+
+import SwiftUI
+import UIKit
+
+struct ChangesScreen: View {
+    @Environment(Store.self) private var store
+    @Environment(\.ways) private var ways
+    /// The pull request on screen; the others of the same task are one press away.
+    @State private var id: String
+    /// A comment the page was opened for (a reviewer's, or a note of the owner's): it is shown whatever its state, and scrolled to once.
+    @State private var thread: String?
+    @State private var showSettled = false
+    /// The files the owner folded or unfolded; the rest follow the rule of the page.
+    @State private var open: [String: Bool] = [:]
+    @State private var editing: Spot?
+    @State private var asked: Asked?
+    @State private var busy = false
+
+    init(id: String, thread: String? = nil) {
+        _id = State(initialValue: id)
+        _thread = State(initialValue: thread)
+    }
+
+    var body: some View {
+        let page = store.changes(id, showSettled: showSettled, thread: thread)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let page {
+                        head(page)
+                        if !page.bare {
+                            about(page)
+                            code(page)
+                        }
+                    } else {
+                        Text("This pull request no longer exists.").font(Type.body).foregroundStyle(Palette.soft)
+                    }
+                }
+                .padding(.top, 10).padding(.bottom, 32)
+                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            // the comment the page was opened for, or one the owner asked to see: its file is unfolded, then it is brought into view
+            .task(id: page?.files.isEmpty == false ? thread : nil) {
+                guard let thread, let now = store.changes(id, showSettled: showSettled, thread: thread) else { return }
+                // the line it stands under is what the page scrolls to: the comment follows right below
+                guard let spot = now.threads.first(where: { $0.id == thread }).map({ Spot(file: $0.file, line: $0.line, side: "new") })
+                    ?? now.notes.first(where: { $0.id == thread }).map({ Spot(file: $0.file, line: $0.line, side: $0.side) }) else { return }
+                open[spot.file] = true
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { withAnimation { proxy.scrollTo(spot.mark, anchor: .top) } }
+            }
+        }
+        .background(Palette.paper)
+        .navigationTitle("Changes")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Palette.paper, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) { if let page, !page.bare { bottom(page) } }
+        .task(id: id) { await store.loadChanges(id) }
+        .refreshable {
+            await store.refresh()
+            await store.loadChanges(id)
+        }
+        .sheet(item: $asked) { ConfirmSheet(asked: $0) }
+    }
+
+    // MARK: what it is
+
+    @ViewBuilder
+    private func head(_ page: ChangesPage) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let task = page.task {
+                NavigationLink(value: task.to) { Text(task.label).font(Type.small).multilineTextAlignment(.leading) }.foregroundStyle(Palette.accent)
+            }
+            Text(page.title).font(Type.heading).accessibilityAddTraits(.isHeader)
+            if !page.badge.isEmpty { Pill(text: page.badge) }
+            Text(page.name).font(Type.small).foregroundStyle(Palette.soft)
+            if !page.baseWarning.isEmpty { Text(page.baseWarning).font(Type.small).foregroundStyle(Palette.warn) }
+            if !page.reviewers.isEmpty { Text(page.reviewers).font(Type.small).foregroundStyle(Palette.soft) }
+        }
+        .padding(.horizontal, 16)
+
+        if !page.siblings.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(page.siblings) { other in
+                        Button {
+                            editing = nil
+                            thread = nil
+                            id = other.id
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(other.kind).fontWeight(.semibold)
+                                Text(other.repo).foregroundStyle(Palette.soft)
+                                if !other.badge.isEmpty { Pill(text: other.badge) }
+                            }
+                            .font(Type.small)
+                            .padding(.horizontal, 12).frame(minHeight: 40)
+                            .background(other.current ? Palette.raised : Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(other.current ? Palette.lineStrong : Palette.line))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(other.current ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .accessibilityLabel("Pull requests of this task")
+        }
+
+        Group {
+            if let publish = page.publish { PublishBox(publish: publish) }
+            if let plaque = page.plaque {
+                plate(Palette.raised) {
+                    Text(plaque.title).font(Type.title)
+                    Text(plaque.text).font(Type.body).foregroundStyle(Palette.soft)
+                    if plaque.answer { Button("Answer") { ways.home() }.buttonStyle(PrimaryButton()).padding(.top, 4) }
+                }
+            } else {
+                plate(page.wrong ? Palette.warnSoft : Palette.raised) {
+                    TurnLine(turn: page.turn, text: page.turnText)
+                    if let fix = page.askFix { Button(fix.label) { take(fix) }.buttonStyle(PlainButton()).disabled(busy).padding(.top, 4) }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private func about(_ page: ChangesPage) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !page.description.isEmpty {
+                Fold("Description") { Text(page.description.marked).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
+            }
+            Fold("Checks · " + page.checksNote, open: page.checksWrong, wrong: page.checksWrong) {
+                if !page.checksEmpty.isEmpty { Text(page.checksEmpty).font(Type.body).foregroundStyle(Palette.soft) }
+                ForEach(page.checks) { check in
+                    VStack(alignment: .leading, spacing: 2) {
+                        (Text(check.glyph + " ").foregroundStyle(check.failed ? Palette.warn : check.state == "passed" ? Palette.good : Palette.soft)
+                            + Text(check.name) + Text(" " + check.state).foregroundStyle(Palette.soft)).font(Type.body)
+                        if !check.why.isEmpty { Text(check.why).font(Type.small).foregroundStyle(Palette.soft).padding(.leading, 18) }
+                    }
+                }
+                if let tests = page.testsLine { Text(tests).font(Type.body).foregroundStyle(page.testsFailed ? Palette.warn : Palette.soft) }
+            }
+            if !page.openThreads.isEmpty {
+                Fold("Open reviewer threads (\(page.openThreads.count))") {
+                    ForEach(page.openThreads) { line in
+                        Button {
+                            thread = nil // so that the same comment can be asked for again
+                            Task { thread = line.id; open[line.file] = true }
+                        } label: {
+                            Text(line.text).font(Type.body).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows the comment in the code")
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: the code
+
+    @ViewBuilder
+    private func code(_ page: ChangesPage) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let none = page.noCode {
+                Text(none).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
+            } else if page.files.isEmpty {
+                Text("Loading the changes…").font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
+            }
+            if let hint = page.hint { Text(hint).font(Type.small).foregroundStyle(Palette.soft) }
+            if !page.settled.isEmpty, !page.files.isEmpty {
+                Flow {
+                    Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
+                    Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 32)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+
+        DiffList(files: page.files, marked: { name in page.notes.contains { $0.file == name } || page.threads.contains { $0.file == name } },
+                 open: $open, editing: $editing) { spot, here in
+            if spot.side == "new" {
+                ForEach(page.threads.filter { $0.file == spot.file && $0.line == spot.line }) { box in
+                    UnderLine { ThreadView(box: box, ask: { asked = $0 }, talk: { if case .task(let key)? = page.task?.to { ways.go(.chat(task: key)) } }) }
+                }
+            }
+            ForEach(page.notes.filter { $0.file == spot.file && $0.line == spot.line && $0.side == spot.side }) { box in
+                UnderLine { NoteView(box: box) }
+            }
+            if here { UnderLine { LineEditor(pr: page.id, spot: spot, editor: page.editor, ask: { asked = $0 }, close: { editing = nil }) } }
+        }
+    }
+
+    // MARK: what is done to all of it
+
+    private func bottom(_ page: ChangesPage) -> some View {
+        Group {
+            if !page.bottomNotes.isEmpty || !page.offers.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(page.bottomNotes, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.soft) }
+                    if !page.offers.isEmpty {
+                        Flow {
+                            ForEach(page.offers, id: \.label) { offer in
+                                if offer.primary {
+                                    Button(offer.label) { take(offer) }.buttonStyle(PrimaryButton()).disabled(offer.label == "Approve" && page.approveDisabled)
+                                } else {
+                                    Button(offer.label) { take(offer) }.buttonStyle(PlainButton())
+                                }
+                            }
+                        }
+                        .disabled(busy)
+                    }
+                }
+                .bottomBar()
+            }
+        }
+    }
+
+    /// Does what an offer names: at once, or after the owner's yes to its question.
+    private func take(_ offer: Offer) {
+        let run = {
+            let done = await store.act(offer.action, done: offer.done)
+            if done, let then = offer.then { ways.go(then) }
+            return done
+        }
+        if let confirm = offer.confirm {
+            asked = Asked(confirm: confirm, run: run)
+        } else {
+            busy = true
+            Task {
+                _ = await run()
+                busy = false
+            }
+        }
+    }
+
+    private func plate(_ colour: Color, @ViewBuilder content: () -> some View) -> some View { Plate(colour: colour, content: content) }
+}
+
+/// An approved branch: the words, the command, and the button that copies it.
+struct PublishBox: View {
+    @Environment(Store.self) private var store
+    var publish: Publish
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(publish.words).font(Type.body)
+            Text(publish.command).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.line))
+            Button("Copy the command") {
+                UIPasteboard.general.string = publish.command
+                store.say("Copied")
+            }
+            .buttonStyle(PlainButton())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// A reviewer's comment and the ways to answer it.
+private struct ThreadView: View {
+    @Environment(Store.self) private var store
+    var box: ThreadBox
+    var ask: (Asked) -> Void
+    /// Opens the conversation about the task, where the assistant answers what was handed to it to discuss.
+    var talk: () -> Void
+    @State private var writing = false
+    @State private var text = ""
+    @State private var busy = false
+
+    var body: some View {
+        (Text(box.who).fontWeight(.semibold) + Text(box.when.isEmpty ? "" : " · " + box.when).foregroundStyle(Palette.soft)).font(Type.small)
+        Text(box.text).font(Type.body)
+        if !box.open {
+            Text(box.closed).font(Type.small).foregroundStyle(Palette.soft)
+        } else if !box.draft.isEmpty {
+            Text(box.draftNote).font(Type.small).foregroundStyle(Palette.soft)
+            if writing { InputBox(placeholder: "Your reply", text: $text) } else { Quote(text: box.draft) }
+            Flow {
+                if writing {
+                    Button("Publish my version") { publish(text.trimmed) }.buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
+                } else {
+                    Button("Publish as it is") { publish(box.draft) }.buttonStyle(PrimaryButton())
+                }
+                Button(writing ? "Cancel editing" : "Edit first") {
+                    if !writing { text = box.draft }
+                    writing.toggle()
+                }
+                .buttonStyle(PlainButton())
+                Button("Do not reply") { send(Action(type: "thread.skip", id: box.id), nil) }.buttonStyle(PlainButton())
+            }
+            .disabled(busy)
+        } else if writing {
+            InputBox(placeholder: box.placeholder, text: $text)
+            Flow {
+                Button("Publish my reply") { publish(text.trimmed) }.buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
+                Button("Cancel") { writing = false }.buttonStyle(PlainButton())
+            }
+        } else {
+            if !box.noDraft.isEmpty { Text(box.noDraft).font(Type.small).foregroundStyle(Palette.soft) }
+            Flow {
+                if box.replyLabel == "Reply" {
+                    Button(box.replyLabel) { writing = true }.buttonStyle(PrimaryButton())
+                } else {
+                    Button(box.replyLabel) { writing = true }.buttonStyle(PlainButton())
+                }
+                if box.canHand { // the comment goes to the assistant of the task: to talk it over, or to fix it one of two ways
+                    Button("Discuss") { hand("discuss", "The assistant reads it and answers in the task's chat") }.buttonStyle(PlainButton())
+                    Button("Fix quickly") { hand("quick", "The assistant fixes it, without the second review") }.buttonStyle(PlainButton())
+                    Button("Fix and check") { hand("full", "The assistant fixes it, tests it and has it reviewed") }.buttonStyle(PlainButton())
+                }
+                if box.canSkip { Button("Do not reply") { send(Action(type: "thread.skip", id: box.id), box.skipDone) }.buttonStyle(PlainButton()) }
+            }
+            .disabled(busy)
+        }
+    }
+
+    /// A reply goes to the code host under the owner's name, so it is asked about once more.
+    private func publish(_ reply: String) {
+        guard !reply.isEmpty else { return }
+        let (id, done) = (box.id, box.publishDone)
+        ask(Asked(confirm: Confirm(title: "Publish this reply?", lines: box.publishLines, quote: reply, yes: "Publish the reply")) { [store] in
+            await store.act(Action(type: "thread.publish", id: id, text: reply), done: done)
+        })
+    }
+
+    private func hand(_ mode: String, _ said: String) {
+        send(Action(type: "thread.work", id: box.id, mode: mode), said) { if mode == "discuss" { talk() } }
+    }
+
+    private func send(_ action: Action, _ done: String?, then: @escaping () -> Void = {}) {
+        busy = true
+        Task {
+            if await store.act(action, done: done) { then() }
+            busy = false
+        }
+    }
+}
+
+/// What the owner wrote under a line: a comment for colleagues, or a dialogue with the assistant.
+private struct NoteView: View {
+    @Environment(Store.self) private var store
+    var box: NoteBox
+    @State private var replying = false
+    @State private var text = ""
+    /// A resolved dialogue is one line until the owner asks for it.
+    @State private var seen = false
+    @State private var busy = false
+
+    var body: some View {
+        if !box.forReviewers.isEmpty {
+            Text(box.forReviewers).font(Type.small).foregroundStyle(Palette.soft)
+            Text(box.text).font(Type.body)
+        } else if box.resolved, !seen {
+            (Text("✓ Resolved").foregroundStyle(Palette.good) + Text(" · " + box.short).foregroundStyle(Palette.soft)).font(Type.small)
+            Flow {
+                Button("Show") { seen = true }.buttonStyle(PlainButton())
+                Button("Reopen") { send(Action(type: "note.reopen", id: box.id), nil) }.buttonStyle(PlainButton())
+            }
+            .disabled(busy)
+        } else {
+            ForEach(Array(box.said.enumerated()), id: \.offset) { _, said in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        if !said.mine { Image(systemName: "sparkles").font(.caption2).foregroundStyle(Palette.accent).accessibilityHidden(true) }
+                        (Text(said.who).fontWeight(.semibold) + Text(said.when.isEmpty ? "" : " · " + said.when).foregroundStyle(Palette.soft)).font(Type.small)
+                    }
+                    Text(said.text).font(Type.body)
+                }
+            }
+            if box.answering { Text("The assistant is answering…").font(Type.small).foregroundStyle(Palette.soft) }
+            if replying { InputBox(placeholder: "Your reply", text: $text) }
+            Flow {
+                if replying {
+                    Button("Reply") {
+                        let reply = text.trimmed
+                        busy = true
+                        Task {
+                            if await store.act(Action(type: "note.reply", id: box.id, text: reply)) { replying = false; text = "" }
+                            busy = false
+                        }
+                    }
+                    .buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
+                    Button("Cancel") { replying = false }.buttonStyle(PlainButton())
+                } else if box.resolved {
+                    Text("✓ Resolved").font(Type.small).foregroundStyle(Palette.good)
+                    Button("Reopen") { send(Action(type: "note.reopen", id: box.id), nil) }.buttonStyle(PlainButton())
+                    Button("Hide") { seen = false }.buttonStyle(PlainButton())
+                } else {
+                    Button("Reply") { replying = true }.buttonStyle(PlainButton())
+                    Button("Resolve") { send(Action(type: "note.resolve", id: box.id), "Resolved") }.buttonStyle(PlainButton())
+                }
+            }
+            .disabled(busy)
+        }
+    }
+
+    private func send(_ action: Action, _ done: String?) {
+        busy = true
+        Task {
+            await store.act(action, done: done)
+            busy = false
+        }
+    }
+}
+
+/// The box under a line the owner tapped: a comment for the assistant, or for the people on the code host.
+private struct LineEditor: View {
+    @Environment(Store.self) private var store
+    var pr: String
+    var spot: Spot
+    var editor: Editor
+    var ask: (Asked) -> Void
+    var close: () -> Void
+    @State private var text = ""
+    @State private var busy = false
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        InputBox(placeholder: editor.placeholder, text: $text).focused($typing).onAppear { typing = true }
+            .accessibilityLabel("Comment on line \(spot.line)")
+        Flow {
+            if !editor.discuss.isEmpty { button(editor.discuss, discuss) }
+            if !editor.comment.isEmpty { button(editor.comment, comment) }
+            Button("Close", action: close).buttonStyle(PlainButton())
+        }
+        .disabled(busy)
+        if !editor.hint.isEmpty { Text(editor.hint).font(Type.small).foregroundStyle(Palette.soft) }
+    }
+
+    @ViewBuilder
+    private func button(_ label: String, _ run: @escaping () -> Void) -> some View {
+        if label == editor.first {
+            Button(label, action: run).buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
+        } else {
+            Button(label, action: run).buttonStyle(PlainButton()).disabled(text.trimmed.isEmpty)
+        }
+    }
+
+    private func onLine(_ type: String) -> Action {
+        Action(type: type, text: text.trimmed, pr: pr, file: spot.file, line: spot.line, side: spot.side)
+    }
+
+    /// With the assistant: on a local branch the dialogue lives under the line; once published, it is a question in the task's chat.
+    private func discuss() {
+        let quoted = "> \(spot.file), line \(spot.line): \(spot.code.trimmed.prefix(160))\n\(text.trimmed)"
+        send(editor.onlyLocal ? onLine("note.add") : Action(type: "task.message", task: editor.task, text: quoted), editor.onlyLocal ? nil : editor.discussDone)
+    }
+
+    /// For people: on a local branch it is kept and posted with the branch; once published it goes to the code host after one more yes.
+    private func comment() {
+        let action = onLine("line.comment"), done = editor.commentDone
+        guard !editor.there.isEmpty else { return send(action, done) }
+        let confirm = Confirm(title: "Post this comment?", lines: ["It will be posted on \(editor.there) under your name, on line \(spot.line) of \(spot.file)."],
+                              quote: text.trimmed, yes: "Post my comment")
+        ask(Asked(confirm: confirm) { [store, close] in
+            let posted = await store.act(action, done: done)
+            if posted { close() }
+            return posted
+        })
+    }
+
+    private func send(_ action: Action, _ done: String?) {
+        busy = true
+        Task {
+            if await store.act(action, done: done) { close() }
+            busy = false
+        }
+    }
+}

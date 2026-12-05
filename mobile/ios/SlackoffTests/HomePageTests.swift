@@ -45,7 +45,7 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(cards[2], HomeCard(id: "approval:LAN-204", source: .assistant, what: "Ready for your review", facts: ["LAN-204"], pieces: [
             .title("Pay without finding the wallet"),
             .muted("The assistant's own tests passed"),
-        ], leads: Lead(label: "Open the task", to: .task("LAN-204"))))
+        ], leads: Lead(label: "See the changes", to: .changes("lantern/api@agent/LAN-204-saved-cards"))))
     }
 
     func testMyPullRequests() {
@@ -53,28 +53,90 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(cards[0], HomeCard(id: "problem:lantern/api#398", source: .codeHost(""), what: "Checks are failing", facts: ["LAN-176", "lantern/api #398"], wrong: true, pieces: [
             .title("Order confirmation, sent only once"),
             .muted("Failed: integration tests"),
-        ], leads: Lead(label: "Open the task", to: .task("LAN-176"))))
+        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398"))))
         XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["1 comment from a reviewer", "a reply is drafted"], pieces: [
             .title("Autocomplete that knows where you live"),
             .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
-        ], leads: Lead(label: "Open the task", to: .task("LAN-198"))))
+        ], leads: Lead(label: "Open the reply", to: .changes("lantern/web#388", thread: "t1"))))
         XCTAssertEqual(cards[2], HomeCard(id: "merge:lantern/api#405", source: .codeHost(""), what: "Ready to merge", facts: ["LAN-187", "lantern/api #405"], pieces: [
             .title("Fix the one-cent bug accounting found"),
             .muted("Mira Okafor approved"),
-        ], leads: Lead(label: "Open the task", to: .task("LAN-187"))))
+        ], buttons: [CardButton(label: "Merge into main", primary: true, does: .send(Action(type: "pr.merge", pr: "lantern/api#405")), confirm: Confirm(
+            title: "Merge this pull request?",
+            lines: ["Fix the one-cent bug accounting found — lantern/api #405", "It merges agent/LAN-187-tax-rounding into main, under your name."],
+            yes: "Merge into main"), done: "Merged into main")], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#405"))))
+    }
+
+    func testAPullRequestThatCannotMergeSaysWhyAndAConflictCanBeHandedToTheAssistant() {
+        let blocked = HomePage(Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any], prs = derived["prs"] as! [String: Any]
+            var view = prs["lantern/api#405"] as! [String: Any]
+            view["mergeable"] = false
+            view["mergeBlock"] = "Waits for a second approval"
+            prs["lantern/api#405"] = view
+            derived["prs"] = prs
+            tree["derived"] = derived
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#405" }!
+            pulls[at]["conflict"] = true
+            tree["pullRequests"] = pulls
+        }, now: Fixture.now)
+        let card = blocked.sections[1].cards.first { $0.id == "merge:lantern/api#405" }
+        XCTAssertEqual(card?.pieces.last, .muted("Waits for a second approval"))
+        XCTAssertEqual(card?.buttons, [CardButton(label: "Fix the conflict", does: .send(Action(type: "task.fixConflicts", task: "LAN-187")))])
+
+        let asked = HomePage(Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#398" }!
+            pulls[at]["conflict"] = true
+            tree["pullRequests"] = pulls
+            var tasks = tree["tasks"] as! [[String: Any]]
+            let task = tasks.firstIndex { $0["key"] as? String == "LAN-176" }!
+            tasks[task]["conflictAskedAt"] = "2026-12-04T17:57:50Z"
+            tree["tasks"] = tasks
+        }, now: Fixture.now)
+        let problem = asked.sections[1].cards.first { $0.id == "problem:lantern/api#398" }
+        XCTAssertEqual(problem?.pieces.last, .muted("The assistant was asked to fix the conflict 1 hour ago"))
+        XCTAssertEqual(problem?.buttons, [], "it is not asked twice within six hours")
     }
 
     func testReviewsAndColleagues() {
         XCTAssertEqual(page.sections[2].cards, [HomeCard(id: "review:rr2", source: .codeHost(""), what: "Elif Kaya asks for your review", facts: ["lantern/web #392", "3 hours ago"], pieces: [
             .title("Skeleton loaders instead of the eternal spinner"),
             .muted("Shows grey placeholders while products load, so the page at least looks fast."),
-        ])])
+        ], leads: Lead(label: "Open the review", to: .review("rr2")))])
         let colleagues = page.sections[3].cards
         XCTAssertEqual(colleagues[0].what, "Jonas Weber wrote to you")
         XCTAssertEqual(colleagues[0].facts, ["#platform", "3 hours ago"])
         XCTAssertEqual(colleagues[0].pieces, [.quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")])
         XCTAssertEqual(colleagues[1].what, "Viktor Brandt asks for work no task covers")
         XCTAssertEqual(colleagues[1].facts, ["direct message", "1 hour ago"])
+    }
+
+    func testAColleaguesMessageCanBeAnsweredReactedToMadeATaskOfOrPutAway() {
+        let colleagues = page.sections[3].cards
+        XCTAssertEqual(colleagues[0].talk, Talk(id: "c4", reply: "Reply", placeholder: "Your reply to Jonas", note: "Goes to #platform as your own message.",
+                                                sent: "With the test data nothing is really sent", task: nil, taskDone: "The task is created in the test data",
+                                                first: "Jonas", hidden: "Hidden. It comes back if Jonas writes again"))
+        XCTAssertEqual(colleagues[1].talk?.task, "Dark mode by tomorrow (how hard can it be)", "work no task covers can become a task, under the title the assistant suggests")
+        XCTAssertEqual(Talk.reactions.count, 5)
+
+        let later = HomePage(Fixture.changed { tree in
+            var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
+            let at = items.firstIndex { $0["id"] as? String == "c4" }!
+            items[at]["reply"] = "Nobody. Promise."
+            items[at]["reaction"] = "👀"
+            items[at]["draft"] = "It happens to the best of us."
+            items[at]["pr"] = "lantern/web#388"
+            items[at]["prThread"] = "t1"
+            chat["items"] = items
+            tree["chat"] = chat
+        }, now: Fixture.now)
+        let talk = later.sections.flatMap(\.cards).first { $0.id == "chat:c4" }?.talk
+        XCTAssertEqual(talk?.reply, "Reply again")
+        XCTAssertEqual(talk?.reaction, "👀")
+        XCTAssertEqual(talk?.draft, "It happens to the best of us.")
+        XCTAssertEqual(talk?.pull, .changes("lantern/web#388", thread: "t1"), "the pull request the message is about opens at the comment it belongs to")
     }
 
     func testSeveralCommentsOnOnePullRequestMakeOneCard() {
@@ -189,10 +251,10 @@ final class HomePageTests: XCTestCase {
         ], leads: Lead(label: "Open the task", to: .task("LAN-204"))))
         XCTAssertEqual(cards.first { $0.id == "pr:lantern/api#398" }, HomeCard(id: "pr:lantern/api#398", source: .codeHost("GitLab"), what: "Problem", wrong: true, pieces: [
             .title("Order confirmation, sent only once"), .muted("lantern/api !398 · Checks are failing"),
-        ]))
+        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398"))))
         XCTAssertEqual(cards.last, HomeCard(id: "review:rr2", source: .codeHost(""), what: "Your turn", pieces: [
             .title("Skeleton loaders instead of the eternal spinner"), .muted("lantern/web #392 · Elif Kaya asks for your review"),
-        ]))
+        ], leads: Lead(label: "Open the review", to: .review("rr2"))))
         XCTAssertTrue(cards.allSatisfy { !$0.id.hasPrefix("chat:") }, "what the app does not read with one's own data is not shown")
 
         XCTAssertTrue(own(["tasks"]).sections[0].cards.allSatisfy { $0.id.hasPrefix("task:") }, "nothing from a code host that is not connected")

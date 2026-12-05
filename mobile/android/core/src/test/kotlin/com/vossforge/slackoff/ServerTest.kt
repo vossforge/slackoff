@@ -185,6 +185,55 @@ class ServerTest {
     }
 
     @Test
+    fun `the changes of a pull request are asked for by its whole name`(): Unit = runBlocking {
+        listener.answer("/api/diff?id=lantern%2Fweb%23388", Listener.Answer(body = Fixture.diffText))
+        val files = server().diff("lantern/web#388")
+        assertEquals(Fixture.files, files)
+        assertEquals(listOf("checkout/address-form.ts", "checkout/checkout-page.ts"), files.map { it.name })
+        assertEquals(14, files[0].lines[13].number)
+        assertTrue("the sign that would end the address is written out", listener.requests[0].startsWith("GET /api/diff?id=lantern%2Fweb%23388 HTTP/1.1\r\n"))
+        listener.answer("/api/diff?id=gone", """{"error":"not_found","message":"This pull request no longer exists"}""", "404 Not Found")
+        assertEquals("This pull request no longer exists", (problem { server().diff("gone") } as? ServerProblem.Refused)?.words)
+    }
+
+    @Test
+    fun `a conversation is asked for by its name and a task's comes with the task`(): Unit = runBlocking {
+        listener.answer("/api/conversation?scope=review%3Arr2", Listener.Answer(body = Fixture.talkText))
+        val said = server().conversation("review:rr2")
+        assertEquals(Fixture.talk, said)
+        assertEquals(listOf("owner", "assistant"), said.turns.map { it.role })
+        assertEquals(listOf("Looked at the checkout tasks"), said.turns[1].steps)
+        assertFalse(said.busy)
+
+        listener.answer("/api/task?key=LAN-204", Listener.Answer(body = Fixture.taskText))
+        val about = server().conversation("task:LAN-204")
+        assertEquals("task:LAN-204", about.name)
+        assertEquals(5, about.turns.size)
+        assertTrue(listener.requests[1].startsWith("GET /api/task?key=LAN-204 HTTP/1.1\r\n"))
+
+        listener.answer("/api/conversation?scope=general", """{"hello":"world"}""")
+        assertTrue(problem { server().conversation("general") } is ServerProblem.NotSlackoff)
+    }
+
+    @Test
+    fun `a note is asked for by its project and its name`(): Unit = runBlocking {
+        listener.answer("/api/note?note=guest-checkout-rules&project=checkout", Listener.Answer(body = Fixture.noteText))
+        val note = server().note("checkout", "guest-checkout-rules")
+        assertEquals(Fixture.note, note)
+        assertEquals("2026-12-01T19:55:16Z", note.updated)
+
+        listener.answer("/api/note?note=gone&project=checkout", """{"error":"not_found","message":"No such note"}""", "404 Not Found")
+        assertEquals("No such note", (problem { server().note("checkout", "gone") } as? ServerProblem.Refused)?.words)
+    }
+
+    @Test
+    fun `signing out is posted`(): Unit = runBlocking {
+        listener.answer("/api/logout", """{"ok":true}""")
+        server().signOut()
+        assertTrue(listener.requests[0].startsWith("POST /api/logout HTTP/1.1\r\n"))
+    }
+
+    @Test
     fun `what the owner does is posted and answered with everything`(): Unit = runBlocking {
         listener.answer("/api/action", """{"snapshot":${Fixture.text}}""")
         assertEquals(Fixture.snapshot, server().act(Action("question.answer", id = "q1", answer = "yes")))
@@ -192,6 +241,24 @@ class ServerTest {
         assertTrue(request.startsWith("POST /api/action HTTP/1.1\r\n"))
         assertTrue("Content-Type: application/json\r\n" in request)
         assertEquals("only what is set travels", json("""{"type":"question.answer","id":"q1","answer":"yes"}"""), json(request.substringAfter("\r\n\r\n")))
+        val whole = Action(
+            "review.submit", id = "rr2", task = "LAN-1", answer = "a", days = 2, text = "t", pr = "p", file = "f", line = 14, side = "new", mode = "m",
+            scope = "review:rr2", page = "Review", draft = "d1", verdict = "approve", includeDrafts = false, about = "ab",
+            settings = Action.Change(
+                favourites = listOf("checkout"), theme = "dark", trackerSync = true, overnight = false, cleanup = true, answerStyle = "short", tracker = "github", errorsFrom = "alerts",
+            ),
+            mark = "on_it",
+        )
+        assertEquals(
+            "every field goes by the server's name for it",
+            json(
+                """{"type":"review.submit","id":"rr2","task":"LAN-1","answer":"a","days":2,"text":"t","pr":"p","file":"f","line":14,"side":"new","mode":"m",
+                    "scope":"review:rr2","page":"Review","draft":"d1","verdict":"approve","includeDrafts":false,"about":"ab",
+                    "settings":{"favourites":["checkout"],"theme":"dark","trackerSync":true,"overnight":false,"cleanup":true,"answerStyle":"short",
+                    "tracker":"github","errorsFrom":"alerts"},"mark":"on_it"}""",
+            ),
+            json(whole.json()),
+        )
 
         listener.answer("/api/action", """{"error":"invalid","message":"This question is answered already"}""", "400 Bad Request")
         assertEquals("This question is answered already", (problem { server().act(Action("question.answer", id = "q1", answer = "no")) } as? ServerProblem.Refused)?.words)

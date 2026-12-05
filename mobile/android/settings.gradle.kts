@@ -20,4 +20,5 @@ dependencyResolutionManagement {
 rootProject.name = "slackoff"
 
 // core: what the app knows and says, in plain Kotlin, tested without a phone.
-include(":core")
+// app: the screens.
+include(":core", ":app")

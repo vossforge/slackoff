@@ -1,0 +1,184 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The System page in the words of the browser client: what is connected,
+// how the server is, what runs on a schedule and the few settings. What is
+// set up once (the passphrase, a token) stays on the computer.
+
+package com.vossforge.slackoff.model
+
+import com.vossforge.slackoff.net.SessionInfo
+import java.time.Instant
+
+/**
+ * @property own the owner's own data is shown, not the test data.
+ * @property change the way into the conversation about changing the app itself.
+ * @property accesses the accounts the work runs on: every one with the test data, the code hosts with one's own.
+ * @property allConnected nothing asks for a sign-in: the list can stay folded.
+ * @property insideTitle what is connected inside the agent and not here: a name for the part, and in [inside] what to know.
+ * @property answerStyle how the assistant should talk to the owner; null where there is no assistant to talk to.
+ */
+data class SystemPage(
+    val own: Boolean = false,
+    val change: Lead? = null,
+    val accesses: List<AccessRow> = emptyList(),
+    val allConnected: Boolean = false,
+    val agents: List<AgentRow> = emptyList(),
+    val insideTitle: String = "",
+    val inside: String = "",
+    val server: List<Fact> = emptyList(),
+    val cleanup: Cleaning? = null,
+    val schedule: List<Switch> = emptyList(),
+    val answerStyle: String? = null,
+    val models: List<String> = emptyList(),
+    val shorter: Switch? = null,
+    val reads: Reads? = null,
+    val theme: String = "system",
+    val ownData: OwnData = OwnData(),
+) {
+    /**
+     * @property state "Connected", "Expires soon", "Sign-in needed"
+     * @property kind ok, expiring, expired.
+     */
+    data class AccessRow(val id: String, val name: String, val state: String, val kind: String, val text: String, val button: CardButton? = null)
+
+    /** `chip`: "In use", "Answers when picked", or nothing. */
+    data class AgentRow(val id: String, val name: String, val text: String, val chip: String = "", val button: CardButton? = null)
+
+    data class Fact(val title: String, val text: String = "", val wrong: Boolean = false)
+
+    data class Cleaning(val text: String, val label: String, val running: Boolean)
+
+    /** Something that is on or off; a press sends the other state. */
+    data class Switch(val title: String, val text: String, val on: Boolean, val press: Action)
+
+    data class Reads(val tracker: String, val errorsFrom: String)
+
+    /**
+     * @property button "Switch to your own data", when it can be done from the phone.
+     * @property needsPassphrase the passphrase is asked for first.
+     */
+    data class OwnData(val text: String = "", val button: String = "", val needsPassphrase: Boolean = false, val canSignOut: Boolean = false)
+
+    companion object {
+        val TRACKERS = listOf("none" to "No tracker", "github" to "GitHub issues", "agent" to "The tracker in my agent")
+        val THEMES = listOf("system" to "As the phone", "light" to "Light", "dark" to "Dark")
+        const val CHANGE_PLACEHOLDER = "What should be different in this app?"
+        const val CHANGE_WELCOME =
+            "Say what should look or work differently. The assistant edits the app, runs its tests and saves the change on this machine. It never publishes anything."
+        const val STYLE_PLACEHOLDER =
+            "In your own words. For example: the answer first, in plain words, details after. Do not ask yes-or-no questions: recommend and carry on."
+    }
+}
+
+private val ACCESS_STATES = mapOf("ok" to "Connected", "expiring" to "Expires soon", "expired" to "Sign-in needed")
+private val ACCESS_RANK = mapOf("expired" to 0, "expiring" to 1, "ok" to 2)
+private val CODE_HOSTS = setOf("github", "gitlab")
+private val KEY_PLACES = mapOf("keychain" to "in the system keychain", "file" to "in the file master.key in the data folder")
+
+fun systemPage(s: Snapshot, session: SessionInfo?, offline: Boolean, now: Instant): SystemPage {
+    val change = if (s.can("app")) Lead("Change this app", Place.AppChat) else null
+    fun setting(c: Action.Change) = Action("settings.update", settings = c)
+    val st = s.settings
+
+    if (!s.isOwn) {
+        val server = mutableListOf(SystemPage.Fact(if (offline) "Not reachable" else "Running", "${s.server.freeDiskGb} GB free · data: ${s.server.source}", wrong = offline))
+        s.server.lastOvernight?.let { last ->
+            server += SystemPage.Fact("Last overnight run", Words.ago(last.time, now) + (if (last.ok) ": " else ", failed: ") + last.text, wrong = !last.ok)
+        }
+        return SystemPage(
+            theme = st.theme,
+            change = change,
+            // the sort keeps the order of what is equal
+            accesses = s.accesses.sortedBy { ACCESS_RANK[it.status] ?: 3 }.map { a ->
+                SystemPage.AccessRow(
+                    a.id, a.name, ACCESS_STATES[a.status] ?: a.status, a.status,
+                    listOf(if (a.status == "expiring" && a.expires.isNotEmpty()) Words.span(a.expires, now) + " left" else "", a.note).filter { it.isNotEmpty() }.joinToString(" · "),
+                    if (a.status == "ok") null else CardButton("Sign in to " + a.name, primary = true, does = Deed.Send(Action("access.signIn", id = a.id)), done = "Signed in to " + a.name),
+                )
+            },
+            allConnected = s.accesses.all { it.status == "ok" },
+            server = server,
+            cleanup = SystemPage.Cleaning(
+                "Long chats with the assistant are replaced by a short summary, so answers stay quick and cost fewer tokens. Code and tickets are not touched. " +
+                    (if (s.cleanup.lastRun.isEmpty()) "Has not run yet" else "Last ran " + Words.ago(s.cleanup.lastRun, now)) +
+                    " · ${s.cleanup.compacted} made shorter · ${s.cleanup.stillLong} still long",
+                if (s.cleanup.running) "Cleaning…" else "Clean now", s.cleanup.running,
+            ),
+            schedule = listOf(
+                SystemPage.Switch("Sync with the tracker", "Tasks and their states are read again on a schedule.", st.trackerSync, setting(Action.Change(trackerSync = !st.trackerSync))),
+                SystemPage.Switch("Overnight work", "Tasks you marked for the night are taken while you are away.", st.overnight, setting(Action.Change(overnight = !st.overnight))),
+                SystemPage.Switch(
+                    "Nightly conversation cleanup", "Long chats with the assistant are replaced by a short summary every night.", !st.noCleanup,
+                    setting(Action.Change(cleanup = st.noCleanup)),
+                ),
+            ),
+            answerStyle = st.answerStyle,
+            ownData = when {
+                session?.canConnect != true ->
+                    SystemPage.OwnData("This run of the app keeps nothing, so it shows the test data only. Start it without -memory to connect your own accounts.")
+                session.passphraseSet ->
+                    SystemPage.OwnData("Your connections are kept behind your passphrase.", "Switch to your own data", needsPassphrase = !session.signedIn, canSignOut = session.signedIn)
+                else -> SystemPage.OwnData(
+                    "Connect the agent your work runs on and your own accounts. The test data stays available. The first set-up is done in the browser, on the computer.",
+                )
+            },
+        )
+    }
+
+    val agent = s.setup.engines.firstOrNull { it.id == s.setup.engine }?.name ?: "your agent"
+    val asks = s.can("assistant")
+    return SystemPage(
+        own = true,
+        theme = st.theme,
+        change = change,
+        agents = s.setup.engines.map { e ->
+            val row = SystemPage.AgentRow(
+                e.id, e.name,
+                if (e.installed) "Found on this machine" + (if (e.version.isEmpty()) "" else ", version " + e.version) else "Not found on this machine",
+            )
+            when {
+                s.setup.engine == e.id -> row.copy(chip = "In use")
+                e.installed && e.readsOnly -> row.copy(chip = "Answers when picked")
+                e.installed -> row.copy(button = CardButton("Use this one", does = Deed.Send(Action("setup.engine", id = e.id)), done = e.name + " is in use now"))
+                else -> row
+            }
+        },
+        accesses = s.accesses.filter { it.id in CODE_HOSTS }.map { a ->
+            val connected = a.status == "ok" || a.status == "expiring"
+            SystemPage.AccessRow(
+                a.id, a.name, ACCESS_STATES[a.status] ?: a.status, a.status,
+                a.note + (if (a.status == "expiring" && a.expires.isNotEmpty()) " " + Words.span(a.expires, now) + " left." else "") +
+                    (if (connected && a.address.isNotEmpty()) " At " + a.address.removePrefix("https://") + "." else ""),
+            )
+        },
+        insideTitle = "Connect your tools inside $agent",
+        inside = "The app reads your tracker, team chat, mail, calendar and documents through $agent's own connectors. " +
+            "They are connected in $agent, not here: what is not connected there is not read.",
+        answerStyle = st.answerStyle.takeIf { asks },
+        models = if (asks) s.setup.models.map { it.what + ": " + it.model } else emptyList(),
+        shorter = if (asks) {
+            SystemPage.Switch(
+                "Shorter conversations",
+                "When a chat with the assistant grows long, it continues from a short summary: answers stay quick and cost fewer tokens. What you see in the chat stays.",
+                !st.noCleanup, setting(Action.Change(cleanup = st.noCleanup)),
+            )
+        } else {
+            null
+        },
+        reads = SystemPage.Reads(st.tracker.ifEmpty { "none" }, st.errorsFrom),
+        server = listOf(
+            SystemPage.Fact(if (offline) "Not reachable" else "Running", "${s.server.freeDiskGb} GB free", wrong = offline),
+            SystemPage.Fact("Saved sign-ins are encrypted.", "Their key is kept " + (KEY_PLACES[s.setup.keyPlace] ?: "on this machine") + "."),
+        ),
+    )
+}
+
+/** What Home says when a sign-in has ended, and the way to mend it. */
+val Snapshot.endedSignIn: String?
+    get() {
+        val expired = accesses.filter { it.status == "expired" }
+        val first = expired.firstOrNull() ?: return null
+        if (isOwn) return first.note
+        return if (expired.size == 1) "The sign-in to ${first.name} has ended." else "Some sign-ins have ended."
+    }

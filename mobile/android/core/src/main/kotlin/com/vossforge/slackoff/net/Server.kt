@@ -8,7 +8,11 @@
 package com.vossforge.slackoff.net
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Conversation
+import com.vossforge.slackoff.model.DiffFile
+import com.vossforge.slackoff.model.NoteText
 import com.vossforge.slackoff.model.Snapshot
+import com.vossforge.slackoff.model.diffFiles
 import com.vossforge.slackoff.model.flag
 import com.vossforge.slackoff.model.jsonObject
 import com.vossforge.slackoff.model.text
@@ -38,7 +42,13 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** What the server says about the login; it gives nothing else away. */
-data class SessionInfo(val mode: String = "demo", val passphraseSet: Boolean = false, val signedIn: Boolean = false) {
+data class SessionInfo(
+    val mode: String = "demo",
+    val passphraseSet: Boolean = false,
+    val signedIn: Boolean = false,
+    /** The server keeps what it is given, so the owner's own data can be connected to it. */
+    val canConnect: Boolean = false,
+) {
     /** The owner's own data is on the server and this phone has no login for it. */
     val needsLogin get() = mode == "real" && !signedIn
 }
@@ -68,8 +78,20 @@ interface Backend {
 
     suspend fun signIn(passphrase: String)
 
+    /** Ends the login of this phone. */
+    suspend fun signOut()
+
     /** Sends one thing the owner did; the answer is everything as it stands after it. */
     suspend fun act(action: Action): Snapshot
+
+    /** The changes of a pull request, read when its page is opened. */
+    suspend fun diff(id: String): List<DiffFile>
+
+    /** A conversation with the assistant by its name: "general", "review:<id>", "task:<key>". */
+    suspend fun conversation(scope: String): Conversation
+
+    /** Something written down about a project, read when its page is opened. */
+    suspend fun note(project: String, note: String): NoteText
 }
 
 class Server(private val address: ServerAddress) : Backend {
@@ -87,7 +109,7 @@ class Server(private val address: ServerAddress) : Backend {
     override suspend fun session(): SessionInfo {
         val said = read(request("api/session"))
         if ("mode" !in said) throw ServerProblem.NotSlackoff()
-        return SessionInfo(said.text("mode", "demo"), said.flag("passphraseSet"), said.flag("signedIn"))
+        return SessionInfo(said.text("mode", "demo"), said.flag("passphraseSet"), said.flag("signedIn"), said.flag("canConnect"))
     }
 
     override suspend fun snapshot(): Snapshot = Snapshot.of(read(request("api/snapshot")))
@@ -96,10 +118,29 @@ class Server(private val address: ServerAddress) : Backend {
         read(request("api/login", post = buildJsonObject { put("passphrase", passphrase) }.toString()))
     }
 
+    override suspend fun signOut() {
+        read(request("api/logout", post = "{}"))
+    }
+
     override suspend fun act(action: Action): Snapshot {
         val after = read(request("api/action", post = action.json()))["snapshot"] as? JsonObject ?: throw ServerProblem.NotSlackoff()
         return Snapshot.of(after)
     }
+
+    override suspend fun diff(id: String): List<DiffFile> = read(request("api/diff", query = "id" to id)).diffFiles() ?: throw ServerProblem.NotSlackoff()
+
+    override suspend fun conversation(scope: String): Conversation {
+        // a task's conversation comes with what else is read about the task
+        val said = if (scope.startsWith("task:")) {
+            Conversation.ofTask(read(request("api/task", query = "key" to scope.removePrefix("task:"))))
+        } else {
+            Conversation.of(read(request("api/conversation", query = "scope" to scope)))
+        }
+        return said ?: throw ServerProblem.NotSlackoff()
+    }
+
+    override suspend fun note(project: String, note: String): NoteText =
+        NoteText.of(read(request("api/note", query = "note" to note, and = "project" to project))) ?: throw ServerProblem.NotSlackoff()
 
     override fun events(): Flow<Snapshot> = callbackFlow {
         val call = stream.newCall(request("api/events", accept = "text/event-stream"))
@@ -131,9 +172,18 @@ class Server(private val address: ServerAddress) : Backend {
         awaitClose { call.cancel() }
     }
 
-    private fun request(path: String, post: String? = null, accept: String = "application/json"): Request {
+    private fun request(
+        path: String,
+        query: Pair<String, String>? = null,
+        and: Pair<String, String>? = null,
+        post: String? = null,
+        accept: String = "application/json",
+    ): Request {
+        // every sign that means something in an address is written out, so an id with "#" or "&" in it arrives whole
+        val asks = listOfNotNull(query, and).joinToString("&") { (name, value) -> "$name=" + writtenOut(value) }
+        val where = address.base + path + if (asks.isEmpty()) "" else "?$asks"
         // an address the phone cannot even write down is one it cannot reach
-        val asked = Request.Builder().url((address.base + path).toHttpUrlOrNull() ?: throw ServerProblem.Unreachable()).header("Accept", accept)
+        val asked = Request.Builder().url(where.toHttpUrlOrNull() ?: throw ServerProblem.Unreachable()).header("Accept", accept)
         address.hostHeader?.let { asked.header("Host", it) }
         // as bytes, so that the type is sent as written
         if (post != null) asked.post(post.toByteArray().toRequestBody("application/json".toMediaType()))
@@ -157,6 +207,12 @@ class Server(private val address: ServerAddress) : Backend {
         if (code == 401 && error == "login_needed") throw ServerProblem.LoginNeeded()
         throw ServerProblem.Refused(refusal.text("message").ifEmpty { "The server refused this" })
     }
+}
+
+/** A value as it stands in an address: letters, digits and "-._~" as they are, every other byte by its number. */
+private fun writtenOut(value: String) = value.toByteArray().joinToString("") { byte ->
+    val sign = byte.toInt().toChar()
+    if (byte >= 0 && (sign.isLetterOrDigit() || sign in "-._~")) sign.toString() else "%%%02X".format(byte.toInt() and 0xff)
 }
 
 /** The whole answer, or [ServerProblem.Unreachable]; a caller that stops waiting ends the call. */

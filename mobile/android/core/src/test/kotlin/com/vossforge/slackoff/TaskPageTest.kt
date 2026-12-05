@@ -10,13 +10,12 @@ import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.CardButton
 import com.vossforge.slackoff.model.CodeRow
 import com.vossforge.slackoff.model.Deed.Send
+import com.vossforge.slackoff.model.Lead
+import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.Snapshot
-import com.vossforge.slackoff.model.TaskRow
-import com.vossforge.slackoff.model.TasksSection
 import com.vossforge.slackoff.model.Turn
 import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.model.taskPage
-import com.vossforge.slackoff.model.tasksPage
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +38,7 @@ class TaskPageTest {
         assertNull(p.problem)
         assertEquals(CardButton("Build this plan", primary = true, does = Send(Action("task.build", task = "LAN-232"))), p.button)
         assertEquals("No code is written before you agree.", p.buttonNote)
+        assertEquals(Lead("Open the chat", Place.Chat("LAN-232")), p.chat)
         assertEquals(listOf("Plan", "Assistant works", "Your review", "Colleagues' review", "Merge", "Release"), p.stages)
         assertEquals(0, p.stage)
         assertEquals("4 Dec", p.stageSince)
@@ -130,21 +130,9 @@ class TaskPageTest {
         assertEquals(CardButton("Start with a plan", primary = true, does = Send(Action("task.start", task = "LAN-215"))), p.button)
         assertEquals("The assistant begins with a plan. You see the plan before any code is written.", p.buttonNote)
         assertNull(p.code)
+        assertNull("there is nothing to talk about before the task is started", p.chat)
         assertEquals(emptyList<String>(), p.stages)
         assertNull("a task that is not there has no page", page("LAN-999"))
-    }
-
-    @Test
-    fun `the list of tasks puts first what needs the owner`() {
-        val list = tasksPage(Fixture.snapshot, Fixture.now)
-        assertEquals(listOf("Checkout rewrite, take 3", "Search that finds things", "Other"), list.sections.map { it.title })
-        assertEquals(listOf("LAN-176", "LAN-204", "LAN-198", "LAN-187", "LAN-232", "LAN-211", "LAN-228", "LAN-215", "LAN-169"), list.sections[0].rows.map { it.key })
-        assertFalse("a closed task is not listed", list.sections.flatMap { it.rows }.any { it.key == "LAN-150" })
-        assertEquals(TaskRow("LAN-232", "Remember the delivery address", Turn.of("mine"), "Read the plan: build it, or say what to change"), list.sections[0].rows[4])
-        assertEquals("Waiting for Jonas Weber · 2 days", list.sections[0].rows[6].text)
-        assertEquals("the word says it all", listOf(""), list.sections[2].rows.map { it.text })
-
-        assertEquals("tasks that were not read are not shown", emptyList<TasksSection>(), tasksPage(Fixture.own, Fixture.now).sections)
     }
 
     @Test

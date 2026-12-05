@@ -18,6 +18,8 @@ struct HomePage: Equatable, Sendable {
     var lookFailed = false
     /// The line about the assistant; nil while it has nothing to say.
     var live: String?
+    /// "3 errors this week", and the way to them.
+    var errors: Lead?
     var sections: [HomeSection] = []
 }
 
@@ -40,6 +42,47 @@ struct HomeCard: Equatable, Identifiable, Sendable {
     var buttons: [CardButton] = []
     /// Where the card is read and acted on in full.
     var leads: Lead?
+    /// For a colleague's message: the ways to answer it.
+    var talk: Talk?
+}
+
+/// What the owner can do about a colleague's message, right on its card.
+struct Talk: Equatable, Sendable {
+    var id: String
+    /// "Reply", or "Reply again" after a reply was sent.
+    var reply: String
+    var placeholder: String
+    /// "Goes to #platform as your own message."
+    var note: String
+    var sent: String
+    /// The title the box for a new task starts with; nil when the message asks for no work.
+    var task: String?
+    var taskDone: String
+    /// A reply the assistant wrote, to be changed and sent; `drafting` while it writes.
+    var draft = ""
+    var drafting = false
+    /// The reaction that is on the message already, or empty.
+    var reaction = ""
+    /// "👍 is on Jonas's message": the name the reactions are reported with.
+    var first: String
+    /// Said after the card was put away, with the way to bring it back.
+    var hidden: String
+    /// The owner's pull request the message is about, at the comment it belongs to when that is known.
+    var pull: Place?
+
+    /// The reactions the server accepts.
+    static let reactions = ["👍", "✅", "👀", "🙏", "❤️"]
+}
+
+extension HomeCard {
+    /// A way on for the card's pull request: its button, or the sentence that says why there is none.
+    mutating func add(_ way: WayOn?) {
+        switch way {
+        case .offer(let offer): buttons.append(CardButton(offer))
+        case .note(let note): pieces.append(.muted(note))
+        case nil: break
+        }
+    }
 }
 
 /// Where a card came from.
@@ -74,6 +117,7 @@ extension HomePage {
         let lists = s.derived.home
         let build = Builder(s: s, now: now)
         let live = s.derived.live
+        errors = s.errorsLead
         if live.state == "working" { // an idle assistant needs no line
             self.live = "\(live.text) · \(Words.span(live.since, now: now))" + (live.count > 1 ? " · \(live.count) agents running" : "")
         }
@@ -168,10 +212,11 @@ private struct Builder {
         }
         if s.can("pulls") { // both come from the code host
             rows += s.pullRequests.filter { $0.task.isEmpty && $0.state != "merged" }.compactMap { p in
-                s.derived.prs[p.id].flatMap { waits($0) ? row("pr:" + p.id, .codeHost(p.host), p.title, "\(name(p)) · \($0.text)", $0.turn) : nil }
+                s.derived.prs[p.id].flatMap { waits($0) ? row("pr:" + p.id, .codeHost(p.host), p.title, "\(name(p)) · \($0.text)", $0.turn, leads: Lead(label: "Open the pull request", to: .changes(p.id))) : nil }
             }
             rows += s.reviewRequests.filter { !$0.judged }.map {
-                row("review:" + $0.id, .codeHost($0.host), $0.title, "\(name(repo: $0.repo, number: $0.number, host: $0.host)) · \(person($0.author)) asks for your review", "mine")
+                row("review:" + $0.id, .codeHost($0.host), $0.title, "\(name(repo: $0.repo, number: $0.number, host: $0.host)) · \(person($0.author)) asks for your review", "mine",
+                    leads: Lead(label: "Open the review", to: .review($0.id)))
             }
         }
         return rows
@@ -210,7 +255,8 @@ private struct Builder {
         guard let t = s.tasks.first(where: { $0.key == key }) else { return nil }
         var card = HomeCard(id: "approval:" + key, source: .assistant, what: "Ready for your review", facts: [key], pieces: [.title(t.title)])
         if let words = Names.tests[t.tests] { card.pieces.append(t.tests == "failed" ? .warning(words) : .muted(words)) }
-        card.leads = task(key)
+        // what is approved is read first: the way leads to the changes that are ready
+        card.leads = s.pullRequests.first { $0.task == key && $0.state == "ready" }.map { Lead(label: "See the changes", to: .changes($0.id)) }
         return card
     }
 
@@ -235,7 +281,8 @@ private struct Builder {
             card.pieces.append(.muted(threads.count == 1 ? "1 comment from a reviewer also waits for your reply."
                 : "\(threads.count) comments from reviewers also wait for your reply."))
         }
-        card.leads = task(p.task)
+        card.add(s.fixingConflict(p, now: now))
+        card.leads = Lead(label: "Open the pull request", to: .changes(id))
         return card
     }
 
@@ -247,7 +294,7 @@ private struct Builder {
                             pieces: [.title(p.title)])
         card.pieces += threads.prefix(2).map { .said(who: person($0.person), text: $0.text) }
         if n > 2 { card.pieces.append(.muted("and \(n - 2) more \(Words.plural(n - 2, "comment", "comments"))")) }
-        card.leads = task(p.task)
+        card.leads = Lead(label: n == 1 ? "Open the reply" : "Open the replies", to: .changes(id, thread: threads.first?.id))
         return card
     }
 
@@ -258,7 +305,9 @@ private struct Builder {
         if !p.reviewers.isEmpty {
             card.pieces.append(.muted(s.reviewers(p)))
         }
-        card.leads = task(p.task)
+        card.add(s.merging(p)) // merging is asked once more, with what merges into what
+        card.add(s.fixingConflict(p, now: now))
+        card.leads = Lead(label: "Open the pull request", to: .changes(id))
         return card
     }
 
@@ -268,6 +317,7 @@ private struct Builder {
                             facts: [name(repo: r.repo, number: r.number, host: r.host), Words.ago(r.time, now: now)].filter { !$0.isEmpty },
                             pieces: [.title(r.title)])
         if !r.explanation.isEmpty { card.pieces.append(.muted(r.explanation)) }
+        card.leads = Lead(label: "Open the review", to: .review(id))
         return card
     }
 
@@ -279,6 +329,13 @@ private struct Builder {
                             pieces: [c.quote.isEmpty ? .text(c.text) : .quote(c.quote)])
         if !c.reply.isEmpty { card.pieces.append(.muted("You replied: " + c.reply)) }
         if !c.reaction.isEmpty { card.pieces.append(.muted("You reacted " + c.reaction)) }
+        let first = c.who.split(separator: " ").first.map(String.init) ?? c.who, demo = s.isDemo
+        card.talk = Talk(id: c.id, reply: c.reply.isEmpty ? "Reply" : "Reply again", placeholder: "Your reply to " + first,
+                         note: "Goes to \(c.place) as your own message.", sent: demo ? "With the test data nothing is really sent" : "Your reply is sent",
+                         task: c.kind == "wants_work" ? c.taskTitle : nil, taskDone: demo ? "The task is created in the test data" : "The task is created",
+                         draft: c.draft, drafting: c.drafting, reaction: c.reaction, first: first,
+                         hidden: "Hidden. It comes back if \(first) writes again",
+                         pull: pullRequest(c.pr).map { .changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) })
         return card
     }
 }

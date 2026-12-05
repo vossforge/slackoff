@@ -16,13 +16,31 @@ object Names {
         "approved" to "Approved", "merged" to "Merged", "closed" to "Closed",
     )
 
+    val checkStates = mapOf("ok" to "checks passed", "fail" to "checks failing", "running" to "checks running", "none" to "no checks", "unknown" to "checks not readable")
+    val checkGlyphs = mapOf("ok" to "✓", "fail" to "✕", "running" to "●", "none" to "○", "unknown" to "?")
+    val reviewStates = mapOf(
+        "new" to "not started", "starting" to "the assistant is starting", "working" to "the assistant is working",
+        "ready" to "the assistant's review is ready", "error" to "stopped with an error",
+    )
+
     /** A pull request's name the way its code host writes it. */
     fun pullRequest(repo: String, number: Int, host: String) = if (number == 0) "$repo · local branch" else "$repo ${if (host == "GitLab") "!" else "#"}$number"
 
     fun pullRequest(p: PullRequest) = pullRequest(p.repo, p.number, p.host)
+
+    /** "Draft", "In review", "Local"; empty when the state says nothing. */
+    fun badge(p: PullRequest) = if (p.number == 0) "Local" else states[p.state].orEmpty()
+
+    /** "main ← feature": the branch it merges into first, as the code host shows it. */
+    fun branches(base: String, head: String) = "$base ← $head"
+
+    /** Where a comment is posted, in words. */
+    fun codeHost(host: String) = host.ifEmpty { "the code host" }
 }
 
 fun Snapshot.person(id: String) = people.firstOrNull { it.id == id }?.name ?: id
+
+fun Snapshot.defaultBranch(repo: String) = repositories.firstOrNull { it.name == repo }?.defaultBranch?.ifEmpty { null } ?: "main"
 
 /** "Mira Okafor approved, Tomas Lind has not answered" */
 fun Snapshot.reviewers(p: PullRequest) = p.reviewers.joinToString(", ") { person(it.person) + " " + (Names.verdicts[it.verdict] ?: it.verdict) }
