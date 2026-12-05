@@ -521,10 +521,14 @@ type PickList struct {
 	Listed  bool       `json:"listed,omitempty"`  // a list was read at least once
 	Loading bool       `json:"loading,omitempty"` // a list is being read right now
 	ReadAt  *time.Time `json:"readAt,omitempty"`
-	Problem string     `json:"problem,omitempty"` // why the last read failed
-	// Access says, in calm words, what may hide more of them: an
-	// organisation's single sign-on, or its approval of the token.
-	Access []string `json:"access,omitempty"`
+	// Problem says in a few words that the last read failed; Why is the
+	// reason and what to do, shown only on a click.
+	Problem string `json:"problem,omitempty"`
+	Why     string `json:"why,omitempty"`
+	// Access says in one short line each what hides more of them, such as
+	// an organisation's single sign-on; the steps are its Detail, shown
+	// only on a click of its Label.
+	Access []Note `json:"access,omitempty"`
 }
 
 // PickItem is one repository or project. ID is what its state is kept

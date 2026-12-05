@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // Pieces shared by several pages.
-import { h, ago, span, clock, dayName, link, firstParagraph, md, icon, mark, MAC } from "./dom.js";
+import { h, ago, span, clock, dayName, link, firstParagraph, md, icon, mark, MAC, flash } from "./dom.js";
 import { state, act, send, changed, prefs, person, pr as prById, prView, task, taskView, dialog, notice, pendingFor, conversationOf, isOwn } from "./store.js";
 import { attachTools, attachedRow, takeAttached, giveBack, takeFiles, sentFiles } from "./attach.js";
 import { selectedName, openCode } from "./code.js";
@@ -61,14 +61,18 @@ export function section(title, ...children) {
   return h("section", { class: "block" }, title ? h("h2", {}, title) : null, children);
 }
 
-/** A section that a link can point at by its name (?at=name); the one pointed at is lit. */
+/**
+ * A section that a link can point at by its name (?at=name). The one pointed
+ * at is flashed once when the link is followed (app.js), never on a redraw;
+ * lit is kept for the sections that open a fold when pointed at.
+ */
 export function part(at, lit, title, ...children) {
-  return h("section", { class: at === lit ? "block lit" : "block", "data-at": at }, title ? h("h2", {}, title) : null, children);
+  return h("section", { class: "block", "data-at": at }, title ? h("h2", {}, title) : null, children);
 }
 
-/** Why, and how: folded under a small "Details", one click away and never inline. */
-export function why(key, text) {
-  return text ? fold("why:" + key, "Details", () => h("p", {}, text), "why") : null;
+/** Why, and how: folded under a small label ("Details" unless a clearer one is given), one click away and never inline. */
+export function why(key, text, label = "Details") {
+  return text ? fold("why:" + key, label, () => h("p", {}, text), "why") : null;
 }
 
 /**
@@ -84,7 +88,7 @@ export function noteLine(note) {
   if (note.link?.startsWith("#") && path === location.hash.split("?")[0]) {
     // what it points at is on this very tab: go there without opening the tab again, which would close its folds
     const at = new URLSearchParams(qs || "").get("at");
-    go = h("a", { href: note.link, onclick: (e) => { e.preventDefault(); document.querySelector(`[data-at="${CSS.escape(at || "")}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }); } }, note.label);
+    go = h("a", { href: note.link, onclick: (e) => { e.preventDefault(); const el = document.querySelector(`[data-at="${CSS.escape(at || "")}"]`); el?.scrollIntoView({ behavior: "smooth", block: "start" }); flash(el); } }, note.label);
   } else if (note.link) {
     go = note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label);
   }

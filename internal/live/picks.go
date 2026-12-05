@@ -216,7 +216,7 @@ type repoLook struct {
 	at      time.Time
 	tried   time.Time
 	loading bool
-	problem string
+	problem error // why the last read failed; nil when it went well
 }
 
 // repoLister is a code host that can list the repositories a sign-in sees.
@@ -246,12 +246,12 @@ func (l *Live) lookRepos(fresh bool) {
 		defer l.mu.Unlock()
 		l.rlook.loading = false
 		if err != nil {
-			l.rlook.problem = reposProblem(err)
+			l.rlook.problem = err
 			return
 		}
 		// the list is as GitHub gave it when the read began: the clock is not
 		// read again from the background
-		l.rlook.list, l.rlook.at, l.rlook.problem = list, now.UTC(), ""
+		l.rlook.list, l.rlook.at, l.rlook.problem = list, now.UTC(), nil
 	}()
 }
 
@@ -265,19 +265,23 @@ func (l *Live) listRepos(lister repoLister) (github.RepoList, error) {
 	return lister.Repos(ctx, key)
 }
 
-// reposProblem says why the list could not be read; it never holds the
-// saved sign-in.
-func reposProblem(err error) string {
+// reposProblem says in a few words that the list could not be read, and
+// why with what to do apart; neither ever holds the saved sign-in.
+func reposProblem(err error) (text, why string) {
 	var refused host.Refused
 	switch {
+	case err == nil:
+		return "", ""
 	case errors.Is(err, host.ErrRejected):
-		return "GitHub no longer accepts the saved token. Connect again with a new one in Settings, under Connections."
+		return "GitHub: token refused", "GitHub no longer accepts the saved token. Connect again with a new one in Settings, under Connections."
+	case errors.As(err, &refused) && refused.Reason == github.SSONote:
+		return "GitHub: an organisation needs access", github.SSONote
 	case errors.As(err, &refused):
-		return refused.Reason
+		return "GitHub: access refused", refused.Reason
 	case errors.Is(err, host.ErrRefused):
-		return "The saved token may not list repositories. Give it read access to the repositories' metadata (or the repo scope), and connect again."
+		return "GitHub: the token may not list repositories", "Give the token read access to the repositories' metadata (or the repo scope), and connect again."
 	}
-	return "GitHub could not be reached. Try again in a moment."
+	return "GitHub: not reachable", "GitHub could not be reached. Try again in a moment."
 }
 
 // --- what the picker page is shown ---
@@ -323,7 +327,8 @@ func (l *Live) pickFacts(f *model.Facts, setup *model.Setup, in *Inputs) {
 
 // repoPicks lists the repositories read from GitHub with their states.
 func repoPicks(look repoLook, states map[string]string) *model.PickList {
-	out := &model.PickList{What: "GitHub", Unit: "repositories", Items: []model.PickItem{}, Listed: !look.at.IsZero(), Loading: look.loading, Problem: look.problem}
+	out := &model.PickList{What: "GitHub", Unit: "repositories", Items: []model.PickItem{}, Listed: !look.at.IsZero(), Loading: look.loading}
+	out.Problem, out.Why = reposProblem(look.problem)
 	if out.Listed {
 		at := look.at
 		out.ReadAt = &at
@@ -337,17 +342,20 @@ func repoPicks(look repoLook, states map[string]string) *model.PickList {
 	}
 	out.Items = append(out.Items, gone(states, seen, out.Listed)...)
 	if n := look.list.HiddenOrgs; n > 0 {
-		orgs := "One organisation hides its repositories"
+		orgs := "1 organisation needs access"
 		if n > 1 {
-			orgs = fmt.Sprintf("%d organisations hide their repositories", n)
+			orgs = fmt.Sprintf("%d organisations need access", n)
 		}
-		out.Access = append(out.Access, orgs+" from this token, so they need access. "+github.SSONote)
+		out.Access = append(out.Access, model.Note{Text: orgs, Label: "How",
+			Detail: "Single sign-on hides their repositories from this token. On GitHub's token page, click Configure SSO, then Authorize next to this token."})
 	}
-	if look.list.FineGrained {
-		out.Access = append(out.Access, github.PendingNote)
+	// GitHub does not tell a token that an organisation has yet to approve
+	// it; a fine-grained token that sees no repository at all is the sign.
+	if look.list.FineGrained && len(look.list.Repos) == 0 && out.Listed && look.problem == nil {
+		out.Access = append(out.Access, model.Note{Text: "No repositories visible to this token", Label: "Why", Detail: github.PendingNote})
 	}
 	if look.list.More {
-		out.Access = append(out.Access, fmt.Sprintf("Only the first %d repositories are listed.", github.MaxRepoPages*100))
+		out.Access = append(out.Access, model.Note{Text: fmt.Sprintf("Only the first %d are listed", github.MaxRepoPages*100)})
 	}
 	return out
 }
@@ -391,11 +399,13 @@ func (l *Live) projectPicks(k trackerKind, states map[string]string, agent strin
 		at := *s.At
 		out.ReadAt = &at
 	}
+	var note model.Note
 	if direct(k.id) {
-		out.Problem = l.youtrackNote(s).Text
+		note = l.youtrackNote(s)
 	} else if pf, ok := projectsFeed(l.settings()); ok {
-		out.Problem = feedNote(s, pf, agent).Text
+		note = feedNote(s, pf, agent)
 	}
+	out.Problem, out.Why = note.Text, note.Detail
 	seen := map[string]bool{}
 	if out.Listed {
 		for _, p := range got.Projects {

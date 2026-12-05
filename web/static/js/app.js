@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The application frame: navigation, the live line, banners, and the router.
-import { h, ago, span, icon } from "./dom.js";
+import { h, ago, span, icon, flash } from "./dom.js";
 import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, changed, needsLogin, notice, act, followConversation, isOwn } from "./store.js";
 import { home, pulls, projects, project, note, assistant, assistantNotes, errors, accessButton } from "./pages.js";
 import { taskPage, taskChatPage, changesPage, reviewPage } from "./work.js";
@@ -263,9 +263,9 @@ function render() {
     if (!was || was[1]) el.scrollTop = el.scrollHeight; // chats stay at their newest message
   }
   window.scrollTo(0, navigated ? 0 : scroll);
-  // a link that names an item (a "Fix" on Home, a banner) lands on it; it stays lit while the address names it
+  // a link that names an item (a "Fix" on Home, a banner) lands on it, which fades in once: a redraw does not show it again
   const lit = navigated && r.query.at && document.querySelector(`[data-at="${CSS.escape(r.query.at)}"]`);
-  if (lit) lit.scrollIntoView({ block: "start" });
+  if (lit) { lit.scrollIntoView({ block: "start" }); flash(lit); }
   lastHash = location.hash;
   document.title = s_title(current);
 }

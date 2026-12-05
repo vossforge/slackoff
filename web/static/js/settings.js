@@ -52,7 +52,7 @@ function stagesEditor(kind, st) {
   const usual = () => save({ trackerStages: { kind: kind.id } }, "The usual rules are back").then((ok) => { if (ok) { delete editing[kind.id]; changed(); } });
   return h("div", { class: "stage-rules" },
     h("p", { class: "muted small" }, own ? "Your own rules" : `Usual rules for ${kind.name}`),
-    why("stages:" + kind.id, "A state that is not listed moves nothing; a resolved issue is always released."),
+    why("stages:" + kind.id, "A state that is not listed moves nothing; a resolved issue is always released.", "States not listed"),
     h("ul", { class: "plain" }, rules.map((r, i) => h("li", { class: "row" },
       h("input", { type: "text", value: r.state, maxlength: "60", "aria-label": "State in the tracker", placeholder: "State, as the tracker shows it", oninput: (e) => { r.state = e.target.value; editing[kind.id] = rules; } }),
       select("Stage", stages.map((name, n) => [n, `${n} · ${name}`]), r.stage, (v) => { r.stage = Number(v); edit(); }),
@@ -152,7 +152,7 @@ function alertsPart(st, setup) {
   const notes = setup.sourceNotes || {};
   return [
     all.length ? all.map((src) => sourceRow(src, kinds, all, notes[src.id])) : h("p", { class: "empty" }, "No sources"),
-    why("errors:how", "Errors of the last 7 days are read from each source at most once an hour, one row per error per day."),
+    why("errors:how", "Errors of the last 7 days are read from each source at most once an hour, one row per error per day.", "How often they are read"),
     all.length < 10 ? fold("source-add", "Add a source", () => addSource(kinds, all)) : null,
   ];
 }
@@ -189,7 +189,7 @@ function agentRows(setup) {
       e.installed && e.signed === "none" && setup.engine === e.id
         ? h("p", { class: "warn" }, h("span", { class: "state-missing", "aria-hidden": "true" }, "! "), "Not signed in")
         : h("p", { class: "muted" }, !e.installed ? "Not found" : e.signed === "none" ? "Not signed in" : (e.version ? "Version " + e.version : "Found")),
-      why("agent:" + e.id, role(e) && e.signed !== "none" ? role(e) : ""),
+      why("agent:" + e.id, role(e) && e.signed !== "none" ? role(e) : "", "What it does here"),
       e.installed && (e.signed === "none" || e.keySaved) ? signInBox(e.id, { quiet: setup.engine !== e.id }) : null,
       e.installed ? null : fold("help:" + e.id, "How to install", () => agentHelp(e.id))),
     h("div", { class: "actions" }, setup.engine === e.id ? h("span", { class: "chip on" }, "Main")
@@ -255,14 +255,14 @@ const OWN = {
     return [
       part("own", lit, "Your own data",
         h("p", { class: "muted" }, state.session?.passphraseSet ? "Behind your passphrase" : "On this machine"),
-        why("own:pass", "Forgot the passphrase? Run the app once with -reset-login on this machine, then choose a new one. Your connections are kept."),
+        state.session?.passphraseSet ? why("own:pass", "Run the app once with -reset-login on this machine, then choose a new one. Your connections are kept.", "Forgot the passphrase?") : null,
         h("div", { class: "row" }, h("button", { onclick: toDemo }, "Switch to test data"), h("button", { onclick: signOut }, "Sign out"))),
       part("browser", lit, "This browser", setting("Theme", "", themeSwitch())),
       changing ? box("Change this app", chat("app", (text) => ({ type: "ask", scope: "app", page: "Settings", text }), { last: 12, placeholder: "What should be different in this app?",
         welcome: "Edits stay on this machine; nothing is published." }), { pad: true, note: chatTools("app") }) : null,
       diagnostics(lit, [
         setting(state.offline ? "Not reachable" : "Running", `${s.server.freeDiskGb} GB free`, null),
-        why("server:key", "Saved sign-ins are encrypted. Their key is kept " + (KEY_PLACE[setup.keyPlace] || "on this machine") + "."),
+        why("server:key", "Saved sign-ins are encrypted. Their key is kept " + (KEY_PLACE[setup.keyPlace] || "on this machine") + ".", "Where sign-ins are kept"),
         s.server.lastOvernight ? lastNight(s.server.lastOvernight) : null,
         s.backup ? backupRow(s.backup) : null,
         // what the app reads, each with why: the reasons Home keeps behind Details, all in one place

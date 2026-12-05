@@ -1,0 +1,110 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The picker's cards are calm: one short line per thing that hides more,
+// its steps behind a closed toggle, no paragraphs, and what a link lands on
+// fades once and never stays marked. Run by calm_test.go:
+// node web/testdata/calm.mjs. A small stand-in for the page is enough.
+
+class El {
+  constructor(tag) { this.tag = tag; this.attrs = new Map(); this.children = []; this.on = {}; this.dataset = {}; this.className = ""; this.offsetWidth = 0; }
+  setAttribute(k, v) { this.attrs.set(k, String(v)); }
+  removeAttribute(k) { this.attrs.delete(k); }
+  getAttribute(k) { return this.attrs.get(k) ?? null; }
+  addEventListener(type, f) { (this.on[type] ||= []).push(f); }
+  append(...cs) { this.children.push(...cs); }
+  get open() { return this.attrs.has("open"); }
+  set open(v) { if (v) this.attrs.set("open", ""); else this.attrs.delete("open"); }
+  get classList() {
+    const names = () => this.className.split(/\s+/).filter(Boolean);
+    return {
+      add: (c) => { if (!names().includes(c)) this.className = [...names(), c].join(" "); },
+      remove: (c) => { this.className = names().filter((n) => n !== c).join(" "); },
+      contains: (c) => names().includes(c),
+    };
+  }
+  fire(type) { const fs = this.on[type] || []; this.on[type] = []; for (const f of fs) f(); }
+}
+globalThis.document = { createElement: (t) => new El(t), createTextNode: (t) => ({ nodeType: 3, text: t }), querySelector: () => null, documentElement: { dataset: {} }, body: new El("body") };
+El.prototype.nodeType = 1;
+globalThis.window = globalThis;
+globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+globalThis.sessionStorage = globalThis.localStorage;
+globalThis.location = { hash: "#/settings/scope?at=repos" };
+globalThis.navigator ||= { platform: "" };
+
+const { flash } = await import("../static/js/dom.js");
+const { newDrawing } = await import("../static/js/parts.js");
+const { pickParts } = await import("../static/js/pick.js");
+const { state, onChange } = await import("../static/js/store.js");
+
+let failed = 0;
+const check = (ok, what) => { if (!ok) { failed++; console.log("FAIL:", what); } };
+
+const text = (n) => n.nodeType === 3 ? n.text : (n.children || []).map(text).join("");
+const all = (n, out = []) => { if (n.nodeType === 1) { out.push(n); n.children.forEach((c) => all(c, out)); } return out; };
+
+const now = new Date().toISOString();
+onChange(() => {});
+state.open = {};
+state.drafts = {};
+state.snap = {
+  setup: {
+    picks: {
+      repos: {
+        what: "GitHub", unit: "repositories", listed: true, readAt: now,
+        items: [{ id: "example-org/shop", name: "example-org/shop", owner: "example-org", state: "working" }],
+        access: [{ text: "1 organisation needs access", label: "How", detail: "Single sign-on hides their repositories from this token. On GitHub's token page, click Configure SSO, then Authorize next to this token." }],
+      },
+      projects: { what: "Linear", unit: "teams", listed: true, readAt: now, items: [], problem: "Linear: not reachable", why: "Linear could not be reached. It is tried again later." },
+    },
+  },
+};
+
+const draw = () => { newDrawing(); return pickParts("repos"); };
+const [repos, teams] = draw();
+const said = text(repos);
+
+// 1. what a link points at is not marked by drawing it
+check(!repos.className.includes("lit") && repos.dataset !== undefined, "the card is drawn marked: " + repos.className);
+
+// 2. one short line, its steps folded away
+check(said.includes("1 organisation needs access"), "the line for the organisation is missing");
+check(!said.includes("Configure SSO"), "the steps are shown before a click");
+check(!said.includes("approve"), "an approval is mentioned that GitHub did not report");
+const how = all(repos).find((e) => e.tag === "details" && text(e.children[0]) === "How");
+check(how && !how.open, "the steps are not behind a closed How");
+
+// 3. no "Listed from" line and no heading sentence; they are in a fold
+check(!said.includes("Listed from"), "Listed from … is still shown");
+check(!said.includes("Only what you pick is read"), "the heading sentence is still shown");
+const about = all(repos).find((e) => e.tag === "details" && text(e.children[0]) === "About this list");
+check(about && !about.open, "the list's details are not one closed, named toggle");
+check(!all(repos).some((e) => e.tag === "details" && text(e.children[0]) === "Details"), "a toggle is only called Details");
+
+// 4. the button that reads the list again is a small secondary one
+const again = all(repos).find((e) => e.tag === "button" && text(e) === "Read the list again");
+check(again && again.className.includes("subtle") && again.className.includes("small"), "the button is not small and secondary: " + again?.className);
+
+// no paragraph on either card is longer than a short line
+for (const card of [repos, teams]) {
+  for (const p of all(card).filter((e) => e.tag === "p" || e.tag === "span")) {
+    const t = text(p);
+    if (!all(p).some((e) => e.tag === "details") && t.length > 60) check(false, "a long text on the card: " + t);
+  }
+}
+// the tracker's card: a short line, its reason behind a toggle
+const teamsSaid = text(teams);
+check(teamsSaid.includes("Linear: not reachable") && !teamsSaid.includes("tried again"), "the tracker's problem is not one short line");
+
+// the fade is put on once, goes when it ends, and a redraw does not bring it back
+const el = new El("section");
+flash(el);
+check(el.classList.contains("flash"), "a link's target is not shown");
+el.fire("animationend");
+check(!el.classList.contains("flash"), "the fade stays after it ended");
+const [again2] = draw();
+check(!again2.className.includes("flash") && !again2.className.includes("lit"), "a redraw marks the card again");
+
+if (failed) process.exit(1);
+console.log("ok");

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The code of a pull request beyond its changes: a whole file, every file of the project, where a name is used.
-import { h, icon } from "./dom.js";
+import { h, icon, flash } from "./dom.js";
 import { state, loadCode } from "./store.js";
 
 const NAME = /^[\p{L}\p{N}_$][\p{L}\p{N}_$.-]*$/u;
@@ -69,14 +69,14 @@ export function openCode(id, first = {}) {
     const green = changedLines(file), lines = text.replace(/\n$/, "").split("\n");
     let target = null;
     const rows = lines.map((t, i) => {
-      const n = i + 1, row = h("div", { class: "code-line" + (green.has(n) ? " add" : "") + (n === line ? " at" : "") }, h("span", { class: "num" }, n), h("span", { class: "code" }, t));
+      const n = i + 1, row = h("div", { class: "code-line" + (green.has(n) ? " add" : "") }, h("span", { class: "num" }, n), h("span", { class: "code" }, t));
       if (n === line) target = row;
       return row;
     });
     body.replaceChildren(
       h("p", { class: "muted small" }, green.size ? "Green lines are changed by this pull request. " : "", "Double-click a name, or type it above, to see where it is used."),
       h("div", { class: "lines whole", role: "table", "aria-label": file }, rows));
-    if (target) target.scrollIntoView({ block: "center" });
+    if (target) { target.scrollIntoView({ block: "center" }); flash(target); }
     else body.scrollTop = 0;
   }
 

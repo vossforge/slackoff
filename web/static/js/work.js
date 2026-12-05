@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The pages where work is read and steered: a task, its changes, a colleague's review.
-import { h, icon, ago, span, day, link, md } from "./dom.js";
+import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
 import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command } from "./parts.js";
@@ -472,7 +472,7 @@ function scrollToThread(id, thread) {
   let tries = 0;
   const look = setInterval(() => { // looked for every 250 ms, up to about 5 seconds
     const el = document.getElementById("thread-" + thread);
-    if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("highlight"); el.focus({ preventScroll: true }); }
+    if (el) { el.scrollIntoView({ block: "center" }); flash(el); el.focus({ preventScroll: true }); }
     if (el || ++tries >= 20) clearInterval(look);
   }, 250);
 }

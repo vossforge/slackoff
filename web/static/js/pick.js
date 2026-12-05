@@ -7,7 +7,7 @@
 // nodes only.
 import { h, ago } from "./dom.js";
 import { state, act, changed } from "./store.js";
-import { part, fold, why, input } from "./parts.js";
+import { part, fold, input } from "./parts.js";
 import { grouped } from "./search.js";
 import { settingsHref } from "./routes.js";
 
@@ -35,20 +35,34 @@ function rows(scope, items) {
   return out;
 }
 
+// One short line; its reason or steps open only on a click of its label.
+function oneLine(key, note, cls) {
+  return h("div", { class: "one-line " + cls },
+    h("span", {}, note.text),
+    note.detail ? [h("span", { "aria-hidden": "true" }, " · "), fold(key, note.label || "Details", () => h("p", {}, note.detail), "why")] : null);
+}
+
+// When and where from the list was read, and what else is read: one fold, closed until clicked.
+function aboutList(scope, list, extra) {
+  const said = [list.readAt ? `Listed from ${list.what} ${ago(list.readAt)}.` : null, extra].filter(Boolean);
+  return said.length ? fold(`pick:${scope}:about`, "About this list", () => said.map((t) => h("p", {}, t)), "why") : null;
+}
+
 // One list: its search, what it is worked on, the others folded, the hidden ones when asked.
 function pickList(scope, list, { unit, empty }) {
   const key = "pick:" + scope;
   const query = state.drafts[key] || "";
   const showHidden = !!state.open[key + ":hidden"];
   const g = grouped(list.items, query, showHidden);
-  const refresh = h("button", { class: "quiet", disabled: list.loading, onclick: () => act({ type: "pick.list", scope }) }, list.loading ? "Reading the list…" : "Read the list again");
+  const refresh = h("button", { class: "subtle small", disabled: list.loading, onclick: () => act({ type: "pick.list", scope }) }, list.loading ? "Reading…" : "Read the list again");
+  // only a state worth a line is said: a read under way, or nothing listed yet
   const status = list.loading && !list.listed ? `Reading the ${unit} from ${list.what}…`
-    : list.readAt ? `Listed from ${list.what} ${ago(list.readAt)}.` : `The ${unit} of ${list.what} are not listed yet.`;
+    : !list.listed && !list.problem ? "Not listed yet" : "";
   const others = g.other.length ? rows(scope, g.other) : [h("p", { class: "muted small" }, query ? "Nothing among the others matches." : `No other ${unit}.`)];
   return [
-    h("p", { class: "muted small" }, status),
-    list.problem ? h("p", { class: "warn" }, list.problem) : null,
-    (list.access || []).map((a) => h("p", { class: "muted small" }, a)),
+    status ? h("p", { class: "muted small" }, status) : null,
+    list.problem ? oneLine(`${key}:problem`, { text: list.problem, detail: list.why, label: "Details" }, "warn") : null,
+    (list.access || []).map((a) => oneLine(`${key}:access:${a.text}`, a, "muted small")),
     h("div", { class: "row" },
       input(key, { type: "search", placeholder: `Search ${unit} by name or owner`, "aria-label": `Search ${unit}`, oninput: () => changed(true) }, "input"),
       refresh),
@@ -75,12 +89,11 @@ export function pickParts(lit) {
   }
   const unit = projects?.unit || "projects";
   return [
-    h("p", { class: "muted" }, "Only what you pick is read."),
     part("repos", lit, "Repositories on GitHub",
-      picks.repos ? pickList("repo", picks.repos, { unit: "repositories", empty: "None picked yet" })
-        : h("p", { class: "muted" }, "GitHub: not connected · ", h("a", { href: settingsHref("connections", "hosts"), "aria-label": "Connect GitHub" }, "Connect")),
-      why("pick:repos", "A git folder the app was started with (its -repos option) is read as well.")),
+      picks.repos ? [pickList("repo", picks.repos, { unit: "repositories", empty: "None picked yet" }),
+        aboutList("repo", picks.repos, "A git folder the app was started with (its -repos option) is read as well.")]
+        : h("p", { class: "muted" }, "GitHub: not connected · ", h("a", { href: settingsHref("connections", "hosts"), "aria-label": "Connect GitHub" }, "Connect"))),
     part("projects", lit, projects ? `${unit[0].toUpperCase() + unit.slice(1)} in ${projects.what}` : "Projects in your tracker",
-      projects ? pickList("project", projects, { unit, empty: "None picked yet" })
+      projects ? [pickList("project", projects, { unit, empty: "None picked yet" }), aboutList("project", projects)]
         : h("p", { class: "muted" }, "No tracker · ", h("a", { href: settingsHref("connections", "tracker"), "aria-label": "Choose a tracker" }, "Choose")))];
 }

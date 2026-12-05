@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/github"
@@ -243,7 +244,9 @@ func TestTheRepositoriesOnGitHubAreListedToPick(t *testing.T) {
 		!states["example-org/old"].Archived || !states["example-org/gone"].Gone || states["example-org/gone"].State != model.PickHidden {
 		t.Errorf("the repositories: %+v", list.Items)
 	}
-	if len(list.Access) != 1 || !strings.Contains(list.Access[0], "2 organisations") || !strings.Contains(list.Access[0], github.SSONote) {
+	// one short line; the steps are behind "How", and nothing about an approval GitHub did not report
+	if len(list.Access) != 1 || list.Access[0].Text != "2 organisations need access" || list.Access[0].Label != "How" ||
+		!strings.Contains(list.Access[0].Detail, "Configure SSO") {
 		t.Errorf("the organisations that need access: %+v", list.Access)
 	}
 	if capability(facts, "pulls").State != model.CapReady {
@@ -290,8 +293,32 @@ func TestAListThatFailsNeverShowsTheToken(t *testing.T) {
 	if err := f.do(t, action.Action{Type: "pick.list", Scope: "repo"}); err != nil {
 		t.Fatal(err)
 	}
-	if p := settledRepos(t, f).Setup.Picks.Repos.Problem; p != github.SSONote {
-		t.Errorf("the help for an organisation's single sign-on: %q", p)
+	if p := settledRepos(t, f).Setup.Picks.Repos; p.Problem != "GitHub: an organisation needs access" || p.Why != github.SSONote {
+		t.Errorf("the help for an organisation's single sign-on: %q, %q", p.Problem, p.Why)
+	}
+}
+
+func TestAnApprovalIsMentionedOnlyWhenAFineGrainedTokenSeesNothing(t *testing.T) {
+	for _, c := range []struct {
+		list github.RepoList
+		want int
+	}{
+		{github.RepoList{FineGrained: true, Repos: []github.Repo{{Name: "example-user/notes"}}}, 0},
+		{github.RepoList{FineGrained: false}, 0},
+		{github.RepoList{FineGrained: true}, 1},
+	} {
+		got := repoPicks(repoLook{list: c.list, at: time.Unix(1764892800, 0)}, nil)
+		if len(got.Access) != c.want {
+			t.Errorf("%+v: access %+v", c.list, got.Access)
+		}
+		for _, a := range got.Access {
+			if len(a.Text) > 40 || a.Label != "Why" || a.Detail != github.PendingNote {
+				t.Errorf("not one short line with its reason behind Why: %+v", a)
+			}
+		}
+	}
+	if got := repoPicks(repoLook{list: github.RepoList{More: true}, at: time.Unix(1764892800, 0)}, nil); len(got.Access) != 1 || got.Access[0].Detail != "" {
+		t.Errorf("more than the app reads: %+v", got.Access)
 	}
 }
 

@@ -125,6 +125,18 @@ export function span(iso, now = Date.now()) {
   return "a moment";
 }
 
+/**
+ * Shows what a link landed on with a soft tint that fades in about 1.5 s.
+ * The mark is put on the element drawn now, so a redraw never brings it back.
+ */
+export function flash(el) {
+  if (!el) return;
+  el.classList.remove("flash");
+  void el.offsetWidth; // a second flash on the same element starts over
+  el.classList.add("flash");
+  el.addEventListener("animationend", () => el.classList.remove("flash"), { once: true });
+}
+
 export function ago(iso) {
   if (!iso) return "";
   const s = span(iso);
