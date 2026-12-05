@@ -714,6 +714,7 @@
     "doNotPing": [],
     "schedule": { "trackerSync": true, "overnight": true },
     "favourites": ["checkout", "search"],
-    "taskOrder": []
+    "taskOrder": [],
+    "team": { "on": true, "people": [], "stuckDays": 0 }
   }
 }
