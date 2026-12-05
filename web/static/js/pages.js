@@ -503,7 +503,7 @@ export function errors() {
   const row = (g) => {
     const st = errorState(g), [word, cls] = ERROR_STATE[st];
     return h("div", { class: "err-row" },
-      fold("alert:" + g.id, g.title, () => h("pre", {}, g.text), false, "err-main"),
+      fold("alert:" + g.id, g.title, () => h("pre", {}, g.text), "err-main"),
       h("span", { class: "muted" }, g.alerts.length + "×"),
       h("span", { class: "muted" }, ago(new Date(latest(g)).toISOString())),
       h("span", {}, h("span", { class: cls }, st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : word)),

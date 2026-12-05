@@ -109,7 +109,20 @@ export function empty(text) {
   return h("p", { class: "empty" }, text);
 }
 
-export function fold(key, summary, body, openByDefault = false, cls = null) {
+// The fold keys given out in this drawing of the page. The same help can
+// stand twice on a page (an agent's sign-in, on its row and in its
+// connectors): each gets a key of its own, so opening one opens only it.
+const drawn = new Map();
+
+/** A new drawing of the page starts: fold keys may be given out again. */
+export function newDrawing() {
+  drawn.clear();
+}
+
+function folding(key, summary, body, openByDefault, cls) {
+  const n = drawn.get(key) || 0;
+  drawn.set(key, n + 1);
+  if (n) key += "#" + (n + 1);
   const open = state.open[key] ?? openByDefault;
   const d = h("details", { open, class: cls }, h("summary", {}, summary), open ? body() : null);
   d.addEventListener("toggle", () => {
@@ -118,12 +131,17 @@ export function fold(key, summary, body, openByDefault = false, cls = null) {
   return d;
 }
 
+/** Help or detail folded away. It always starts closed; one the owner opens stays open until they leave the page. */
+export function fold(key, summary, body, cls = null) {
+  return folding(key, summary, body, false, cls);
+}
+
 /** A framed block with a heading bar. With a key it folds. tone: "warn" or "mine". */
 export function box(title, body, { key, open = true, tone = "", count = null, note = "", pad = false } = {}) {
   const head = [h("span", {}, title), count === null ? null : h("span", { class: "muted" }, count), note ? h("span", { class: "box-note" }, note) : null];
   const inside = () => h("div", { class: pad ? "box-body pad" : "box-body" }, body);
   const cls = tone ? "group tone-" + tone : "group";
-  return key ? fold(key, head, inside, open, cls) : h("section", { class: cls }, h("div", { class: "box-head" }, head), inside());
+  return key ? folding(key, head, inside, open, cls) : h("section", { class: cls }, h("div", { class: "box-head" }, head), inside());
 }
 
 /** A text box whose content survives re-rendering. */
@@ -367,9 +385,9 @@ function answer(turn, i, conv) {
   const [first, rest] = firstParagraph(turn.text);
   const n = turn.steps?.length;
   return h("div", { class: "turn-assistant" },
-    n ? fold(`steps:${conv}:${i}`, n === 1 ? "Took 1 step" : `Took ${n} steps`, () => h("ul", { class: "steps" }, turn.steps.map((s) => h("li", {}, s.text))), false, "did") : null,
+    n ? fold(`steps:${conv}:${i}`, n === 1 ? "Took 1 step" : `Took ${n} steps`, () => h("ul", { class: "steps" }, turn.steps.map((s) => h("li", {}, s.text))), "did") : null,
     md(full ? turn.text : first),
-    !full && rest ? fold(`rest:${conv}:${i}`, "The rest of the answer", () => md(rest), false, "did rest") : null,
+    !full && rest ? fold(`rest:${conv}:${i}`, "The rest of the answer", () => md(rest), "did rest") : null,
     h("div", { class: "when" }, clock(turn.time), turn.tokens ? " · " + (turn.tokens >= 1000 ? (turn.tokens / 1000).toFixed(1) + "k" : turn.tokens) + " tokens" : ""));
 }
 
@@ -478,7 +496,7 @@ export function diffView(id, files, { under, editor, marked, code }) {
     const whole = code && f.lines.some((l) => l.new) ? h("button", { class: "quiet whole-file", onclick: (e) => { e.preventDefault(); code({ file: f.name }); } }, "Whole file") : null;
     // A double click selects a name: the sheet says where else it stands. The line's own click has opened the comment box by then, so it is closed again.
     const uses = code ? () => { const word = selectedName(); if (!word) return; state.open.editor = null; changed(); code({ word }); } : null;
-    return fold(key, h("span", { class: "file-head" }, h("span", { class: "file-name" }, f.name), whole, stat), () =>
+    return folding(key, h("span", { class: "file-head" }, h("span", { class: "file-name" }, f.name), whole, stat), () =>
       h("div", { class: "lines", role: "table", "aria-label": f.name, ondblclick: uses }, f.lines.map((l) => {
         if (l.kind === "cut") return h("div", { class: "line cut" }, h("span", { "aria-hidden": "true" }, "⋯ "), l.text);
         const n = l.kind === "del" ? l.old : l.new, side = l.kind === "del" ? "old" : "new";
@@ -494,7 +512,7 @@ export function diffView(id, files, { under, editor, marked, code }) {
           h("span", { class: "sign", "aria-hidden": "true" }, l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "),
           h("span", { class: "code" }, l.text));
         return [row, under(f.name, n, side), here && editor ? editor(f.name, n, side, l.text) : null];
-      })), openByDefault);
+      })), openByDefault, null);
   }));
 }
 

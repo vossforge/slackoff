@@ -6,6 +6,7 @@ package live
 import (
 	"strings"
 
+	"github.com/vossforge/slackoff/internal/agents"
 	"github.com/vossforge/slackoff/internal/model"
 )
 
@@ -223,8 +224,23 @@ func setupKinds(s *model.Setup, engine string) {
 		if k.id == "gcp" {
 			help = gcpHelp(engine, help)
 		}
-		s.AlertKinds = append(s.AlertKinds, model.AlertKind{ID: k.id, Name: k.name, Place: k.place, PlaceHint: k.placeHint, Filter: k.filter, Help: help})
+		s.AlertKinds = append(s.AlertKinds, model.AlertKind{ID: k.id, Name: k.name, Place: k.place, PlaceHint: k.placeHint, Filter: k.filter, Help: help,
+			Service: k.plug.service, Connected: hasFitting(s.Plugs, k.words)})
 	}
+}
+
+// hasFitting says whether the agent's connectors, as last listed, hold one
+// that fits these words and answers.
+func hasFitting(p *model.AgentPlugs, words []string) bool {
+	if p == nil || len(words) == 0 {
+		return false
+	}
+	for _, c := range p.List {
+		if len(fitting([]string{c.Name}, words)) > 0 && (agents.Connector{State: c.State}).Usable() {
+			return true
+		}
+	}
+	return false
 }
 
 // gcpHelp: Claude Code may also read Cloud Logging with gcloud, and only

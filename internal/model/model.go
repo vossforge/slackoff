@@ -542,6 +542,11 @@ type AlertKind struct {
 	PlaceHint string     `json:"placeHint,omitempty"`
 	Filter    bool       `json:"filter,omitempty"` // it takes a filter
 	Help      []HelpStep `json:"help"`
+	// Service is whose connector it reads through, such as "Slack"; empty
+	// for another source. Connected says the chosen agent has one that
+	// answers, so the page needs no advice on adding it.
+	Service   string `json:"service,omitempty"`
+	Connected bool   `json:"connected,omitempty"`
 }
 
 // HelpStep is one step of connecting something: words, and a command to

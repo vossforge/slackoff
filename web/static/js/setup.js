@@ -71,8 +71,8 @@ export function signInCommand(id) {
 }
 
 /** Folded away: the commands for a terminal, for those who want them. Plain steps stay in view. */
-export function forTerminal(key, summary, body, openByDefault = false) {
-  return fold(key, summary, body, openByDefault, "for-terminal");
+export function forTerminal(key, summary, body) {
+  return fold(key, summary, body, "for-terminal");
 }
 
 /** How to get an agent onto this machine. The commands are the agents' own and may change with them. */

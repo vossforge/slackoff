@@ -120,7 +120,7 @@ export function ownSystem() {
     section("Code hosts", codeHosts),
     h("div", { id: "inside" }, section("Connect your tools inside " + agentName,
       h("p", {}, `The app reads your tracker, team chat, mail, calendar and documents through ${agentName}'s own connectors. They are connected in ${agentName}, not here: what is not connected there is not read.`),
-      fold("inside", "What to connect, and how", () => connectionsList(setup.engine), true))),
+      fold("inside", "What to connect, and how", () => connectionsList(setup.engine)))),
     s.knowledge ? section("What the assistant knows about your work", knowledge()) : null,
     s.learned ? section("What the assistant learned from your repositories", learned()) : null,
     can("assistant") ? section("The assistant",
