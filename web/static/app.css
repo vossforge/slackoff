@@ -424,6 +424,15 @@ strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amb
 .assistant-side .pr-row { flex-wrap: wrap; }
 .limit { margin: 10px 0 0; font-size: 13.5px; }
 .limit p { margin: 2px 0 0; }
+.limits { margin-top: 12px; }
+.limits-of { margin: 0 0 -4px; }
+table.usage { width: 100%; margin: 10px 0 0; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+table.usage th, table.usage td { padding: 6px 0; text-align: right; vertical-align: top; border: 0; border-top: 1px solid var(--line); }
+table.usage thead th { border-top: 0; padding-top: 0; font-weight: 500; color: var(--soft); font-size: 12px; }
+table.usage th:first-child { text-align: left; font-weight: 500; }
+table.usage td { padding-left: 14px; white-space: nowrap; }
+.usage-quiet { margin: 12px 0 0; }
+table.usage .split { display: block; font-weight: 400; margin-top: 1px; }
 progress { display: block; width: 100%; height: 6px; margin-top: 4px; border: 0; border-radius: 999px; background: var(--raised); overflow: hidden; appearance: none; }
 progress::-webkit-progress-bar { background: var(--raised); }
 progress::-webkit-progress-value { background: var(--clay); border-radius: 999px; }

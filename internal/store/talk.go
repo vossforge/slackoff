@@ -230,3 +230,103 @@ func (s *Store) Spent(day string) (int, error) {
 	err := s.db.QueryRow(`SELECT SUM(tokens) FROM spent WHERE day = ?`, day).Scan(&n)
 	return int(n.Int64), err
 }
+
+// SpentBetween returns the tokens all engines cost from the day first to
+// the day last, both counted.
+func (s *Store) SpentBetween(first, last string) (int, error) {
+	var n sql.NullInt64
+	err := s.db.QueryRow(`SELECT SUM(tokens) FROM spent WHERE day >= ? AND day <= ?`, first, last).Scan(&n)
+	return int(n.Int64), err
+}
+
+// ModelSpent is what one model of an engine cost over some days.
+type ModelSpent struct {
+	Engine, Model        string
+	Input, Output, Cache int
+	TodayIn, TodayOut    int
+	TodayCache           int
+}
+
+// AddModelSpent adds what a model cost on a day (2006-01-02).
+func (s *Store) AddModelSpent(day, engine, model string, input, output, cache int) error {
+	if input <= 0 && output <= 0 && cache <= 0 {
+		return nil
+	}
+	_, err := s.db.Exec(`INSERT INTO spent_models (day, engine, model, input, output, cache) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (day, engine, model) DO UPDATE SET input = input + excluded.input,
+		output = output + excluded.output, cache = cache + excluded.cache`, day, engine, model, max(input, 0), max(output, 0), max(cache, 0))
+	return err
+}
+
+// ModelsSpent returns what each model cost from the day first to the day
+// today, both counted, and on today alone. The most used comes first.
+func (s *Store) ModelsSpent(first, today string) ([]ModelSpent, error) {
+	rows, err := s.db.Query(`SELECT engine, model, SUM(input), SUM(output), SUM(cache),
+		SUM(CASE WHEN day = ? THEN input ELSE 0 END), SUM(CASE WHEN day = ? THEN output ELSE 0 END), SUM(CASE WHEN day = ? THEN cache ELSE 0 END)
+		FROM spent_models WHERE day >= ? AND day <= ? GROUP BY engine, model
+		ORDER BY SUM(input) + SUM(output) DESC, engine, model`, today, today, today, first, today)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ModelSpent
+	for rows.Next() {
+		var m ModelSpent
+		if err := rows.Scan(&m.Engine, &m.Model, &m.Input, &m.Output, &m.Cache, &m.TodayIn, &m.TodayOut, &m.TodayCache); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// Limit is how full one window of an engine's plan was when it last said.
+type Limit struct {
+	Engine  string
+	Minutes int
+	Scope   string
+	Used    float64
+	Resets  time.Time
+	Seen    time.Time
+}
+
+// SetLimits keeps what an engine last said about its plan's windows. A
+// window it no longer names is kept as it was: one answer may name only
+// the window that is closest to full.
+func (s *Store) SetLimits(engine string, limits []Limit, seen time.Time) error {
+	for _, l := range limits {
+		var resets int64
+		if !l.Resets.IsZero() {
+			resets = l.Resets.Unix()
+		}
+		if _, err := s.db.Exec(`INSERT INTO limits (engine, minutes, scope, used, resets, seen) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (engine, minutes, scope) DO UPDATE SET used = excluded.used, resets = excluded.resets, seen = excluded.seen`,
+			engine, l.Minutes, l.Scope, l.Used, resets, seen.Unix()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Limits returns every window an engine said something about.
+func (s *Store) Limits() ([]Limit, error) {
+	rows, err := s.db.Query(`SELECT engine, minutes, scope, used, resets, seen FROM limits ORDER BY engine, minutes, scope`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Limit
+	for rows.Next() {
+		var l Limit
+		var resets, seen int64
+		if err := rows.Scan(&l.Engine, &l.Minutes, &l.Scope, &l.Used, &resets, &seen); err != nil {
+			return nil, err
+		}
+		if resets > 0 {
+			l.Resets = time.Unix(resets, 0).UTC()
+		}
+		l.Seen = time.Unix(seen, 0).UTC()
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}

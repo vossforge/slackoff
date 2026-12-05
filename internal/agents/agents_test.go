@@ -176,7 +176,7 @@ func TestHowCodexIsSignedInIsRead(t *testing.T) {
 	for out, want := range map[string]string{
 		"Not logged in\n":                                SignedNone,
 		"Logged in using ChatGPT\n":                      SignedYes,
-		"Logged in using an API key - sk-proj-***ABCD\n": SignedYes,
+		"Logged in using an API key - sk-proj-***ABCD\n": SignedOther, // pays as it goes: no plan limits
 		"something else":                                 SignedUnknown,
 	} {
 		d := Detector{Run: func(_ context.Context, _ string, args ...string) (string, error) {

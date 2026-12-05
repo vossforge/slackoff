@@ -110,11 +110,6 @@ func (l *Live) working() []model.Agent {
 
 func (l *Live) today() string { return l.o.Now().Format("2006-01-02") }
 
-func (l *Live) spentToday() int {
-	n, _ := l.o.Store.Spent(l.today())
-	return n
-}
-
 // Conversation returns what was said, oldest first. A conversation nobody
 // started yet is empty, not missing.
 func (l *Live) Conversation(name string) (model.Conversation, bool) {
@@ -445,7 +440,7 @@ func (l *Live) doing(t *talk, text string) {
 func (l *Live) run(ctx context.Context, t *talk, j job, session, prompt string) (runner.Result, error) {
 	res, err := l.o.Run(ctx, runner.Request{Engine: j.engine.ID, Program: j.program, Dir: j.dir, Session: session, Prompt: prompt,
 		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Access: j.access, Env: l.agentEnv(j.engine.ID)}, func(step string) { l.doing(t, step) })
-	_ = l.o.Store.AddSpent(l.today(), j.engine.ID, res.Tokens)
+	l.spend(j.engine.ID, res)
 	return res, err
 }
 

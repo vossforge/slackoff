@@ -186,12 +186,15 @@ func (d Detector) SignedIn(ctx context.Context, engine, path string) string {
 }
 
 // CodexSignIn reads what "codex login status" printed. The line can hold
-// a shortened key: only whether it says signed in is kept.
+// a shortened key: only whether it says signed in, and with what, is kept.
+// A key pays as it goes; a ChatGPT plan has limits.
 func CodexSignIn(out string) string {
 	low := strings.ToLower(out)
 	switch {
 	case strings.Contains(low, "not logged in"):
 		return SignedNone
+	case strings.Contains(low, "logged in") && strings.Contains(low, "api key"):
+		return SignedOther
 	case strings.Contains(low, "logged in"):
 		return SignedYes
 	}

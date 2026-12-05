@@ -904,16 +904,38 @@ type Attached struct {
 	Stills  int    `json:"stills,omitempty"`
 }
 
-// Usage is what the agents have spent today, and how full their limits are
-// where an agent reports limits at all.
+// Usage is what the agents have spent today and over the week, by model,
+// and how full their plans' limits are where an agent reports them.
 type Usage struct {
 	Today  int          `json:"today"` // tokens since midnight
+	Week   int          `json:"week"`  // tokens over the last seven days, today counted
+	Models []ModelSpent `json:"models"`
 	Limits []UsageLimit `json:"limits"`
+	// Quiet are the agents that say nothing about limits, with why, in
+	// one line each: "Gemini does not report its limits."
+	Quiet []string `json:"quiet"`
 }
 
+// ModelSpent is what one model cost: new tokens in, tokens out, and what
+// was read again from the cache, which costs far less.
+type ModelSpent struct {
+	Engine string `json:"engine"` // the agent's name: "Claude Code"
+	Model  string `json:"model"`  // "Opus 4.7", "gpt-5.5-codex"
+	Today  Tokens `json:"today"`
+	Week   Tokens `json:"week"`
+}
+
+type Tokens struct {
+	Input  int `json:"input"`
+	Output int `json:"output"`
+	Cache  int `json:"cache"`
+}
+
+// UsageLimit is one window of a plan's limit.
 type UsageLimit struct {
-	Name   string     `json:"name"`
-	Used   int        `json:"used"` // percent, 0 to 100
+	Engine string     `json:"engine,omitempty"` // the agent's name
+	Name   string     `json:"name"`             // "5-hour window", "Week", "Week, Opus"
+	Used   int        `json:"used"`             // percent, 0 to 100
 	Resets *time.Time `json:"resets"`
 }
 

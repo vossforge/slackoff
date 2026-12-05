@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // codex speaks to "codex exec --json": a line when the thread starts, one
@@ -60,6 +61,15 @@ type codexLine struct {
 		Cached int `json:"cached_input_tokens"`
 		Output int `json:"output_tokens"`
 	} `json:"usage"`
+	Limits *codexLimits `json:"rate_limits"`
+}
+
+// finish names the model and reads the plan's limits from the session
+// log Codex keeps, where it runs on this machine.
+func (codex) finish(req Request, r *reading) {
+	if req.Wrap == nil {
+		r.readCodexSession(codexHome(req))
+	}
 }
 
 func (codex) read(line []byte, r *reading) {
@@ -96,7 +106,9 @@ func (codex) read(line []byte, r *reading) {
 		if l.Usage != nil {
 			r.Tokens = l.Usage.Input - l.Usage.Cached + l.Usage.Output
 			r.Context = l.Usage.Input + l.Usage.Output
+			r.addUse(ModelUse{Input: l.Usage.Input - l.Usage.Cached, Output: l.Usage.Output, Cache: l.Usage.Cached})
 		}
+		r.readCodexLimits(l.Limits, time.Now())
 	case "turn.failed":
 		if l.Error != nil {
 			r.failed = l.Error.Message

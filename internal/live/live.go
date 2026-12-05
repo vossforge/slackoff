@@ -247,7 +247,6 @@ func (l *Live) Facts() model.Facts {
 		ReviewRequests:   []model.ReviewRequest{},
 		Chat:             model.Chat{Items: []model.ChatItem{}, Discussions: []model.Discussion{}},
 		Assistant:        model.Assistant{Agents: l.working()},
-		Usage:            model.Usage{Today: l.spentToday(), Limits: []model.UsageLimit{}},
 		Queue:            []model.QueueItem{},
 		Activity:         []model.ActivityItem{},
 		MorningBrief:     model.MorningBrief{Important: []string{}, Overnight: []string{}, Meetings: []model.Meeting{}},
@@ -347,6 +346,7 @@ func (l *Live) Facts() model.Facts {
 	l.learnedFacts(&f)
 	setupKinds(setup, chosen)
 	f.Setup = setup
+	f.Usage = l.usage(setup.Engines)
 	f.Capabilities = Capabilities(in)
 	return f
 }

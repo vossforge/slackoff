@@ -445,16 +445,42 @@ const WHEN = { now: "Now", background: "In the background", overnight: "Overnigh
 
 const TOKENS = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n));
 
-/** What the agents spent today, and how full each limit is where the agent reports one. */
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** When a window starts again: a time today or tomorrow, else a weekday. */
+function resetsAt(iso) {
+  const d = new Date(iso), hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  return days <= 0 ? hm : days === 1 ? "tomorrow " + hm : days < 7 ? DAYS[d.getDay()] + " " + hm : d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+const SUM = (t) => (t?.input || 0) + (t?.output || 0);
+
+/** What the agents spent today and this week by model, and how much of each plan is left. */
 function usageBox(u) {
-  if (!u?.today && !u?.limits?.length) return null;
+  const models = (u?.models || []).filter((m) => SUM(m.week) > 0);
+  if (!u?.today && !u?.week && !models.length && !u?.limits?.length && !u?.quiet?.length) return null;
+  const engines = new Set(models.map((m) => m.engine));
+  const byEngine = new Map();
+  for (const l of u.limits || []) byEngine.set(l.engine || "", [...(byEngine.get(l.engine || "") || []), l]);
   return box("Tokens and limits", [
-    h("p", { class: "fact" }, h("strong", {}, TOKENS(u.today)), " tokens used today"),
-    (u.limits || []).map((l) => h("div", { class: "limit" },
-      h("div", { class: "row between" }, h("span", {}, l.name), h("strong", { class: l.used >= 85 ? "warn" : "" }, l.used + "%")),
-      h("progress", { max: 100, value: l.used, class: l.used >= 85 ? "full" : "", "aria-label": `${l.name}: ${l.used}% used` }),
-      l.resets ? h("p", { class: "muted small" }, "starts again " + ago(l.resets)) : null)),
-    u.limits?.length ? null : h("p", { class: "muted small" }, "The agent reports no limits.")], { pad: true });
+    h("p", { class: "fact" }, h("strong", {}, TOKENS(u.today)), " today",
+      u.week > u.today ? h("span", { class: "muted" }, " · ", TOKENS(u.week), " this week") : null),
+    models.length ? h("table", { class: "usage" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Model"), h("th", {}, "Today"), h("th", {}, "7 days"))),
+      h("tbody", {}, models.map((m) => h("tr", {},
+        h("th", { scope: "row" }, m.model || m.engine, engines.size > 1 && m.model ? h("span", { class: "muted small" }, " " + m.engine) : null,
+          SUM(m.today) || m.today?.cache ? h("span", { class: "split muted small" },
+            `${TOKENS(m.today.input)} in, ${TOKENS(m.today.output)} out` + (m.today.cache ? `, ${TOKENS(m.today.cache)} from cache` : "")) : null),
+        h("td", {}, SUM(m.today) ? TOKENS(SUM(m.today)) : "–"),
+        h("td", {}, TOKENS(SUM(m.week))))))) : null,
+    [...byEngine].map(([engine, limits]) => h("div", { class: "limits" },
+      byEngine.size > 1 || engine ? h("p", { class: "muted small limits-of" }, engine || "Plan") : null,
+      limits.map((l) => h("div", { class: "limit" },
+        h("div", { class: "row between" }, h("span", {}, l.name),
+          h("span", {}, h("strong", { class: l.used >= 85 ? "warn" : "" }, l.used + "% used"), l.resets ? h("span", { class: "muted" }, ", resets " + resetsAt(l.resets)) : null)),
+        h("progress", { max: 100, value: l.used, class: l.used >= 85 ? "full" : "", "aria-label": `${engine ? engine + ", " : ""}${l.name}: ${l.used}% used` }))))),
+    (u.quiet || []).map((q) => h("p", { class: "muted small usage-quiet" }, q))], { pad: true });
 }
 
 // The chat is the page; what runs, what waits and what it costs stay in sight beside it.

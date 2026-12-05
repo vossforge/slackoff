@@ -81,10 +81,12 @@ type Request struct {
 // Result is what one run produced.
 type Result struct {
 	Answer  string
-	Session string   // the agent's conversation, to continue it next time
-	Steps   []string // what the agent said it was doing, in order
-	Tokens  int      // new tokens this answer cost, where the agent says so
-	Context int      // how full the agent's conversation is now, in tokens
+	Session string     // the agent's conversation, to continue it next time
+	Steps   []string   // what the agent said it was doing, in order
+	Tokens  int        // new tokens this answer cost, where the agent says so
+	Context int        // how full the agent's conversation is now, in tokens
+	Models  []ModelUse // what each model cost, where the agent says so
+	Limits  []Limit    // how full the plan's limits are, where the agent says so
 }
 
 // dialect is how one engine is asked and how its output is read.
@@ -187,6 +189,10 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 		}
 	}
 	waitErr := cmd.Wait()
+	if f, is := d.(interface{ finish(Request, *reading) }); is {
+		f.finish(req, r)
+	}
+	r.settleModels(req.Model)
 	var exit *exec.ExitError
 	if coded, is := d.(interface{ signInCode() int }); is && errors.As(waitErr, &exit) && exit.ExitCode() == coded.signInCode() {
 		r.signIn = true

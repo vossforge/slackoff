@@ -66,6 +66,8 @@ type claudeLine struct {
 	IsError   bool   `json:"is_error"`
 	Result    string `json:"result"`
 	Usage     *claudeUsage
+	Models    map[string]claudeModelUse `json:"modelUsage"`
+	RateLimit *claudeRateLimit          `json:"rate_limit_info"`
 	Message   *struct {
 		Content []struct {
 			Type  string          `json:"type"`
@@ -110,10 +112,13 @@ func (claudeCode) read(line []byte, r *reading) {
 				r.addStep(claudeStep(c.Name, c.Input))
 			}
 		}
+	case "rate_limit_event":
+		r.readClaudeLimits(l.RateLimit)
 	case "result":
 		if l.Usage != nil {
 			r.Tokens = l.Usage.Input + l.Usage.Output + l.Usage.CacheNew
 		}
+		r.readClaudeModels(l.Models)
 		if l.IsError || (l.Subtype != "" && l.Subtype != "success") {
 			r.failed = l.Result
 			if r.failed == "" {
