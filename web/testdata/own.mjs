@@ -105,4 +105,17 @@ const listed = text(rows);
 check(listed.includes("Chat") && listed.includes("Slack: sign-in ended"), "settings: the broken part is not listed");
 check(!listed.includes("The token was revoked") || all(rows).some((e) => e.tag === "details"), "settings: a reason is shown without a toggle");
 
+// 5. a message from the chat: always the small × to put it away; a button the app cannot do with the agent's connector is not there
+const asks = { id: "C0ACME01/1772366400.000100", kind: "wants_work", who: "Mia Example", where: "#shop", time: now, text: "Can you fix the cart total?", taskTitle: "Fix the cart total" };
+const buttons = (p) => all(p).filter((e) => e.tag === "button").map((e) => e.getAttribute("aria-label") || text(e));
+state.snap = snap(ready, { chat: [asks.id], count: 1 }, { chat: { items: [asks], lookedAt: now } });
+let shown = buttons(draw());
+check(shown.includes("Hide this message"), "chat: no × to hide: " + shown);
+check(shown.includes("Create a task") && shown.includes("Reply") && shown.includes("React to the message"), "chat: a button is missing: " + shown);
+state.snap = snap(ready, { chat: [asks.id], count: 1 }, { chat: { items: [asks], lookedAt: now, cannot: ["reply", "react", "task"] } });
+page = draw(); said = text(page); shown = buttons(page);
+check(shown.includes("Hide this message"), "chat, cannot: no × to hide: " + shown);
+check(!shown.includes("Create a task") && !shown.includes("Reply") && !shown.includes("React to the message") && !shown.includes("Reply with the assistant's help"), "chat, cannot: a button that cannot work is shown: " + shown);
+check(!said.includes("not possible"), "chat, cannot: Home says what is not possible: " + said);
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }

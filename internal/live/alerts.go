@@ -456,6 +456,19 @@ func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	}
 	f.Errors.Error, f.Errors.Detail = strings.Join(notes, " · "), strings.Join(details, " ")
 	f.Errors.Groups = mergeGroups(reads)
+	l.markGroups(f.Errors.Groups)
+}
+
+// errorGroups are the error groups the last reads found, as shown.
+func (l *Live) errorGroups() []model.ErrorGroup {
+	var reads []alerted
+	for _, src := range l.settings().AlertSources {
+		var a alerted
+		if s := l.fed(sourceFeed(src).id); len(s.Data) > 0 && json.Unmarshal(s.Data, &a) == nil && a.Groups != nil {
+			reads = append(reads, a)
+		}
+	}
+	return mergeGroups(reads)
 }
 
 // readAlerts reads every alert source in the background, each at most

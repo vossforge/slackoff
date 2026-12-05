@@ -60,6 +60,9 @@ type TaskState struct {
 	// Night: the owner asked for the plan to be written overnight, in the
 	// quiet hours, instead of now.
 	Night bool `json:"night,omitempty"`
+	// ConflictAsked is when the owner last asked the assistant to resolve
+	// the merge conflicts of the task's pull request.
+	ConflictAsked *time.Time `json:"conflictAsked,omitempty"`
 }
 
 // TaskStep is one thing done for a task.

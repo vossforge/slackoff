@@ -78,7 +78,12 @@ type Request struct {
 	// begin, such as "gcloud logging read". Only Claude Code can be held to
 	// them; other agents' read-only runs get none.
 	Commands []string
-	Timeout  time.Duration // zero: DefaultTimeout
+	// Send are connector tools that change something which this read-only
+	// run may use all the same: the one tool for the one thing the owner
+	// asked for by pressing a button, such as sending their reply. Each
+	// must also be among Tools; any other is ignored.
+	Send    []string
+	Timeout time.Duration // zero: DefaultTimeout
 	// Push is the one branch a writing run may push to origin; empty, it
 	// pushes nothing. Protected is the repository's default branch, which
 	// is never pushed to. The copy's own hook holds the same line (see

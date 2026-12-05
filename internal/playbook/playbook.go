@@ -28,6 +28,7 @@ const (
 	ColleagueReview Kind = "colleague-review" // drafts for a colleague's pull request
 	Handover        Kind = "handover"         // the note a long conversation continues from
 	Connector       Kind = "connector"        // a read of the tracker or the chat, answered as data for the app
+	ChatSend        Kind = "chat-send"        // one reply or reaction in the team chat, asked by the owner's button
 )
 
 // always goes with every kind; the rest is what that kind adds.
@@ -41,11 +42,12 @@ var extra = map[Kind][]string{
 	ColleagueReview: {"colleague-review", "patterns"},
 	Handover:        {"handover"},
 	Connector:       {"connector"},
+	ChatSend:        {"chat-send"},
 }
 
 // Kinds lists every kind, for checks that walk all of them.
 func Kinds() []Kind {
-	return []Kind{General, App, Task, SecondReview, ColleagueReview, Handover, Connector}
+	return []Kind{General, App, Task, SecondReview, ColleagueReview, Handover, Connector, ChatSend}
 }
 
 // StyleLimit is how much of the owner's own words about answers is passed on.

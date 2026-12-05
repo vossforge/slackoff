@@ -728,6 +728,9 @@ type Chat struct {
 	Note        *Note        `json:"note,omitempty"`
 	Items       []ChatItem   `json:"items"`
 	Discussions []Discussion `json:"discussions"`
+	// Cannot names what the app cannot do with these messages, so its
+	// button is not shown: "reply", "react", "task".
+	Cannot []string `json:"cannot,omitempty"`
 }
 
 type Agent struct {

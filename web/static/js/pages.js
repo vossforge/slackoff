@@ -38,7 +38,9 @@ function chatCard(c) {
   const key = "chat-reply:" + c.id, taskKey = "chat-task:" + c.id;
   const demo = s.app.mode === "demo";
   const sent = demo ? "With the test data nothing is really sent" : "Your reply is sent";
-  const wantsWork = c.kind === "wants_work";
+  const cannot = s.chat?.cannot || []; // what the app cannot do with these messages: its button is not shown
+  const wantsWork = c.kind === "wants_work" && !c.task && !cannot.includes("task");
+  const canReply = !cannot.includes("reply");
   const makeTask = async () => {
     const title = (state.drafts[taskKey] ?? c.taskTitle ?? "").trim();
     if (title && await act({ type: "chat.task", id: c.id, text: title }, demo ? "The task is created in the test data" : "The task is created")) closeReply(taskKey);
@@ -67,11 +69,11 @@ function chatCard(c) {
       input(taskKey, { value: c.taskTitle || "", "aria-label": "Title of the new task", placeholder: "Title of the new task", autofocus: true,
         onkeydown: (e) => { if (e.key === "Enter" && !e.isComposing) makeTask(); else if (e.key === "Escape") closeReply(taskKey); } }, "input"),
       h("div", { class: "row" }, h("button", { class: "primary", onclick: makeTask }, "Create the task"), h("button", { onclick: () => closeReply(taskKey) }, "Cancel"),
-        h("span", { class: "muted small" }, "A new task in your tracker, with this message as its description.")))
+        h("span", { class: "muted small" }, demo ? "A new task in your tracker, with this message as its description." : "A new task, with this message as its description.")))
       : h("div", { class: "row" },
         wantsWork ? h("button", { class: "primary", onclick: () => { state.open[taskKey] = true; changed(); } }, "Create a task") : null,
-        replyButton(key, c.reply ? "Reply again" : "Reply", c.kind === "wants_reply" ? "button" : "quiet"),
-        magic(), react,
+        canReply ? replyButton(key, c.reply ? "Reply again" : "Reply", c.kind === "wants_reply" ? "button" : "quiet") : null,
+        canReply ? magic() : null, cannot.includes("react") ? null : react,
         // the card holds the person's words alone; the pull request they are about opens beside them,
         // at the place of the review the message belongs to when that is known
         ownPR ? h("a", { class: "button icon-button round", href: changesOf(ownPR.id, thread && thread.id), title: "Open the pull request", "aria-label": "Open the pull request" }, icon("pr")) : null));

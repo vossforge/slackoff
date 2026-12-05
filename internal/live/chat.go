@@ -43,6 +43,9 @@ var chatFeed = feed{id: feedChat, what: "team chat", timeout: chatTimeout, words
 // heard is what is kept of one look at the chat.
 type heard struct {
 	Items []model.ChatItem `json:"items"`
+	// Threads holds the thread of each message that is in one, by its id:
+	// a reply goes there.
+	Threads map[string]string `json:"threads,omitempty"`
 }
 
 var (
@@ -71,6 +74,8 @@ Answer with one JSON object of this shape, with at most %d items, the newest fir
    "channel_name": "the channel's name without #, or empty for a direct message",
    "ts": "the message's ts exactly as the chat gives it",
    "thread_ts": "the ts of the thread's first message, or empty",
+   "owner_last_ts": "the ts of the owner's own newest message in the same thread (for a message outside a thread: in its replies, or in the direct message conversation), or empty when the owner wrote none",
+   "owner_reacted": true when the owner put a reaction on this message, otherwise false,
    "summary": "what they want from the owner, in your own words, %d words at most"}]}`, strings.Join(use, ", "), MaxChatItems, chatWords)
 }
 
@@ -84,6 +89,8 @@ func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 			ChannelName        string `json:"channel_name"`
 			TS                 string `json:"ts"`
 			Thread             string `json:"thread_ts"`
+			OwnerLast          string `json:"owner_last_ts"`
+			OwnerReacted       bool   `json:"owner_reacted"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(answer, &got); err != nil || got.Items == nil {
@@ -93,7 +100,7 @@ func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 	if !slackDomain.MatchString(domain) {
 		domain = "" // no links then, but the messages are still shown
 	}
-	h := heard{Items: []model.ChatItem{}}
+	h := heard{Items: []model.ChatItem{}, Threads: map[string]string{}}
 	seen := map[string]bool{}
 	for _, i := range got.Items {
 		ch, ts, thread := strings.TrimSpace(i.Channel), strings.TrimSpace(i.TS), strings.TrimSpace(i.Thread)
@@ -103,6 +110,9 @@ func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 		}
 		if kind != "wants_reply" && kind != "answered_me" && kind != "wants_work" {
 			continue
+		}
+		if last := strings.TrimSpace(i.OwnerLast); i.OwnerReacted || (slackTS.MatchString(last) && tsAfter(last, ts)) {
+			continue // the owner answered it already, whatever the agent thought
 		}
 		id := ch + "/" + ts
 		text := words(oneLine(i.Summary, 400), chatWords)
@@ -115,9 +125,15 @@ func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 			item.Link = slackLink(domain, ch, ts, thread)
 		}
 		h.Items = append(h.Items, item)
+		if thread != "" {
+			h.Threads[id] = thread
+		}
 	}
 	sort.SliceStable(h.Items, func(a, b int) bool { return h.Items[a].Time.After(h.Items[b].Time) })
 	if len(h.Items) > MaxChatItems {
+		for _, c := range h.Items[MaxChatItems:] {
+			delete(h.Threads, c.ID)
+		}
 		h.Items = h.Items[:MaxChatItems]
 	}
 	return json.Marshal(h)
@@ -149,6 +165,17 @@ func tsTime(ts string) time.Time {
 	sec, _, _ := strings.Cut(ts, ".")
 	n, _ := strconv.ParseInt(sec, 10, 64)
 	return time.Unix(n, 0).UTC()
+}
+
+// tsAfter says whether one Slack ts is later than another. Both have the
+// shape slackTS checks: seconds, a dot, six digits.
+func tsAfter(a, b string) bool {
+	as, af, _ := strings.Cut(a, ".")
+	bs, bf, _ := strings.Cut(b, ".")
+	if len(as) != len(bs) {
+		return len(as) > len(bs)
+	}
+	return as+af > bs+bf
 }
 
 // slackLink is the address of a message, built from its ids alone.
@@ -185,6 +212,8 @@ func (l *Live) chatFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	var h heard
 	if len(s.Data) > 0 && json.Unmarshal(s.Data, &h) == nil && h.Items != nil {
 		f.Chat.Items = h.Items
+		l.markItems(f.Chat.Items)
+		f.Chat.Cannot = l.chatCannot()
 	}
 }
 
