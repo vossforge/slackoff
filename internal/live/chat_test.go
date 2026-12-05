@@ -81,10 +81,10 @@ func TestTheChatIsLookedAtEveryFourHoursAndAFailureWaitsForTheOwner(t *testing.T
 	if n := len(agent.requests()); n != 2 {
 		t.Fatalf("looked %d times after four hours", n)
 	}
-	if len(facts.Chat.Items) != 2 || !strings.Contains(facts.Chat.Error, "timed out") {
+	if len(facts.Chat.Items) != 2 || facts.Chat.Error == "" || facts.Chat.Note == nil || !strings.Contains(facts.Chat.Note.Detail, "timed out") {
 		t.Errorf("a failed look lost the last one or hid why: %+v", facts.Chat)
 	}
-	if c := capability(facts, "chat"); c.State != model.CapNeeds || !strings.Contains(c.Text, "timed out") {
+	if c := capability(facts, "chat"); c.State != model.CapNeeds || !strings.Contains(c.Detail, "timed out") {
 		t.Errorf("chat capability = %+v", c)
 	}
 
@@ -109,7 +109,7 @@ func TestWithoutAChatConnectorTheOwnerIsToldHowToConnectOne(t *testing.T) {
 	if len(agent.requests()) != 0 {
 		t.Error("the agent was started without a chat connector")
 	}
-	want := model.Note{Text: "No team chat is connected in Claude Code yet.", Link: ClaudeConnectors, Label: "Switch it on at claude.ai"}
+	want := model.Note{Text: "Team chat: not connected", Detail: "No team chat is connected in Claude Code yet.", Link: ClaudeConnectors, Label: "Connect"}
 	if n := facts.Chat.Note; n == nil || *n != want || facts.Chat.Error != want.Text || len(facts.Chat.Items) != 0 {
 		t.Errorf("chat = %+v, note %+v", facts.Chat, n)
 	}
@@ -120,7 +120,7 @@ func TestWithoutAChatConnectorTheOwnerIsToldHowToConnectOne(t *testing.T) {
 	g, agent2, _ := withConnectors(t, "slack")
 	agent2.answers = []answer{said("Sorry, I have no Slack tools here.")}
 	facts = settledFeed(t, g, feedChat)
-	if !strings.Contains(facts.Chat.Error, "agreed shape") {
+	if facts.Chat.Note == nil || !strings.Contains(facts.Chat.Note.Detail, "agreed shape") {
 		t.Errorf("an answer without JSON = %+v", facts.Chat)
 	}
 }

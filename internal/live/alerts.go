@@ -428,7 +428,7 @@ type sourceState struct {
 // source again when its last try is an hour old.
 func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	var reads []alerted
-	var notes []string
+	var notes, details []string
 	now := l.o.Now().UTC()
 	for _, src := range f.Settings.AlertSources {
 		k := sourceFeed(src)
@@ -442,7 +442,10 @@ func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		}
 		note := feedNote(s, k, in.Engine)
 		if note.Text != "" {
-			notes = append(notes, sourceName(src)+": "+note.Text)
+			notes = append(notes, sourceName(src)+": "+stateOf(note.Text))
+			if note.Detail != "" {
+				details = append(details, sourceName(src)+": "+note.Detail)
+			}
 		}
 		in.Alerts = append(in.Alerts, sourceState{ID: src.ID, Name: sourceName(src), Note: note, Read: s.At != nil})
 		var a alerted
@@ -451,10 +454,7 @@ func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
 			f.Errors.Partial = f.Errors.Partial || a.Partial
 		}
 	}
-	f.Errors.Error = strings.Join(notes, " ")
-	if len(in.Alerts) == 1 && len(notes) == 1 {
-		f.Errors.Error = in.Alerts[0].Note.Text
-	}
+	f.Errors.Error, f.Errors.Detail = strings.Join(notes, " · "), strings.Join(details, " ")
 	f.Errors.Groups = mergeGroups(reads)
 }
 

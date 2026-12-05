@@ -436,21 +436,39 @@ func feedNote(s fed, k feed, agent string) model.Note {
 	case s.Missing && s.Waits != "":
 		return waitNote(agent, s.Waits, s.WaitState)
 	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedNone:
-		return model.Note{Text: "Claude Code isn't signed in, so it has no connectors yet.", Link: signInPage, Label: "Sign in with your Claude account"}
+		return model.Note{Text: "Claude Code: not signed in", Detail: "Claude Code isn't signed in, so it has no connectors yet.", Link: signInPage, Label: "Sign in"}
 	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedOther:
-		return model.Note{Text: "Claude Code is signed in with an API key, not your Claude account, so your claude.ai connectors don't come along.", Link: signInPage, Label: "Sign in with your Claude account"}
+		return model.Note{Text: "Claude Code: signed in with an API key", Detail: "Claude Code is signed in with an API key, not your Claude account, so your claude.ai connectors don't come along.", Link: signInPage, Label: "Sign in"}
 	case s.Missing && k.connector != "":
-		return model.Note{Text: agent + " has no connector named " + k.connector + ".", Broken: true}
+		return model.Note{Text: k.connector + ": no such connector", Detail: agent + " has no connector named " + k.connector + ".", Broken: true}
 	case s.Missing && k.command != "" && s.Engine == "codex":
 		n := missingNote("Codex", "codex", k.what, k.plug)
-		n.Text += " Codex can't use gcloud here, so it needs a connector."
+		n.Detail += " Codex can't use gcloud here, so it needs a connector."
 		return n
 	case s.Missing:
 		return missingNote(agent, s.Engine, k.what, k.plug)
 	case s.Failed:
-		return model.Note{Text: s.Problem, Broken: true}
+		return model.Note{Text: upper(k.what) + ": not read", Detail: s.Problem, Broken: true}
 	}
 	return model.Note{}
+}
+
+// stateOf is the state in a note, without the name before it: "not
+// connected" of "Team chat: not connected". A source of errors is named
+// by the owner's own name for it, not by its connector.
+func stateOf(text string) string {
+	if i := strings.LastIndex(text, ": "); i >= 0 {
+		return text[i+2:]
+	}
+	return text
+}
+
+// upper starts a name with a capital: "Team chat".
+func upper(what string) string {
+	if what == "" {
+		return what
+	}
+	return strings.ToUpper(what[:1]) + what[1:]
 }
 
 // signInPage is the page where the owner signs the agent in: its

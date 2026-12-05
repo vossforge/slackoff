@@ -199,12 +199,12 @@ func missingNote(agent, engine, what string, c connector) model.Note {
 	if in == "Your agent" {
 		in = "your agent"
 	}
-	n := model.Note{Text: "No " + what + " is connected in " + in + " yet."}
+	n := model.Note{Text: upper(what) + ": not connected", Detail: "No " + what + " is connected in " + in + " yet."}
 	if what != "" && what[0] >= 'A' && what[0] <= 'Z' {
-		n.Text = what + " isn't connected in " + in + " yet."
+		n.Detail = what + " isn't connected in " + in + " yet."
 	}
 	if c.name != "" && (engine == "claude-code" || engine == "") {
-		n.Link, n.Label = ClaudeConnectors, "Switch it on at claude.ai"
+		n.Link, n.Label = ClaudeConnectors, "Connect"
 	}
 	return n
 }

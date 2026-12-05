@@ -385,7 +385,7 @@ func TestCheckingAgain(t *testing.T) {
 
 	f.gh.err = github.ErrRejected
 	f.do(t, action.Action{Type: "integration.check"})
-	if a := access(f.Facts(), "github"); a.Status != model.AccessExpired || !strings.Contains(a.Note, "no longer accepts") {
+	if a := access(f.Facts(), "github"); a.Status != model.AccessExpired || a.Note != "GitHub: token not accepted" {
 		t.Errorf("after GitHub refused the saved token: %+v", a)
 	}
 
@@ -440,7 +440,11 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 	state := func(in Inputs, id string) (string, string) {
 		for _, c := range Capabilities(in) {
 			if c.ID == id {
-				return c.State, c.Text
+				// the line is a few words; the rest is its detail, one click away
+				if len(c.Text) > 40 && !strings.Contains(c.Text, " · ") || strings.HasSuffix(c.Text, ".") && c.Waits == "" && c.ID != "assistant" {
+					t.Errorf("%s: the line %q is not a short state", id, c.Text)
+				}
+				return c.State, c.Text + " | " + c.Detail
 			}
 		}
 		t.Fatalf("no capability %q", id)
@@ -454,7 +458,7 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 		text  string
 	}{
 		{"nothing chosen: no assistant", Inputs{}, "assistant", model.CapNeeds, "Choose Claude Code or Codex"},
-		{"agent chosen but missing", Inputs{Engine: "Codex"}, "assistant", model.CapNeeds, "Codex was not found"},
+		{"agent chosen but missing", Inputs{Engine: "Codex"}, "assistant", model.CapNeeds, "Codex not found"},
 		{"agent found", Inputs{Engine: "Codex", EngineOK: true}, "assistant", model.CapReady, "Codex answers"},
 		{"the app's code is not named", Inputs{Engine: "Codex", EngineOK: true}, "app", model.CapOptional, "-source"},
 		{"the app's code is named", Inputs{Engine: "Codex", EngineOK: true, Source: true}, "app", model.CapReady, "never publishes"},
@@ -467,31 +471,31 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 		{"tasks need an agent", Inputs{ReposNamed: true, Repos: 2}, "tasks", model.CapNeeds, "Choose Claude Code or Codex"},
 		{"tasks need the folder of the repositories", Inputs{Engine: "Codex", EngineOK: true}, "tasks", model.CapOptional, "-repos"},
 		{"a folder without repositories is not a step", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true}, "tasks", model.CapOptional, "No git repository"},
-		{"GitHub connected, nothing picked: pull requests", Inputs{Hosts: []string{"GitHub"}, GitHub: true}, "pulls", model.CapOptional, "Pick the repositories you work on"},
+		{"GitHub connected, nothing picked: pull requests", Inputs{Hosts: []string{"GitHub"}, GitHub: true}, "pulls", model.CapOptional, "Pick your repositories"},
 		{"GitHub and GitLab, nothing picked on GitHub", Inputs{Hosts: []string{"GitHub", "GitLab"}, GitHub: true}, "pulls", model.CapReady, "read from GitHub and GitLab"},
 		{"GitHub with repositories picked", Inputs{Hosts: []string{"GitHub"}, GitHub: true, Picked: 2}, "pulls", model.CapReady, "read from GitHub"},
-		{"GitHub connected, nothing picked: tasks", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true, GitHub: true}, "tasks", model.CapOptional, "Pick the repos you work on"},
+		{"GitHub connected, nothing picked: tasks", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true, GitHub: true}, "tasks", model.CapOptional, "Pick your repositories"},
 		{"GitHub picked, no copy on this machine", Inputs{Engine: "Codex", EngineOK: true, GitHub: true, Picked: 1}, "tasks", model.CapOptional, "Clone the repositories you picked"},
 		{"GitHub picked and a copy here", Inputs{Engine: "Codex", EngineOK: true, GitHub: true, Picked: 1, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "a second agent reviews"},
 		{"a local folder alone still works", Inputs{Engine: "Codex", EngineOK: true, GitHub: true, ReposNamed: true, Repos: 3}, "tasks", model.CapReady, "a second agent reviews"},
-		{"a tracker with nothing picked", Inputs{Tracker: "linear", TrackerName: "Linear", TrackerUnit: "teams", Engine: "Codex", EngineOK: true}, "tracker", model.CapOptional, "Pick the teams you work on in Linear"},
+		{"a tracker with nothing picked", Inputs{Tracker: "linear", TrackerName: "Linear", TrackerUnit: "teams", Engine: "Codex", EngineOK: true}, "tracker", model.CapOptional, "Pick your teams | Only the tasks of the teams you pick in Linear"},
 		{"tasks the owner writes work", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "a second agent reviews"},
 		{"a tracker is read through the agent", Inputs{Tracker: "other", TrackerName: "Another tracker", Engine: "Claude Code", EngineOK: true, ReposNamed: true, Repos: 1, ProjectsPicked: 1}, "tracker", model.CapReady, "tracker connected in Claude Code are being read"},
 		{"a tracker that was read", Inputs{Tracker: "github", TrackerName: "GitHub Issues", TrackerEvery: "every 30 minutes", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true, ProjectsPicked: 1}, "tracker", model.CapReady, "GitHub Issues, through Codex's connector are read every 30 minutes"},
 		{"a tracker read only on refresh", Inputs{Tracker: "jira", TrackerName: "Jira", TrackerEvery: "when you press refresh", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true, ProjectsPicked: 1}, "tracker", model.CapReady, "are read when you press refresh"},
-		{"a tracker the agent has no connector for", Inputs{Tracker: "other", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: model.Note{Text: "No tracker is connected in Codex yet."}}, "tracker", model.CapNeeds, "No tracker is connected in Codex yet."},
+		{"a tracker the agent has no connector for", Inputs{Tracker: "other", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: model.Note{Text: "Tracker: not connected", Detail: "No tracker is connected in Codex yet."}}, "tracker", model.CapNeeds, "Tracker: not connected | No tracker is connected in Codex yet."},
 		{"a tracker without a connector leaves the tasks as they are", Inputs{Tracker: "linear", TrackerName: "Linear", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: model.Note{Text: "Linear isn't connected in Codex yet."}}, "tasks", model.CapReady, "Nothing is published."},
 		{"no repositories and no tracker connector: the repositories alone", Inputs{Tracker: "linear", TrackerName: "Linear", Engine: "Codex", EngineOK: true, TrackerNote: model.Note{Text: "Linear isn't connected in Codex yet."}}, "tasks", model.CapOptional, "-repos"},
-		{"no place for alerts: errors are not read", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapOptional, "errors are not read"},
-		{"no source for errors", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapOptional, "Add one in Settings"},
+		{"no place for alerts: errors are not read", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapOptional, "No source set"},
+		{"no source for errors", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapOptional, "you add in Settings"},
 		{"alerts named, no agent", Inputs{Alerts: []sourceState{{Name: "#alerts"}}}, "errors", model.CapNeeds, "#alerts"},
 		{"alerts named, agent found", Inputs{Alerts: []sourceState{{Name: "#alerts"}}, Engine: "Codex", EngineOK: true}, "errors", model.CapReady, "#alerts"},
 		{"two sources, one read", Inputs{Alerts: []sourceState{{Name: "#alerts", Read: true}, {Name: "Sentry (acme)", Read: true}}, Engine: "Codex", EngineOK: true}, "errors", model.CapReady, "read from #alerts, Sentry (acme) through Codex"},
-		{"alerts named, no chat connector", Inputs{Alerts: []sourceState{{Name: "#alerts", Note: model.Note{Text: "No team chat is connected in Codex yet."}}, {Name: "Sentry (acme)", Read: true}}, Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "#alerts: No team chat is connected in Codex yet."},
+		{"alerts named, no chat connector", Inputs{Alerts: []sourceState{{Name: "#alerts", Note: model.Note{Text: "Team chat: not connected", Detail: "No team chat is connected in Codex yet."}}, {Name: "Sentry (acme)", Read: true}}, Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "#alerts: not connected | Errors are read from #alerts, Sentry (acme) through Codex. #alerts: No team chat is connected in Codex yet."},
 		{"chat needs an agent", Inputs{}, "chat", model.CapOptional, "team chat"},
-		{"no chat connector", Inputs{Engine: "Codex", EngineOK: true, ChatNote: model.Note{Text: "No team chat is connected in Codex yet."}}, "chat", model.CapOptional, "No team chat"},
-		{"a chat connector that does not work", Inputs{Engine: "Codex", EngineOK: true, ChatNote: model.Note{Text: "Slack is in Codex, but it didn't answer.", Broken: true}}, "chat", model.CapNeeds, "didn't answer"},
-		{"no tracker chosen", Inputs{Tracker: "none", Engine: "Codex", EngineOK: true}, "tracker", model.CapOptional, "Choose your tracker in Settings"},
+		{"no chat connector", Inputs{Engine: "Codex", EngineOK: true, ChatNote: model.Note{Text: "Team chat: not connected", Detail: "No team chat is connected in Codex yet."}}, "chat", model.CapOptional, "Team chat: not connected | No team chat"},
+		{"a chat connector that does not work", Inputs{Engine: "Codex", EngineOK: true, ChatNote: model.Note{Text: "Slack: not answering", Detail: "Slack is in Codex, but it didn't answer.", Broken: true}}, "chat", model.CapNeeds, "Slack: not answering | Slack is in Codex, but it didn't answer."},
+		{"no tracker chosen", Inputs{Tracker: "none", Engine: "Codex", EngineOK: true}, "tracker", model.CapOptional, "Choose one in Settings"},
 		{"a tracker chosen, no agent", Inputs{Tracker: "linear", TrackerName: "Linear"}, "tracker", model.CapNeeds, "Choose Claude Code or Codex"},
 		{"overnight needs an agent", Inputs{Hosts: []string{"GitHub"}, Overnight: true}, "overnight", model.CapNeeds, "Choose"},
 		{"overnight work is off", Inputs{Engine: "Codex", EngineOK: true}, "overnight", model.CapOptional, "Switch on Overnight work"},

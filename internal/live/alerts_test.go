@@ -110,7 +110,7 @@ func TestAlertsAreGroupedIntoOneRowPerErrorPerDay(t *testing.T) {
 	if facts.Errors.ReadAt == nil || facts.Errors.Error != "" || facts.Errors.Partial {
 		t.Errorf("errors = %+v", facts.Errors)
 	}
-	if c := capability(facts, "errors"); c.State != model.CapReady || !strings.Contains(c.Text, "#alerts") {
+	if c := capability(facts, "errors"); c.State != model.CapReady || c.Text != "" || !strings.Contains(c.Detail, "#alerts") {
 		t.Errorf("errors capability = %+v", c)
 	}
 }
@@ -153,7 +153,7 @@ func TestErrorsFromSeveralSourcesAreOneList(t *testing.T) {
 			t.Errorf("a link was built from an id that is not Sentry's: %+v", row)
 		}
 	}
-	if c := capability(facts, "errors"); c.State != model.CapReady || !strings.Contains(c.Text, "#alerts, Sentry (acme/backend)") {
+	if c := capability(facts, "errors"); c.State != model.CapReady || !strings.Contains(c.Detail, "#alerts, Sentry (acme/backend)") {
 		t.Errorf("errors capability = %+v", c)
 	}
 
@@ -191,7 +191,7 @@ func TestCloudLoggingIsReadWithGcloudAndNothingElse(t *testing.T) {
 	g2.o.Look = func(command string) (string, bool) { return "/programs/" + command, command != "gcloud" }
 	sources(t, g2, model.AlertSource{Kind: "gcp", Place: "my-project-123"})
 	facts = settledAlerts(t, g2)
-	if facts.Errors.Error != "Google Cloud Logging isn't connected in Claude Code yet." {
+	if facts.Errors.Error != "Cloud Logging of my-project-123: not connected" || !strings.HasSuffix(facts.Errors.Detail, ": Google Cloud Logging isn't connected in Claude Code yet.") {
 		t.Errorf("errors = %+v", facts.Errors)
 	}
 
@@ -201,7 +201,7 @@ func TestCloudLoggingIsReadWithGcloudAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	facts = settledAlerts(t, f)
-	if facts.Errors.Error != "Google Cloud Logging isn't connected in Codex yet. Codex can't use gcloud here, so it needs a connector." {
+	if facts.Errors.Error != "Cloud Logging of my-project-123: not connected" || !strings.HasSuffix(facts.Errors.Detail, "Google Cloud Logging isn't connected in Codex yet. Codex can't use gcloud here, so it needs a connector.") {
 		t.Errorf("errors = %+v", facts.Errors)
 	}
 	var gcp model.AlertKind
@@ -244,7 +244,7 @@ func TestAlertsAreReadAtMostOnceAnHour(t *testing.T) {
 	agent.answers = []answer{said(`{"connected": true, "complete": false, "partial": false, "alerts": []}`), said(alertsAnswer),
 		said(strings.Replace(alertsAnswer, `"partial": false`, `"partial": true`, 1))}
 	facts := settledAlerts(t, f)
-	if !strings.Contains(facts.Errors.Error, "stopped before") {
+	if !strings.Contains(facts.Errors.Detail, "stopped before") {
 		t.Errorf("an incomplete read = %+v", facts.Errors)
 	}
 
@@ -277,7 +277,7 @@ func TestABadAlertsAnswerKeepsTheLastRead(t *testing.T) {
 	settledAlerts(t, f)
 	f.clock = f.clock.Add(time.Hour)
 	facts := settledAlerts(t, f)
-	if len(facts.Errors.Groups) != 3 || !strings.Contains(facts.Errors.Error, "agreed shape") {
+	if len(facts.Errors.Groups) != 3 || !strings.Contains(facts.Errors.Detail, "agreed shape") {
 		t.Errorf("errors = %+v", facts.Errors)
 	}
 	if c := capability(facts, "errors"); c.State != model.CapNeeds {
@@ -298,13 +298,14 @@ func TestWithoutAPlaceOrAConnectorNoAlertsAreRead(t *testing.T) {
 	if len(facts.Errors.Groups) != 0 || len(facts.Settings.AlertSources) != 0 {
 		t.Error("alerts were read though no place is named")
 	}
-	if c := capability(facts, "errors"); !strings.Contains(c.Text, "Add one in Settings") {
+	if c := capability(facts, "errors"); c.Text != "No source set" || c.Link != "#/settings" {
 		t.Errorf("errors capability = %+v", c)
 	}
 	sources(t, f, model.AlertSource{Kind: "chat", Place: "#alerts"}, model.AlertSource{Kind: "pagerduty"})
 	facts = settledAlerts(t, f)
-	if len(readsOf(agent, "Linear")) != 0 || !strings.Contains(facts.Errors.Error, "#alerts: No team chat is connected in Claude Code yet.") ||
-		!strings.Contains(facts.Errors.Error, "PagerDuty: PagerDuty isn't connected in Claude Code yet.") || strings.Contains(facts.Errors.Error, "http") {
+	if len(readsOf(agent, "Linear")) != 0 || facts.Errors.Error != "#alerts: not connected · PagerDuty: not connected" ||
+		!strings.Contains(facts.Errors.Detail, "#alerts: No team chat is connected in Claude Code yet.") ||
+		!strings.Contains(facts.Errors.Detail, "PagerDuty: PagerDuty isn't connected in Claude Code yet.") || strings.Contains(facts.Errors.Detail, "http") {
 		t.Errorf("errors = %+v", facts.Errors)
 	}
 	if c := capability(facts, "errors"); c.State != model.CapNeeds || strings.Contains(c.Text, "claude mcp") {
@@ -325,7 +326,7 @@ func TestWithoutAPlaceOrAConnectorNoAlertsAreRead(t *testing.T) {
 	// A connector the owner named that is not there is broken.
 	sources(t, f, model.AlertSource{Kind: "sentry", Connector: "errors-prod"})
 	facts = settledAlerts(t, f)
-	if n := facts.Setup.SourceNotes[facts.Settings.AlertSources[0].ID]; n != (model.Note{Text: "Claude Code has no connector named errors-prod.", Broken: true}) {
+	if n := facts.Setup.SourceNotes[facts.Settings.AlertSources[0].ID]; n != (model.Note{Text: "errors-prod: no such connector", Detail: "Claude Code has no connector named errors-prod.", Broken: true}) {
 		t.Errorf("a named connector that is missing: %+v", n)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -355,20 +356,20 @@ func (l *Live) Facts() model.Facts {
 // accessStatus turns what is remembered about a connection into a status
 // and one line for the owner.
 func accessStatus(s site, i *store.Integration, now time.Time) (status, note string) {
-	who := "Connected."
+	who := "Connected"
 	if i.Account != "" {
-		who = "Connected as " + i.Account + "."
+		who = "Connected as " + i.Account
 	}
 	switch {
 	case i.Status == model.AccessExpired:
-		return model.AccessExpired, s.name + " no longer accepts the saved token. Connect again with a new one."
+		return model.AccessExpired, s.name + ": token not accepted"
 	case i.Expires != nil && !i.Expires.After(now):
-		return model.AccessExpired, "The saved token has ended. Connect again with a new one."
+		return model.AccessExpired, s.name + ": token ended"
 	case i.Expires != nil && i.Expires.Sub(now) <= ExpiringWithin:
-		return model.AccessExpiring, who + " The token ends soon; make a new one in time."
+		return model.AccessExpiring, who + " · token ends soon"
 	}
 	if i.Note != "" {
-		return model.AccessOk, who + " " + i.Note
+		return model.AccessOk, who + " · " + strings.TrimSuffix(i.Note, ".")
 	}
 	return model.AccessOk, who
 }
