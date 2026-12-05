@@ -1,0 +1,270 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Home says the same words, in the same order, as the browser client does
+// for the same snapshot.
+
+import XCTest
+@testable import Slackoff
+
+final class HomePageTests: XCTestCase {
+    private let page = HomePage(Fixture.snapshot, now: Fixture.now)
+
+    func testBlocksComeInTheBrowsersOrder() {
+        XCTAssertEqual(page.sections.map(\.title), ["The assistant asks", "My pull requests", "Your review is asked", "Colleagues ask"])
+        XCTAssertEqual(page.sections.map { $0.cards.map(\.id) }, [
+            ["question:q1", "plan:LAN-232", "approval:LAN-204"],
+            ["problem:lantern/api#398", "replies:lantern/web#388", "merge:lantern/api#405"],
+            ["review:rr2"],
+            ["chat:c4", "chat:c3"],
+        ])
+    }
+
+    func testTheLineUnderTheHeadingNamesEveryBlock() {
+        XCTAssertEqual(page.summary, "3 from the assistant · 3 on my pull requests · 1 review request · 2 messages from colleagues")
+        XCTAssertNil(page.nothing)
+        XCTAssertEqual(page.looked, "Last checked 50 min ago")
+        XCTAssertFalse(page.lookFailed)
+        XCTAssertEqual(page.live, "Testing the guest form with emoji in every field · 14 min · 2 agents running")
+    }
+
+    func testWhatTheAssistantAsks() {
+        let cards = page.sections[0].cards
+        XCTAssertEqual(cards[0], HomeCard(id: "question:q1", source: .assistant, what: "A question", facts: ["LAN-221", "open for 1 day"], pieces: [
+            .title("Count plurals as synonyms automatically (laptop, laptops)? Or I keep typing them by hand until I retire."),
+            .more(summary: "The assistant suggests: yes", detail: "The nightly query set has 23 plural queries with no result today. Automatic plurals fix 21 of them and break none. The other two are typos in a plural costume."),
+        ], buttons: [
+            CardButton(label: "Yes", primary: true, does: .send(Action(type: "question.answer", id: "q1", answer: "yes"))),
+            CardButton(label: "No", does: .send(Action(type: "question.answer", id: "q1", answer: "no"))),
+            CardButton(label: "Another answer", does: .ownAnswer(question: "q1")),
+        ], leads: Lead(label: "Open the task", to: .task("LAN-221"))))
+        XCTAssertEqual(cards[1], HomeCard(id: "plan:LAN-232", source: .assistant, what: "A plan to approve", facts: ["LAN-232"], pieces: [
+            .title("Remember the delivery address"),
+            .muted("4 steps, first: Keep the last three addresses of a buyer, newest first."),
+        ], leads: Lead(label: "Read the plan", to: .task("LAN-232"))))
+        XCTAssertEqual(cards[2], HomeCard(id: "approval:LAN-204", source: .assistant, what: "Ready for your review", facts: ["LAN-204"], pieces: [
+            .title("Pay without finding the wallet"),
+            .muted("The assistant's own tests passed"),
+        ], leads: Lead(label: "See the changes", to: .changes("lantern/api@agent/LAN-204-saved-cards"))))
+    }
+
+    func testMyPullRequests() {
+        let cards = page.sections[1].cards
+        XCTAssertEqual(cards[0], HomeCard(id: "problem:lantern/api#398", source: .codeHost(""), what: "Checks are failing", facts: ["LAN-176", "lantern/api #398"], wrong: true, pieces: [
+            .title("Order confirmation, sent only once"),
+            .muted("Failed: integration tests"),
+        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398"))))
+        XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["1 comment from a reviewer", "a reply is drafted"], pieces: [
+            .title("Autocomplete that knows where you live"),
+            .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
+        ], leads: Lead(label: "Open the reply", to: .changes("lantern/web#388", thread: "t1"))))
+        XCTAssertEqual(cards[2], HomeCard(id: "merge:lantern/api#405", source: .codeHost(""), what: "Ready to merge", facts: ["LAN-187", "lantern/api #405"], pieces: [
+            .title("Fix the one-cent bug accounting found"),
+            .muted("Mira Okafor approved"),
+        ], buttons: [CardButton(label: "Merge into main", primary: true, does: .send(Action(type: "pr.merge", pr: "lantern/api#405")), confirm: Confirm(
+            title: "Merge this pull request?",
+            lines: ["Fix the one-cent bug accounting found — lantern/api #405", "It merges agent/LAN-187-tax-rounding into main, under your name."],
+            yes: "Merge into main"), done: "Merged into main")], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#405"))))
+    }
+
+    func testAPullRequestThatCannotMergeSaysWhyAndAConflictCanBeHandedToTheAssistant() {
+        let blocked = HomePage(Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any], prs = derived["prs"] as! [String: Any]
+            var view = prs["lantern/api#405"] as! [String: Any]
+            view["mergeable"] = false
+            view["mergeBlock"] = "Waits for a second approval"
+            prs["lantern/api#405"] = view
+            derived["prs"] = prs
+            tree["derived"] = derived
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#405" }!
+            pulls[at]["conflict"] = true
+            tree["pullRequests"] = pulls
+        }, now: Fixture.now)
+        let card = blocked.sections[1].cards.first { $0.id == "merge:lantern/api#405" }
+        XCTAssertEqual(card?.pieces.last, .muted("Waits for a second approval"))
+        XCTAssertEqual(card?.buttons, [CardButton(label: "Fix the conflict", does: .send(Action(type: "task.fixConflicts", task: "LAN-187")))])
+
+        let asked = HomePage(Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#398" }!
+            pulls[at]["conflict"] = true
+            tree["pullRequests"] = pulls
+            var tasks = tree["tasks"] as! [[String: Any]]
+            let task = tasks.firstIndex { $0["key"] as? String == "LAN-176" }!
+            tasks[task]["conflictAskedAt"] = "2026-12-04T17:57:50Z"
+            tree["tasks"] = tasks
+        }, now: Fixture.now)
+        let problem = asked.sections[1].cards.first { $0.id == "problem:lantern/api#398" }
+        XCTAssertEqual(problem?.pieces.last, .muted("The assistant was asked to fix the conflict 1 hour ago"))
+        XCTAssertEqual(problem?.buttons, [], "it is not asked twice within six hours")
+    }
+
+    func testReviewsAndColleagues() {
+        XCTAssertEqual(page.sections[2].cards, [HomeCard(id: "review:rr2", source: .codeHost(""), what: "Elif Kaya asks for your review", facts: ["lantern/web #392", "3 hours ago"], pieces: [
+            .title("Skeleton loaders instead of the eternal spinner"),
+            .muted("Shows grey placeholders while products load, so the page at least looks fast."),
+        ], leads: Lead(label: "Open the review", to: .review("rr2")))])
+        let colleagues = page.sections[3].cards
+        XCTAssertEqual(colleagues[0].what, "Jonas Weber wrote to you")
+        XCTAssertEqual(colleagues[0].facts, ["#platform", "3 hours ago"])
+        XCTAssertEqual(colleagues[0].pieces, [.quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")])
+        XCTAssertEqual(colleagues[1].what, "Viktor Brandt asks for work no task covers")
+        XCTAssertEqual(colleagues[1].facts, ["direct message", "1 hour ago"])
+    }
+
+    func testAColleaguesMessageCanBeAnsweredReactedToMadeATaskOfOrPutAway() {
+        let colleagues = page.sections[3].cards
+        XCTAssertEqual(colleagues[0].talk, Talk(id: "c4", reply: "Reply", placeholder: "Your reply to Jonas", note: "Goes to #platform as your own message.",
+                                                sent: "With the test data nothing is really sent", task: nil, taskDone: "The task is created in the test data",
+                                                first: "Jonas", hidden: "Hidden. It comes back if Jonas writes again"))
+        XCTAssertEqual(colleagues[1].talk?.task, "Dark mode by tomorrow (how hard can it be)", "work no task covers can become a task, under the title the assistant suggests")
+        XCTAssertEqual(Talk.reactions.count, 5)
+
+        let later = HomePage(Fixture.changed { tree in
+            var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
+            let at = items.firstIndex { $0["id"] as? String == "c4" }!
+            items[at]["reply"] = "Nobody. Promise."
+            items[at]["reaction"] = "👀"
+            items[at]["draft"] = "It happens to the best of us."
+            items[at]["pr"] = "lantern/web#388"
+            items[at]["prThread"] = "t1"
+            chat["items"] = items
+            tree["chat"] = chat
+        }, now: Fixture.now)
+        let talk = later.sections.flatMap(\.cards).first { $0.id == "chat:c4" }?.talk
+        XCTAssertEqual(talk?.reply, "Reply again")
+        XCTAssertEqual(talk?.reaction, "👀")
+        XCTAssertEqual(talk?.draft, "It happens to the best of us.")
+        XCTAssertEqual(talk?.pull, .changes("lantern/web#388", thread: "t1"), "the pull request the message is about opens at the comment it belongs to")
+    }
+
+    func testSeveralCommentsOnOnePullRequestMakeOneCard() {
+        let s = Fixture.changed { tree in
+            var threads = tree["reviewerThreads"] as! [[String: Any]]
+            let first = threads[0]
+            for (id, who) in [("t8", "tomas-lind"), ("t9", "someone-new")] {
+                var more = first
+                more["id"] = id; more["person"] = who; more["text"] = "And another thing."
+                threads.append(more)
+            }
+            tree["reviewerThreads"] = threads
+            var derived = tree["derived"] as! [String: Any], home = derived["home"] as! [String: Any]
+            home["replies"] = ["t1", "t8", "t9"]
+            home["problems"] = ["lantern/web#388"] // the same pull request also fails its checks
+            derived["home"] = home
+            tree["derived"] = derived
+        }
+        let mine = HomePage(s, now: Fixture.now).sections[1].cards
+        XCTAssertEqual(mine.map(\.id), ["problem:lantern/web#388", "merge:lantern/api#405"], "a pull request with a problem takes its comments along")
+        XCTAssertEqual(mine[0].pieces.last, .muted("3 comments from reviewers also wait for your reply."))
+
+        let apart = Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any], home = derived["home"] as! [String: Any]
+            var threads = tree["reviewerThreads"] as! [[String: Any]]
+            for id in ["t7", "t8", "t9"] {
+                var more = threads[0]
+                more["id"] = id; more["person"] = "tomas-lind"; more["text"] = "Note \(id)."
+                threads.append(more)
+            }
+            tree["reviewerThreads"] = threads
+            home["replies"] = ["t1", "t7", "t8", "t9"]
+            home["problems"] = [String]()
+            derived["home"] = home
+            tree["derived"] = derived
+        }
+        let card = HomePage(apart, now: Fixture.now).sections[1].cards[0]
+        XCTAssertEqual(card.facts, ["4 comments from reviewers", "replies are drafted"])
+        XCTAssertEqual(card.pieces.dropFirst(), [
+            .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
+            .said(who: "Tomas Lind", text: "Note t7."),
+            .muted("and 2 more comments"),
+        ])
+    }
+
+    func testAMessageToSendHasItsTwoButtons() {
+        let s = Fixture.changed { tree in
+            tree["outgoingMessages"] = [["id": "m1", "task": "LAN-198", "person": "priya-raman", "channel": "chat", "text": "Done, have a look."]]
+            var derived = tree["derived"] as! [String: Any], home = derived["home"] as! [String: Any]
+            home["messages"] = ["m1"]
+            derived["home"] = home
+            tree["derived"] = derived
+        }
+        let card = HomePage(s, now: Fixture.now).sections[0].cards.last
+        XCTAssertEqual(card, HomeCard(id: "message:m1", source: .chat, what: "A message for Priya Raman", facts: ["to send in the chat", "LAN-198"],
+                                      pieces: [.quote("Done, have a look.")],
+                                      buttons: [CardButton(label: "Copy", does: .copy("Done, have a look.")),
+                                                CardButton(label: "I sent it", primary: true, does: .send(Action(type: "message.sent", id: "m1")))],
+                                      leads: Lead(label: "Open the task", to: .task("LAN-198"))))
+    }
+
+    func testNothingWaits() {
+        let free = Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any]
+            derived["home"] = [String: Any]()
+            derived["live"] = ["state": "free", "count": 0]
+            tree["derived"] = derived
+        }
+        let page = HomePage(free, now: Fixture.now)
+        XCTAssertEqual(page.sections, [])
+        XCTAssertEqual(page.summary, "")
+        XCTAssertEqual(page.nothing, "Nothing needs you right now. The assistant is free.")
+        XCTAssertNil(page.live)
+
+        let busy = Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any]
+            derived["home"] = [String: Any]()
+            tree["derived"] = derived
+        }
+        XCTAssertEqual(HomePage(busy, now: Fixture.now).nothing, "Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.")
+    }
+
+    func testAFailedLookIntoTheChatIsSaid() {
+        let s = Fixture.changed { tree in
+            var chat = tree["chat"] as! [String: Any]
+            chat["error"] = "the chat did not answer"
+            tree["chat"] = chat
+        }
+        let page = HomePage(s, now: Fixture.now)
+        XCTAssertEqual(page.looked, "The last look failed: the chat did not answer")
+        XCTAssertTrue(page.lookFailed)
+    }
+
+    func testOnesOwnDataIsOneListOfWhatWaits() {
+        func own(_ ready: [String]) -> HomePage {
+            HomePage(Fixture.changed { tree in
+                tree["app"] = ["name": "Slackoff", "mode": "real"]
+                tree["capabilities"] = ready.map { ["id": $0, "state": "ready"] } + [["id": "errors", "state": "later"]]
+                var prs = tree["pullRequests"] as! [[String: Any]]
+                let loose = prs.firstIndex { $0["id"] as? String == "lantern/api#398" }!
+                prs[loose]["task"] = "" // a pull request no task holds
+                prs[loose]["host"] = "GitLab"
+                tree["pullRequests"] = prs
+            }, now: Fixture.now)
+        }
+        let all = own(["tasks", "pulls"])
+        XCTAssertEqual(all.sections.map(\.title), [""], "the heading of the page is the only one")
+        XCTAssertNil(all.nothing)
+        let cards = all.sections[0].cards
+        XCTAssertEqual(cards.first, HomeCard(id: "task:LAN-204", source: .assistant, what: "Your turn", pieces: [
+            .title("Pay without finding the wallet"), .muted("Review and approve “Pay without finding the wallet”"),
+        ], leads: Lead(label: "Open the task", to: .task("LAN-204"))))
+        XCTAssertEqual(cards.first { $0.id == "pr:lantern/api#398" }, HomeCard(id: "pr:lantern/api#398", source: .codeHost("GitLab"), what: "Problem", wrong: true, pieces: [
+            .title("Order confirmation, sent only once"), .muted("lantern/api !398 · Checks are failing"),
+        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398"))))
+        XCTAssertEqual(cards.last, HomeCard(id: "review:rr2", source: .codeHost(""), what: "Your turn", pieces: [
+            .title("Skeleton loaders instead of the eternal spinner"), .muted("lantern/web #392 · Elif Kaya asks for your review"),
+        ], leads: Lead(label: "Open the review", to: .review("rr2"))))
+        XCTAssertTrue(cards.allSatisfy { !$0.id.hasPrefix("chat:") }, "what the app does not read with one's own data is not shown")
+
+        XCTAssertTrue(own(["tasks"]).sections[0].cards.allSatisfy { $0.id.hasPrefix("task:") }, "nothing from a code host that is not connected")
+        XCTAssertEqual(own([]).sections, [])
+        XCTAssertEqual(own([]).nothing, "Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.")
+    }
+
+    func testANewerServerDoesNotBreakTheApp() throws {
+        let odd = #"{"fetchedAt": 7, "tasks": null, "people": "nobody", "derived": {"home": {"questions": ["gone"]}}, "somethingNew": [1, 2]}"#
+        let s = try JSONDecoder().decode(Snapshot.self, from: Data(odd.utf8))
+        XCTAssertEqual(HomePage(s, now: Fixture.now).sections, [], "what the lists name and the facts do not hold is left out")
+    }
+}

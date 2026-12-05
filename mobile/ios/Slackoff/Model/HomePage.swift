@@ -1,0 +1,341 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// Home, "Waiting for you", as words: which cards there are, in which order,
+// and what each one says. The server decides what waits; this only puts it
+// into the same words and the same order as the browser client. Nothing here
+// draws, so every word can be checked by a test.
+
+import Foundation
+
+struct HomePage: Equatable, Sendable {
+    /// Every block named in one line; empty when nothing waits.
+    var summary = ""
+    /// What is said instead of the cards when nothing waits.
+    var nothing: String?
+    /// How fresh the look into the chat is, and whether the last look failed.
+    var looked = ""
+    var lookFailed = false
+    /// The line about the assistant; nil while it has nothing to say.
+    var live: String?
+    /// "3 errors this week", and the way to them.
+    var errors: Lead?
+    var sections: [HomeSection] = []
+}
+
+struct HomeSection: Equatable, Identifiable, Sendable {
+    var title: String
+    var cards: [HomeCard]
+    var id: String { title }
+}
+
+/// One thing that waits: what it is in words first, then the thing itself.
+struct HomeCard: Equatable, Identifiable, Sendable {
+    var id: String
+    var source: CardSource
+    var what: String
+    var facts: [String] = []
+    /// Something is wrong here: the only place the card turns red.
+    var wrong = false
+    var pieces: [CardPiece] = []
+    /// What the owner can do right on the card.
+    var buttons: [CardButton] = []
+    /// Where the card is read and acted on in full.
+    var leads: Lead?
+    /// For a colleague's message: the ways to answer it.
+    var talk: Talk?
+}
+
+/// What the owner can do about a colleague's message, right on its card.
+struct Talk: Equatable, Sendable {
+    var id: String
+    /// "Reply", or "Reply again" after a reply was sent.
+    var reply: String
+    var placeholder: String
+    /// "Goes to #platform as your own message."
+    var note: String
+    var sent: String
+    /// The title the box for a new task starts with; nil when the message asks for no work.
+    var task: String?
+    var taskDone: String
+    /// A reply the assistant wrote, to be changed and sent; `drafting` while it writes.
+    var draft = ""
+    var drafting = false
+    /// The reaction that is on the message already, or empty.
+    var reaction = ""
+    /// "👍 is on Jonas's message": the name the reactions are reported with.
+    var first: String
+    /// Said after the card was put away, with the way to bring it back.
+    var hidden: String
+    /// The owner's pull request the message is about, at the comment it belongs to when that is known.
+    var pull: Place?
+
+    /// The reactions the server accepts.
+    static let reactions = ["👍", "✅", "👀", "🙏", "❤️"]
+}
+
+extension HomeCard {
+    /// A way on for the card's pull request: its button, or the sentence that says why there is none.
+    mutating func add(_ way: WayOn?) {
+        switch way {
+        case .offer(let offer): buttons.append(CardButton(offer))
+        case .note(let note): pieces.append(.muted(note))
+        case nil: break
+        }
+    }
+}
+
+/// Where a card came from.
+enum CardSource: Equatable, Sendable {
+    case assistant
+    case codeHost(String) // the host's name as the server gives it, or empty
+    case chat
+
+    var label: String {
+        switch self {
+        case .assistant: "From the assistant"
+        case .codeHost(let host): host.isEmpty ? "From the code host" : "From " + host
+        case .chat: "From the chat"
+        }
+    }
+}
+
+enum CardPiece: Equatable, Sendable {
+    case title(String)
+    case text(String)
+    case muted(String)
+    case warning(String)
+    case quote(String)
+    /// One line of what somebody said: the name, then their words.
+    case said(who: String, text: String)
+    /// A line that opens to say more.
+    case more(summary: String, detail: String)
+}
+
+extension HomePage {
+    init(_ s: Snapshot, now: Date) {
+        let lists = s.derived.home
+        let build = Builder(s: s, now: now)
+        let live = s.derived.live
+        errors = s.errorsLead
+        if live.state == "working" { // an idle assistant needs no line
+            self.live = "\(live.text) · \(Words.span(live.since, now: now))" + (live.count > 1 ? " · \(live.count) agents running" : "")
+        }
+        let idle = "Nothing needs you right now. " + (live.state == "working" ? "The assistant is busy: \(live.text)."
+            : live.state == "paused" ? "The assistant is paused." : "The assistant is free.")
+
+        if s.isOwn { // one's own data: one list of what waits, and nothing the app has not read
+            let waiting = build.waiting()
+            sections = waiting.isEmpty ? [] : [HomeSection(title: "", cards: waiting)]
+            nothing = waiting.isEmpty ? idle : nil
+            return
+        }
+
+        let assistant = lists.questions.compactMap(build.question)
+            + lists.plans.compactMap(build.plan)
+            + lists.approvals.compactMap(build.approval)
+            + lists.messages.compactMap(build.message)
+
+        // One card for a pull request, however many comments wait on it.
+        var waiting: [(pr: String, threads: [ReviewerThread])] = []
+        for thread in lists.replies.compactMap({ id in s.reviewerThreads.first { $0.id == id } }) {
+            if let i = waiting.firstIndex(where: { $0.pr == thread.pr }) { waiting[i].threads.append(thread) } else { waiting.append((thread.pr, [thread])) }
+        }
+        var mine: [HomeCard] = []
+        for id in lists.problems {
+            let threads = waiting.first { $0.pr == id }?.threads
+            waiting.removeAll { $0.pr == id }
+            if let card = build.problem(id, threads) { mine.append(card) }
+        }
+        mine += waiting.compactMap { build.replies($0.pr, $0.threads) }
+        mine += lists.merges.compactMap(build.merge)
+
+        let reviews = lists.reviews.compactMap(build.review)
+        let colleagues = (lists.chat + lists.work).compactMap(build.chat)
+
+        // The line under the heading names every block, so nothing hides behind "more".
+        summary = [
+            (assistant.count, "from the assistant"),
+            (mine.count, "on my pull requests"),
+            (reviews.count, Words.plural(reviews.count, "review request", "review requests")),
+            (colleagues.count, Words.plural(colleagues.count, "message from colleagues", "messages from colleagues")),
+        ].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
+
+        if summary.isEmpty { nothing = idle }
+
+        let chat = s.chat
+        lookFailed = !chat.looking && !chat.error.isEmpty
+        looked = chat.looking ? "Looking, about a minute…"
+            : !chat.error.isEmpty ? "The last look failed: " + chat.error
+            : chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now)
+
+        // By where it comes from: the assistant, the code host, the chat.
+        sections = [
+            HomeSection(title: "The assistant asks", cards: assistant),
+            HomeSection(title: "My pull requests", cards: mine),
+            HomeSection(title: "Your review is asked", cards: reviews),
+            HomeSection(title: "Colleagues ask", cards: colleagues),
+        ].filter { !$0.cards.isEmpty }
+    }
+}
+
+private struct Builder {
+    let s: Snapshot
+    let now: Date
+
+    private static let chatKinds = ["answered_me": " answered you", "wants_work": " asks for work no task covers"]
+
+    func person(_ id: String) -> String { s.person(id) }
+
+    func pullRequest(_ id: String) -> PullRequest? {
+        s.pullRequests.first { $0.id == id }
+    }
+
+    func name(repo: String, number: Int, host: String) -> String { Names.pullRequest(repo: repo, number: number, host: host) }
+
+    func name(_ p: PullRequest) -> String { Names.pullRequest(p) }
+
+    /// The way into a task, for a card that belongs to one.
+    func task(_ key: String, _ label: String = "Open the task") -> Lead? {
+        key.isEmpty || !s.tasks.contains { $0.key == key } ? nil : Lead(label: label, to: .task(key))
+    }
+
+    /// With one's own data: the tasks, the pull requests no task holds and the reviews that wait for the owner.
+    func waiting() -> [HomeCard] {
+        func row(_ id: String, _ source: CardSource, _ title: String, _ text: String, _ turn: String, leads: Lead? = nil) -> HomeCard {
+            HomeCard(id: id, source: source, what: turn == "problem" ? "Problem" : "Your turn", wrong: turn == "problem", pieces: [.title(title), .muted(text)], leads: leads)
+        }
+        func waits(_ view: TurnView?) -> Bool { view?.turn == "mine" || view?.turn == "problem" }
+        var rows: [HomeCard] = []
+        if s.can("tasks") {
+            rows += s.tasks.compactMap { t in s.derived.tasks[t.key].flatMap { waits($0) ? row("task:" + t.key, .assistant, t.title, $0.text, $0.turn, leads: task(t.key)) : nil } }
+        }
+        if s.can("pulls") { // both come from the code host
+            rows += s.pullRequests.filter { $0.task.isEmpty && $0.state != "merged" }.compactMap { p in
+                s.derived.prs[p.id].flatMap { waits($0) ? row("pr:" + p.id, .codeHost(p.host), p.title, "\(name(p)) · \($0.text)", $0.turn, leads: Lead(label: "Open the pull request", to: .changes(p.id))) : nil }
+            }
+            rows += s.reviewRequests.filter { !$0.judged }.map {
+                row("review:" + $0.id, .codeHost($0.host), $0.title, "\(name(repo: $0.repo, number: $0.number, host: $0.host)) · \(person($0.author)) asks for your review", "mine",
+                    leads: Lead(label: "Open the review", to: .review($0.id)))
+            }
+        }
+        return rows
+    }
+
+    func question(_ id: String) -> HomeCard? {
+        guard let q = s.questions.first(where: { $0.id == id }) else { return nil }
+        let old = Words.date(q.asked).map { now.timeIntervalSince($0) > 86400 } ?? false
+        var card = HomeCard(id: "question:" + q.id, source: .assistant, what: "A question",
+                            facts: [q.task] + (old ? ["open for " + Words.span(q.asked, now: now)] : []), pieces: [.title(q.text)])
+        if !q.recommendation.isEmpty { card.pieces.append(.more(summary: "The assistant suggests: " + q.recommendation, detail: q.reasoning)) }
+        func answer(_ a: String) -> Deed { .send(Action(type: "question.answer", id: q.id, answer: a)) }
+        card.buttons = [
+            CardButton(label: "Yes", primary: q.recommendation == "yes", does: answer("yes")),
+            CardButton(label: "No", primary: q.recommendation == "no", does: answer("no")),
+            CardButton(label: "Another answer", does: .ownAnswer(question: q.id)),
+        ]
+        card.leads = task(q.task)
+        return card
+    }
+
+    /// A plan the assistant wrote and builds only on the owner's yes.
+    func plan(_ key: String) -> HomeCard? {
+        guard let t = s.tasks.first(where: { $0.key == key }) else { return nil }
+        let steps = t.plan.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        var card = HomeCard(id: "plan:" + key, source: .assistant, what: "A plan to approve", facts: [key], pieces: [.title(t.title)])
+        if let first = steps.first {
+            let unnumbered = first.replacing(/^\d+[.)]\s*/, with: "")
+            card.pieces.append(.muted((steps.count == 1 ? "" : "\(steps.count) steps, first: ") + unnumbered))
+        }
+        card.leads = task(key, "Read the plan") // the yes is given on the task's page, where the whole plan is
+        return card
+    }
+
+    func approval(_ key: String) -> HomeCard? {
+        guard let t = s.tasks.first(where: { $0.key == key }) else { return nil }
+        var card = HomeCard(id: "approval:" + key, source: .assistant, what: "Ready for your review", facts: [key], pieces: [.title(t.title)])
+        if let words = Names.tests[t.tests] { card.pieces.append(t.tests == "failed" ? .warning(words) : .muted(words)) }
+        // what is approved is read first: the way leads to the changes that are ready
+        card.leads = s.pullRequests.first { $0.task == key && $0.state == "ready" }.map { Lead(label: "See the changes", to: .changes($0.id)) }
+        return card
+    }
+
+    func message(_ id: String) -> HomeCard? {
+        guard let m = s.outgoingMessages.first(where: { $0.id == id }) else { return nil }
+        let chat = m.channel == "chat"
+        return HomeCard(id: "message:" + m.id, source: chat ? .chat : .codeHost(""), what: "A message for " + person(m.person),
+                        facts: [chat ? "to send in the chat" : "to send on the code host", m.task], pieces: [.quote(m.text)],
+                        buttons: [CardButton(label: "Copy", does: .copy(m.text)),
+                                  CardButton(label: "I sent it", primary: true, does: .send(Action(type: "message.sent", id: m.id)))],
+                        leads: task(m.task))
+    }
+
+    /// A pull request that cannot go on as it is: failing checks or a conflict.
+    func problem(_ id: String, _ threads: [ReviewerThread]?) -> HomeCard? {
+        guard let p = pullRequest(id) else { return nil }
+        var card = HomeCard(id: "problem:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
+                            facts: [p.task, name(p)].filter { !$0.isEmpty }, wrong: true, pieces: [.title(p.title)])
+        let failed = p.checks.filter { $0.state == "fail" }.map(\.name)
+        if !failed.isEmpty { card.pieces.append(.muted("Failed: " + failed.joined(separator: ", "))) }
+        if let threads {
+            card.pieces.append(.muted(threads.count == 1 ? "1 comment from a reviewer also waits for your reply."
+                : "\(threads.count) comments from reviewers also wait for your reply."))
+        }
+        card.add(s.fixingConflict(p, now: now))
+        card.leads = Lead(label: "Open the pull request", to: .changes(id))
+        return card
+    }
+
+    func replies(_ id: String, _ threads: [ReviewerThread]) -> HomeCard? {
+        guard let p = pullRequest(id) else { return nil }
+        let n = threads.count
+        var card = HomeCard(id: "replies:" + id, source: .codeHost(p.host), what: "Needs your reply",
+                            facts: [n == 1 ? "1 comment from a reviewer" : "\(n) comments from reviewers", n == 1 ? "a reply is drafted" : "replies are drafted"],
+                            pieces: [.title(p.title)])
+        card.pieces += threads.prefix(2).map { .said(who: person($0.person), text: $0.text) }
+        if n > 2 { card.pieces.append(.muted("and \(n - 2) more \(Words.plural(n - 2, "comment", "comments"))")) }
+        card.leads = Lead(label: n == 1 ? "Open the reply" : "Open the replies", to: .changes(id, thread: threads.first?.id))
+        return card
+    }
+
+    func merge(_ id: String) -> HomeCard? {
+        guard let p = pullRequest(id) else { return nil }
+        var card = HomeCard(id: "merge:" + id, source: .codeHost(p.host), what: "Ready to merge",
+                            facts: [p.task, name(p)].filter { !$0.isEmpty }, pieces: [.title(p.title)])
+        if !p.reviewers.isEmpty {
+            card.pieces.append(.muted(s.reviewers(p)))
+        }
+        card.add(s.merging(p)) // merging is asked once more, with what merges into what
+        card.add(s.fixingConflict(p, now: now))
+        card.leads = Lead(label: "Open the pull request", to: .changes(id))
+        return card
+    }
+
+    func review(_ id: String) -> HomeCard? {
+        guard let r = s.reviewRequests.first(where: { $0.id == id }) else { return nil }
+        var card = HomeCard(id: "review:" + id, source: .codeHost(r.host), what: person(r.author) + " asks for your review",
+                            facts: [name(repo: r.repo, number: r.number, host: r.host), Words.ago(r.time, now: now)].filter { !$0.isEmpty },
+                            pieces: [.title(r.title)])
+        if !r.explanation.isEmpty { card.pieces.append(.muted(r.explanation)) }
+        card.leads = Lead(label: "Open the review", to: .review(id))
+        return card
+    }
+
+    func chat(_ id: String) -> HomeCard? {
+        guard let c = s.chat.items.first(where: { $0.id == id }) else { return nil }
+        // the person's own words say what there is to answer; the summary stands in when they are not known
+        var card = HomeCard(id: "chat:" + id, source: .chat, what: c.who + (Self.chatKinds[c.kind] ?? " wrote to you"),
+                            facts: [c.place, Words.ago(c.time, now: now)].filter { !$0.isEmpty },
+                            pieces: [c.quote.isEmpty ? .text(c.text) : .quote(c.quote)])
+        if !c.reply.isEmpty { card.pieces.append(.muted("You replied: " + c.reply)) }
+        if !c.reaction.isEmpty { card.pieces.append(.muted("You reacted " + c.reaction)) }
+        let first = c.who.split(separator: " ").first.map(String.init) ?? c.who, demo = s.isDemo
+        card.talk = Talk(id: c.id, reply: c.reply.isEmpty ? "Reply" : "Reply again", placeholder: "Your reply to " + first,
+                         note: "Goes to \(c.place) as your own message.", sent: demo ? "With the test data nothing is really sent" : "Your reply is sent",
+                         task: c.kind == "wants_work" ? c.taskTitle : nil, taskDone: demo ? "The task is created in the test data" : "The task is created",
+                         draft: c.draft, drafting: c.drafting, reaction: c.reaction, first: first,
+                         hidden: "Hidden. It comes back if \(first) writes again",
+                         pull: pullRequest(c.pr).map { .changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) })
+        return card
+    }
+}

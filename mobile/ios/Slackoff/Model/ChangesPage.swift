@@ -1,0 +1,429 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The changes of one pull request as words: what it is, whose turn it is,
+// its checks, the code, and what was said under its lines. The same
+// sentences as in the browser client. What leaves the phone is always one
+// press of the owner's, and what goes to the code host is confirmed first.
+
+import Foundation
+
+/// A question the app asks before something leaves the phone for good.
+struct Confirm: Equatable, Sendable {
+    var title: String
+    var lines: [String] = []
+    /// The owner's own words, as they will be posted.
+    var quote = ""
+    var warning = ""
+    /// The button that says yes, in words that name the deed.
+    var yes: String
+}
+
+/// A way on for a pull request: a button, or the sentence that says why there is none.
+enum WayOn: Equatable, Sendable {
+    case offer(Offer)
+    case note(String)
+}
+
+extension Snapshot {
+    /// The merge button of an approved pull request, or the reason there is none; nil when it is not approved.
+    func merging(_ p: PullRequest) -> WayOn? {
+        guard p.state == "approved" else { return nil }
+        let view = derived.prs[p.id] ?? TurnView()
+        guard view.mergeable else { return view.mergeBlock.isEmpty ? nil : .note(view.mergeBlock) }
+        let usual = defaultBranch(p.repo)
+        return .offer(Offer(label: "Merge into " + p.base, confirm: Confirm(
+            title: "Merge this pull request?",
+            lines: ["\(p.title) — \(Names.pullRequest(p))", "It merges \(p.head) into \(p.base)" + (p.host.isEmpty ? ", under your name." : " on \(p.host), under your name.")],
+            warning: p.base == usual ? "" : "Careful: \(p.base) is not the repository's default branch (\(usual)).",
+            yes: "Merge into " + p.base), action: Action(type: "pr.merge", pr: p.id), done: "Merged into " + p.base))
+    }
+
+    /// The way to have a conflict fixed by the assistant of the pull request's task, or when it was asked; nil when there is nothing to fix.
+    func fixingConflict(_ p: PullRequest, now: Date) -> WayOn? {
+        // with one's own data nothing fixes a conflict by itself yet
+        guard p.conflict, !isOwn, let t = tasks.first(where: { $0.key == p.task }) else { return nil }
+        if let asked = Words.date(t.conflictAskedAt), now.timeIntervalSince(asked) < 6 * 3600 {
+            return .note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now: now))
+        }
+        return .offer(Offer(label: "Fix the conflict", primary: false, action: Action(type: "task.fixConflicts", task: t.key)))
+    }
+}
+
+/// Something the owner can do to the pull request as a whole.
+struct Offer: Equatable, Sendable {
+    var label: String
+    var primary = true
+    var confirm: Confirm?
+    var action: Action
+    /// Said when the server took it.
+    var done: String?
+    /// Where the app goes afterwards.
+    var then: Place?
+}
+
+struct ChangesPage: Equatable, Sendable {
+    var id = ""
+    /// "LAN-198 · Address autocomplete": the task it belongs to, and the way there.
+    var task: Lead?
+    var title = ""
+    var badge = ""
+    /// "lantern/web #388 · main ← agent/LAN-198"
+    var name = ""
+    var baseWarning = ""
+    /// "Reviewers: Priya Raman commented"
+    var reviewers = ""
+    /// The other pull requests of the same task; empty when this is the only one.
+    var siblings: [Sibling] = []
+
+    var publish: Publish?
+
+    /// While the assistant has it in its hands: what happens now. Then there is no turn line.
+    var plaque: Plaque?
+    var turn = Turn("idle")
+    var turnText = ""
+    var wrong = false
+    var askFix: Offer?
+    /// Nothing is written yet: the plaque is the whole page.
+    var bare = false
+
+    var description = ""
+    var checks: [CheckRow] = []
+    var checksEmpty = ""
+    /// "2 failing", "all passed": the checks in two words.
+    var checksNote = ""
+    var checksWrong = false
+    var testsLine: String?
+    var testsFailed = false
+
+    /// Comments of reviewers that wait for a reply, named in one line each.
+    var openThreads: [ThreadLine] = []
+    var onlyLocal = false
+    /// Said above the code: how to comment, on a branch nobody has commented yet.
+    var hint: String?
+    /// "1 answered comment is hidden." with the button that shows or hides it.
+    var settled = ""
+    var settledButton = ""
+    /// Said in place of the code when there is none to show.
+    var noCode: String?
+    var files: [DiffFile] = []
+    var threads: [ThreadBox] = []
+    var notes: [NoteBox] = []
+    /// What a comment on a line can become here.
+    var editor = Editor()
+
+    /// What stands at the bottom: words first, then the buttons.
+    var bottomNotes: [String] = []
+    var offers: [Offer] = []
+    var approveDisabled = false
+}
+
+/// An approved branch: publishing is the owner's, so the page hands over the command.
+struct Publish: Equatable, Identifiable, Sendable {
+    var words: String
+    var command: String
+    var id: String { command }
+
+    init?(_ p: PullRequest) {
+        guard p.approved, !p.publish.isEmpty else { return nil }
+        words = "You approved “\(p.title)”. Publishing is yours: run this in a terminal"
+            + (p.number != 0 ? "; its pull request picks the new commits up." : ", then open the pull request on the code host.")
+        command = p.publish
+    }
+}
+
+struct Sibling: Equatable, Identifiable, Sendable {
+    var id: String
+    /// "Code", "Docs"
+    var kind: String
+    var repo: String
+    var badge: String
+    var current: Bool
+}
+
+struct Plaque: Equatable, Sendable {
+    var title: String
+    var text: String
+    /// The assistant waits for an answer that is given on Home.
+    var answer = false
+}
+
+struct CheckRow: Equatable, Identifiable, Sendable {
+    var glyph: String
+    var name: String
+    /// "passed", "failed", "running"
+    var state: String
+    var failed = false
+    /// Why it failed, without a trip to the code host.
+    var why = ""
+    var id: String { name }
+}
+
+struct ThreadLine: Equatable, Identifiable, Sendable {
+    var id: String
+    var file: String
+    var text: String
+}
+
+/// What a reviewer said under a line, and what can be answered.
+struct ThreadBox: Equatable, Identifiable, Sendable {
+    var id: String
+    var file: String
+    var line: Int
+    var who: String
+    var when: String
+    var text: String
+    var open = false
+    /// The reply the assistant drafted, with the sentence that introduces it.
+    var draft = ""
+    var draftNote = ""
+    /// For a comment that is settled: what became of it.
+    var closed = ""
+    /// Said next to the buttons when no reply is drafted.
+    var noDraft = ""
+    /// The label of the button that opens a box for the owner's own reply.
+    var replyLabel = "Reply myself"
+    var placeholder = ""
+    /// The comment can be handed to the assistant of the pull request's task.
+    var canHand = false
+    var canSkip = false
+    var skipDone: String?
+    /// Said before a reply is posted, and after.
+    var publishLines: [String] = []
+    var publishDone: String?
+}
+
+/// What the owner wrote under a line.
+struct NoteBox: Equatable, Identifiable, Sendable {
+    var id: String
+    var file: String
+    var line: Int
+    var side: String
+    /// For a comment meant for colleagues: "For reviewers · posted on the code host · 3 hours ago".
+    var forReviewers = ""
+    var text: String
+    /// A dialogue with the assistant, oldest first.
+    var said: [Said] = []
+    var answering = false
+    var resolved = false
+    /// The first words of a resolved dialogue, for the one line it folds to.
+    var short = ""
+
+    struct Said: Equatable, Sendable {
+        var mine: Bool
+        var who: String
+        var when: String
+        var text: String
+    }
+}
+
+/// What a new comment on a line can become.
+struct Editor: Equatable, Sendable {
+    var placeholder = ""
+    var hint = ""
+    /// A comment for the assistant, answered under the line (a local branch) or in the task's chat.
+    var discuss = ""
+    var discussDone: String?
+    /// A comment for colleagues on the code host.
+    var comment = ""
+    var commentDone: String?
+    /// Where a posted comment goes, for the question before posting; empty when nothing is posted yet.
+    var there = ""
+    var onlyLocal = false
+    var task = ""
+    /// The button the page expects.
+    var first = ""
+}
+
+extension ChangesPage {
+    private static let noteStates = ["new": "the assistant is on it", "fixed": "fixed", "answered": "answered", "resolved": "resolved",
+                                     "posted": "posted on the code host", "waiting": "posted when you publish this"]
+    private static let checkWords = ["ok": "passed", "fail": "failed", "running": "running"]
+
+    /// Nil when the pull request is not there any more.
+    init?(_ s: Snapshot, id: String, changes: Changes?, showSettled: Bool = false, thread: String? = nil, now: Date) {
+        guard let p = s.pullRequests.first(where: { $0.id == id }) else { return nil }
+        let v = s.derived.prs[id] ?? TurnView()
+        let t = s.tasks.first { $0.key == p.task }
+        let siblings = p.task.isEmpty ? [p] : s.pullRequests.filter { $0.task == p.task } // without a task a pull request stands alone
+        let own = s.isOwn, local = p.number == 0
+        let there = p.host.isEmpty ? "the code host" : p.host
+        let name = Names.pullRequest(p)
+        func badge(_ x: PullRequest) -> String { x.number == 0 ? "Local" : Names.states[x.state] ?? "" }
+
+        self.id = id
+        if !p.task.isEmpty { task = Lead(label: p.task + (t.map { " · " + $0.title } ?? ""), to: .task(p.task)) }
+        title = p.title
+        self.badge = badge(p)
+        self.name = name + " · " + Names.branches(base: p.base, head: p.head)
+        baseWarning = p.baseWarning
+        reviewers = p.reviewers.isEmpty ? "" : "Reviewers: " + s.reviewers(p)
+        if siblings.count > 1 {
+            self.siblings = siblings.map { Sibling(id: $0.id, kind: $0.kind.prefix(1).uppercased() + $0.kind.dropFirst(), repo: $0.repo, badge: badge($0), current: $0.id == id) }
+        }
+        onlyLocal = local
+
+        let failed = p.checks.filter { $0.state == "fail" }
+        if v.turn == "assistant" {
+            plaque = Self.plaque(s, p, t, now)
+        } else {
+            turn = Turn(v.turn)
+            turnText = Turn.line(v, now: now) + (v.mergeBlock.isEmpty ? "" : " · " + v.mergeBlock)
+            wrong = v.turn == "problem"
+            if !failed.isEmpty, !p.task.isEmpty {
+                let what = failed.map { "the check “\($0.name)” fails" + ($0.detail.isEmpty ? "" : ": " + $0.detail) }.joined(separator: "; ")
+                askFix = Offer(label: "Ask the assistant to fix it", primary: false,
+                               action: Action(type: "task.message", task: p.task, text: "On \(name) \(what) Find the cause and fix it."), done: "Sent to the assistant")
+            }
+        }
+
+        publish = Publish(p)
+
+        var files: [DiffFile]?
+        if case .files(let got) = changes { files = got }
+        if v.turn == "assistant", files?.isEmpty ?? true { bare = true; return }
+
+        description = p.description
+        checks = p.checks.map { CheckRow(glyph: Names.checkGlyphs[$0.state] ?? "○", name: $0.name, state: Self.checkWords[$0.state] ?? $0.state,
+                                         failed: $0.state == "fail", why: $0.state == "fail" ? $0.detail : "") }
+        checksEmpty = !checks.isEmpty ? "" : local ? "They start when it is published." : "No checks ran on the code host."
+        checksNote = !failed.isEmpty ? "\(failed.count) failing" : p.checks.contains { $0.state == "running" } ? "running" : !p.checks.isEmpty ? "all passed"
+            : local ? "start when it is published" : p.checksState == "unknown" ? "not readable with this token" : "none ran"
+        checksWrong = !failed.isEmpty
+        if let t, let words = Names.tests[t.tests] { testsLine = words; testsFailed = t.tests == "failed" }
+
+        let notes = s.lineNotes.filter { $0.pr == id }, threads = s.reviewerThreads.filter { $0.pr == id }
+        openThreads = threads.filter { $0.status == "open" }.map { ThreadLine(id: $0.id, file: $0.file, text: s.person($0.person) + ": " + $0.text) }
+
+        // What is settled (a resolved note, a reviewer's comment that got its answer) stays out of the code until the owner asks for it.
+        let settledNotes = notes.filter { $0.status == "resolved" }.count, settledThreads = threads.filter { $0.status != "open" }.count
+        let settled = settledNotes + settledThreads
+        if settled > 0 {
+            self.settled = [settledNotes > 0 ? "\(settledNotes) resolved" : "", settledThreads > 0 ? "\(settledThreads) answered" : ""].filter { !$0.isEmpty }.joined(separator: " and ")
+                + (settled == 1 ? " comment is " : " comments are ") + (showSettled ? "shown." : "hidden.")
+            settledButton = showSettled ? (settled == 1 ? "Hide it" : "Hide them") : (settled == 1 ? "Show it" : "Show them")
+        }
+        self.notes = notes.filter { showSettled || $0.status != "resolved" }.map { Self.note($0, now) }
+        // a link to one comment shows it whatever its state
+        self.threads = threads.filter { showSettled || $0.status == "open" || $0.id == thread }.map { Self.thread($0, s, p, there, now) }
+
+        switch changes {
+        case nil, .loading?: break
+        case .failed?: noCode = "The changes could not be loaded."
+        case .files(let got)?:
+            self.files = got
+            if got.isEmpty {
+                noCode = p.state == "draft" && !p.yours ? "The assistant has not written anything here yet. The changes appear as soon as it has."
+                    : "This pull request has no changes to show."
+            } else if local, notes.isEmpty {
+                hint = "Tap any line to comment on it. The assistant answers under the line."
+            }
+        }
+
+        editor = Editor(onlyLocal: local, task: p.task)
+        if local { // only the assistant can answer on a local branch, so a comment is for it
+            editor.placeholder = "Your comment: the assistant answers here, under the line"
+            editor.hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted."
+            editor.discuss = "Comment"
+            // a note for colleagues is posted with the branch, which the app cannot do with one's own data yet
+            if !own { editor.comment = "Note for reviewers"; editor.commentDone = "Kept. It is posted when you publish this branch" }
+            editor.first = editor.discuss
+        } else { // once published, a comment is for the people there
+            editor.placeholder = p.task.isEmpty ? "Your comment on this line" : "Your comment, or what to discuss about this line"
+            editor.comment = "Leave a comment"
+            editor.commentDone = own ? "Your comment is posted" : nil
+            editor.there = there
+            if !p.task.isEmpty { editor.discuss = "Discuss with the assistant"; editor.discussDone = "Sent. The assistant answers in the task's chat" }
+            editor.first = editor.comment
+        }
+
+        // a local branch, or new commits of a published one
+        func toApprove(_ x: PullRequest) -> Bool { x.state == "ready" || x.unpublished == "ready" }
+        let ready = siblings.filter(toApprove)
+        let unfixed = siblings.reduce(0) { $0 + (s.derived.prs[$1.id]?.unfixedNotes ?? 0) }
+        if unfixed > 0 { bottomNotes.append(unfixed == 1 ? "The assistant is still fixing one note." : "The assistant is still fixing \(unfixed) notes.") }
+        if toApprove(p), p.approved { bottomNotes.append("You approved this; the command to publish it is above.") }
+        if toApprove(p), !p.approved, !p.task.isEmpty {
+            approveDisabled = unfixed > 0
+            let approve = Action(type: "task.approve", task: p.task)
+            if own { // with one's own data the app publishes nothing: the yes is recorded and the command to push is handed over
+                offers.append(Offer(label: "Approve", confirm: Confirm(
+                    title: "Approve these changes?",
+                    lines: ["The app pushes nothing. After your yes you get the exact command to publish the branch yourself."]
+                        + ready.map { "• \($0.title) — \($0.repo), \(Names.branches(base: $0.base, head: $0.head))" },
+                    yes: "Approve"), action: approve, then: .task(p.task)))
+            } else {
+                let waiting = s.lineNotes.filter { n in n.status == "waiting" && ready.contains { $0.id == n.pr } }.count
+                var lines = ["These changes will be published under your name:"] + ready.map { "• \($0.title) — \($0.repo), \($0.kind)" }
+                lines.append("Code merges first; documentation and reports follow it.")
+                if waiting > 0 { lines.append(waiting == 1 ? "Your comment on the code is posted with them." : "Your \(waiting) comments on the code are posted with them.") }
+                if s.isDemo { lines.append("With the test data nothing is really pushed.") }
+                offers.append(Offer(label: "Approve", confirm: Confirm(title: "Approve and publish?", lines: lines, yes: "Approve and publish"), action: approve))
+            }
+        }
+        for way in [s.merging(p), s.fixingConflict(p, now: now)] {
+            switch way {
+            case .offer(let offer): offers.append(offer)
+            case .note(let note): bottomNotes.append(note)
+            case nil: break
+            }
+        }
+    }
+
+    /// One plaque that says the assistant has it and what exactly happens now:
+    /// the running agent, a question it waits on, or its place in the queue.
+    private static func plaque(_ s: Snapshot, _ p: PullRequest, _ t: WorkTask?, _ now: Date) -> Plaque {
+        if let agent = s.agents.first(where: { $0.task == p.task }) {
+            return Plaque(title: "The assistant is working on this", text: agent.text + " · " + Words.span(agent.since, now: now))
+        }
+        if let question = s.questions.first(where: { $0.task == p.task && $0.status == "open" }) {
+            return Plaque(title: "The assistant waits for your answer", text: question.text, answer: true)
+        }
+        if let queued = s.queue.first(where: { $0.task == p.task }) {
+            return Plaque(title: "The assistant has this in its queue", text: queued.text)
+        }
+        let last = t?.steps.last
+        return Plaque(title: "The assistant has not finished this",
+                      text: last.map { "Last: \($0.text) · \(Words.ago($0.time, now: now))" } ?? "Nothing is running for it right now.")
+    }
+
+    private static func thread(_ th: ReviewerThread, _ s: Snapshot, _ p: PullRequest, _ there: String, _ now: Date) -> ThreadBox {
+        let own = s.isOwn, who = s.person(th.person)
+        var box = ThreadBox(id: th.id, file: th.file, line: th.line, who: who, when: Words.ago(th.time, now: now), text: th.text)
+        box.publishLines = ["It will be posted in the thread on \(there), under your name."]
+        box.publishDone = own ? "Your reply is posted" : nil
+        guard th.status == "open" else {
+            box.closed = th.status == "published" ? "You published: " + th.ownerReply : th.status == "skipped" ? "You decided not to reply."
+                : "You already replied: " + th.ownerReply
+            return box
+        }
+        box.open = true
+        box.placeholder = "Your reply to " + who
+        if !th.draftReply.isEmpty {
+            box.draft = th.draftReply
+            box.draftNote = "The assistant drafted this reply:" + (p.unpublished.isEmpty ? "" : " The change it speaks of is not published yet.")
+            box.canSkip = true
+        } else {
+            box.noDraft = own ? "" : "No reply drafted yet."
+            box.replyLabel = own ? "Reply" : "Reply myself"
+            box.canHand = !p.task.isEmpty
+            box.canSkip = own
+            box.skipDone = "Left unanswered until somebody writes there again"
+        }
+        return box
+    }
+
+    private static func note(_ n: LineNote, _ now: Date) -> NoteBox {
+        var box = NoteBox(id: n.id, file: n.file, line: n.line, side: n.side, text: n.text)
+        if n.status == "posted" || n.status == "waiting" { // the owner's own comment for colleagues, not a note for the assistant
+            box.forReviewers = "For reviewers · \(noteStates[n.status] ?? n.status) · \(Words.ago(n.time, now: now))"
+            return box
+        }
+        let said = n.messages.isEmpty ? [LineNote.Message(from: "owner", text: n.text, time: n.time)] : n.messages
+        box.said = said.map { NoteBox.Said(mine: $0.from == "owner", who: $0.from == "owner" ? "You" : "Assistant", when: Words.ago($0.time, now: now), text: $0.text) }
+        box.answering = n.status == "new"
+        box.resolved = n.status == "resolved"
+        box.short = n.text.count > 90 ? n.text.prefix(90) + "…" : n.text
+        return box
+    }
+}

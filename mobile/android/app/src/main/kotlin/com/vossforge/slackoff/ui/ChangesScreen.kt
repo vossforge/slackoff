@@ -1,0 +1,538 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The changes of one pull request: what it is, whose turn it is, its checks,
+// the code, and what was said under its lines. The words come from
+// ChangesPage; this draws them and sends what the owner does.
+
+package com.vossforge.slackoff.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.ChangesPage
+import com.vossforge.slackoff.model.Confirm
+import com.vossforge.slackoff.model.Editor
+import com.vossforge.slackoff.model.NoteBox
+import com.vossforge.slackoff.model.Offer
+import com.vossforge.slackoff.model.Place
+import com.vossforge.slackoff.model.Publish
+import com.vossforge.slackoff.model.ThreadBox
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChangesScreen(first: String, firstThread: String? = null) {
+    val phone = LocalPhone.current
+    val shown = LocalShown.current
+    var id by rememberSaveable { mutableStateOf(first) }
+    var thread by rememberSaveable { mutableStateOf(firstThread) }
+    var showSettled by rememberSaveable { mutableStateOf(false) }
+    val open = remember { mutableStateMapOf<String, Boolean>() }
+    var editing by remember { mutableStateOf<Spot?>(null) }
+    val page = shown.changes(id, showSettled, thread)
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var top by remember { mutableStateOf(0f) }
+    val spots = remember { mutableMapOf<String, Float>() }
+    var refreshing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(id) { phone.store.loadChanges(id) }
+
+    // a thread named on the way in: its file opens and the page goes to its line
+    LaunchedEffect(id, thread, page?.files?.size) {
+        val box = page?.threads?.firstOrNull { it.id == thread } ?: return@LaunchedEffect
+        open[box.file] = true
+        delay(400)
+        spots["${box.file}:new:${box.line}"]?.let { y -> scroll.animateScrollTo((scroll.value + y - top - 80).toInt().coerceAtLeast(0)) }
+    }
+
+    Column(Modifier.fillMaxSize().background(palette.paper)) {
+        TopBar("Changes")
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                phone.launch {
+                    refresh()
+                    loadChanges(id)
+                    refreshing = false
+                }
+            },
+            modifier = Modifier.weight(1f),
+        ) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(scroll).onGloballyPositioned { top = it.positionInRoot().y - scroll.value },
+            ) {
+                if (page == null) {
+                    Text("This pull request is not there any more.", Modifier.padding(16.dp), style = Type.body, color = palette.soft)
+                } else {
+                    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 14.dp), Arrangement.spacedBy(14.dp)) {
+                        Head(page) { other ->
+                            editing = null
+                            thread = null
+                            id = other
+                        }
+                    }
+                    if (!page.bare) {
+                        Code(page, open, editing, { editing = it }, { spot, y -> spots[spot.mark] = y }, { showSettled = !showSettled }) {
+                            thread = it.id
+                            open[it.file] = true
+                            scope.launch {
+                                delay(300)
+                                spots["${it.file}:new:${page.threads.firstOrNull { t -> t.id == it.id }?.line}"]?.let { y ->
+                                    scroll.animateScrollTo((scroll.value + y - top - 80).toInt().coerceAtLeast(0))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (page != null && !page.bare && (page.bottomNotes.isNotEmpty() || page.offers.isNotEmpty())) Bottom(page)
+    }
+}
+
+@Composable
+private fun ColumnScope.Head(page: ChangesPage, switch: (String) -> Unit) {
+    val ways = LocalWays.current
+    val phone = LocalPhone.current
+    val busy = rememberBusy()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        page.task?.let { lead ->
+            Text(lead.label, Modifier.clickable(role = Role.Button) { ways.go(lead.to) }, style = Type.small, color = palette.accent)
+        }
+        Text(page.title, Modifier.semantics { heading() }, style = Type.heading)
+        if (page.badge.isNotEmpty()) Pill(page.badge)
+        Text(page.name, style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft)
+        if (page.baseWarning.isNotEmpty()) Text(page.baseWarning, style = Type.small, color = palette.warn)
+        if (page.reviewers.isNotEmpty()) Text(page.reviewers, style = Type.small, color = palette.soft)
+    }
+
+    if (page.siblings.isNotEmpty()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            for (s in page.siblings) {
+                val shape = RoundedCornerShape(10.dp)
+                val soft = palette.soft
+                Row(
+                    Modifier
+                        .background(if (s.current) palette.raised else palette.surface, shape)
+                        .border(1.dp, palette.line, shape)
+                        .clickable(enabled = !s.current, role = Role.Button) { switch(s.id) }
+                        .heightIn(min = 40.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    Arrangement.spacedBy(8.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(s.kind) }
+                            withStyle(SpanStyle(color = soft)) { append(" " + s.repo) }
+                        },
+                        style = Type.small,
+                    )
+                    if (s.badge.isNotEmpty()) Pill(s.badge)
+                }
+            }
+        }
+    }
+
+    page.publish?.let { PublishBox(it) }
+
+    val plaque = page.plaque
+    if (plaque != null) {
+        Plate {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spark()
+                Text(plaque.title, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+            }
+            Text(plaque.text, style = Type.body)
+            if (plaque.answer) Flow(Modifier.padding(top = 4.dp)) { PrimaryButton("Answer") { ways.home() } }
+        }
+    } else {
+        Plate(if (page.wrong) palette.warnSoft else palette.raised) {
+            TurnLine(page.turn, page.turnText)
+            page.askFix?.let { offer ->
+                Flow(Modifier.padding(top = 4.dp)) {
+                    PlainButton(if (busy.on) "One moment…" else offer.label, enabled = !busy.on) { phone.send(busy, offer.action, offer.done) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Code(
+    page: ChangesPage,
+    open: androidx.compose.runtime.snapshots.SnapshotStateMap<String, Boolean>,
+    editing: Spot?,
+    edit: (Spot?) -> Unit,
+    place: (Spot, Float) -> Unit,
+    toggleSettled: () -> Unit,
+    goThread: (com.vossforge.slackoff.model.ThreadLine) -> Unit,
+) {
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp)) {
+        if (page.description.isNotEmpty()) {
+            Fold("Description") { Text(marked(page.description, palette.raised), style = Type.body) }
+        }
+        Fold("Checks" + if (page.checksNote.isNotEmpty()) " · " + page.checksNote else "", open = page.checksWrong, wrong = page.checksWrong) {
+            if (page.checks.isEmpty() && page.checksEmpty.isNotEmpty()) Text(page.checksEmpty, style = Type.body, color = palette.soft)
+            for (c in page.checks) {
+                val glyph = when {
+                    c.failed -> palette.warn
+                    c.state == "passed" -> palette.good
+                    else -> palette.soft
+                }
+                val soft = palette.soft
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(color = glyph)) { append(c.glyph + " ") }
+                            append(c.name)
+                            withStyle(SpanStyle(color = soft)) { append(" · " + c.state) }
+                        },
+                        style = Type.body,
+                    )
+                    if (c.why.isNotEmpty()) Text(c.why, Modifier.padding(start = 18.dp), style = Type.small, color = palette.warn)
+                }
+            }
+            page.testsLine?.let { Text(it, style = Type.body, color = if (page.testsFailed) palette.warn else palette.soft) }
+        }
+        if (page.openThreads.isNotEmpty()) {
+            Fold("Open reviewer threads (${page.openThreads.size})", open = true) {
+                for (t in page.openThreads) {
+                    Text(
+                        t.text,
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { goThread(t) }.padding(vertical = 6.dp),
+                        style = Type.body, color = palette.accent,
+                    )
+                }
+            }
+        }
+        when {
+            page.noCode != null -> Text(page.noCode!!, style = Type.body, color = palette.soft)
+            page.files.isEmpty() -> Text("Loading the changes…", style = Type.body, color = palette.soft)
+        }
+        page.hint?.let { Text(it, style = Type.small, color = palette.soft) }
+        if (page.settled.isNotEmpty()) {
+            Flow {
+                Text(page.settled, Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
+                PlainButton(page.settledButton, onClick = toggleSettled)
+            }
+        }
+    }
+    if (page.noCode == null && page.files.isNotEmpty()) {
+        DiffList(
+            files = page.files,
+            marked = { name -> page.notes.any { it.file == name } || page.threads.any { it.file == name } },
+            open = open,
+            editing = editing,
+            edit = edit,
+            place = { spot, at -> place(spot, at.positionInRoot().y) },
+        ) { spot, here ->
+            if (spot.side == "new") {
+                for (t in page.threads.filter { it.file == spot.file && it.line == spot.line }) UnderLine { ThreadView(page, t) }
+            }
+            for (n in page.notes.filter { it.file == spot.file && it.line == spot.line && it.side == spot.side }) UnderLine { NoteView(n) }
+            if (here) UnderLine { LineEditor(page.id, page.editor, spot) { edit(null) } }
+        }
+    }
+    Text("", Modifier.padding(bottom = 24.dp))
+}
+
+@Composable
+private fun Bottom(page: ChangesPage) {
+    val phone = LocalPhone.current
+    val ways = LocalWays.current
+    val busy = rememberBusy()
+    val asking = rememberAsking()
+    fun take(offer: Offer) {
+        val run: suspend com.vossforge.slackoff.Store.() -> Boolean = {
+            val done = act(offer.action, offer.done)
+            if (done) offer.then?.let { ways.go(it) }
+            done
+        }
+        val confirm = offer.confirm
+        if (confirm != null) asking.ask(confirm, run) else phone.run(busy, run)
+    }
+    BottomBar {
+        for (n in page.bottomNotes) Text(n, style = Type.small, color = palette.soft)
+        if (page.offers.isNotEmpty()) {
+            Flow {
+                for (offer in page.offers) {
+                    val enabled = !busy.on && !(page.approveDisabled && offer.action.type == "pr.approve")
+                    if (offer.primary) PrimaryButton(offer.label, enabled) { take(offer) } else PlainButton(offer.label, enabled) { take(offer) }
+                }
+            }
+        }
+    }
+}
+
+/** An approved branch: the command that publishes it, to copy. */
+@Composable
+fun PublishBox(publish: Publish) {
+    val clipboard = LocalClipboardManager.current
+    val phone = LocalPhone.current
+    Column(
+        Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(12.dp)).padding(14.dp),
+        Arrangement.spacedBy(10.dp),
+    ) {
+        Text(publish.words, style = Type.body)
+        val shape = RoundedCornerShape(8.dp)
+        Text(
+            publish.command,
+            Modifier.fillMaxWidth().background(palette.surface, shape).border(1.dp, palette.line, shape).padding(10.dp),
+            style = Type.small.copy(fontFamily = FontFamily.Monospace),
+        )
+        Flow {
+            PlainButton("Copy the command") {
+                clipboard.setText(AnnotatedString(publish.command))
+                phone.store.say("Copied")
+            }
+        }
+    }
+}
+
+/** What a reviewer said under a line, and the ways to answer it. */
+@Composable
+private fun ThreadView(page: ChangesPage, box: ThreadBox) {
+    val phone = LocalPhone.current
+    val ways = LocalWays.current
+    val busy = rememberBusy()
+    val asking = rememberAsking()
+    var writing by remember(box.id) { mutableStateOf(false) }
+    val text = rememberTextFieldState()
+    val soft = palette.soft
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(box.who) }
+            withStyle(SpanStyle(color = soft)) { append(" · " + box.whenSaid) }
+        },
+        style = Type.small,
+    )
+    Text(box.text, style = Type.body)
+
+    fun send(action: Action, done: String?, then: () -> Unit = {}) = phone.send(busy, action, done) { if (it) then() }
+    fun publish(reply: String) {
+        asking.ask(Confirm("Publish this reply?", box.publishLines, quote = reply, yes = "Publish the reply")) {
+            act(Action("thread.publish", id = box.id, text = reply), box.publishDone)
+        }
+    }
+    fun work(mode: String, said: String) = send(Action("thread.work", id = box.id, mode = mode), said) {
+        if (mode == "discuss") (page.task?.to as? Place.Task)?.let { ways.go(Place.Chat(it.key)) }
+    }
+
+    when {
+        !box.open -> if (box.closed.isNotEmpty()) Text(box.closed, style = Type.small, color = palette.soft)
+        box.draft.isNotEmpty() -> {
+            if (box.draftNote.isNotEmpty()) Text(box.draftNote, style = Type.small, color = palette.soft)
+            if (writing) {
+                LaunchedEffect(Unit) { if (text.text.isEmpty()) text.setTextAndPlaceCursorAtEnd(box.draft) }
+                InputBox(text, box.placeholder.ifEmpty { "Your reply" })
+            } else {
+                Quote(box.draft)
+            }
+            Flow {
+                if (writing) {
+                    PrimaryButton("Publish my version", enabled = !busy.on && text.typed.isNotEmpty()) { publish(text.typed) }
+                    PlainButton("Cancel editing", enabled = !busy.on) { writing = false; text.clearText() }
+                } else {
+                    PrimaryButton("Publish as it is", enabled = !busy.on) { publish(box.draft) }
+                    PlainButton("Edit first", enabled = !busy.on) { writing = true }
+                }
+                PlainButton("Do not reply", enabled = !busy.on) { send(Action("thread.skip", id = box.id), null) }
+            }
+        }
+        writing -> {
+            InputBox(text, box.placeholder.ifEmpty { "Your reply" })
+            Flow {
+                PrimaryButton("Publish my reply", enabled = !busy.on && text.typed.isNotEmpty()) { publish(text.typed) }
+                PlainButton("Cancel", enabled = !busy.on) { writing = false; text.clearText() }
+            }
+        }
+        else -> {
+            if (box.noDraft.isNotEmpty()) Text(box.noDraft, style = Type.small, color = palette.soft)
+            Flow {
+                if (box.replyLabel == "Reply") {
+                    PrimaryButton(box.replyLabel, enabled = !busy.on) { writing = true }
+                } else {
+                    PlainButton(box.replyLabel, enabled = !busy.on) { writing = true }
+                }
+                if (box.canHand) {
+                    PlainButton("Discuss", enabled = !busy.on) { work("discuss", "The assistant reads it and answers in the task's chat") }
+                    PlainButton("Fix quickly", enabled = !busy.on) { work("quick", "The assistant fixes it, without the second review") }
+                    PlainButton("Fix and check", enabled = !busy.on) { work("full", "The assistant fixes it, tests it and has it reviewed") }
+                }
+                if (box.canSkip) PlainButton("Do not reply", enabled = !busy.on) { send(Action("thread.skip", id = box.id), box.skipDone) }
+            }
+        }
+    }
+}
+
+/** What the owner wrote under a line, and the assistant's answers. */
+@Composable
+private fun NoteView(box: NoteBox) {
+    val phone = LocalPhone.current
+    val busy = rememberBusy()
+    var seen by remember(box.id) { mutableStateOf(false) }
+    var replying by remember(box.id) { mutableStateOf(false) }
+    val text = rememberTextFieldState()
+    val soft = palette.soft
+    fun send(action: Action, done: String?) = phone.send(busy, action, done)
+
+    if (box.forReviewers.isNotEmpty()) {
+        Text(box.forReviewers, style = Type.small, color = palette.soft)
+        Text(box.text, style = Type.body)
+        return
+    }
+    if (box.resolved && !seen) {
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = palette.good)) { append("✓ Resolved") }
+                if (box.short.isNotEmpty()) withStyle(SpanStyle(color = soft)) { append(" · " + box.short) }
+            },
+            style = Type.small,
+        )
+        Flow {
+            PlainButton("Show") { seen = true }
+            PlainButton("Reopen", enabled = !busy.on) { send(Action("note.reopen", id = box.id), null) }
+        }
+        return
+    }
+    for (s in box.said) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!s.mine) Spark(12)
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(s.who) }
+                        if (s.whenSaid.isNotEmpty()) withStyle(SpanStyle(color = soft)) { append(" · " + s.whenSaid) }
+                    },
+                    style = Type.small,
+                )
+            }
+            Text(s.text, style = Type.body)
+        }
+    }
+    if (box.answering) Text("The assistant is answering…", style = Type.small, color = palette.soft)
+    when {
+        replying -> {
+            InputBox(text, "Your answer")
+            Flow {
+                PrimaryButton("Reply", enabled = !busy.on && text.typed.isNotEmpty()) {
+                    phone.send(busy, Action("note.reply", id = box.id, text = text.typed)) {
+                        if (it) {
+                            replying = false
+                            text.clearText()
+                        }
+                    }
+                }
+                PlainButton("Cancel", enabled = !busy.on) { replying = false }
+            }
+        }
+        box.resolved -> {
+            Text("✓ Resolved", style = Type.small, color = palette.good)
+            Flow {
+                PlainButton("Reopen", enabled = !busy.on) { send(Action("note.reopen", id = box.id), null) }
+                PlainButton("Hide") { seen = false }
+            }
+        }
+        else -> Flow {
+            PlainButton("Reply", enabled = !busy.on) { replying = true }
+            PlainButton("Resolve", enabled = !busy.on) { send(Action("note.resolve", id = box.id), "Resolved") }
+        }
+    }
+}
+
+/** The box for a new comment on a line: for the assistant, or for people. */
+@Composable
+private fun LineEditor(pr: String, editor: Editor, spot: Spot, close: () -> Unit) {
+    val phone = LocalPhone.current
+    val busy = rememberBusy()
+    val asking = rememberAsking()
+    val text = rememberTextFieldState()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(spot) { focus.requestFocus() }
+
+    fun onLine(type: String) = Action(type, text = text.typed, pr = pr, file = spot.file, line = spot.line, side = spot.side)
+    fun send(action: Action, done: String?) = phone.send(busy, action, done) { if (it) close() }
+    fun discuss() {
+        val quoted = "> ${spot.file}, line ${spot.line}: ${spot.code.trim().take(160)}\n${text.typed}"
+        if (editor.onlyLocal) send(onLine("note.add"), null) else send(Action("task.message", task = editor.task, text = quoted), editor.discussDone)
+    }
+    fun comment() {
+        val action = onLine("line.comment")
+        if (editor.there.isEmpty()) return send(action, editor.commentDone)
+        val confirm = Confirm(
+            "Post this comment?",
+            listOf("It will be posted on ${editor.there} under your name, on line ${spot.line} of ${spot.file}."),
+            quote = text.typed, yes = "Post my comment",
+        )
+        asking.ask(confirm) {
+            val posted = act(action, editor.commentDone)
+            if (posted) close()
+            posted
+        }
+    }
+
+    InputBox(text, editor.placeholder, Modifier.focusRequester(focus))
+    val empty = text.typed.isEmpty()
+    Flow {
+        for ((label, run) in listOf(editor.discuss to ::discuss, editor.comment to ::comment)) {
+            if (label.isEmpty()) continue
+            if (label == editor.first) {
+                PrimaryButton(label, enabled = !busy.on && !empty) { run() }
+            } else {
+                PlainButton(label, enabled = !busy.on && !empty) { run() }
+            }
+        }
+        PlainButton("Close", enabled = !busy.on, onClick = close)
+    }
+    if (editor.hint.isNotEmpty()) Text(editor.hint, style = Type.small, color = palette.soft)
+}

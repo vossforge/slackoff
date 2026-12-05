@@ -1,0 +1,302 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The projects and one project's page, in the words of the browser client:
+// how far each project is, its tasks by stage or by whose turn it is, who the
+// owner waits for, and the overview the assistant wrote.
+
+package com.vossforge.slackoff.model
+
+import kotlinx.serialization.json.JsonObject
+import java.net.URLDecoder
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * @property title "My projects" when some are starred, "Projects" when all are shown, "All projects" for the full list.
+ * @property others the starred ones are shown: the way to the others is offered.
+ */
+data class ProjectsPage(val title: String = "Projects", val others: Boolean = false, val nothing: String? = null, val cards: List<ProjectCard> = emptyList())
+
+/**
+ * @property waiting "4 waiting for you", or that nothing does.
+ * @property parts tasks done, in review, in progress and not started: the bar.
+ * @property star what pressing the star sends.
+ */
+data class ProjectCard(
+    val id: String,
+    val name: String,
+    val focus: String = "",
+    val waiting: String = "",
+    val waits: Boolean = false,
+    val parts: List<Int> = emptyList(),
+    val progress: String = "",
+    val meeting: String = "",
+    val starred: Boolean = false,
+    val star: Action,
+)
+
+/** The starred projects, or all of them while none is starred; with `all`, every project in short. */
+fun projectsPage(s: Snapshot, all: Boolean = false, zone: ZoneId = ZoneId.systemDefault()): ProjectsPage {
+    val starred = s.projects.filter { it.id in s.settings.favourites }
+    val shown = if (all || starred.isEmpty()) s.projects else starred // nothing starred yet: show them all rather than an empty page
+    return ProjectsPage(
+        title = if (all) "All projects" else if (starred.isEmpty()) "Projects" else "My projects",
+        others = !all && starred.isNotEmpty(),
+        nothing = "No projects yet.".takeIf { shown.isEmpty() },
+        cards = shown.map { p ->
+            val g = s.derived.projects[p.id] ?: Progress()
+            val card = ProjectCard(p.id, p.name, starred = p.id in s.settings.favourites, star = s.starring(p.id))
+            if (all) {
+                card.copy(waiting = "${g.done + g.inReview + g.inProgress + g.notStarted} tasks · ${g.mine} waiting for you")
+            } else {
+                card.copy(
+                    focus = p.focus,
+                    waits = g.mine > 0,
+                    waiting = if (g.mine > 0) "${g.mine} waiting for you" else "Nothing waits for you",
+                    parts = listOf(g.done, g.inReview, g.inProgress, g.notStarted),
+                    progress = "${g.done} done · ${g.inReview} in review · ${g.inProgress} in progress · ${g.notStarted} not started",
+                    meeting = p.nextMeeting?.let { "${it.text} · ${Words.day(it.time, zone)}" }.orEmpty(),
+                )
+            }
+        },
+    )
+}
+
+/** Puts a project among the favourites, or takes it out. */
+fun Snapshot.starring(id: String): Action {
+    val now = settings.favourites
+    return Action("settings.update", settings = Action.Change(favourites = if (id in now) now - id else now + id))
+}
+
+/**
+ * @property facts the next meeting and how many notes there are.
+ * @property board the tasks by the stage they stand in; a stage with no task is left out.
+ * @property list the tasks by whose turn it is, what needs the owner first.
+ * @property hasOverview the overview the assistant wrote can be shown at all; [overview] is it, when it is written.
+ * @property add the action a new task is added with; its text is what the owner wrote.
+ */
+data class ProjectPage(
+    val id: String,
+    val name: String,
+    val starred: Boolean = false,
+    val star: Action,
+    val focus: String = "",
+    val deadline: Deadline? = null,
+    val facts: List<String> = emptyList(),
+    val board: List<Column> = emptyList(),
+    val list: List<Group> = emptyList(),
+    val noTasks: String? = null,
+    val hasOverview: Boolean = false,
+    val overview: Overview? = null,
+    val noOverview: String = "",
+    val waiting: List<WaitRow> = emptyList(),
+    val decisions: List<String> = emptyList(),
+    val documents: List<DocRow> = emptyList(),
+    val add: Action,
+) {
+    /** `soon`: two weeks away or closer. */
+    data class Deadline(val date: String, val what: String, val left: String, val soon: Boolean)
+
+    data class Column(val name: String, val cards: List<BoardCard>)
+
+    /**
+     * On the board a task is its key and its name; a mark only where something is wrong or waits for the owner.
+     *
+     * @property says what the mark says, for those who cannot see it.
+     */
+    data class BoardCard(val key: String, val title: String, val mark: String = "", val says: String = "", val wrong: Boolean = false)
+
+    data class Group(val turn: Turn, val rows: List<Row>)
+
+    /** `stage` is the stage the task is at; empty before it was started. */
+    data class Row(val key: String, val title: String, val stage: String = "", val text: String = "")
+
+    data class Overview(
+        val about: String = "",
+        val ownerPart: String = "",
+        val blockers: List<WaitRow> = emptyList(),
+        val needs: List<Need> = emptyList(),
+        val areas: List<Area> = emptyList(),
+        val decisions: List<String> = emptyList(),
+        val written: String = "",
+    )
+
+    /** `who` is "Mira Okafor is waiting". */
+    data class Need(val text: String, val who: String = "", val to: Place? = null)
+
+    data class Area(val name: String, val parts: List<Part>)
+
+    /** `text` is "Pay without hunting for the wallet · in review". */
+    data class Part(val name: String, val text: String)
+
+    /**
+     * @property to a note of the project, read in the app.
+     * @property link a document elsewhere; only a secure address is ever opened.
+     */
+    data class DocRow(val id: String, val title: String, val note: String = "", val to: Place? = null, val link: String? = null, val writing: Boolean = false)
+
+    companion object {
+        const val NEW_TASK = "New task"
+        const val NEW_TASK_PLACEHOLDER = "What should be done? The first line becomes the title."
+        const val NEW_TASK_NOTE = "Nothing starts yet: you start it from the task, and the assistant begins with a plan."
+
+        /** The page of the app an address of the browser client names, as far as the app has it. */
+        fun place(address: String): Place? {
+            val parts = address.split("/").filter { it.isNotEmpty() }
+            if (parts.size < 3 || parts[0] != "#") return null
+            return when (parts[1]) {
+                "task" -> if (parts.getOrNull(3) == "chat") Place.Chat(parts[2]) else Place.Task(parts[2])
+                "changes" -> Place.Changes(unescaped(parts[2]))
+                "review" -> Place.Review(parts[2])
+                "project" -> Place.Project(parts[2])
+                else -> null
+            }
+        }
+
+        /** "%23" as "#"; a text that is not written that way stays as it is. */
+        private fun unescaped(text: String) = try {
+            URLDecoder.decode(text.replace("+", "%2B"), Charsets.UTF_8)
+        } catch (e: IllegalArgumentException) {
+            text
+        }
+    }
+}
+
+/**
+ * Someone the owner waits for: who, about what, and the way to remind them in one's own words.
+ *
+ * @property meta for how long, or when they were last reminded.
+ * @property to the task it is about, when there is one.
+ * @property start what the reminder starts with; the owner changes it as they like.
+ * @property action the reminder without its words.
+ */
+data class WaitRow(
+    val who: String,
+    val name: String,
+    val about: String,
+    val meta: String = "",
+    val button: String = "Remind",
+    val to: Place? = null,
+    val start: String = "",
+    val placeholder: String = "",
+    val note: String = "",
+    val action: Action,
+    val done: String = "",
+)
+
+private val listOrder = listOf("mine", "problem", "assistant", "decision", "colleagues", "idle", "not_started")
+private val soonWithin = Duration.ofDays(14)
+
+/** Null when the project is not there any more. */
+fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.systemDefault()): ProjectPage? {
+    val p = s.projects.firstOrNull { it.id == id } ?: return null
+    val order = s.settings.taskOrder
+    // a task that is not named comes after those that are; tasks of one place keep their order
+    val tasks = s.tasks.filter { it.project == id }.sortedBy { t -> order.indexOf(t.key).let { if (it < 0) Int.MAX_VALUE else it } }
+
+    fun view(t: WorkTask) = s.derived.tasks[t.key] ?: TurnView()
+
+    fun wait(who: String, name: String, about: String, reminded: String, meta: String, to: Place?): WaitRow {
+        val first = name.split(" ").firstOrNull { it.isNotEmpty() } ?: name
+        return WaitRow(
+            who, name, about, meta = if (reminded.isEmpty()) meta else "reminded " + Words.ago(reminded, now),
+            button = if (reminded.isEmpty()) "Remind" else "Remind again", to = to,
+            start = "Hi $first, a reminder: $about. Is there any news?", placeholder = "Your reminder to $first",
+            note = "Goes to $first as your own message.", action = Action("remind", id = who, scope = id, about = about),
+            done = if (s.isDemo) "With the test data nothing is really sent" else "The reminder is sent",
+        )
+    }
+
+    val hasOverview = !s.isOwn || p.brief != null // one's own projects have no overview and no documents until something writes them
+    return ProjectPage(
+        id = id,
+        name = p.name,
+        starred = id in s.settings.favourites,
+        star = s.starring(id),
+        focus = p.focus,
+        deadline = p.brief?.deadline?.let { d ->
+            Words.instant(d.time)?.let { ProjectPage.Deadline(Words.day(d.time, zone), d.text, Words.ago(d.time, now), soon = Duration.between(now, it) <= soonWithin) }
+        },
+        facts = listOfNotNull(p.nextMeeting?.let { "${it.text} · ${Words.day(it.time, zone)}" }, "${p.notes.size} knowledge notes".takeIf { p.notes.isNotEmpty() }),
+        board = (listOf("Not started") + s.stages.drop(1)).mapIndexedNotNull { i, name ->
+            val cards = tasks.filter { view(it).column == i }.map { t ->
+                val v = view(t)
+                val wrong = if (v.turn == "problem") v.text else v.problem
+                when {
+                    wrong.isNotEmpty() -> ProjectPage.BoardCard(t.key, t.title, mark = "▲", says = wrong, wrong = true)
+                    v.turn == "mine" -> ProjectPage.BoardCard(t.key, t.title, mark = "●", says = "Your turn: " + v.text)
+                    else -> ProjectPage.BoardCard(t.key, t.title)
+                }
+            }
+            if (cards.isEmpty()) null else ProjectPage.Column(name, cards)
+        },
+        list = listOrder.mapNotNull { turn ->
+            val rows = tasks.filter { view(it).turn == turn }.map { t ->
+                val v = view(t)
+                ProjectPage.Row(
+                    t.key, t.title, stage = if (t.started) s.stages.getOrNull(t.stage).orEmpty() else "",
+                    text = v.text + if (v.since.isEmpty()) "" else " · " + Words.span(v.since, now),
+                )
+            }
+            if (rows.isEmpty()) null else ProjectPage.Group(Turn.of(turn), rows)
+        },
+        noTasks = "No tasks yet. Write the first one: say what should be done, in your own words.".takeIf { tasks.isEmpty() },
+        hasOverview = hasOverview,
+        overview = p.brief?.let { b ->
+            ProjectPage.Overview(
+                about = b.about, ownerPart = b.ownerPart,
+                blockers = b.blockers.map { wait(it.who, it.who, it.text, it.reminded, if (it.since.isEmpty()) "" else "since " + Words.day(it.since, zone), null) },
+                needs = b.needs.map { ProjectPage.Need(it.text, if (it.who.isEmpty()) "" else it.who + " is waiting", ProjectPage.place(it.place)) },
+                areas = b.areas.map { a -> ProjectPage.Area(a.name, a.parts.map { ProjectPage.Part(it.name, it.what + " · " + it.state.replace("_", " ")) }) },
+                decisions = b.decisions.map { it.text + (if (it.reason.isEmpty()) "" else " — " + it.reason) + if (it.source.isEmpty()) "" else " · " + it.source },
+                written = "Written " + Words.ago(b.generatedAt, now),
+            )
+        },
+        noOverview = when {
+            p.brief != null -> ""
+            p.notes.isEmpty() -> "No overview yet. With your agents connected, one can be written from this project's tasks."
+            else -> "No overview has been written yet."
+        },
+        waiting = s.waitingAnswers.filter { it.project == id }.map { w ->
+            wait(
+                w.person, s.person(w.person), w.about, w.reminded,
+                meta = (if (w.task.isEmpty()) "" else w.task + " · ") + Words.span(w.since, now) + " · " + if (w.sent) "asked" else "not asked yet",
+                to = if (w.task.isEmpty()) null else Place.Task(w.task),
+            )
+        },
+        decisions = p.decisionsThisWeek.take(3).map { it.text + if (it.source.isEmpty()) "" else " · " + it.source },
+        documents = if (!hasOverview) {
+            emptyList()
+        } else {
+            p.brief?.documents.orEmpty().mapIndexed { i, d -> ProjectPage.DocRow("doc:$i", d.label, link = d.link.takeIf { it.startsWith("https://") }) } +
+                p.notes.map { n ->
+                    if (n.writing) {
+                        ProjectPage.DocRow("note:" + n.id, n.title, note = "the assistant is writing it…", writing = true)
+                    } else {
+                        val about = (if (n.task.isEmpty()) "" else n.task + " · ") + "updated " + Words.day(n.updated, zone)
+                        ProjectPage.DocRow("note:" + n.id, n.title, note = about, to = Place.Note(id, n.id))
+                    }
+                }
+        },
+        add = Action("task.add", scope = id),
+    )
+}
+
+/** A note of a project as the server gives it at `api/note`. */
+data class NoteText(val title: String = "", val updated: String = "", val markdown: String = "") {
+    companion object {
+        /** Null for an answer that holds no note. */
+        internal fun of(o: JsonObject): NoteText? = if ("markdown" in o) NoteText(o.text("title"), o.text("updated"), o.text("markdown")) else null
+    }
+}
+
+/** A note of a project, as far as the phone has it. */
+sealed interface NoteRead {
+    data object Opening : NoteRead
+
+    data object Failed : NoteRead
+
+    data class Text(val note: NoteText) : NoteRead
+}

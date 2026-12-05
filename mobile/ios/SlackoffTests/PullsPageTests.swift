@@ -1,0 +1,280 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// "My pull requests" and the changes of one say what the browser client
+// says for the same snapshot.
+
+import XCTest
+@testable import Slackoff
+
+final class PullsPageTests: XCTestCase {
+    private let page = PullsPage(Fixture.snapshot, now: Fixture.now)
+
+    func testTheOpenOnesStandByWhatHappensNext() {
+        XCTAssertEqual(page.summary, "5 of 10 wait for you. The rest is with reviewers or the assistant.")
+        XCTAssertNil(page.nothing)
+        XCTAssertEqual(page.groups.map(\.title), ["Failing checks or a conflict", "Needs you", "Ready to merge", "Waiting for others",
+                                                 "The assistant is on it", "Local, not published yet", "Asked for your review"])
+        XCTAssertEqual(page.groups.map { $0.rows.map(\.id) }, [
+            ["lantern/api#398"],
+            ["lantern/api@agent/LAN-204-saved-cards", "lantern/docs@agent/LAN-204-saved-cards", "lantern/web#388"],
+            ["lantern/api#405"],
+            ["lantern/docs#77", "lantern/api#412"],
+            ["lantern/web@agent/LAN-211-guest-checkout", "lantern/search@agent/LAN-219-typos"],
+            ["lantern/search@agent/LAN-221-synonyms"],
+            ["review:rr2"],
+        ])
+        XCTAssertEqual(page.groups.map(\.open), [true, true, true, false, false, false, true], "what needs the owner is open from the start")
+        XCTAssertEqual(page.groups.map(\.note), ["waits for you", "waits for you", "waits for you", "", "", "", "waits for you"])
+        XCTAssertEqual(page.groups.map(\.wrong), [true, false, false, false, false, false, false])
+        XCTAssertFalse(page.groups.flatMap(\.rows).contains { $0.id == "lantern/web#371" }, "what is merged is not listed")
+    }
+
+    func testARowSaysWhatItIsWhereItLivesAndWhatHappensNext() {
+        XCTAssertEqual(page.groups[2].rows[0], PullRow(
+            id: "lantern/api#405", title: "Fix the one-cent bug accounting found", badge: "Approved", checks: "✓ checks passed",
+            facts: ["LAN-187", "lantern/api #405", "code", "updated 1 day ago"], next: "Approved; ready to merge · Mira Okafor approved", to: .changes("lantern/api#405")))
+        let failing = page.groups[0].rows[0]
+        XCTAssertEqual(failing.checks, "✕ checks failing")
+        XCTAssertTrue(failing.checksFail)
+        XCTAssertTrue(failing.wrong)
+        XCTAssertEqual(failing.next, "Checks are failing · Jonas Weber has not answered")
+        let local = page.groups[1].rows[0]
+        XCTAssertEqual(local.badge, "Local")
+        XCTAssertEqual(local.checks, "", "a local branch has no checks to speak of")
+        XCTAssertEqual(local.facts, ["LAN-204", "lantern/api · local branch", "code", "updated 3 hours ago"])
+        XCTAssertEqual(page.groups[1].rows[2].next, "Reply to Priya Raman · 6 hours · Tomas Lind has not answered, Priya Raman commented")
+        XCTAssertEqual(page.groups[6].rows[0], PullRow(
+            id: "review:rr2", title: "Skeleton loaders instead of the eternal spinner",
+            facts: ["Elif Kaya", "lantern/web #392", "main ← grid-skeletons", "asked 3 hours ago"], next: "not started", to: .review("rr2")))
+    }
+
+    func testWhatToBeCarefulAboutIsSaid() {
+        let other = PullsPage(Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            pulls[3]["base"] = "release"
+            pulls[3]["baseWarning"] = "the base branch is gone"
+            tree["pullRequests"] = pulls
+        }, now: Fixture.now)
+        XCTAssertEqual(other.groups[2].rows[0].warnings, ["merges into release", "the base branch is gone"])
+
+        let empty = PullsPage(Fixture.changed { $0["pullRequests"] = [[String: Any]](); $0["reviewRequests"] = [[String: Any]]() }, now: Fixture.now)
+        XCTAssertEqual(empty.nothing, "No open pull requests and nobody is asking for your review.")
+        XCTAssertEqual(empty.summary, "")
+        let own = PullsPage(Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] }, now: Fixture.now)
+        XCTAssertEqual(own, PullsPage(), "pull requests that were not read are not shown")
+    }
+}
+
+final class ChangesPageTests: XCTestCase {
+    private func page(_ id: String, _ s: Snapshot = Fixture.snapshot, changes: Changes? = .files(Fixture.files), showSettled: Bool = false, thread: String? = nil) -> ChangesPage? {
+        ChangesPage(s, id: id, changes: changes, showSettled: showSettled, thread: thread, now: Fixture.now)
+    }
+
+    func testAPublishedPullRequestWithAReviewersComment() throws {
+        let p = try XCTUnwrap(page("lantern/web#388"))
+        XCTAssertEqual(p.task, Lead(label: "LAN-198 · Autocomplete that knows where you live", to: .task("LAN-198")))
+        XCTAssertEqual(p.title, "Autocomplete that knows where you live")
+        XCTAssertEqual(p.badge, "Open")
+        XCTAssertEqual(p.name, "lantern/web #388 · main ← agent/LAN-198-address-autocomplete")
+        XCTAssertEqual(p.reviewers, "Reviewers: Tomas Lind has not answered, Priya Raman commented")
+        XCTAssertEqual(p.siblings, [], "the only pull request of its task")
+        XCTAssertNil(p.plaque)
+        XCTAssertEqual(p.turn, Turn("mine"))
+        XCTAssertEqual(p.turnText, "Reply to Priya Raman · 6 hours")
+        XCTAssertFalse(p.bare)
+        XCTAssertEqual(p.checksNote, "all passed")
+        XCTAssertFalse(p.checksWrong)
+        XCTAssertEqual(p.checks.first?.state, "passed")
+        XCTAssertEqual(p.openThreads, [ThreadLine(id: "t1", file: "checkout/address-form.ts",
+                                                 text: "Priya Raman: Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life.")])
+        XCTAssertEqual(p.files.map(\.name), ["checkout/address-form.ts", "checkout/checkout-page.ts"])
+        XCTAssertNil(p.noCode)
+        XCTAssertNil(p.hint)
+        XCTAssertEqual(p.settled, "1 answered comment is hidden.")
+        XCTAssertEqual(p.settledButton, "Show it")
+
+        XCTAssertEqual(p.threads, [ThreadBox(
+            id: "t1", file: "checkout/address-form.ts", line: 14, who: "Priya Raman", when: "6 hours ago",
+            text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life.", open: true,
+            draft: "It is rethinking our invoice: the provider bills per request, and 250 ms cuts requests by about two thirds in our tests. Happy to try 150 ms if that feels better.",
+            draftNote: "The assistant drafted this reply:", placeholder: "Your reply to Priya Raman", canSkip: true,
+            publishLines: ["It will be posted in the thread on the code host, under your name."])])
+
+        XCTAssertEqual(p.editor, Editor(placeholder: "Your comment, or what to discuss about this line", discuss: "Discuss with the assistant",
+                                        discussDone: "Sent. The assistant answers in the task's chat", comment: "Leave a comment", there: "the code host",
+                                        task: "LAN-198", first: "Leave a comment"))
+        XCTAssertEqual(p.offers, [], "nothing to approve or merge")
+        XCTAssertEqual(p.bottomNotes, [])
+    }
+
+    func testWhatIsSettledIsShownOnlyWhenAskedFor() throws {
+        let all = try XCTUnwrap(page("lantern/web#388", showSettled: true))
+        XCTAssertEqual(all.settled, "1 answered comment is shown.")
+        XCTAssertEqual(all.settledButton, "Hide it")
+        XCTAssertEqual(all.threads.map(\.id), ["t1", "t2"])
+        XCTAssertFalse(all.threads[1].open)
+        XCTAssertEqual(all.threads[1].closed, "You already replied: Escape closes it and focus goes back to the field. The laptop is safe.")
+
+        XCTAssertEqual(try XCTUnwrap(page("lantern/web#388", thread: "t2")).threads.map(\.id), ["t1", "t2"], "a link to one comment shows it whatever its state")
+
+        let undrafted = try XCTUnwrap(page("lantern/web#388", Fixture.changed { tree in
+            var threads = tree["reviewerThreads"] as! [[String: Any]]
+            threads[0]["draftReply"] = ""
+            tree["reviewerThreads"] = threads
+        }))
+        let box = undrafted.threads[0]
+        XCTAssertEqual(box.noDraft, "No reply drafted yet.")
+        XCTAssertEqual(box.replyLabel, "Reply myself")
+        XCTAssertTrue(box.canHand, "the comment can go to the assistant of the task")
+        XCTAssertFalse(box.canSkip)
+    }
+
+    func testALocalBranchIsTalkedOverWithTheAssistantAndApproved() throws {
+        let p = try XCTUnwrap(page("lantern/api@agent/LAN-204-saved-cards"))
+        XCTAssertTrue(p.onlyLocal)
+        XCTAssertEqual(p.badge, "Local")
+        XCTAssertEqual(p.name, "lantern/api · local branch · main ← agent/LAN-204-saved-cards")
+        XCTAssertEqual(p.siblings, [
+            Sibling(id: "lantern/api@agent/LAN-204-saved-cards", kind: "Code", repo: "lantern/api", badge: "Local", current: true),
+            Sibling(id: "lantern/docs@agent/LAN-204-saved-cards", kind: "Docs", repo: "lantern/docs", badge: "Local", current: false),
+        ])
+        XCTAssertEqual(p.turnText, "Review and approve")
+        XCTAssertEqual(p.checksEmpty, "They start when it is published.")
+        XCTAssertEqual(p.checksNote, "start when it is published")
+        XCTAssertEqual(p.testsLine, "The assistant's own tests passed")
+        XCTAssertEqual(p.description.prefix(18), "Adds saved cards.\n")
+        XCTAssertNil(p.hint, "the owner has commented here already")
+
+        XCTAssertEqual(p.notes.map(\.id), ["n2", "n3"])
+        XCTAssertEqual(p.notes[0], NoteBox(id: "n2", file: "payments/cards.go", line: 28, side: "new",
+                                           text: "A card expires at the end of its month, not on the 1st. Let it live.", said: [
+            NoteBox.Said(mine: true, who: "You", when: "1 day ago", text: "A card expires at the end of its month, not on the 1st. Let it live."),
+            NoteBox.Said(mine: false, who: "Assistant", when: "1 day ago", text: "Fixed: a card now lives through the last day of its month. Added a test for that final day."),
+        ], short: "A card expires at the end of its month, not on the 1st. Let it live."))
+
+        XCTAssertEqual(p.editor, Editor(placeholder: "Your comment: the assistant answers here, under the line",
+                                        hint: "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
+                                        discuss: "Comment", comment: "Note for reviewers", commentDone: "Kept. It is posted when you publish this branch",
+                                        onlyLocal: true, task: "LAN-204", first: "Comment"))
+
+        XCTAssertEqual(p.offers, [Offer(label: "Approve", confirm: Confirm(title: "Approve and publish?", lines: [
+            "These changes will be published under your name:",
+            "• Pay without finding the wallet — lantern/api, code",
+            "• Explain saved cards to future us — lantern/docs, docs",
+            "Code merges first; documentation and reports follow it.",
+            "With the test data nothing is really pushed.",
+        ], yes: "Approve and publish"), action: Action(type: "task.approve", task: "LAN-204"))])
+        XCTAssertFalse(p.approveDisabled)
+    }
+
+    func testANoteThatIsResolvedOrMeantForColleagues() throws {
+        let s = Fixture.changed { tree in
+            var notes = tree["lineNotes"] as! [[String: Any]]
+            notes[1]["status"] = "resolved"
+            notes[2]["status"] = "waiting"
+            tree["lineNotes"] = notes
+        }
+        let p = try XCTUnwrap(page("lantern/api@agent/LAN-204-saved-cards", s))
+        XCTAssertEqual(p.settled, "1 resolved comment is hidden.")
+        XCTAssertEqual(p.notes.map(\.id), ["n3"])
+        XCTAssertEqual(p.notes[0].forReviewers, "For reviewers · posted when you publish this · 1 day ago")
+        XCTAssertEqual(p.offers.first?.confirm?.lines.contains("Your comment on the code is posted with them."), true)
+        let all = try XCTUnwrap(page("lantern/api@agent/LAN-204-saved-cards", s, showSettled: true))
+        XCTAssertTrue(all.notes[0].resolved)
+    }
+
+    func testWithOwnDataApprovingPublishesNothing() throws {
+        let own = Fixture.changed { tree in
+            tree["app"] = ["name": "Slackoff", "mode": "real"]
+            tree["capabilities"] = [["id": "pulls", "state": "ready"], ["id": "tasks", "state": "ready"]]
+        }
+        let p = try XCTUnwrap(page("lantern/api@agent/LAN-204-saved-cards", own))
+        XCTAssertEqual(p.offers, [Offer(label: "Approve", confirm: Confirm(title: "Approve these changes?", lines: [
+            "The app pushes nothing. After your yes you get the exact command to publish the branch yourself.",
+            "• Pay without finding the wallet — lantern/api, main ← agent/LAN-204-saved-cards",
+            "• Explain saved cards to future us — lantern/docs, main ← agent/LAN-204-saved-cards",
+        ], yes: "Approve"), action: Action(type: "task.approve", task: "LAN-204"), then: .task("LAN-204"))])
+        XCTAssertEqual(p.editor.comment, "", "a note for colleagues is posted with the branch, which the app does not do with own data")
+
+        let approved = Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            pulls[0]["approved"] = true
+            pulls[0]["publish"] = "git push origin agent/LAN-204-saved-cards"
+            tree["pullRequests"] = pulls
+        }
+        let after = try XCTUnwrap(page("lantern/api@agent/LAN-204-saved-cards", approved))
+        XCTAssertEqual(after.publish?.words, "You approved “Pay without finding the wallet”. Publishing is yours: run this in a terminal, then open the pull request on the code host.")
+        XCTAssertEqual(after.publish?.command, "git push origin agent/LAN-204-saved-cards")
+        XCTAssertEqual(after.bottomNotes, ["You approved this; the command to publish it is above."])
+        XCTAssertEqual(after.offers, [])
+        XCTAssertEqual(TaskPage(approved, key: "LAN-204", now: Fixture.now)?.publishes.map(\.command), ["git push origin agent/LAN-204-saved-cards"])
+    }
+
+    func testAnApprovedPullRequestIsMergedAfterOneMoreYes() throws {
+        let p = try XCTUnwrap(page("lantern/api#405"))
+        XCTAssertEqual(p.turnText, "Approved; ready to merge")
+        XCTAssertEqual(p.offers, [Offer(label: "Merge into main", confirm: Confirm(title: "Merge this pull request?", lines: [
+            "Fix the one-cent bug accounting found — lantern/api #405",
+            "It merges agent/LAN-187-tax-rounding into main, under your name.",
+        ], yes: "Merge into main"), action: Action(type: "pr.merge", pr: "lantern/api#405"), done: "Merged into main")])
+
+        let waits = try XCTUnwrap(page("lantern/docs#77"))
+        XCTAssertEqual(waits.offers, [])
+        XCTAssertEqual(waits.bottomNotes, ["“Fix the one-cent bug accounting found” must merge first"])
+        XCTAssertEqual(waits.turnText, "Approved; “Fix the one-cent bug accounting found” must merge first · “Fix the one-cent bug accounting found” must merge first")
+
+        let elsewhere = try XCTUnwrap(page("lantern/api#405", Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            pulls[3]["base"] = "release"
+            pulls[3]["host"] = "GitLab"
+            tree["pullRequests"] = pulls
+        }))
+        XCTAssertEqual(elsewhere.offers[0].confirm?.lines[1], "It merges agent/LAN-187-tax-rounding into release on GitLab, under your name.")
+        XCTAssertEqual(elsewhere.offers[0].confirm?.warning, "Careful: release is not the repository's default branch (main).")
+    }
+
+    func testFailingChecksCanBeHandedToTheAssistant() throws {
+        let p = try XCTUnwrap(page("lantern/api#398"))
+        XCTAssertTrue(p.wrong)
+        XCTAssertEqual(p.turn, Turn("problem"))
+        XCTAssertEqual(p.checksNote, "1 failing")
+        XCTAssertTrue(p.checksWrong)
+        XCTAssertEqual(p.checks[0], CheckRow(glyph: "✕", name: "integration tests", state: "failed", failed: true,
+                                             why: "TestPaymentTwice: the summary was sent 2 times, want 1. A repeated payment event thanks the buyer again. And again."))
+        XCTAssertEqual(p.askFix, Offer(label: "Ask the assistant to fix it", primary: false, action: Action(
+            type: "task.message", task: "LAN-176",
+            text: "On lantern/api #398 the check “integration tests” fails: TestPaymentTwice: the summary was sent 2 times, want 1. A repeated payment event thanks the buyer again. And again. Find the cause and fix it."),
+            done: "Sent to the assistant"))
+    }
+
+    func testWhileTheAssistantHasItThePageSaysWhatHappens() throws {
+        let fixing = try XCTUnwrap(page("lantern/search@agent/LAN-219-typos"))
+        XCTAssertEqual(fixing.plaque, Plaque(title: "The assistant is working on this", text: "Fixing your note in the tokenizer · 4 min"))
+        XCTAssertFalse(fixing.bare)
+        XCTAssertEqual(fixing.bottomNotes, ["The assistant is still fixing one note."])
+        XCTAssertTrue(fixing.approveDisabled, "nothing is approved while a note is being fixed")
+        XCTAssertTrue(fixing.notes[0].answering)
+
+        let waiting = try XCTUnwrap(page("lantern/search@agent/LAN-221-synonyms", changes: .loading))
+        XCTAssertEqual(waiting.plaque, Plaque(title: "The assistant waits for your answer",
+                                              text: "Count plurals as synonyms automatically (laptop, laptops)? Or I keep typing them by hand until I retire.", answer: true))
+        XCTAssertTrue(waiting.bare, "nothing is written yet: the plaque is the whole page")
+
+        let queued = try XCTUnwrap(page("lantern/search@agent/LAN-221-synonyms", Fixture.changed { $0["questions"] = [[String: Any]]() }, changes: .files([])))
+        XCTAssertEqual(queued.plaque, Plaque(title: "The assistant has this in its queue", text: "Synonyms: carry on once you answer"))
+
+        let idle = try XCTUnwrap(page("lantern/search@agent/LAN-221-synonyms", Fixture.changed { $0["questions"] = [[String: Any]](); $0["queue"] = [[String: Any]]() }, changes: nil))
+        XCTAssertEqual(idle.plaque, Plaque(title: "The assistant has not finished this", text: "Last: Waiting for you to rule on plurals · 1 day ago"))
+    }
+
+    func testWhatIsNotThere() throws {
+        XCTAssertNil(page("lantern/web#999"), "a pull request that is not there has no page")
+        XCTAssertEqual(try XCTUnwrap(page("lantern/web#388", changes: .failed)).noCode, "The changes could not be loaded.")
+        XCTAssertEqual(try XCTUnwrap(page("lantern/web#388", changes: .files([]))).noCode, "This pull request has no changes to show.")
+        XCTAssertNil(try XCTUnwrap(page("lantern/web#388", changes: .loading)).noCode)
+        let fresh = try XCTUnwrap(page("lantern/docs@agent/LAN-204-saved-cards"))
+        XCTAssertEqual(fresh.hint, "Tap any line to comment on it. The assistant answers under the line.")
+        XCTAssertTrue(Fixture.files[0].lines[13].side == "new" && !Fixture.files[0].isTest)
+    }
+}

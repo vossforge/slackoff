@@ -1,0 +1,481 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// What the app knows and how it stays fresh: the address, the latest
+// snapshot, and whether the server can be reached. The screens only read
+// this. Of all of it the phone remembers one thing, the address.
+
+package com.vossforge.slackoff
+
+import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.AssistantPage
+import com.vossforge.slackoff.model.Changes
+import com.vossforge.slackoff.model.ChangesPage
+import com.vossforge.slackoff.model.ChatPage
+import com.vossforge.slackoff.model.Conversation
+import com.vossforge.slackoff.model.ErrorsPage
+import com.vossforge.slackoff.model.HomePage
+import com.vossforge.slackoff.model.Moment
+import com.vossforge.slackoff.model.NoteRead
+import com.vossforge.slackoff.model.Pending
+import com.vossforge.slackoff.model.ProjectPage
+import com.vossforge.slackoff.model.ProjectsPage
+import com.vossforge.slackoff.model.PullsPage
+import com.vossforge.slackoff.model.ReviewPage
+import com.vossforge.slackoff.model.Snapshot
+import com.vossforge.slackoff.model.SystemPage
+import com.vossforge.slackoff.model.TaskPage
+import com.vossforge.slackoff.model.Words
+import com.vossforge.slackoff.model.assistantPage
+import com.vossforge.slackoff.model.changesPage
+import com.vossforge.slackoff.model.chatPage
+import com.vossforge.slackoff.model.errorsPage
+import com.vossforge.slackoff.model.homePage
+import com.vossforge.slackoff.model.projectPage
+import com.vossforge.slackoff.model.projectsPage
+import com.vossforge.slackoff.model.pullsPage
+import com.vossforge.slackoff.model.reviewPage
+import com.vossforge.slackoff.model.systemPage
+import com.vossforge.slackoff.model.taskPage
+import com.vossforge.slackoff.net.Backend
+import com.vossforge.slackoff.net.Server
+import com.vossforge.slackoff.net.ServerAddress
+import com.vossforge.slackoff.net.ServerProblem
+import com.vossforge.slackoff.net.SessionInfo
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+
+/** The one thing the phone keeps between starts. */
+interface Remembered {
+    var address: String?
+}
+
+/**
+ * What the screens show.
+ *
+ * @property offline the server did not answer the last time it was asked.
+ * @property loaded the first read ended, well or badly.
+ * @property now moves on every half minute, so that "5 min ago" stays honest.
+ * @property notice one sentence about what the owner just did: that it worked, or why it did not.
+ * @property diffs the changes of the pull requests whose pages were opened, as far as they were read. Kept while the app runs.
+ * @property talks the conversations with the assistant whose pages were opened, as they were last read.
+ * @property pending what the owner sent to the assistant and the server has not read back yet.
+ * @property notes the notes of projects whose pages were opened, by project and note.
+ */
+data class Shown(
+    val address: ServerAddress? = null,
+    val snapshot: Snapshot? = null,
+    val session: SessionInfo? = null,
+    val offline: Boolean = false,
+    val loaded: Boolean = false,
+    val now: Instant,
+    val notice: Notice? = null,
+    val diffs: Map<String, Changes> = emptyMap(),
+    val talks: Map<String, Conversation> = emptyMap(),
+    val pending: List<Pending> = emptyList(),
+    val notes: Map<String, NoteRead> = emptyMap(),
+) {
+    val needsLogin get() = session?.needsLogin ?: false
+
+    /** Home in words, as of now. */
+    val home: HomePage? get() = snapshot?.let { homePage(it, now) }
+
+    /** The owner's projects in words; with `all`, every project in short. */
+    fun projects(all: Boolean = false): ProjectsPage = snapshot?.let { projectsPage(it, all) } ?: ProjectsPage()
+
+    /** A project's page in words; null when the project is not there any more. */
+    fun project(id: String): ProjectPage? = snapshot?.let { projectPage(it, id, now) }
+
+    /** A note of a project, as far as it was read. */
+    fun note(project: String, note: String): NoteRead = notes["$project/$note"] ?: NoteRead.Opening
+
+    /** A task's page in words; null when the task is not there any more. */
+    fun task(key: String): TaskPage? = snapshot?.let { taskPage(it, key, now) }
+
+    /** "My pull requests" in words, as of now. */
+    val pulls: PullsPage get() = snapshot?.let { pullsPage(it, now) } ?: PullsPage()
+
+    /** The changes of a pull request in words; null when it is not there any more. */
+    fun changes(id: String, showSettled: Boolean = false, thread: String? = null): ChangesPage? =
+        snapshot?.let { changesPage(it, id, diffs[id], showSettled, thread, now) }
+
+    /** A colleague's pull request to review, in words; null when the request is not there any more. */
+    fun review(id: String): ReviewPage? = snapshot?.let { reviewPage(it, id, diffs[id], now) }
+
+    /** A conversation with the assistant in words, with what is still on its way. */
+    fun chat(scope: String): ChatPage = chatPage(talks[scope], pending.filter { it.scope == scope }, now)
+
+    /** What the assistant is busy with, what waits for it and what it has used. */
+    val assistant: AssistantPage get() = snapshot?.let { assistantPage(it, now) } ?: AssistantPage()
+
+    /** The errors of the week in words, narrowed the way the owner asked. */
+    fun errors(filter: String = "open", words: String = ""): ErrorsPage = snapshot?.let { errorsPage(it, filter, words, now) } ?: ErrorsPage()
+
+    /** The System page in words, as of now. */
+    val system: SystemPage get() = snapshot?.let { systemPage(it, session, offline, now) } ?: SystemPage()
+
+    /** "12 min ago": when the data on screen was read. */
+    val updated get() = Words.ago(snapshot?.fetchedAt.orEmpty(), now)
+
+    val isStale get() = snapshot?.let { Words.instant(it.fetchedAt) }?.let { Duration.between(it, now) > Store.staleAfter } ?: false
+}
+
+/** `undo` is what takes back the thing the notice is about, when it can be taken back. */
+data class Notice(val text: String, val wrong: Boolean = false, val undo: Action? = null)
+
+/**
+ * Everything here runs where [scope] runs, one thing at a time.
+ *
+ * @param scope where the stream is followed; it ends with the app.
+ */
+class Store(
+    private val remembered: Remembered,
+    private val scope: CoroutineScope,
+    private val clock: () -> Instant = Instant::now,
+    private val connectTo: (ServerAddress) -> Backend = ::Server,
+) {
+    private val shown = MutableStateFlow(Shown(now = clock()))
+    val state: StateFlow<Shown> = shown.asStateFlow()
+
+    private var backend: Backend? = null
+    private var following: Job? = null
+    private var ticking: Job? = null
+    private var lastHeard = Instant.EPOCH
+    private val tips = mutableMapOf<String, String>() // the commit each pull request's changes were read at
+
+    init {
+        (remembered.address?.let { ServerAddress.parse(it) } as? ServerAddress)?.let { known ->
+            change { copy(address = known) }
+            backend = connectTo(known)
+        }
+    }
+
+    // the address
+
+    /** Tries the address the owner typed. Gives back what went wrong, in words, or null when the server answered. */
+    suspend fun connect(typed: String): String? {
+        val found = when (val read = ServerAddress.parse(typed)) {
+            is ServerAddress.Problem -> return read.words
+            is ServerAddress -> read
+        }
+        val candidate = connectTo(found)
+        val said = try {
+            candidate.session()
+        } catch (e: ServerProblem.NotSlackoff) {
+            return "Something answers at this address, but it is not Slackoff."
+        } catch (e: ServerProblem.Refused) {
+            return e.words
+        } catch (e: ServerProblem) {
+            return "The server cannot be reached at this address."
+        }
+        pause() // whatever was followed before is another server
+        forgetPages()
+        remembered.address = found.shown
+        backend = candidate
+        change { copy(address = found, session = said) }
+        open()
+        return null
+    }
+
+    /** Forgets the server: the next screen asks for an address again. */
+    fun forget() {
+        pause()
+        remembered.address = null
+        backend = null
+        tips.clear()
+        shown.value = Shown(now = clock())
+    }
+
+    /** What was read for single pages belongs to the server and the login it was read with. */
+    private fun forgetPages() {
+        tips.clear()
+        change { copy(diffs = emptyMap(), talks = emptyMap(), pending = emptyList(), notes = emptyMap()) }
+    }
+
+    // the notes of a project
+
+    /** Reads a note once; a read that failed is tried again when the page asks. */
+    suspend fun loadNote(project: String, note: String) {
+        val backend = backend ?: return
+        val key = "$project/$note"
+        shown.value.notes[key]?.let { if (it != NoteRead.Failed) return }
+        change { copy(notes = notes + (key to NoteRead.Opening)) }
+        try {
+            val text = backend.note(project, note)
+            change { copy(notes = notes + (key to NoteRead.Text(text))) }
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+        } catch (e: ServerProblem) {
+            change { copy(notes = notes + (key to NoteRead.Failed)) }
+        }
+    }
+
+    // the changes of a pull request
+
+    /** Reads the changes of a pull request once; a read that failed is tried again when the page asks. */
+    suspend fun loadChanges(id: String) {
+        val backend = backend ?: return
+        shown.value.diffs[id]?.let { if (it != Changes.Failed) return }
+        keep(id, Changes.Loading)
+        tips[id] = tip(id)
+        try {
+            keep(id, Changes.Files(backend.diff(id)))
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+        } catch (e: ServerProblem) {
+            keep(id, Changes.Failed)
+        }
+    }
+
+    private fun keep(id: String, changes: Changes) = change { copy(diffs = diffs + (id to changes)) }
+
+    private fun tip(id: String): String {
+        val snapshot = shown.value.snapshot
+        return snapshot?.pullRequests?.firstOrNull { it.id == id }?.tip ?: snapshot?.reviewRequests?.firstOrNull { it.id == id }?.headCommit.orEmpty()
+    }
+
+    /** New commits on a pull request whose changes are on screen: they are read again, quietly. */
+    private fun rereadChanges() {
+        val backend = backend ?: return
+        for ((id, have) in shown.value.diffs) {
+            val at = tip(id)
+            if (have !is Changes.Files || at.isEmpty() || at == tips[id]) continue
+            tips[id] = at
+            scope.launch {
+                try {
+                    keep(id, Changes.Files(backend.diff(id)))
+                } catch (e: ServerProblem) {
+                    tips -= id // the next snapshot tries again
+                }
+            }
+        }
+    }
+
+    // talking to the assistant
+
+    /** Reads a conversation now. A read that fails leaves what is on screen as it is. */
+    suspend fun readConversation(scope: String) {
+        val backend = backend ?: return
+        try {
+            val said = backend.conversation(scope)
+            val at = clock()
+            change {
+                copy(talks = talks + (scope to said), pending = pending.filterNot { it.scope == scope && it.seen(said) || Duration.between(it.at, at) > Pending.keptFor })
+            }
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+        } catch (e: ServerProblem) {
+            // what was read before stays
+        }
+    }
+
+    /** Keeps a conversation fresh for as long as its page is on screen: often while the assistant works, seldom otherwise. */
+    suspend fun followConversation(scope: String, fast: Int = 3, slow: Int = 20): Nothing {
+        while (true) {
+            readConversation(scope)
+            delay((if (shown.value.talks[scope]?.busy == true) fast else slow).seconds)
+        }
+    }
+
+    /** Sends a message to the assistant. It is shown at once, as on its way, until the conversation has it; a refused one is taken off again. */
+    suspend fun send(scope: String, action: Action): Boolean {
+        val message = Pending(scope, action.text.orEmpty(), clock())
+        change { copy(pending = pending + message) }
+        val taken = act(action)
+        if (taken) readConversation(scope) else change { copy(pending = pending.filter { it != message }) }
+        return taken
+    }
+
+    // acting
+
+    /** Sends one thing the owner did. Says whether the server took it; a refusal is always put into words. */
+    suspend fun act(action: Action, done: String? = null, undo: Action? = null): Boolean {
+        val backend = backend ?: return false
+        val wrong = try {
+            take(backend.act(action))
+            change { copy(notice = done?.let { Notice(it, undo = undo) }) }
+            return true
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+            "Sign in first"
+        } catch (e: ServerProblem.Refused) {
+            e.words
+        } catch (e: ServerProblem.NotSlackoff) {
+            "The server refused this"
+        } catch (e: ServerProblem) {
+            change { copy(offline = true) }
+            "No connection to the server; nothing was changed"
+        }
+        change { copy(notice = Notice(wrong, wrong = true)) }
+        return false
+    }
+
+    /** Says one sentence to the owner. */
+    fun say(text: String) = change { copy(notice = Notice(text)) }
+
+    fun dismissNotice() = change { copy(notice = null) }
+
+    // reading
+
+    /** Reads everything and follows the stream: when the app comes to the front, and after the login. */
+    suspend fun open() {
+        val backend = backend ?: return
+        change { copy(now = clock()) } // the app may have been out of sight for hours
+        tick()
+        ask(backend)
+        if (shown.value.needsLogin) return signedOut()
+        refresh()
+        if (!shown.value.needsLogin) follow()
+    }
+
+    /** Stops listening: the app left the screen. */
+    fun pause() {
+        following?.cancel()
+        following = null
+        ticking?.cancel()
+        ticking = null
+    }
+
+    suspend fun refresh() {
+        val backend = backend ?: return
+        try {
+            take(backend.snapshot())
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+        } catch (e: ServerProblem) {
+            change { copy(offline = true, loaded = true) }
+        }
+    }
+
+    /** Signs in with the passphrase. Gives back what went wrong, in words, or null. */
+    suspend fun signIn(passphrase: String): String? {
+        val backend = backend ?: return NO_CONNECTION
+        try {
+            backend.signIn(passphrase)
+        } catch (e: ServerProblem.Refused) {
+            return e.words
+        } catch (e: ServerProblem) {
+            return NO_CONNECTION
+        }
+        open()
+        return null
+    }
+
+    /** Ends the login of this phone; with the owner's own data on the server, the passphrase is asked for again. */
+    suspend fun signOut() {
+        val backend = backend ?: return
+        try {
+            backend.signOut()
+        } catch (e: ServerProblem) {
+            // what the server says about the login afterwards decides
+        }
+        open()
+    }
+
+    /**
+     * Switches between the test data and the owner's own; the passphrase first, where this phone has no login yet.
+     * Gives back what went wrong, in words, or null.
+     */
+    suspend fun switchData(mode: String, passphrase: String? = null): String? {
+        val backend = backend ?: return NO_CONNECTION
+        if (passphrase != null) {
+            try {
+                backend.signIn(passphrase)
+            } catch (e: ServerProblem.Refused) {
+                return e.words
+            } catch (e: ServerProblem) {
+                return NO_CONNECTION
+            }
+        }
+        if (!act(Action("mode.set", mode = mode))) return shown.value.notice?.text
+        forgetPages() // what was read belongs to the other data
+        open()
+        return null
+    }
+
+    /** Asks the server about the login; a server that does not answer leaves what was known. */
+    private suspend fun ask(backend: Backend): SessionInfo? = try {
+        backend.session().also { change { copy(session = it) } }
+    } catch (e: ServerProblem) {
+        null
+    }
+
+    private fun take(snap: Snapshot) {
+        if (isLate(snap, shown.value.snapshot)) return
+        val at = clock()
+        lastHeard = at
+        change { copy(snapshot = snap, session = session?.copy(mode = snap.app.mode), offline = false, loaded = true, now = at) }
+        rereadChanges()
+    }
+
+    /** The phone has no login: nothing of the owner's own data stays on screen. */
+    private fun signedOut() {
+        following?.cancel()
+        following = null
+        forgetPages()
+        change { copy(session = session?.copy(signedIn = false), snapshot = null, loaded = true) }
+    }
+
+    private fun follow() {
+        val backend = backend ?: return
+        following?.cancel()
+        following = scope.launch {
+            var retry = FIRST_RETRY // doubles to a minute while the server stays away
+            while (true) {
+                try {
+                    backend.events().collect {
+                        retry = FIRST_RETRY
+                        take(it)
+                    }
+                } catch (e: ServerProblem) {
+                    // the stream broke; what follows finds out why
+                }
+                // the stream closed: either the login is needed now, or the server is away
+                if (ask(backend)?.needsLogin == true) return@launch signedOut()
+                change { copy(offline = true) }
+                delay(retry)
+                retry = minOf(retry * 2, 60.seconds)
+            }
+        }
+    }
+
+    private fun tick() {
+        ticking?.cancel()
+        ticking = scope.launch {
+            while (true) {
+                delay(30.seconds)
+                val at = clock()
+                change { copy(now = at) }
+                if (Duration.between(lastHeard, at) > quietFor && !shown.value.needsLogin) refresh()
+            }
+        }
+    }
+
+    private inline fun change(how: Shown.() -> Shown) {
+        shown.value = shown.value.how()
+    }
+
+    companion object {
+        val staleAfter: Duration = Duration.ofMinutes(15)
+        private val quietFor = Duration.ofSeconds(60) // with nothing heard for this long, the snapshot is asked for
+        private const val LATE_REPLY = 60_000L // a snapshot this much behind the one on screen is a late reply, not news
+        private val FIRST_RETRY = 5.seconds
+        private const val NO_CONNECTION = "No connection to the server"
+
+        /** A reply that was on its way while a newer snapshot arrived must not put the old picture back. */
+        fun isLate(got: Snapshot, shown: Snapshot?): Boolean {
+            if (shown == null || shown.app.mode != got.app.mode) return false
+            val a = Moment.of(shown.fetchedAt) ?: return false
+            val b = Moment.of(got.fetchedAt) ?: return false
+            return b < a && a.milliseconds - b.milliseconds < LATE_REPLY
+        }
+    }
+}

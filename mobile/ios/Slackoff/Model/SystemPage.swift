@@ -1,0 +1,185 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The System page in the words of the browser client: what is connected,
+// how the server is, what runs on a schedule and the few settings. What is
+// set up once (the passphrase, a token) stays on the computer.
+
+import Foundation
+
+struct SystemPage: Equatable, Sendable {
+    /// The owner's own data is shown, not the test data.
+    var own = false
+    /// The way into the conversation about changing the app itself.
+    var change: Lead?
+    /// The accounts the work runs on: every one with the test data, the code hosts with one's own.
+    var accesses: [AccessRow] = []
+    /// Nothing asks for a sign-in: the list can stay folded.
+    var allConnected = false
+    var agents: [AgentRow] = []
+    /// What is connected inside the agent and not here: a name for the part, and what to know.
+    var insideTitle = ""
+    var inside = ""
+    var server: [Fact] = []
+    var cleanup: Cleaning?
+    var schedule: [Switch] = []
+    /// How the assistant should talk to the owner; nil where there is no assistant to talk to.
+    var answerStyle: String?
+    var models: [String] = []
+    var shorter: Switch?
+    var reads: Reads?
+    var theme = "system"
+    var ownData = OwnData()
+
+    struct AccessRow: Equatable, Identifiable, Sendable {
+        var id: String
+        var name: String
+        /// "Connected", "Expires soon", "Sign-in needed"
+        var state: String
+        var kind: String // ok, expiring, expired
+        var text: String
+        var button: CardButton?
+    }
+
+    struct AgentRow: Equatable, Identifiable, Sendable {
+        var id: String
+        var name: String
+        var text: String
+        /// "In use", "Answers when picked", or nothing.
+        var chip = ""
+        var button: CardButton?
+    }
+
+    struct Fact: Equatable, Identifiable, Sendable {
+        var title: String
+        var text = ""
+        var wrong = false
+        var id: String { title }
+    }
+
+    struct Cleaning: Equatable, Sendable {
+        var text: String
+        var label: String
+        var running: Bool
+    }
+
+    /// Something that is on or off; a press sends the other state.
+    struct Switch: Equatable, Identifiable, Sendable {
+        var title: String
+        var text: String
+        var on: Bool
+        var press: Action
+        var id: String { title }
+    }
+
+    struct Reads: Equatable, Sendable {
+        var tracker: String
+        var errorsFrom: String
+    }
+
+    struct OwnData: Equatable, Sendable {
+        var text = ""
+        /// "Switch to your own data", when it can be done from the phone.
+        var button = ""
+        /// The passphrase is asked for first.
+        var needsPassphrase = false
+        var canSignOut = false
+    }
+
+    static let trackers = [("none", "No tracker"), ("github", "GitHub issues"), ("agent", "The tracker in my agent")]
+    static let themes = [("system", "As the phone"), ("light", "Light"), ("dark", "Dark")]
+    static let changePlaceholder = "What should be different in this app?"
+    static let changeWelcome = "Say what should look or work differently. The assistant edits the app, runs its tests and saves the change on this machine. It never publishes anything."
+    static let stylePlaceholder = "In your own words. For example: the answer first, in plain words, details after. Do not ask yes-or-no questions: recommend and carry on."
+    private static let states = ["ok": "Connected", "expiring": "Expires soon", "expired": "Sign-in needed"]
+    private static let rank = ["expired": 0, "expiring": 1, "ok": 2]
+    private static let codeHosts: Set<String> = ["github", "gitlab"]
+    private static let keyPlaces = ["keychain": "in the system keychain", "file": "in the file master.key in the data folder"]
+
+    init() {}
+
+    init(_ s: Snapshot, session: SessionInfo?, offline: Bool, now: Date) {
+        own = s.isOwn
+        theme = s.settings.theme
+        if s.can("app") { change = Lead(label: "Change this app", to: .appChat) }
+        func setting(_ c: Action.Change) -> Action { Action(type: "settings.update", settings: c) }
+
+        guard own else {
+            accesses = s.accesses.enumerated().sorted { a, b in
+                let (x, y) = (Self.rank[a.element.status] ?? 3, Self.rank[b.element.status] ?? 3)
+                return x == y ? a.offset < b.offset : x < y
+            }.map(\.element).map { a in
+                AccessRow(id: a.id, name: a.name, state: Self.states[a.status] ?? a.status, kind: a.status,
+                          text: [a.status == "expiring" && !a.expires.isEmpty ? Words.span(a.expires, now: now) + " left" : "", a.note].filter { !$0.isEmpty }.joined(separator: " · "),
+                          button: a.status == "ok" ? nil : CardButton(label: "Sign in to " + a.name, primary: true, does: .send(Action(type: "access.signIn", id: a.id)), done: "Signed in to " + a.name))
+            }
+            allConnected = s.accesses.allSatisfy { $0.status == "ok" }
+            server = [Fact(title: offline ? "Not reachable" : "Running", text: "\(s.server.freeDiskGb) GB free · data: \(s.server.source)", wrong: offline)]
+            if let last = s.server.lastOvernight {
+                server.append(Fact(title: "Last overnight run", text: Words.ago(last.time, now: now) + (last.ok ? ": " : ", failed: ") + last.text, wrong: !last.ok))
+            }
+            cleanup = Cleaning(
+                text: "Long chats with the assistant are replaced by a short summary, so answers stay quick and cost fewer tokens. Code and tickets are not touched. "
+                    + (s.cleanup.lastRun.isEmpty ? "Has not run yet" : "Last ran " + Words.ago(s.cleanup.lastRun, now: now))
+                    + " · \(s.cleanup.compacted) made shorter · \(s.cleanup.stillLong) still long",
+                label: s.cleanup.running ? "Cleaning…" : "Clean now", running: s.cleanup.running)
+            let st = s.settings
+            schedule = [
+                Switch(title: "Sync with the tracker", text: "Tasks and their states are read again on a schedule.", on: st.trackerSync, press: setting(.init(trackerSync: !st.trackerSync))),
+                Switch(title: "Overnight work", text: "Tasks you marked for the night are taken while you are away.", on: st.overnight, press: setting(.init(overnight: !st.overnight))),
+                Switch(title: "Nightly conversation cleanup", text: "Long chats with the assistant are replaced by a short summary every night.", on: !st.noCleanup, press: setting(.init(cleanup: st.noCleanup))),
+            ]
+            answerStyle = st.answerStyle
+            if !(session?.canConnect ?? false) {
+                ownData.text = "This run of the app keeps nothing, so it shows the test data only. Start it without -memory to connect your own accounts."
+            } else if session?.passphraseSet ?? false {
+                ownData = OwnData(text: "Your connections are kept behind your passphrase.", button: "Switch to your own data",
+                                  needsPassphrase: !(session?.signedIn ?? false), canSignOut: session?.signedIn ?? false)
+            } else {
+                ownData.text = "Connect the agent your work runs on and your own accounts. The test data stays available. The first set-up is done in the browser, on the computer."
+            }
+            return
+        }
+
+        agents = s.setup.engines.map { e in
+            var row = AgentRow(id: e.id, name: e.name, text: e.installed ? "Found on this machine" + (e.version.isEmpty ? "" : ", version " + e.version) : "Not found on this machine")
+            if s.setup.engine == e.id {
+                row.chip = "In use"
+            } else if e.installed, e.readsOnly {
+                row.chip = "Answers when picked"
+            } else if e.installed {
+                row.button = CardButton(label: "Use this one", does: .send(Action(type: "setup.engine", id: e.id)), done: e.name + " is in use now")
+            }
+            return row
+        }
+        accesses = s.accesses.filter { Self.codeHosts.contains($0.id) }.map { a in
+            let connected = a.status == "ok" || a.status == "expiring"
+            return AccessRow(id: a.id, name: a.name, state: Self.states[a.status] ?? a.status, kind: a.status,
+                             text: a.note + (a.status == "expiring" && !a.expires.isEmpty ? " " + Words.span(a.expires, now: now) + " left." : "")
+                                 + (connected && !a.address.isEmpty ? " At " + (a.address.hasPrefix("https://") ? String(a.address.dropFirst(8)) : a.address) + "." : ""))
+        }
+        let agent = s.setup.engines.first { $0.id == s.setup.engine }?.name ?? "your agent"
+        insideTitle = "Connect your tools inside " + agent
+        inside = "The app reads your tracker, team chat, mail, calendar and documents through \(agent)'s own connectors. They are connected in \(agent), not here: what is not connected there is not read."
+        if s.can("assistant") {
+            answerStyle = s.settings.answerStyle
+            models = s.setup.models.map { $0.what + ": " + $0.model }
+            shorter = Switch(title: "Shorter conversations",
+                             text: "When a chat with the assistant grows long, it continues from a short summary: answers stay quick and cost fewer tokens. What you see in the chat stays.",
+                             on: !s.settings.noCleanup, press: setting(.init(cleanup: s.settings.noCleanup)))
+        }
+        reads = Reads(tracker: s.settings.tracker.isEmpty ? "none" : s.settings.tracker, errorsFrom: s.settings.errorsFrom)
+        server = [Fact(title: offline ? "Not reachable" : "Running", text: "\(s.server.freeDiskGb) GB free", wrong: offline),
+                  Fact(title: "Saved sign-ins are encrypted.", text: "Their key is kept " + (Self.keyPlaces[s.setup.keyPlace] ?? "on this machine") + ".")]
+    }
+}
+
+extension Snapshot {
+    /// What Home says when a sign-in has ended, and the way to mend it.
+    var endedSignIn: String? {
+        let expired = accesses.filter { $0.status == "expired" }
+        guard let first = expired.first else { return nil }
+        if isOwn { return first.note }
+        return expired.count == 1 ? "The sign-in to \(first.name) has ended." : "Some sign-ins have ended."
+    }
+}

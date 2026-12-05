@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Adrian Voss -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Only what is seen before the first screen is drawn: the page's own colour. -->
+<resources>
+    <color name="paper">#ffffff</color>
+    <color name="icon_paper">#f4efe6</color>
+
+    <style name="Slackoff" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/paper</item>
+    </style>
+</resources>

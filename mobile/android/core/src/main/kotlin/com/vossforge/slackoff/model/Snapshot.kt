@@ -1,0 +1,667 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// What the server says at one moment: the facts, and what its rules made of
+// them. Only what the app shows is read. A field that is missing, null or of
+// another shape is taken as empty, so a newer server never breaks the app.
+
+package com.vossforge.slackoff.model
+
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+
+data class Snapshot(
+    val fetchedAt: String = "",
+    val people: List<Person> = emptyList(),
+    val tasks: List<WorkTask> = emptyList(),
+    val pullRequests: List<PullRequest> = emptyList(),
+    val reviewerThreads: List<ReviewerThread> = emptyList(),
+    val questions: List<Question> = emptyList(),
+    val outgoingMessages: List<OutgoingMessage> = emptyList(),
+    val reviewRequests: List<ReviewRequest> = emptyList(),
+    val chat: Chat = Chat(),
+    val settings: Settings = Settings(),
+    val capabilities: List<Capability> = emptyList(),
+    val derived: Derived = Derived(),
+    val app: AppInfo = AppInfo(),
+    /** The stages a task goes through, in order, as the server names them. */
+    val stages: List<String> = emptyList(),
+    val projects: List<Project> = emptyList(),
+    /** What the owner wrote under lines of code: notes for the assistant, comments for colleagues. */
+    val lineNotes: List<LineNote> = emptyList(),
+    val repositories: List<Repository> = emptyList(),
+    /** What the assistant works on right now, and what it will take up next. */
+    val agents: List<Agent> = emptyList(),
+    val queue: List<Queued> = emptyList(),
+    val usage: Usage = Usage(),
+    /** What the assistant did, newest first. */
+    val activity: List<Finished> = emptyList(),
+    val waitingAnswers: List<WaitingAnswer> = emptyList(),
+    /** The alerts of the week, the same ones put together. */
+    val errors: Errors = Errors(),
+    /** The accounts the work runs on, and whether each is signed in. */
+    val accesses: List<Access> = emptyList(),
+    val server: ServerState = ServerState(),
+    val cleanup: Cleanup = Cleanup(),
+    /** What was set up for the owner's own data; empty with the test data. */
+    val setup: Setup = Setup(),
+) {
+    /** The invented data of the demo, not the owner's own. */
+    val isDemo get() = app.mode == "demo"
+
+    /** The owner's own data: only what the app really read is shown. */
+    val isOwn get() = app.mode == "real"
+
+    /** Whether a part of the app has what it needs: always in the demo, by what is connected otherwise. */
+    fun can(id: String) = !isOwn || capabilities.any { it.id == id && it.state == "ready" }
+
+    companion object {
+        /** Reads a snapshot from the server's text; null for text that is no JSON object. */
+        fun parse(text: String): Snapshot? = jsonObject(text)?.let(::of)
+
+        internal fun of(o: JsonObject) = Snapshot(
+            fetchedAt = o.text("fetchedAt"),
+            people = o.list("people") { Person(it.text("id"), it.text("name")) },
+            tasks = o.list("tasks") { t ->
+                WorkTask(
+                    key = t.text("key"), project = t.text("project"), parentTitle = t.text("parentTitle"), title = t.text("title"), summary = t.text("summary"),
+                    started = t.flag("started"), closed = t.flag("closed"), stage = t.number("stage"),
+                    // a stage not reached has no date, and still its place in the row
+                    stageDates = (t["stageDates"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content.orEmpty() } ?: emptyList(),
+                    plan = t.text("plan"), tests = t.part("checks").text("tests"), notes = t.part("checks").texts("notes"),
+                    steps = t.list("steps") { Step(it.text("text"), it.text("state"), it.text("time")) },
+                    decisions = t.texts("decisions"),
+                    openItems = t.list("openItems") { OpenItem(it.text("kind"), it.text("text")) },
+                    now = (t["assistantNow"] as? JsonObject)?.let { Activity(it.text("text"), it.text("since")) },
+                    link = t.text("link"), conflictAskedAt = t.text("conflictAskedAt"),
+                )
+            },
+            pullRequests = o.list("pullRequests") { p ->
+                PullRequest(
+                    id = p.text("id"), task = p.text("task"), number = p.number("number"), title = p.text("title"), repo = p.text("repo"),
+                    state = p.text("state"), host = p.text("host"),
+                    checks = p.part("ci").list("checks") { Check(it.text("name"), it.text("state"), it.text("detail")) },
+                    reviewers = p.list("reviewers") { Reviewer(it.text("person"), it.text("verdict")) },
+                    checksState = p.part("ci").text("state"), kind = p.text("kind"), head = p.text("head"), base = p.text("base"),
+                    description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
+                    approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),
+                )
+            },
+            reviewerThreads = o.list("reviewerThreads") {
+                ReviewerThread(
+                    it.text("id"), it.text("pr"), it.text("person"), it.text("text"), file = it.text("file"), line = it.number("line"),
+                    draftReply = it.text("draftReply"), ownerReply = it.text("ownerReply"), status = it.text("status"), time = it.text("time"),
+                )
+            },
+            questions = o.list("questions") {
+                Question(it.text("id"), it.text("task"), it.text("text"), it.text("recommendation"), it.text("reasoning"), it.text("asked"), it.text("status"))
+            },
+            outgoingMessages = o.list("outgoingMessages") { OutgoingMessage(it.text("id"), it.text("task"), it.text("person"), it.text("channel"), it.text("text")) },
+            reviewRequests = o.list("reviewRequests") { r ->
+                ReviewRequest(
+                    id = r.text("id"), repo = r.text("repo"), number = r.number("number"), author = r.text("author"), title = r.text("title"),
+                    explanation = r.text("explanation"), time = r.text("time"), host = r.text("host"), judged = r["verdict"] is JsonObject,
+                    verdict = r.part("verdict").text("kind"), verdictTime = r.part("verdict").text("time"), head = r.text("head"), base = r.text("base"),
+                    status = r.text("status"),
+                    drafts = r.list("drafts") { Draft(it.text("id"), it.text("file"), it.number("line"), it.text("side"), it.text("text"), it.flag("mine")) },
+                    description = r.text("description"), headCommit = r.text("headCommit"), stale = r.flag("stale"),
+                    summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"),
+                )
+            },
+            chat = o.part("chat").let { c ->
+                Chat(
+                    lookedAt = c.text("lookedAt"), looking = c.flag("looking"), error = c.text("error"),
+                    items = c.list("items") {
+                        ChatItem(
+                            it.text("id"), it.text("kind"), it.text("who"), it.text("where"), it.text("time"), it.text("text"), it.text("quote"), it.text("reply"),
+                            it.text("reaction"), taskTitle = it.text("taskTitle"), link = it.text("link"), pr = it.text("pr"), prThread = it.text("prThread"),
+                            draft = it.text("draft"), drafting = it.flag("drafting"),
+                        )
+                    },
+                )
+            },
+            settings = o.part("settings").let {
+                val schedule = it.part("schedule")
+                Settings(
+                    it.text("theme", "system"), it.texts("favourites"), it.texts("taskOrder"),
+                    trackerSync = schedule.flag("trackerSync"), overnight = schedule.flag("overnight"), noCleanup = schedule.flag("noCleanup"),
+                    answerStyle = it.text("answerStyle"), tracker = it.text("tracker"), errorsFrom = it.text("errorsFrom"),
+                )
+            },
+            capabilities = o.list("capabilities") { Capability(it.text("id"), it.text("state")) },
+            derived = o.part("derived").let { d ->
+                val home = d.part("home")
+                val live = d.part("live")
+                Derived(
+                    home = HomeLists(
+                        chat = home.texts("chat"), work = home.texts("work"), reviews = home.texts("reviews"), questions = home.texts("questions"),
+                        approvals = home.texts("approvals"), messages = home.texts("messages"), replies = home.texts("replies"),
+                        merges = home.texts("merges"), problems = home.texts("problems"), plans = home.texts("plans"),
+                    ),
+                    live = Live(live.text("state", "free"), live.text("text"), live.text("since"), live.number("count")),
+                    prs = d.part("prs").views(),
+                    tasks = d.part("tasks").views(),
+                    projects = d.part("projects").entries.mapNotNull { (id, counted) ->
+                        (counted as? JsonObject)?.let {
+                            id to Progress(it.number("done"), it.number("inReview"), it.number("inProgress"), it.number("notStarted"), it.number("mine"))
+                        }
+                    }.toMap(),
+                )
+            },
+            app = o.part("app").let { AppInfo(it.text("name", "Slackoff"), it.text("version"), it.text("mode")) },
+            stages = o.texts("stages"),
+            projects = o.list("projects", JsonObject::project),
+            lineNotes = o.list("lineNotes") { n ->
+                LineNote(
+                    n.text("id"), n.text("pr"), n.text("file"), n.number("line"), n.text("side"), n.text("text"), n.text("status"), n.text("time"),
+                    n.list("messages") { Message(it.text("from"), it.text("text"), it.text("time")) },
+                )
+            },
+            repositories = o.list("repositories") { Repository(it.text("name"), it.text("defaultBranch")) },
+            agents = o.part("assistant").list("agents", JsonObject::agent),
+            queue = o.list("queue") { Queued(it.text("task"), it.text("text"), it.text("when")) },
+            usage = o.part("usage").let { u -> Usage(u.number("today"), u.list("limits") { Limit(it.text("name"), it.number("used"), it.text("resets")) }) },
+            activity = o.list("activity") { Finished(it.text("text"), it.text("time"), it.text("task"), it.text("kind")) },
+            waitingAnswers = o.list("waitingAnswers") {
+                WaitingAnswer(it.text("project"), it.text("task"), it.text("person"), it.text("about"), it.text("since"), it.flag("sent"), it.text("reminded"))
+            },
+            errors = o.part("errors").let { e ->
+                Errors(
+                    readAt = e.text("readAt"), error = e.text("error"), partial = e.flag("partial"),
+                    groups = e.list("groups") { g ->
+                        Errors.Group(
+                            g.text("id"), g.text("title"), g.text("text"), g.text("logs"), g.flag("reacted"), g.text("mark"),
+                            g.list("alerts") { Errors.Alert(it.text("time"), it.text("link")) },
+                        )
+                    },
+                )
+            },
+            accesses = o.list("accesses") {
+                Access(it.text("id"), it.text("name"), it.text("status"), it.text("expires"), it.text("note"), it.text("signIn"), it.text("address"))
+            },
+            server = o.part("server").let { v ->
+                ServerState(
+                    v.number("freeDiskGb"), v.text("source"),
+                    (v["lastOvernight"] as? JsonObject)?.let { ServerState.Overnight(it.text("time"), it.flag("ok"), it.text("text")) },
+                )
+            },
+            cleanup = o.part("cleanup").let { Cleanup(it.text("lastRun"), it.number("compacted"), it.number("stillLong"), it.flag("running")) },
+            setup = o.part("setup").let { u ->
+                Setup(
+                    engine = u.text("engine"),
+                    engines = u.list("engines") { Setup.Engine(it.text("id"), it.text("name"), it.flag("installed"), it.text("version"), it.flag("readsOnly")) },
+                    keyPlace = u.text("keyPlace"),
+                    models = u.list("models") { Setup.ModelUse(it.text("what"), it.text("model")) },
+                )
+            },
+        )
+    }
+}
+
+data class AppInfo(val name: String = "Slackoff", val version: String = "", val mode: String = "")
+
+/**
+ * @property favourites the projects the owner starred: "My projects".
+ * @property taskOrder the order the owner gave to tasks; a task that is not named comes after those that are.
+ * @property trackerSync what runs on a schedule, with [overnight] and [noCleanup].
+ * @property answerStyle how the assistant should talk to the owner, in the owner's own words.
+ * @property tracker where tasks come from: none, github or agent.
+ * @property errorsFrom the place alerts are read from; empty when they are not read.
+ */
+data class Settings(
+    val theme: String = "system",
+    val favourites: List<String> = emptyList(),
+    val taskOrder: List<String> = emptyList(),
+    val trackerSync: Boolean = false,
+    val overnight: Boolean = false,
+    val noCleanup: Boolean = false,
+    val answerStyle: String = "",
+    val tracker: String = "",
+    val errorsFrom: String = "",
+)
+
+/**
+ * The alerts of the last week as the server read them.
+ *
+ * @property error why the alerts could not be read, when they could not.
+ * @property partial only the newest alerts were read.
+ */
+data class Errors(val readAt: String = "", val error: String = "", val partial: Boolean = false, val groups: List<Group> = emptyList()) {
+    /**
+     * One error, however many times it was raised.
+     *
+     * @property reacted somebody answered the alert where it was raised.
+     * @property mark the owner's own mark: on_it, checked, fine (hidden), or none.
+     */
+    data class Group(val id: String, val title: String, val text: String, val logs: String, val reacted: Boolean, val mark: String, val alerts: List<Alert>)
+
+    data class Alert(val time: String, val link: String)
+}
+
+/**
+ * An account the work runs on.
+ *
+ * @property status ok, expiring, expired.
+ * @property signIn how the sign-in is renewed: in the app, on a page, or with a code on the computer.
+ * @property address where a code host with an address of its own lives.
+ */
+data class Access(
+    val id: String,
+    val name: String,
+    val status: String,
+    val expires: String = "",
+    val note: String = "",
+    val signIn: String = "",
+    val address: String = "",
+)
+
+/** The computer the server runs on; `source` is where the data comes from, in words. */
+data class ServerState(val freeDiskGb: Int = 0, val source: String = "", val lastOvernight: Overnight? = null) {
+    data class Overnight(val time: String, val ok: Boolean, val text: String)
+}
+
+/** Long conversations with the assistant made shorter. */
+data class Cleanup(val lastRun: String = "", val compacted: Int = 0, val stillLong: Int = 0, val running: Boolean = false)
+
+/**
+ * What was set up for the owner's own data.
+ *
+ * @property engine the agent the work runs on; empty until one is chosen.
+ * @property keyPlace where the key of the saved sign-ins is kept: keychain or file.
+ */
+data class Setup(val engine: String = "", val engines: List<Engine> = emptyList(), val keyPlace: String = "", val models: List<ModelUse> = emptyList()) {
+    /** `readsOnly`: it answers and reviews when picked; it changes no files. */
+    data class Engine(val id: String, val name: String, val installed: Boolean, val version: String = "", val readsOnly: Boolean = false)
+
+    data class ModelUse(val what: String, val model: String)
+}
+
+data class Person(val id: String, val name: String)
+
+/** One thing the app can do with the owner's own data, and whether it has what it needs: needs, later, ready. */
+data class Capability(val id: String, val state: String)
+
+/**
+ * @property focus what the project is about right now, in one line.
+ * @property notes what was written down about the project, to be read in the app.
+ * @property brief the overview the assistant wrote from the project's tasks; null until there is one.
+ */
+data class Project(
+    val id: String,
+    val name: String,
+    val focus: String = "",
+    val nextMeeting: Dated? = null,
+    val decisionsThisWeek: List<Dated> = emptyList(),
+    val notes: List<ProjectNote> = emptyList(),
+    val brief: Brief? = null,
+)
+
+/** Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why). */
+data class Dated(val text: String = "", val time: String = "", val source: String = "", val reason: String = "")
+
+/** `writing`: the assistant is still writing it. */
+data class ProjectNote(val id: String, val title: String, val updated: String = "", val task: String = "", val writing: Boolean = false)
+
+data class Brief(
+    val generatedAt: String = "",
+    val about: String = "",
+    val ownerPart: String = "",
+    val deadline: Dated? = null,
+    val needs: List<Need> = emptyList(),
+    val blockers: List<Blocker> = emptyList(),
+    val areas: List<Area> = emptyList(),
+    val decisions: List<Dated> = emptyList(),
+    val documents: List<Document> = emptyList(),
+) {
+    /** Something the owner owes the project, and where it is done: `place` is "where", a page of the app as the browser client names it. */
+    data class Need(val text: String, val who: String, val place: String)
+
+    /** Something somebody else owes the project. */
+    data class Blocker(val text: String, val who: String, val since: String, val reminded: String)
+
+    data class Area(val name: String, val parts: List<Part>)
+
+    data class Part(val name: String, val what: String, val state: String)
+
+    data class Document(val label: String, val link: String)
+}
+
+/** How far a project is: its tasks counted by where they stand, and how many wait for the owner. */
+data class Progress(val done: Int = 0, val inReview: Int = 0, val inProgress: Int = 0, val notStarted: Int = 0, val mine: Int = 0)
+
+/** Somebody the owner asked something, or means to, and has no answer from yet. */
+data class WaitingAnswer(
+    val project: String,
+    val task: String,
+    val person: String,
+    val about: String,
+    val since: String,
+    val sent: Boolean,
+    val reminded: String,
+)
+
+/**
+ * A task of the owner's work.
+ *
+ * @property stage which of the snapshot's stages the task has reached; [stageDates] says when it reached each, empty for a stage not reached.
+ * @property tests passed, failed, pending, or empty.
+ * @property now what the assistant does on this task right now, if anything.
+ * @property link where the task is in a tracker; empty for a task written in the app.
+ * @property conflictAskedAt when the assistant was last asked to fix a conflict of this task's code; empty when it was not.
+ */
+data class WorkTask(
+    val key: String,
+    val project: String = "",
+    val parentTitle: String = "",
+    val title: String = "",
+    val summary: String = "",
+    val started: Boolean = false,
+    val closed: Boolean = false,
+    val stage: Int = 0,
+    val stageDates: List<String> = emptyList(),
+    val plan: String = "",
+    val tests: String = "",
+    val notes: List<String> = emptyList(),
+    val steps: List<Step> = emptyList(),
+    val decisions: List<String> = emptyList(),
+    val openItems: List<OpenItem> = emptyList(),
+    val now: Activity? = null,
+    val link: String = "",
+    val conflictAskedAt: String = "",
+)
+
+/** One thing the assistant did on a task. `state` is working, done, waiting or failed. */
+data class Step(val text: String, val state: String, val time: String)
+
+/** Something open on a task. `kind` is blocker or question. */
+data class OpenItem(val kind: String, val text: String)
+
+data class Activity(val text: String, val since: String)
+
+/**
+ * `number` is 0 for a local branch.
+ *
+ * @property checksState what the checks say taken together: ok, fail, running, none, unknown.
+ * @property kind code, docs or qa.
+ * @property unpublished new commits of a published pull request that wait for the owner's yes: "ready" when they do.
+ * @property yours the owner's own pull request, not the assistant's.
+ * @property tip the commit its changes were last read at; a new one means the changes are to be read again.
+ * @property publish for an approved branch with the owner's own data: the command that publishes it. The app pushes nothing itself.
+ */
+data class PullRequest(
+    val id: String,
+    val task: String,
+    val number: Int,
+    val title: String,
+    val repo: String,
+    val state: String,
+    val host: String,
+    val checks: List<Check>,
+    val reviewers: List<Reviewer>,
+    val checksState: String = "",
+    val kind: String = "",
+    val head: String = "",
+    val base: String = "",
+    val description: String = "",
+    val updated: String = "",
+    val conflict: Boolean = false,
+    val unpublished: String = "",
+    val approved: Boolean = false,
+    val baseWarning: String = "",
+    val yours: Boolean = false,
+    val tip: String = "",
+    val publish: String = "",
+)
+
+/** `detail` says why it failed, in the code host's words. */
+data class Check(val name: String, val state: String, val detail: String = "")
+
+data class Repository(val name: String, val defaultBranch: String)
+
+/** What the assistant has used: tokens since midnight, and how full each of the agent's limits is. */
+data class Usage(val today: Int = 0, val limits: List<Limit> = emptyList())
+
+/** `used` is in percent. */
+data class Limit(val name: String, val used: Int, val resets: String)
+
+/** Something the assistant finished, for the list of the last day. */
+data class Finished(val text: String, val time: String, val task: String, val kind: String)
+
+/**
+ * One run of the assistant.
+ *
+ * @property id the name it is stopped by: the conversation it answers in, or its own when it works in the background.
+ * @property about what a background run is about; empty for the one that answers.
+ */
+data class Agent(val id: String, val task: String, val text: String, val since: String, val about: String = "")
+
+/** Something the assistant will take up when it gets to it. `whenever` is now, background or overnight: "when" in the server's words. */
+data class Queued(val task: String, val text: String, val whenever: String)
+
+/**
+ * What the owner wrote under a line. `status` is new, fixed, answered, resolved (a dialogue with the assistant),
+ * or posted, waiting (a comment for colleagues). `side` is new or old.
+ */
+data class LineNote(
+    val id: String,
+    val pr: String,
+    val file: String,
+    val line: Int,
+    val side: String,
+    val text: String,
+    val status: String,
+    val time: String,
+    val messages: List<Message> = emptyList(),
+)
+
+/** `from` is owner or assistant. */
+data class Message(val from: String, val text: String, val time: String)
+
+/** `verdict` is silent, approved, changes or commented. */
+data class Reviewer(val person: String, val verdict: String)
+
+/**
+ * @property draftReply the reply the assistant drafted; nothing is posted before the owner says so.
+ * @property status open, published, answered or skipped.
+ */
+data class ReviewerThread(
+    val id: String,
+    val pr: String,
+    val person: String,
+    val text: String,
+    val file: String = "",
+    val line: Int = 0,
+    val draftReply: String = "",
+    val ownerReply: String = "",
+    val status: String = "",
+    val time: String = "",
+)
+
+/** `status` is open or answered. */
+data class Question(
+    val id: String,
+    val task: String,
+    val text: String,
+    val recommendation: String,
+    val reasoning: String,
+    val asked: String,
+    val status: String = "",
+)
+
+data class OutgoingMessage(val id: String, val task: String, val person: String, val channel: String, val text: String)
+
+/**
+ * @property judged the owner has said approve or changes.
+ * @property verdict what the owner said ("approve" or "changes") and, in [verdictTime], when; empty before that.
+ * @property status new, starting, working, ready or error.
+ * @property drafts comments on the code that are written and not posted yet: the owner's own, and what the assistant drafted.
+ * @property headCommit the commit the changes were read at.
+ * @property stale new commits arrived since the assistant read the changes.
+ * @property summaryForAuthor what the assistant would say to the author, should the owner ask for changes.
+ */
+data class ReviewRequest(
+    val id: String,
+    val repo: String,
+    val number: Int,
+    val author: String,
+    val title: String,
+    val explanation: String,
+    val time: String,
+    val host: String,
+    val judged: Boolean,
+    val verdict: String = "",
+    val verdictTime: String = "",
+    val head: String = "",
+    val base: String = "",
+    val status: String = "",
+    val drafts: List<Draft> = emptyList(),
+    val description: String = "",
+    val headCommit: String = "",
+    val stale: Boolean = false,
+    val summaryForAuthor: String = "",
+    val tickets: List<String> = emptyList(),
+)
+
+/** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */
+data class Draft(val id: String, val file: String, val line: Int, val side: String, val text: String, val mine: Boolean)
+
+data class Chat(val lookedAt: String = "", val looking: Boolean = false, val error: String = "", val items: List<ChatItem> = emptyList())
+
+/**
+ * `kind` is wants_reply, answered_me or wants_work; `place` is "where" in the server's words.
+ *
+ * @property taskTitle the title the assistant suggests for a task made from the message.
+ * @property link where the message stands in the chat.
+ * @property pr the owner's pull request the message is about, and in [prThread] the reviewer's comment it belongs to, when known.
+ * @property draft a reply the assistant wrote for the owner to change and send; [drafting] while it writes.
+ */
+data class ChatItem(
+    val id: String,
+    val kind: String,
+    val who: String,
+    val place: String,
+    val time: String,
+    val text: String,
+    val quote: String,
+    val reply: String,
+    val reaction: String,
+    val taskTitle: String = "",
+    val link: String = "",
+    val pr: String = "",
+    val prThread: String = "",
+    val draft: String = "",
+    val drafting: Boolean = false,
+)
+
+/** What the server's rules made of the facts. */
+data class Derived(
+    val home: HomeLists = HomeLists(),
+    val live: Live = Live(),
+    val prs: Map<String, TurnView> = emptyMap(),
+    val tasks: Map<String, TurnView> = emptyMap(),
+    val projects: Map<String, Progress> = emptyMap(),
+)
+
+/** Everything that waits for the owner, by id, in the server's order. */
+data class HomeLists(
+    val chat: List<String> = emptyList(),
+    val work: List<String> = emptyList(),
+    val reviews: List<String> = emptyList(),
+    val questions: List<String> = emptyList(),
+    val approvals: List<String> = emptyList(),
+    val messages: List<String> = emptyList(),
+    val replies: List<String> = emptyList(),
+    val merges: List<String> = emptyList(),
+    val problems: List<String> = emptyList(),
+    val plans: List<String> = emptyList(),
+)
+
+/** The one line about the assistant: paused, free or working. */
+data class Live(val state: String = "free", val text: String = "", val since: String = "", val count: Int = 0)
+
+/**
+ * What the rules say about a task or a pull request: whose turn it is, and why.
+ *
+ * @property since since when it has been this way; empty when that says nothing.
+ * @property actions what there is for the owner to do, each in a sentence.
+ * @property running the assistant is at work on it right now.
+ * @property group for a pull request: which block of the list it belongs to; [mergeable] whether it can be merged now, and [mergeBlock] why not.
+ * @property unfixedNotes notes of the owner's that the assistant has not dealt with yet.
+ * @property column for a task: the column of the board it stands in, "Not started" first.
+ */
+data class TurnView(
+    val turn: String = "",
+    val text: String = "",
+    val since: String = "",
+    val actions: List<String> = emptyList(),
+    val problem: String = "",
+    val running: Boolean = false,
+    val group: String = "",
+    val mergeable: Boolean = false,
+    val mergeBlock: String = "",
+    val unfixedNotes: Int = 0,
+    val column: Int = 0,
+)
+
+/** What a text holds when it is one JSON object, and null when it is anything else. */
+internal fun jsonObject(text: String): JsonObject? = try {
+    Json.parseToJsonElement(text) as? JsonObject
+} catch (e: SerializationException) {
+    null
+}
+
+// The value under a name, or nothing when it is missing, null or of another shape.
+
+internal fun JsonObject.text(name: String, fallback: String = ""): String =
+    (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: fallback
+
+internal fun JsonObject.number(name: String): Int = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: 0
+
+internal fun JsonObject.flag(name: String): Boolean = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: false
+
+internal fun JsonObject.part(name: String): JsonObject = this[name] as? JsonObject ?: JsonObject(emptyMap())
+
+internal fun <T> JsonObject.list(name: String, make: (JsonObject) -> T): List<T> =
+    (this[name] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(make) } ?: emptyList()
+
+internal fun JsonObject.texts(name: String): List<String> =
+    (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content } ?: emptyList()
+
+private fun JsonObject.views(): Map<String, TurnView> =
+    entries.mapNotNull { (id, view: JsonElement) -> (view as? JsonObject)?.let { id to it.view() } }.toMap()
+
+private fun JsonObject.view() = TurnView(
+    text("turn"), text("text"), text("since"), list("actions") { it.text("text") }, text("problem"), flag("running"),
+    text("group"), flag("mergeable"), text("mergeBlock"), number("unfixedNotes"), number("column"),
+)
+
+private fun JsonObject.project() = Project(
+    id = text("id"), name = text("name"), focus = text("focus"),
+    nextMeeting = dated("nextMeeting"),
+    decisionsThisWeek = list("decisionsThisWeek") { it.dated() },
+    notes = list("notes") { ProjectNote(it.text("id"), it.text("title"), it.text("updated"), it.text("task"), it.flag("writing")) },
+    brief = (this["brief"] as? JsonObject)?.let { b ->
+        Brief(
+            generatedAt = b.text("generatedAt"), about = b.text("about"), ownerPart = b.text("ownerPart"), deadline = b.dated("deadline"),
+            needs = b.list("needs") { Brief.Need(it.text("text"), it.text("who"), it.text("where")) },
+            blockers = b.list("blockers") { Brief.Blocker(it.text("text"), it.text("who"), it.text("since"), it.text("reminded")) },
+            areas = b.list("areas") { a -> Brief.Area(a.text("name"), a.list("parts") { Brief.Part(it.text("name"), it.text("what"), it.text("state")) }) },
+            decisions = b.list("decisions") { it.dated() },
+            documents = b.list("documents") { Brief.Document(it.text("label"), it.text("link")) },
+        )
+    },
+)
+
+/** The words go by `text`, `title` or `what`, the day by `time` or `date`: whichever the server uses for the thing. */
+private fun JsonObject.dated() = Dated(text("text", text("title", text("what"))), text("time", text("date")), text("source"), text("reason"))
+
+private fun JsonObject.dated(name: String) = (this[name] as? JsonObject)?.dated()
+
+/** A run of the assistant, as the snapshot and a conversation both name it. */
+internal fun JsonObject.agent() = Agent(text("id"), text("task"), text("text"), text("since"), text("about"))

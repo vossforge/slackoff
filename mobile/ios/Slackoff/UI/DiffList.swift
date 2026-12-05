@@ -1,0 +1,107 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// The changes of a pull request, file by file: each file folds, each line can
+// be pressed to say something about it, and what was said stands under the
+// line it is about. The owner's own changes and a colleague's are drawn alike.
+
+import SwiftUI
+
+/// A line of a file, on one side of the change.
+struct Spot: Equatable {
+    var file: String
+    var line: Int
+    var side: String
+    var code = ""
+
+    /// The name the line goes by when the page scrolls to it.
+    var mark: String { "\(file):\(side):\(line)" }
+}
+
+struct DiffList<Under: View>: View {
+    var files: [DiffFile]
+    /// Whether something is said in a file: a test is folded until then.
+    var marked: (String) -> Bool
+    /// The files the owner folded or unfolded; the rest follow the rule above.
+    @Binding var open: [String: Bool]
+    /// The line whose box for a new comment is open.
+    @Binding var editing: Spot?
+    /// Whether a line can be pressed at all.
+    var writes = true
+    /// What stands under a line; the flag says that the line's own box is open.
+    @ViewBuilder var under: (Spot, Bool) -> Under
+
+    var body: some View {
+        ForEach(files) { file in
+            let unfolded = open[file.name] ?? (!file.isTest || marked(file.name))
+            VStack(alignment: .leading, spacing: 0) {
+                Button { open[file.name] = !unfolded } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(unfolded ? 90 : 0)).accessibilityHidden(true)
+                        Text(file.name).font(.system(.footnote, design: .monospaced).weight(.semibold)).multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        (Text("+\(file.added)").foregroundStyle(Palette.good) + Text(" −\(file.removed)").foregroundStyle(Palette.warn))
+                            .font(.system(.footnote, design: .monospaced))
+                            .accessibilityLabel("\(file.added) added, \(file.removed) removed")
+                    }
+                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .background(Palette.raised)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.ink)
+                .accessibilityValue(unfolded ? "open" : "closed")
+                if unfolded {
+                    if file.lines.count > 400 { LazyVStack(alignment: .leading, spacing: 0) { lines(file) } } else { lines(file) }
+                }
+            }
+            .overlay(alignment: .top) { Palette.line.frame(height: 1) }
+            .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
+        }
+    }
+
+    @ViewBuilder
+    private func lines(_ file: DiffFile) -> some View {
+        ForEach(Array(file.lines.enumerated()), id: \.offset) { _, line in
+            if line.kind == "cut" {
+                Text("⋯ " + line.text).font(.system(.caption, design: .monospaced)).foregroundStyle(Palette.soft)
+                    .padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).background(Palette.raised.opacity(0.5))
+            } else {
+                let spot = Spot(file: file.name, line: line.number, side: line.side, code: line.text)
+                let here = editing?.file == spot.file && editing?.line == spot.line && editing?.side == spot.side
+                Button { editing = here ? nil : spot } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text(String(line.number)).foregroundStyle(Palette.soft).frame(width: 34, alignment: .trailing)
+                        Text(line.kind == "add" ? "+" : line.kind == "del" ? "−" : " ").foregroundStyle(Palette.soft).frame(width: 16)
+                        Text(line.text.isEmpty ? " " : line.text).foregroundStyle(Palette.ink).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(.system(size: 12, design: .monospaced))
+                    .padding(.vertical, 2).padding(.trailing, 8)
+                    .background(line.kind == "add" ? Palette.added : line.kind == "del" ? Palette.removed : Palette.paper)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .allowsHitTesting(writes)
+                .accessibilityLabel("Line \(line.number): \(line.text)")
+                .accessibilityHint(writes ? "Comment on it" : "")
+                .id(spot.mark)
+
+                under(spot, here)
+            }
+        }
+    }
+}
+
+/// What stands under a line of code: set in from the numbers, in a box of its own.
+struct UnderLine<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 6)
+    }
+}

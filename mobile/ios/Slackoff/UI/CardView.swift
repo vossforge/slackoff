@@ -1,0 +1,274 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+// One card of Home: a mark for where it comes from, what it is in words,
+// then the thing itself.
+
+import SwiftUI
+import UIKit
+
+struct CardView: View {
+    @Environment(Store.self) private var store
+    var card: HomeCard
+    @State private var answering = false
+    @State private var answer = ""
+    @State private var busy = false
+    @State private var asked: Asked?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            SourceMark(source: card.source)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(card.what).font(Type.what).foregroundStyle(card.wrong ? Palette.warn : Palette.ink)
+                if !card.facts.isEmpty {
+                    Text(card.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft)
+                }
+                ForEach(Array(card.pieces.enumerated()), id: \.offset) { _, piece in
+                    self.piece(piece).fixedSize(horizontal: false, vertical: true) // every word is shown: a card grows with its text
+                }
+                if !card.buttons.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { buttons }
+                        VStack(alignment: .leading, spacing: 8) { buttons }
+                    }
+                    .padding(.top, 6)
+                    .disabled(busy)
+                }
+                if answering, let question = card.buttons.compactMap(\.question).first { ownAnswer(question) }
+                if let talk = card.talk { TalkView(talk: talk) }
+                if let lead = card.leads {
+                    NavigationLink(value: lead.to) {
+                        HStack(spacing: 6) {
+                            Text(lead.label)
+                            Image(systemName: "arrow.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
+                        }
+                        .font(.system(.subheadline, weight: .medium))
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(Palette.accent)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line))
+        .shadow(color: .black.opacity(0.04), radius: 8, y: 4)
+        .accessibilityElement(children: .contain)
+        .sheet(item: $asked) { ConfirmSheet(asked: $0) }
+    }
+
+    @ViewBuilder
+    private func piece(_ piece: CardPiece) -> some View {
+        switch piece {
+        case .title(let text):
+            Text(text).font(Type.title).padding(.top, 2)
+        case .text(let text):
+            Text(text).font(Type.body)
+        case .muted(let text):
+            Text(text).font(Type.body).foregroundStyle(Palette.soft)
+        case .warning(let text):
+            Text(text).font(Type.body).foregroundStyle(Palette.warn)
+        case .quote(let text):
+            Text(text).font(Type.body)
+                .padding(.leading, 12).padding(.vertical, 2)
+                .overlay(alignment: .leading) { Rectangle().fill(Palette.lineStrong).frame(width: 2) }
+                .padding(.vertical, 2)
+        case .said(let who, let text):
+            (Text(who).fontWeight(.semibold).foregroundStyle(Palette.ink) + Text(": " + text))
+                .font(Type.body).foregroundStyle(Palette.soft).lineLimit(1)
+        case .more(let summary, let detail):
+            Fold(summary) { Text(detail).font(Type.body).foregroundStyle(Palette.soft) }
+        }
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        ForEach(card.buttons) { button in
+            if button.primary {
+                Button(button.label) { press(button) }.buttonStyle(PrimaryButton())
+            } else {
+                Button(button.label) { press(button) }.buttonStyle(PlainButton())
+            }
+        }
+    }
+
+    /// The box for an answer in the owner's own words, and the way to be asked later.
+    private func ownAnswer(_ question: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Your answer", text: $answer, axis: .vertical)
+                .font(.system(.body))
+                .padding(.horizontal, 12).padding(.vertical, 11)
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            HStack(spacing: 8) {
+                Button("Send") { send(Action(type: "question.answer", id: question, answer: answer.trimmed)) }
+                    .buttonStyle(PrimaryButton())
+                    .disabled(answer.trimmed.isEmpty)
+                Button("Ask me tomorrow") { send(Action(type: "question.snooze", id: question, days: 1)) }.buttonStyle(PlainButton())
+            }
+            .disabled(busy)
+        }
+        .padding(.top, 4)
+    }
+
+    private func press(_ button: CardButton) {
+        switch button.does {
+        case .send(let action):
+            if let confirm = button.confirm { // it leaves the phone for good: asked once more
+                asked = Asked(confirm: confirm) { [store] in await store.act(action, done: button.done) }
+            } else {
+                send(action, done: button.done)
+            }
+        case .ownAnswer:
+            answering.toggle()
+        case .copy(let text):
+            UIPasteboard.general.string = text
+            store.say("Copied")
+        }
+    }
+
+    private func send(_ action: Action, done: String? = nil) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            await store.act(action, done: done)
+            busy = false
+        }
+    }
+}
+
+/// Under a colleague's message: reply in one's own words or with the assistant's help, react, make a task of it, or put the card away.
+private struct TalkView: View {
+    @Environment(Store.self) private var store
+    var talk: Talk
+    @State private var open = Open.nothing
+    @State private var text = ""
+    /// The assistant was asked for a reply: what it writes goes into the box when it arrives.
+    @State private var wanted = false
+    @State private var busy = false
+
+    private enum Open { case nothing, reply, task, reactions }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch open {
+            case .reply:
+                InputBox(placeholder: talk.placeholder, text: $text)
+                Flow {
+                    Button("Send") { send(Action(type: "chat.reply", id: talk.id, text: text.trimmed), done: talk.sent) { close() } }
+                        .buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
+                    helper
+                    Button("Cancel") { close() }.buttonStyle(PlainButton())
+                }
+                Text(talk.note).font(Type.small).foregroundStyle(Palette.soft)
+            case .task:
+                InputBox(placeholder: "Title of the new task", text: $text).accessibilityLabel("Title of the new task")
+                Flow {
+                    Button("Create the task") { send(Action(type: "chat.task", id: talk.id, text: text.trimmed), done: talk.taskDone) { close() } }
+                        .buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
+                    Button("Cancel") { close() }.buttonStyle(PlainButton())
+                }
+                Text("A new task in your tracker, with this message as its description.").font(Type.small).foregroundStyle(Palette.soft)
+            case .reactions:
+                Flow {
+                    ForEach(Talk.reactions, id: \.self) { reaction in
+                        Button(reaction) { send(Action(type: "chat.react", id: talk.id, text: reaction), done: "\(reaction) is on \(talk.first)'s message") { close() } }
+                            .buttonStyle(PlainButton()).accessibilityLabel("React with " + reaction)
+                    }
+                    Button("Cancel") { close() }.buttonStyle(PlainButton())
+                }
+            case .nothing:
+                Flow {
+                    if let title = talk.task {
+                        Button("Create a task") {
+                            text = title
+                            open = .task
+                        }
+                        .buttonStyle(PrimaryButton())
+                    }
+                    Button(talk.reply) {
+                        text = ""
+                        open = .reply
+                    }
+                    .buttonStyle(PlainButton())
+                    helper
+                    Button(talk.reaction.isEmpty ? "React" : talk.reaction) { open = .reactions }.buttonStyle(PlainButton())
+                        .accessibilityLabel("React to the message")
+                    if let pull = talk.pull { NavigationLink("Open the pull request", value: pull).buttonStyle(PlainButton()) }
+                    Button("Hide") { send(Action(type: "chat.hide", id: talk.id), done: talk.hidden, undo: Action(type: "chat.unhide", id: talk.id)) {} }
+                        .buttonStyle(PlainButton()).accessibilityHint("Nothing is needed here")
+                }
+            }
+        }
+        .padding(.top, 6)
+        .disabled(busy)
+        // the reply the assistant was asked for has arrived: it goes into the box, to be changed and sent
+        .onChange(of: talk.draft) {
+            guard wanted, !talk.draft.isEmpty, !talk.drafting else { return }
+            text = talk.draft
+            wanted = false
+        }
+    }
+
+    /// The assistant writes the reply, around the owner's words if there are some; the owner reads it, changes it and sends it.
+    private var helper: some View {
+        Button {
+            wanted = true
+            open = .reply
+            Task { await store.act(Action(type: "chat.draft", id: talk.id, text: text.trimmed)) }
+        } label: {
+            HStack(spacing: 6) {
+                Spark()
+                Text(talk.drafting ? "Writing…" : "Draft it")
+            }
+        }
+        .buttonStyle(PlainButton())
+        .disabled(talk.drafting)
+        .accessibilityLabel(talk.drafting ? "The assistant is writing the reply" : "Reply with the assistant's help")
+    }
+
+    private func close() {
+        open = .nothing
+        text = ""
+        wanted = false
+    }
+
+    private func send(_ action: Action, done: String, undo: Action? = nil, then: @escaping () -> Void) {
+        busy = true
+        Task {
+            if await store.act(action, done: done, undo: undo) { then() }
+            busy = false
+        }
+    }
+}
+
+private extension CardButton {
+    /// The question this button opens the answer box for, if that is what it does.
+    var question: String? {
+        if case .ownAnswer(let id) = does { id } else { nil }
+    }
+}
+
+/// A small mark saying where a card came from.
+private struct SourceMark: View {
+    var source: CardSource
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .semibold))
+            .frame(width: 24, height: 24)
+            .foregroundStyle(source == .assistant ? Palette.accent : Palette.ink)
+            .background(source == .assistant ? Palette.accentSoft : Palette.raised, in: RoundedRectangle(cornerRadius: 7))
+            .accessibilityLabel(source.label)
+    }
+
+    private var symbol: String {
+        switch source {
+        case .assistant: "sparkles"
+        case .codeHost: "arrow.triangle.branch"
+        case .chat: "bubble.left"
+        }
+    }
+}

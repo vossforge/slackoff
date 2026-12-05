@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Adrian Voss -->
+<!-- SPDX-License-Identifier: MIT -->
+<!--
+  Plain http is let through here because the system's own rule cannot say
+  "only a private address". The app's rule says it, in ServerAddress: plain
+  http goes to an address of a private network or of the phone itself, and to
+  nothing else.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
