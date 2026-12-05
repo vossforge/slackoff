@@ -7,7 +7,7 @@ import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, change
 import { home, pulls, projects, project, note, assistant, assistantNotes, errors, accessButton } from "./pages.js";
 import { taskPage, taskChatPage, changesPage, reviewPage } from "./work.js";
 import { logo, themeSwitch, chat, chatTools, radios, newDrawing } from "./parts.js";
-import { flowScreen, loginScreen, firstFlow, openTour, isCodeHost } from "./setup.js";
+import { flowScreen, loginScreen, firstFlow, openTour, openOwnData, isCodeHost } from "./setup.js";
 import { shown, can, ownHome } from "./own.js";
 import { searchButton, listenForPalette } from "./palette.js";
 import { settingsPage, needsMark } from "./settings.js";
@@ -93,6 +93,11 @@ function testInfo() {
         h("button", { onclick: openTour }, "Show the tour again"))));
 }
 
+// While the test data is shown and one's own is set up: the way back, always in sight.
+const backToOwn = () => (state.session?.canConnect && state.session?.passphraseSet
+  ? h("button", { class: "back-own", onclick: openOwnData }, "Back to my data") : null);
+const testCorner = () => [backToOwn(), testInfo()];
+
 const PAGE_NAME = { home: "Home", prs: "My pull requests", projects: "Projects", errors: "Errors", settings: "Settings" };
 
 // The assistant is one click away on every page that has no chat of its own.
@@ -177,9 +182,8 @@ function banners(current) {
   const s = state.snap, out = [];
   if (state.offline) out.push(h("div", { class: "banner warn", role: "status" }, "Offline · last saved data"));
   const expired = s.accesses.filter((a) => a.status === "expired");
-  if (isOwn()) {
-    if (expired.length && current === "home") out.push(h("div", { class: "banner warn" }, expired[0].note, " ", h("a", { class: "button", href: fixOf(expired[0]) }, "Fix")));
-  } else if (expired.length && current === "home")
+  // one's own data: Home's one line says what needs the owner, a sign-in that ended among it
+  if (!isOwn() && expired.length && current === "home")
     out.push(h("div", { class: "banner warn" }, h("span", {}, expired.length === 1 ? `${expired[0].name}: sign-in ended` : "Sign-ins ended"), " ",
       expired.map((a) => (a.signIn === "app" ? accessButton(a) : h("a", { class: "button", href: fixOf(a), "aria-label": "Fix " + a.name }, "Fix " + a.name)))));
   return out;
@@ -239,8 +243,8 @@ function render() {
     h("div", { class: phone ? "frame phone" : "frame" },
       phone ? null : nav(current, r, false),
       h("div", { class: "main-wrap" },
-        h("div", { class: "topline" }, phone ? h("div", { class: "row between phone-head" }, logo(state.snap.app.name), h("span", { class: "row" }, searchButton(), isOwn() ? null : testInfo())) : null, liveLine(),
-          phone ? freshness(true) : h("div", { class: "top-side" }, freshness(false), isOwn() ? null : testInfo())),
+        h("div", { class: "topline" }, phone ? h("div", { class: "row between phone-head" }, logo(state.snap.app.name), h("span", { class: "row" }, searchButton(), isOwn() ? null : testCorner())) : null, liveLine(),
+          phone ? freshness(true) : h("div", { class: "top-side" }, freshness(false), isOwn() ? null : testCorner())),
         banners(current),
         h("main", { class: "main", id: "main" }, DEEP.has(r.parts[0]) ? backButton() : null, body)),
       phone ? nav(current, r, true) : null),

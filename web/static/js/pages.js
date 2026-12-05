@@ -158,7 +158,7 @@ function repliesCard(p, threads) {
 // A pull request that cannot go on as it is: failing checks or a conflict.
 function problemCard(p, threads) {
   const failed = (p.ci?.checks || []).filter((c) => c.state === "fail"), fix = conflictControl(p);
-  const el = card(source("pr", p.host), prView(p.id).text, [h("a", { href: "#/task/" + p.task }, p.task), h("span", {}, prName(p))],
+  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), h("span", {}, prName(p))],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     failed.length ? h("p", { class: "muted" }, "Failed: ", failed.map((c, i) => [i ? ", " : "", link(c.link, c.name)])) : null,
     threads ? h("p", { class: "muted" }, threads.length === 1 ? "1 comment from a reviewer also waits for your reply." : `${threads.length} comments from reviewers also wait for your reply.`) : null,
@@ -168,10 +168,19 @@ function problemCard(p, threads) {
 }
 
 function mergeCard(p) {
-  return card(source("pr", p.host), "Ready to merge", [h("a", { href: "#/task/" + p.task }, p.task), h("span", {}, prName(p))],
+  return card(source("pr", p.host), "Ready to merge", [taskLink(p), h("span", {}, prName(p))],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     reviewersLine(p),
     h("div", { class: "row" }, mergeControl(p), conflictControl(p)));
+}
+
+// The task a pull request belongs to; one opened on the code host by hand has none.
+const taskLink = (p) => (p.task ? h("a", { href: "#/task/" + p.task }, p.task) : null);
+
+// A pull request no task holds that waits for the owner: what it needs, and the way to it.
+function pullCard(p) {
+  return leading(card(source("pr", p.host), prView(p.id).text, h("span", {}, prName(p)),
+    h("a", { class: "title", href: changesOf(p.id) }, p.title)), changesOf(p.id), "Open the pull request");
 }
 
 // What people talked about in the owner's channels: for reading, nothing to answer.
@@ -199,6 +208,7 @@ export function home() {
     ...(d.problems || []).map((id) => { const threads = waiting.get(id); waiting.delete(id); return problemCard(pr(id), threads); }),
     ...[...waiting].map(([id, threads]) => repliesCard(pr(id), threads)),
     ...d.merges.map((id) => mergeCard(pr(id))),
+    ...(d.pulls || []).map((id) => pullCard(pr(id))),
   ];
   // The line under the heading names every block, so nothing hides behind "more".
   const summary = [

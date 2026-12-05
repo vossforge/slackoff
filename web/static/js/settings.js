@@ -11,7 +11,7 @@ import { state, act, changed, dialog, notice, signOut, followConversation, isOwn
 import { part, setting, input, command, fold, why, noteLine, box, chat, chatTools, themeSwitch } from "./parts.js";
 import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs, agentHelp, connectionsList, tokenForm, isCodeHost, signInBox } from "./setup.js";
 import { answerStyle, backupRow, demoTabs, diagnostics, lastNight } from "./pages.js";
-import { can, capRow, toDemo } from "./own.js";
+import { can, capsPart, toDemo } from "./own.js";
 import { pickParts } from "./pick.js";
 import { TABS, settingsHref } from "./routes.js";
 
@@ -219,6 +219,8 @@ const OWN = {
     const agent = AGENTS[setup.engine]?.name || "your agent";
     const check = () => act({ type: "integration.check" }, "Checked");
     return [
+      // what works and what does not; Home says one line at most
+      part("status", lit, "What works", capsPart()),
       part("agents", lit, "Agent", agentRows(setup), h("div", { class: "row" }, h("button", { onclick: check }, "Check again"))),
       part("hosts", lit, "Code hosts", hostRows()),
       part("tracker", lit, "Task tracker", trackerPart(st, setup, agent)),
@@ -264,10 +266,7 @@ const OWN = {
         setting(state.offline ? "Not reachable" : "Running", `${s.server.freeDiskGb} GB free`, null),
         why("server:key", "Saved sign-ins are encrypted. Their key is kept " + (KEY_PLACE[setup.keyPlace] || "on this machine") + ".", "Where sign-ins are kept"),
         s.server.lastOvernight ? lastNight(s.server.lastOvernight) : null,
-        s.backup ? backupRow(s.backup) : null,
-        // what the app reads, each with why: the reasons Home keeps behind Details, all in one place
-        h("h3", {}, "What the app reads"),
-        (s.capabilities || []).map(capRow)]),
+        s.backup ? backupRow(s.backup) : null]),
     ];
   },
 };

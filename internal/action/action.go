@@ -258,6 +258,7 @@ var specs = map[string]spec{
 	"pick.set":    {need: []string{"scope", "id", "mode"}, special: checkPick},
 	"pick.list":   {need: []string{"scope"}, special: checkPickScope},
 	"pick.search": {need: []string{"scope", "text"}, special: checkPickSearch},
+	"repos.get":   {},
 }
 
 // checkPickSearch lets a search of the repositories through, short.
