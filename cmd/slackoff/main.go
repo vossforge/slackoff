@@ -24,6 +24,7 @@ import (
 	"github.com/vossforge/slackoff/internal/media"
 	"github.com/vossforge/slackoff/internal/mock"
 	"github.com/vossforge/slackoff/internal/mode"
+	"github.com/vossforge/slackoff/internal/push"
 	"github.com/vossforge/slackoff/internal/runner"
 	"github.com/vossforge/slackoff/internal/server"
 	"github.com/vossforge/slackoff/internal/store"
@@ -52,6 +53,11 @@ func run() error {
 	backupDir := flag.String("backup-dir", "", "the folder for the app's own nightly backups, which hold no key and no sign-in (default: the folder backups in the data folder)")
 	restore := flag.String("restore", "", "put back the backup in this folder (or of this name in the backup folder) into a new or emptied data folder, and exit")
 	version := flag.Bool("version", false, "print the version and exit")
+	apnsKey := flag.String("apns-key", os.Getenv("SLACKOFF_APNS_KEY"), "your own APNs key (.p8) from your Apple developer account; with it, iPhones are told at once when something new waits (also SLACKOFF_APNS_KEY)")
+	apnsKeyID := flag.String("apns-key-id", os.Getenv("SLACKOFF_APNS_KEY_ID"), "the ID of that APNs key (also SLACKOFF_APNS_KEY_ID)")
+	apnsTeam := flag.String("apns-team", os.Getenv("SLACKOFF_APNS_TEAM"), "your Apple team ID (also SLACKOFF_APNS_TEAM)")
+	apnsTopic := flag.String("apns-topic", envOr("SLACKOFF_APNS_TOPIC", "com.vossforge.slackoff"), "the bundle ID your iPhone app is signed with (also SLACKOFF_APNS_TOPIC)")
+	fcmFile := flag.String("fcm-credentials", os.Getenv("SLACKOFF_FCM_CREDENTIALS"), "the service account key (.json) of your own Firebase project; with it, Android phones are told at once when something new waits (also SLACKOFF_FCM_CREDENTIALS)")
 	var hosts hostList
 	flag.Var(&hosts, "allow-host", "one more name the app answers to besides 127.0.0.1 and localhost, as NAME or NAME:PORT, for a private proxy such as tailscale serve; repeat it for more names (also SLACKOFF_ALLOW_HOST, separated by commas)")
 	flag.Parse()
@@ -85,7 +91,13 @@ func run() error {
 		static = os.DirFS(*webDir)
 	}
 
+	senders, err := pushSenders(*apnsKey, *apnsKeyID, *apnsTeam, *apnsTopic, *fcmFile)
+	if err != nil {
+		return err
+	}
+
 	var srv *server.Server
+	devicesFile := ""
 	if *memory {
 		if *resetLogin || *restore != "" {
 			return errors.New("-memory keeps nothing to reset or restore")
@@ -130,11 +142,15 @@ func run() error {
 		}
 		defer st.Close()
 		login := auth.New(st)
+		devicesFile = filepath.Join(dir, "devices.json")
 		if *resetLogin {
 			if err := login.Reset(); err != nil {
 				return errors.New("the login could not be reset")
 			}
-			fmt.Println("The passphrase is forgotten and every browser is signed out. Your connections are kept. Start the app and choose a new passphrase.")
+			if err := push.Forget(devicesFile); err != nil {
+				return errors.New("the phones for notifications could not be forgotten")
+			}
+			fmt.Println("The passphrase is forgotten and every browser and phone is signed out. Your connections are kept. Start the app and choose a new passphrase.")
 			return nil
 		}
 
@@ -192,6 +208,11 @@ func run() error {
 		srv.Knowledge(real, shelf.MaxUpload())
 		srv.Attachments(real)
 	}
+	devices, err := push.OpenDevices(devicesFile)
+	if err != nil {
+		return err
+	}
+	srv.Notify(devices, push.NewNotifier(devices, senders))
 	if err := srv.AllowHosts(hosts); err != nil {
 		return err
 	}
@@ -300,4 +321,36 @@ func keyTrouble(place string, err error) error {
 		return errors.New("the key that protects your saved sign-ins is kept in the file master.key in the data folder, which could not be read; nothing was changed")
 	}
 	return fmt.Errorf("no place was found to keep the key that protects saved sign-ins: %v", err)
+}
+
+// pushSenders builds what sends notifications through Apple and Google with
+// the developer's own keys. Without them nothing is sent anywhere, and the
+// phones ask the app by themselves every so often.
+func pushSenders(apnsKey, apnsKeyID, apnsTeam, apnsTopic, fcmFile string) (map[string]push.Sender, error) {
+	senders := map[string]push.Sender{}
+	switch {
+	case apnsKey != "":
+		a, err := push.LoadAPNs(apnsKey, apnsKeyID, apnsTeam, apnsTopic)
+		if err != nil {
+			return nil, err
+		}
+		senders[push.IOS] = a
+	case apnsKeyID != "" || apnsTeam != "":
+		return nil, errors.New("-apns-key-id and -apns-team go with -apns-key, the .p8 file")
+	}
+	if fcmFile != "" {
+		f, err := push.LoadFCM(fcmFile)
+		if err != nil {
+			return nil, err
+		}
+		senders[push.Android] = f
+	}
+	return senders, nil
+}
+
+func envOr(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return fallback
 }
