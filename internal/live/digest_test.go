@@ -99,3 +99,31 @@ func TestDaysAreSaidInWords(t *testing.T) {
 		}
 	}
 }
+
+// Without the panel the owner asks in their own words: the agent gets every
+// skill's rules to pick from, and what the app shows for those on the work.
+func TestAPlainRequestInTheChatCanUseEverySkill(t *testing.T) {
+	f, agent := talking(t)
+	reading(t, f, github.Pulls{Asked: []github.Pull{giftCards()}})
+	ask(t, f, action.Action{Text: "Sum up my day"})
+	req := agent.requests()[0]
+	for _, want := range []string{"# Skills", "## Skill: Summing up the day", "## Skill: Proofreading", "## Skill: Reading a meeting record", "## Skill: What to do next"} {
+		if !strings.Contains(req.Rules, want) {
+			t.Errorf("the rules do not have %q", want)
+		}
+	}
+	if !strings.HasPrefix(req.Prompt, "Sum up my day\n\nWhat the app shows the owner now, on ") || !strings.Contains(req.Prompt, gifts+" “Add gift cards”") {
+		t.Errorf("the request:\n%s", req.Prompt)
+	}
+	// A question that is not about the owner's work goes without the list.
+	ask(t, f, action.Action{Text: "What is for lunch?"})
+	if r := agent.requests(); strings.Contains(r[len(r)-1].Prompt, "What the app shows") {
+		t.Errorf("the list went along with a question about lunch: %q", r[len(r)-1].Prompt)
+	}
+	// Outside the general chat there are no skills.
+	if err := f.do(t, action.Action{Type: "ask", Scope: "app", Text: "Make the font bigger."}); err == nil {
+		if r := agent.requests(); strings.Contains(r[len(r)-1].Rules, "## Skill: ") {
+			t.Error("the skills went along outside the general chat")
+		}
+	}
+}

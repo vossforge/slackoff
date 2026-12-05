@@ -151,7 +151,7 @@ func hostError(s site, err error) error {
 	case errors.Is(err, host.ErrRejected):
 		return refuse("%s no longer accepts the saved token. Connect again with a new one.", s.name)
 	case errors.Is(err, host.ErrNotAllowed), errors.Is(err, host.ErrRefused):
-		return refuse("The saved token may not do this. It needs %s. Connect again with such a token, or do this on %s.", s.writes, s.name)
+		return refuse("%s", strings.TrimSpace("The saved token may not do this. It needs "+s.writes+". Connect again with such a token, or do this on "+s.name+". "+s.hidden))
 	case errors.As(err, &no):
 		return refuse("%s refused: %s", s.name, no.Reason)
 	}

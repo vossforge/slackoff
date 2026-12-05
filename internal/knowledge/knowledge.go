@@ -55,12 +55,61 @@ var DefaultLimits = Limits{Upload: 256 << 20, File: 16 << 20, Total: 512 << 20, 
 
 // Archive is one thing the owner gave: a zip unpacked, or a single file.
 type Archive struct {
-	ID      string    `json:"id"`      // its folder's name
-	Name    string    `json:"name"`    // the file's name as the owner gave it
-	Files   int       `json:"files"`   // text files kept
-	Bytes   int64     `json:"bytes"`   // their size together
-	Skipped int       `json:"skipped"` // files left out: not text, too large, or unsafe
+	ID      string    `json:"id"`             // its folder's name
+	Name    string    `json:"name"`           // the file's name as the owner gave it
+	Files   int       `json:"files"`          // text files kept
+	Bytes   int64     `json:"bytes"`          // their size together
+	Skipped int       `json:"skipped"`        // files left out: not text, too large, or unsafe
+	Left    []LeftOut `json:"left,omitempty"` // the first of them, ListedLeft at most, each with why
 	Added   time.Time `json:"added"`
+}
+
+// LeftOut is a file of an archive that was not kept, and why.
+type LeftOut struct {
+	Name string `json:"name"`
+	Why  string `json:"why"`
+}
+
+// ListedLeft is how many left-out files an archive names one by one; the
+// rest are only counted.
+const ListedLeft = 10
+
+// leave counts a file that is not kept, and names it while the list has room.
+func (a *Archive) leave(name, why string) {
+	a.Skipped++
+	if len(a.Left) < ListedLeft {
+		a.Left = append(a.Left, LeftOut{Name: shown(name), Why: why})
+	}
+}
+
+// leftSaid names the first files left out of an archive, for an error.
+func leftSaid(a Archive) string {
+	var said []string
+	for _, o := range a.Left[:min(len(a.Left), 3)] {
+		said = append(said, o.Name+" ("+o.Why+")")
+	}
+	if len(said) == 0 {
+		return ""
+	}
+	if more := a.Skipped - len(said); more > 0 {
+		said = append(said, fmt.Sprintf("and %d more", more))
+	}
+	return ": " + strings.Join(said, ", ")
+}
+
+// shown is a name from an archive as the page may show it: valid text, no
+// control characters, not too long.
+func shown(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '_'
+		}
+		return r
+	}, strings.ToValidUTF8(name, "_"))
+	if r := []rune(name); len(r) > maxPart {
+		name = string(r[:maxPart]) + "…"
+	}
+	return name
 }
 
 // Shelf is the folder that holds the archives.
@@ -94,6 +143,9 @@ func (s *Shelf) Dir() string { return s.dir }
 
 // MaxUpload is the largest file Add accepts.
 func (s *Shelf) MaxUpload() int64 { return s.lim.Upload }
+
+// MaxFile is the largest file kept from inside an archive.
+func (s *Shelf) MaxFile() int64 { return s.lim.File }
 
 // List returns the archives, oldest first.
 func (s *Shelf) List() []Archive {
@@ -172,7 +224,7 @@ func (s *Shelf) Add(name string, body io.Reader, now time.Time) (Archive, error)
 		}
 		s.unpack(zr, work, &a)
 		if a.Files == 0 {
-			return Archive{}, errors.New("no text files were found in the archive")
+			return Archive{}, errors.New("no text files were found in the archive" + leftSaid(a))
 		}
 	} else {
 		data := make([]byte, min(size, s.lim.File+1))
@@ -216,32 +268,46 @@ func (s *Shelf) unpack(zr *zip.Reader, dir string, a *Archive) {
 			continue
 		}
 		rel, ok := safePath(f.Name)
-		full := a.Files >= s.lim.Files || a.Bytes >= s.lim.Total || read >= s.lim.Read
-		if !ok || full || !f.Mode().IsRegular() || f.UncompressedSize64 > uint64(s.lim.File) {
-			a.Skipped++ // unsafe name, a link, too large, or the archive's share is used up
+		tooLarge := "larger than " + Size(s.lim.File)
+		switch {
+		case !ok:
+			a.leave(f.Name, "a hidden file or an unsafe name")
+			continue
+		case a.Files >= s.lim.Files || a.Bytes >= s.lim.Total || read >= s.lim.Read:
+			a.leave(f.Name, "the archive's limit was reached")
+			continue
+		case !f.Mode().IsRegular():
+			a.leave(f.Name, "a link, not a file")
+			continue
+		case f.UncompressedSize64 > uint64(s.lim.File):
+			a.leave(f.Name, tooLarge)
 			continue
 		}
-		data, n := text(f, s.lim.File)
+		data, n, big := text(f, s.lim.File)
 		read += n
 		if data == nil {
-			a.Skipped++
+			why := "not a text file"
+			if big {
+				why = tooLarge
+			}
+			a.leave(f.Name, why)
 			continue
 		}
 		path := filepath.Join(dir, rel)
 		if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
-			a.Skipped++
+			a.leave(f.Name, "could not be saved")
 			continue
 		}
 		// O_EXCL: two names that differ only by case are one file on some disks; the first one stays.
 		out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
-			a.Skipped++
+			a.leave(f.Name, "another file has the same name")
 			continue
 		}
 		_, werr := out.Write(data)
 		if cerr := out.Close(); werr != nil || cerr != nil {
 			os.Remove(path)
-			a.Skipped++
+			a.leave(f.Name, "could not be saved")
 			continue
 		}
 		a.Files++
@@ -249,33 +315,40 @@ func (s *Shelf) unpack(zr *zip.Reader, dir string, a *Archive) {
 	}
 }
 
-// text returns a file's content when it is text of an allowed size, and how
-// many bytes were unpacked to find out. The declared size is not trusted:
-// reading stops at the limit, and at the first sign of a binary file.
-func text(f *zip.File, limit int64) ([]byte, int64) {
+// text returns a file's content when it is text of an allowed size, how
+// many bytes were unpacked to find out, and whether it was too large. The
+// declared size is not trusted: reading stops at the limit, and at the
+// first sign of a binary file.
+func text(f *zip.File, limit int64) ([]byte, int64, bool) {
 	rc, err := f.Open()
 	if err != nil {
-		return nil, 0
+		return nil, 0, false
 	}
 	defer rc.Close()
 	head := make([]byte, sniff)
 	n, err := io.ReadFull(rc, head)
 	head = head[:n]
 	if bytes.IndexByte(head, 0) >= 0 {
-		return nil, int64(n)
+		return nil, int64(n), false
 	}
 	if err != nil { // the whole file fitted
-		if !isText(head) {
-			return nil, int64(n)
+		if int64(n) > limit {
+			return nil, int64(n), true
 		}
-		return head, int64(n)
+		if !isText(head) {
+			return nil, int64(n), false
+		}
+		return head, int64(n), false
 	}
 	rest, _ := io.ReadAll(io.LimitReader(rc, limit-int64(n)+1))
 	data := append(head, rest...)
-	if int64(len(data)) > limit || !isText(data) {
-		return nil, int64(len(data))
+	if int64(len(data)) > limit {
+		return nil, int64(len(data)), true
 	}
-	return data, int64(len(data))
+	if !isText(data) {
+		return nil, int64(len(data)), false
+	}
+	return data, int64(len(data)), false
 }
 
 // isText says whether data reads as text: valid UTF-8 without zero bytes.

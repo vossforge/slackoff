@@ -6,7 +6,7 @@ import { h, ago, span, icon } from "./dom.js";
 import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, changed, needsLogin, notice, act, followConversation, isOwn } from "./store.js";
 import { home, pulls, projects, project, note, assistant, errors, system, accessButton } from "./pages.js";
 import { taskPage, taskChatPage, changesPage, reviewPage } from "./work.js";
-import { logo, themeSwitch, chat, chatTools, radios } from "./parts.js";
+import { logo, themeSwitch, chat, chatTools, radios, newDrawing } from "./parts.js";
 import { flowScreen, loginScreen, firstFlow, openTour } from "./setup.js";
 import { shown, can, ownHome, ownSystem } from "./own.js";
 import { searchButton, listenForPalette } from "./palette.js";
@@ -204,6 +204,7 @@ let focusNext = null; // a message box to put the caret into after the next redr
 
 function render() {
   if (!state.loaded) return;
+  newDrawing();
   const se = state.session;
   if (se && !state.flow && !se.onboarded && !needsLogin()) state.flow = firstFlow();
   if (state.flow) {

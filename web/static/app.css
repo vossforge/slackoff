@@ -88,7 +88,17 @@ textarea, input[type="text"], input[type="password"], input:not([type]), select 
   width: 100%; padding: 9px 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius);
 }
 textarea:focus, input:focus { outline: none; border-color: var(--soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
-select { width: auto; padding: 4px 8px; border-radius: 8px; }
+/* one border and a drawn chevron in every browser; focus shows the same ring as the other fields, hugging the border */
+select {
+  appearance: none; -webkit-appearance: none; width: auto; min-height: 34px; padding: 4px 30px 4px 10px; border-radius: 8px; cursor: pointer;
+  background-color: var(--surface); background-repeat: no-repeat; background-size: 5px 5px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(135deg, var(--soft) 50%, transparent 50%);
+  background-position: calc(100% - 16px) calc(50% + 1px), calc(100% - 11px) calc(50% + 1px);
+}
+select:hover { border-color: var(--soft); }
+select:focus { outline: none; }
+select:focus-visible { outline: none; border-color: var(--soft); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
+select:disabled { opacity: 0.5; cursor: not-allowed; }
 textarea { resize: vertical; display: block; }
 input[type="checkbox"] { accent-color: var(--clay); width: 16px; height: 16px; }
 
@@ -98,12 +108,12 @@ input[type="checkbox"] { accent-color: var(--clay); width: 16px; height: 16px; }
 .ok { color: var(--good); font-weight: 700; }
 .lead { font-size: 16px; }
 .loading, .empty { color: var(--soft); padding: 24px 0; }
+/* The first "Loading…", before the app has drawn anything: in the middle of the window. It is styled
+   by this file, which the page waits for before it shows anything (no inline style: the CSP allows none). */
+.loading.boot { position: fixed; inset: 0; margin: 0; padding: 16px; display: flex; align-items: center; justify-content: center; text-align: center; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .row.end { justify-content: flex-end; }
 .row.between { justify-content: space-between; }
-.skills { display: flex; flex-direction: column; padding: 4px; }
-.skills button { min-height: 34px; padding: 6px 10px; border: 0; background: none; justify-content: flex-start; text-align: left; border-radius: 8px; font-size: 14.5px; }
-.skills button:hover { background: var(--raised); }
 .grow { flex: 1; min-width: 0; }
 .phone-only { display: none; }
 ul.plain { list-style: none; padding: 0; }
@@ -213,6 +223,12 @@ ul.plain { list-style: none; padding: 0; }
 .open-link { flex: none; align-self: center; width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent); text-decoration: none; transition: background 0.12s, color 0.12s; }
 .open-link:hover, .row-item:has(a.title:hover) > .open-link { background: var(--clay); color: #fff; }
 .row-item .actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: 45%; text-align: right; }
+/* two buttons of a card side by side, the same height; on a phone they share the width under the text */
+.row-item .actions.pair { flex-direction: row; align-items: stretch; justify-content: flex-end; gap: 8px; max-width: none; flex-shrink: 0; }
+.row-item:has(> .actions.pair) { flex-wrap: wrap; }
+.row-item:has(> .actions.pair) > .grow { flex: 1 1 280px; min-width: 0; }
+button.subtle { background: none; border-color: var(--line-strong); color: var(--soft); }
+button.subtle:hover { background: var(--raised); color: var(--ink); }
 .title { font-weight: 600; font-size: 15.5px; text-decoration: none; display: block; margin-bottom: 2px; }
 a.title:hover { text-decoration: underline; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--soft); margin-bottom: 4px; }
@@ -265,8 +281,8 @@ summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
 .list-title { margin: 0 0 6px; padding: 0 10px; font-size: 12.5px; color: var(--soft); }
 .task-list .list-title a { display: inline; padding: 0; text-decoration: underline; }
 .pr-row > .dot { margin-top: 8px; }
-.dot.state-ok { background: var(--good); } .dot.state-expiring { background: var(--amber); } .dot.state-expired, .dot.state-missing { background: var(--warn); }
-strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amber); } strong.state-expired, strong.state-missing { color: var(--warn); }
+.dot.state-ok { background: var(--good); } .dot.state-expiring { background: var(--amber); } .dot.state-expired, .dot.state-missing { background: var(--warn); } .dot.state-off { background: var(--line-strong); }
+strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amber); } strong.state-expired, strong.state-missing { color: var(--warn); } strong.state-off { color: var(--soft); font-weight: normal; }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 12px; }
 .filters .segments { margin: 0; }
 .filters input { width: 200px; margin-left: auto; padding: 4px 10px; min-height: 32px; font-size: 13.5px; border-radius: 9px; }
@@ -424,6 +440,15 @@ strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amb
 .assistant-side .pr-row { flex-wrap: wrap; }
 .limit { margin: 10px 0 0; font-size: 13.5px; }
 .limit p { margin: 2px 0 0; }
+.limits { margin-top: 12px; }
+.limits-of { margin: 0 0 -4px; }
+table.usage { width: 100%; margin: 10px 0 0; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+table.usage th, table.usage td { padding: 6px 0; text-align: right; vertical-align: top; border: 0; border-top: 1px solid var(--line); }
+table.usage thead th { border-top: 0; padding-top: 0; font-weight: 500; color: var(--soft); font-size: 12px; }
+table.usage th:first-child { text-align: left; font-weight: 500; }
+table.usage td { padding-left: 14px; white-space: nowrap; }
+.usage-quiet { margin: 12px 0 0; }
+table.usage .split { display: block; font-weight: 400; margin-top: 1px; }
 progress { display: block; width: 100%; height: 6px; margin-top: 4px; border: 0; border-radius: 999px; background: var(--raised); overflow: hidden; appearance: none; }
 progress::-webkit-progress-bar { background: var(--raised); }
 progress::-webkit-progress-value { background: var(--clay); border-radius: 999px; }
@@ -693,10 +718,10 @@ kbd { font: 500 11px/1.4 var(--sans); padding: 1px 5px; border: 1px solid var(--
 .stage-ic.mine { color: var(--clay); } .stage-ic.bad { color: var(--warn); }
 
 /* settings */
-.block > .setting { display: flex; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-top-width: 0; }
-.block > .setting:first-of-type { border-top-width: 1px; border-radius: 12px 12px 0 0; }
-.block > .setting:last-of-type { border-radius: 0 0 12px 12px; }
-.block > .setting:first-of-type:last-of-type { border-radius: 12px; }
+.block > .setting, .form-rows > .setting { display: flex; gap: 12px 24px; align-items: center; justify-content: space-between; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-top-width: 0; }
+.block > .setting:first-of-type, .form-rows > .setting:first-of-type { border-top-width: 1px; border-radius: 12px 12px 0 0; }
+.block > .setting:last-of-type, .form-rows > .setting:last-of-type { border-radius: 0 0 12px 12px; }
+.block > .setting:first-of-type:last-of-type, .form-rows > .setting:first-of-type:last-of-type { border-radius: 12px; }
 .setting-title { margin: 0; font-weight: 600; font-size: 14.5px; }
 .setting .small { margin: 2px 0 0; max-width: 520px; }
 .setting .model-uses { margin: 0; min-width: 300px; }
@@ -766,6 +791,8 @@ dialog.palette input:focus { box-shadow: none; border-color: var(--line); }
   .tab { padding: 8px 12px; }
   .row-item { flex-direction: column; }
   .row-item .actions { max-width: none; align-items: stretch; width: 100%; text-align: left; }
+  .row-item .actions.pair { flex-direction: row; }
+  .row-item .actions.pair > button { flex: 1 1 0; }
   .board { display: block; overflow: visible; }
   .column { margin-bottom: 14px; }
   .column:not(:has(.card)) { display: none; }
@@ -839,9 +866,27 @@ dialog.palette input:focus { box-shadow: none; border-color: var(--line); }
 .stage-rules li { gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
 .stage-rules li input[type="text"] { flex: 1 1 180px; min-width: 0; }
 .help-steps { margin-top: 6px; }
+/* Why something is not read: one calm line with one link and a button; a red edge only when something set up is broken. */
+.note-line { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; margin: 12px 0 4px; padding: 10px 12px 10px 14px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); }
+.note-line > p { margin: 0; flex: 1 1 260px; min-width: 0; font-size: 14px; }
+.note-line > button { flex-shrink: 0; }
+.note-line.broken { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); border-left: 3px solid var(--warn); }
+.row-item .note-line { margin-top: 8px; }
 .help-steps .cmd { margin: 4px 0 10px; }
-.add-source { margin-top: 8px; }
-.add-source input[type="text"] { width: 100%; min-width: 0; }
+/* A form of a few settings rows, such as a new source: the rows look like the page's, its fields one width and one height */
+.add-source { margin: 4px 0 0; }
+.add-source details { margin: 10px 0 0; }
+.add-source .row.end { margin: 12px 0 0; }
+.form-rows .setting-control { width: 320px; max-width: 50%; }
+.setting-control select, .setting-control input[type="text"] { height: 36px; padding: 0 12px; border-radius: var(--radius); }
+.setting-control select { padding-right: 32px; }
+.form-rows .setting-control select, .form-rows .setting-control input[type="text"] { width: 100%; min-width: 0; }
+.form-note { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.form-note > p { margin: 0 0 4px; }
+.quiet-fold > summary { font-size: 13.5px; font-weight: 400; color: var(--soft); }
+@media (max-width: 760px) {
+  .form-rows .setting-control { width: 100%; max-width: 100%; }
+}
 .setting-control select { max-width: 100%; }
 .agent-plugs { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
 .agent-plugs p { margin: 0 0 8px; }

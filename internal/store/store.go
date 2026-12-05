@@ -106,6 +106,26 @@ var migrations = []string{
 	// What the owner attached to a message: a list the app writes and reads
 	// as it is (file attached.go of the live package).
 	`ALTER TABLE turns ADD COLUMN files TEXT NOT NULL DEFAULT '';`,
+	// What each model cost on a day, and how full each agent's plan was
+	// when it last said (file talk.go).
+	`CREATE TABLE spent_models (
+		day    TEXT NOT NULL,
+		engine TEXT NOT NULL,
+		model  TEXT NOT NULL,
+		input  INTEGER NOT NULL,
+		output INTEGER NOT NULL,
+		cache  INTEGER NOT NULL,
+		PRIMARY KEY (day, engine, model)
+	) STRICT;
+	CREATE TABLE limits (
+		engine  TEXT NOT NULL,
+		minutes INTEGER NOT NULL,
+		scope   TEXT NOT NULL,
+		used    REAL NOT NULL,
+		resets  INTEGER NOT NULL,
+		seen    INTEGER NOT NULL,
+		PRIMARY KEY (engine, minutes, scope)
+	) STRICT;`,
 }
 
 // Store is an open database.

@@ -58,6 +58,7 @@ const (
 	AccessExpiring = "expiring"
 	AccessExpired  = "expired"
 	AccessMissing  = "missing" // not connected, or not installed
+	AccessOff      = "off"     // an agent the app does not use now: never a problem, whatever its state
 )
 
 // Capability states.
@@ -473,14 +474,16 @@ type Setup struct {
 	Container bool `json:"container,omitempty"`
 	// Models says which model the chosen agent uses for which kind of work.
 	Models []ModelUse `json:"models"`
-	// Skills are what the assistant does on request by rules of its own.
-	Skills []Skill `json:"skills,omitempty"`
 	// Trackers and AlertKinds are what can be read, and how each one's
 	// connector is added to the chosen agent.
 	Trackers   []TrackerKind `json:"trackers,omitempty"`
 	AlertKinds []AlertKind   `json:"alertKinds,omitempty"`
 	// Plugs are the connectors the chosen agent has, as it lists them.
 	Plugs *AgentPlugs `json:"plugs,omitempty"`
+	// TrackerNote says why the tracker is not read, when it is not;
+	// SourceNotes the same for each source of errors, by its id.
+	TrackerNote *Note           `json:"trackerNote,omitempty"`
+	SourceNotes map[string]Note `json:"sourceNotes,omitempty"`
 	// SignIn is the sign-in of an agent started from the page, while it
 	// runs or after it failed.
 	SignIn *AgentSignIn `json:"signIn,omitempty"`
@@ -541,6 +544,11 @@ type AlertKind struct {
 	PlaceHint string     `json:"placeHint,omitempty"`
 	Filter    bool       `json:"filter,omitempty"` // it takes a filter
 	Help      []HelpStep `json:"help"`
+	// Service is whose connector it reads through, such as "Slack"; empty
+	// for another source. Connected says the chosen agent has one that
+	// answers, so the page needs no advice on adding it.
+	Service   string `json:"service,omitempty"`
+	Connected bool   `json:"connected,omitempty"`
 }
 
 // HelpStep is one step of connecting something: words, and a command to
@@ -549,18 +557,6 @@ type HelpStep struct {
 	Text    string `json:"text"`
 	Command string `json:"command,omitempty"`
 	Link    string `json:"link,omitempty"` // a page to open for this step
-}
-
-// Skill is one such thing, in the words the owner sees.
-type Skill struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	About string `json:"about"`
-	Takes string `json:"takes"` // the kinds of file it reads
-	Needs string `json:"needs"` // file, text, or work: what the app shows the owner
-	Asks  string `json:"asks,omitempty"`
-	// Writes: its result is words for other people.
-	Writes bool `json:"writes,omitempty"`
 }
 
 // ModelUse is one line of "which model does what".
@@ -615,10 +611,22 @@ type Discussion struct {
 	Link    string    `json:"link"`
 }
 
+// Note is one short line on why something the owner set up is not read,
+// with at most one link that puts it right. Broken marks something the
+// owner set up that fails; without it, a step is only not taken yet.
+type Note struct {
+	Text   string `json:"text"`
+	Link   string `json:"link,omitempty"`
+	Label  string `json:"label,omitempty"`
+	Broken bool   `json:"broken,omitempty"`
+}
+
 type Chat struct {
-	LookedAt    *time.Time   `json:"lookedAt"`
-	Looking     bool         `json:"looking,omitempty"`
-	Error       string       `json:"error"`
+	LookedAt *time.Time `json:"lookedAt"`
+	Looking  bool       `json:"looking,omitempty"`
+	Error    string     `json:"error"`
+	// Note is Error with its link, and whether something is broken.
+	Note        *Note        `json:"note,omitempty"`
 	Items       []ChatItem   `json:"items"`
 	Discussions []Discussion `json:"discussions"`
 }
@@ -898,16 +906,38 @@ type Attached struct {
 	Stills  int    `json:"stills,omitempty"`
 }
 
-// Usage is what the agents have spent today, and how full their limits are
-// where an agent reports limits at all.
+// Usage is what the agents have spent today and over the week, by model,
+// and how full their plans' limits are where an agent reports them.
 type Usage struct {
 	Today  int          `json:"today"` // tokens since midnight
+	Week   int          `json:"week"`  // tokens over the last seven days, today counted
+	Models []ModelSpent `json:"models"`
 	Limits []UsageLimit `json:"limits"`
+	// Quiet are the agents that say nothing about limits, with why, in
+	// one line each: "Gemini does not report its limits."
+	Quiet []string `json:"quiet"`
 }
 
+// ModelSpent is what one model cost: new tokens in, tokens out, and what
+// was read again from the cache, which costs far less.
+type ModelSpent struct {
+	Engine string `json:"engine"` // the agent's name: "Claude Code"
+	Model  string `json:"model"`  // "Opus 4.7", "gpt-5.5-codex"
+	Today  Tokens `json:"today"`
+	Week   Tokens `json:"week"`
+}
+
+type Tokens struct {
+	Input  int `json:"input"`
+	Output int `json:"output"`
+	Cache  int `json:"cache"`
+}
+
+// UsageLimit is one window of a plan's limit.
 type UsageLimit struct {
-	Name   string     `json:"name"`
-	Used   int        `json:"used"` // percent, 0 to 100
+	Engine string     `json:"engine,omitempty"` // the agent's name
+	Name   string     `json:"name"`             // "5-hour window", "Week", "Week, Opus"
+	Used   int        `json:"used"`             // percent, 0 to 100
 	Resets *time.Time `json:"resets"`
 }
 
@@ -982,6 +1012,7 @@ type Knowledge struct {
 	Reading   bool       `json:"reading"`           // an assistant is reading them now
 	Problem   string     `json:"problem,omitempty"` // why the last reading gave no summary
 	MaxUpload int64      `json:"maxUpload"`         // bytes one upload may have
+	MaxFile   int64      `json:"maxFile"`           // bytes of one file kept from inside an archive
 	// Pretend: the test data. A file that is chosen stays on the owner's
 	// disk, and only its name and size are shown.
 	Pretend bool `json:"pretend,omitempty"`
@@ -1015,6 +1046,13 @@ type KnowledgeArchive struct {
 	Name    string    `json:"name"`
 	Files   int       `json:"files"`
 	Bytes   int64     `json:"bytes"`
-	Skipped int       `json:"skipped"` // left out: not text, too large, or unsafe
+	Skipped int       `json:"skipped"`        // left out: not text, too large, or unsafe
+	Left    []LeftOut `json:"left,omitempty"` // the first of them, each with why
 	Added   time.Time `json:"added"`
+}
+
+// LeftOut is a file of an archive that was not kept, and why.
+type LeftOut struct {
+	Name string `json:"name"`
+	Why  string `json:"why"`
 }

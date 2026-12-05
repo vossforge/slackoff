@@ -10,6 +10,7 @@ package playbook
 import (
 	"embed"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -143,6 +144,11 @@ func Rules(kind Kind, style string, roles ...string) (string, error) {
 		}
 		b.Write(text)
 		b.WriteString("\n")
+	}
+	if kind == General && slices.Contains(roles, Talker) {
+		// In the general chat the owner asks in their own words, and the
+		// one who talks picks the skill that fits.
+		b.WriteString(SkillsGuide())
 	}
 	if style = strings.TrimSpace(style); style != "" {
 		if len(style) > StyleLimit {

@@ -6,6 +6,7 @@ package live
 import (
 	"strings"
 
+	"github.com/vossforge/slackoff/internal/agents"
 	"github.com/vossforge/slackoff/internal/model"
 )
 
@@ -123,12 +124,12 @@ func alertKindOf(id string) alertKind {
 // none given, those whose name the owner's words mention.
 func named(names []string, name, about string) []string {
 	var out []string
-	name = strings.ToLower(strings.TrimSpace(name))
+	key := plugKey(name)
 	text := " " + strings.ToLower(about) + " "
 	for _, n := range names {
 		low := strings.ToLower(n)
-		if name != "" {
-			if low == name {
+		if key != "" {
+			if plugKey(n) == key {
 				out = append(out, n)
 			}
 			continue
@@ -187,29 +188,25 @@ func connectHelp(engine string, c connector) []model.HelpStep {
 	return []model.HelpStep{{Text: "Connect " + c.service + " in your agent as its own guide says."}}
 }
 
-// missingNote says what is missing when the agent has no fitting connector,
-// and how to add it.
-func missingNote(agent, engine, what string, c connector) string {
+// missingNote says in one line that the agent has no fitting connector.
+// For Claude Code it links to claude.ai, where most connectors are switched
+// on; the commands for a terminal are only in the folded steps.
+func missingNote(agent, engine, what string, c connector) model.Note {
 	if agent == "" {
 		agent = "Your agent"
 	}
-	text := agent + " has no " + what + " connected. "
-	if c.name == "" {
-		return text + "Add the connector to " + agent + " as its own guide says, and name it in Settings when its name does not say what it is. Then check again on the System page."
+	in := agent
+	if in == "Your agent" {
+		in = "your agent"
 	}
-	address, add := c.url, "Add "+c.service+"'s connector in a terminal: "
-	if address == "" {
-		address, add = "<the address>", c.guide+"; add it in a terminal: "
+	n := model.Note{Text: "No " + what + " is connected in " + in + " yet."}
+	if what != "" && what[0] >= 'A' && what[0] <= 'Z' {
+		n.Text = what + " isn't connected in " + in + " yet."
 	}
-	switch engine {
-	case "codex":
-		return text + add + "codex mcp add " + c.name + " --url " + address + ", then sign in with codex mcp login " + c.name + ". Then check again on the System page."
-	case "claude-code", "":
-		return text + "Switch on " + c.service + " at " + ClaudeConnectors + " with the Claude account Claude Code uses. Or, for a terminal: " + add +
-			"claude mcp add --transport http --scope user " + c.name + " " + address + ", then start claude, type /mcp and sign in to " + c.name +
-			". Then check again on the System page."
+	if c.name != "" && (engine == "claude-code" || engine == "") {
+		n.Link, n.Label = ClaudeConnectors, "Switch it on at claude.ai"
 	}
-	return text + "Connect " + c.service + " in " + agent + " as its own guide says, then check again on the System page."
+	return n
 }
 
 // setupKinds tells the pages what can be read and how each connector is
@@ -223,8 +220,41 @@ func setupKinds(s *model.Setup, engine string) {
 		if k.id == "gcp" {
 			help = gcpHelp(engine, help)
 		}
-		s.AlertKinds = append(s.AlertKinds, model.AlertKind{ID: k.id, Name: k.name, Place: k.place, PlaceHint: k.placeHint, Filter: k.filter, Help: help})
+		s.AlertKinds = append(s.AlertKinds, model.AlertKind{ID: k.id, Name: k.name, Place: k.place, PlaceHint: k.placeHint, Filter: k.filter, Help: help,
+			Service: k.plug.service, Connected: hasFitting(s.Plugs, k.words)})
 	}
+}
+
+// setupNotes puts why the tracker and each source of errors are not read
+// beside their settings.
+func setupNotes(s *model.Setup, in Inputs) {
+	if tracking(in.Tracker) && in.TrackerNote.Text != "" {
+		n := in.TrackerNote
+		s.TrackerNote = &n
+	}
+	for _, a := range in.Alerts {
+		if a.Note.Text == "" {
+			continue
+		}
+		if s.SourceNotes == nil {
+			s.SourceNotes = map[string]model.Note{}
+		}
+		s.SourceNotes[a.ID] = a.Note
+	}
+}
+
+// hasFitting says whether the agent's connectors, as last listed, hold one
+// that fits these words and answers.
+func hasFitting(p *model.AgentPlugs, words []string) bool {
+	if p == nil || len(words) == 0 {
+		return false
+	}
+	for _, c := range p.List {
+		if len(fitting([]string{c.Name}, words)) > 0 && (agents.Connector{State: c.State}).Usable() {
+			return true
+		}
+	}
+	return false
 }
 
 // gcpHelp: Claude Code may also read Cloud Logging with gcloud, and only

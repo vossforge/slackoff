@@ -33,7 +33,7 @@ const demoSummary = "Mostly decisions and meeting notes about the checkout. Thre
 // known returns the notes the demo was given so far.
 func (m *Mock) known() *model.Knowledge {
 	if m.st.Knowledge == nil {
-		m.st.Knowledge = &model.Knowledge{Archives: []model.KnowledgeArchive{}, MaxUpload: demoMaxUpload, Pretend: true}
+		m.st.Knowledge = &model.Knowledge{Archives: []model.KnowledgeArchive{}, MaxUpload: demoMaxUpload, MaxFile: 16 << 20, Pretend: true}
 	}
 	return m.st.Knowledge
 }

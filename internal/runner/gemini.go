@@ -6,6 +6,7 @@ package runner
 import (
 	"encoding/json"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -124,6 +125,7 @@ func (antigravity) read(line []byte, r *reading) {
 		}
 		if u := res.Usage; u != nil {
 			r.Tokens = u.Input - u.CacheRead + u.Output + u.Thinking
+			r.addUse(ModelUse{Input: u.Input - u.CacheRead, Output: u.Output + u.Thinking, Cache: u.CacheRead})
 			r.Context = u.Total
 		}
 		if res.Status != "" && res.Status != "SUCCESS" {
@@ -194,6 +196,11 @@ type geminiLine struct {
 		Input  int `json:"input_tokens"`
 		Output int `json:"output_tokens"`
 		Cached int `json:"cached"`
+		Models map[string]struct {
+			Input  int `json:"input_tokens"`
+			Output int `json:"output_tokens"`
+			Cached int `json:"cached"`
+		} `json:"models"`
 	} `json:"stats"`
 }
 
@@ -225,6 +232,15 @@ func (geminiCLI) read(line []byte, r *reading) {
 		if l.Stats != nil {
 			r.Tokens = l.Stats.Input - l.Stats.Cached + l.Stats.Output
 			r.Context = l.Stats.Total
+			names := make([]string, 0, len(l.Stats.Models))
+			for name := range l.Stats.Models {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				m := l.Stats.Models[name]
+				r.addUse(ModelUse{Model: name, Input: m.Input - m.Cached, Output: m.Output, Cache: m.Cached})
+			}
 		}
 		if l.Status == "error" && l.Error != nil && l.Error.Message != "" {
 			r.failed = l.Error.Message

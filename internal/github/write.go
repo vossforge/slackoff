@@ -52,6 +52,8 @@ func (c Client) change(ctx context.Context, method, path, token string, in, out 
 		return nil
 	case code == http.StatusUnauthorized:
 		return ErrRejected
+	case ssoBlocked(res):
+		return host.Refused{Reason: SSONote}
 	case code == http.StatusTooManyRequests || code == http.StatusForbidden && (res.Header.Get("Retry-After") != "" || res.Header.Get("X-RateLimit-Remaining") == "0"):
 		return host.Refused{Reason: "GitHub asks to wait a little before the next change"}
 	case code == http.StatusForbidden || code == http.StatusNotFound:
@@ -128,11 +130,13 @@ func (c Client) Reply(ctx context.Context, token string, _ host.Pull, thread, te
 		return err
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case http.StatusOK:
-	case http.StatusUnauthorized:
+	switch {
+	case res.StatusCode == http.StatusOK:
+	case res.StatusCode == http.StatusUnauthorized:
 		return ErrRejected
-	case http.StatusForbidden, http.StatusNotFound:
+	case ssoBlocked(res):
+		return host.Refused{Reason: SSONote}
+	case res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusNotFound:
 		return host.ErrNotAllowed
 	default:
 		return ErrUnreachable

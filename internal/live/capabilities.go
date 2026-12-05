@@ -23,10 +23,10 @@ type Inputs struct {
 	TrackerEvery string // how often it is read, in words: every 15 minutes
 	// TrackerNote says why the tracker's tasks are not read; empty when
 	// they are, or when no read was tried yet. TrackerRead: a read went well.
-	TrackerNote string
+	TrackerNote model.Note
 	TrackerRead bool
 	// ChatNote says why the team chat is not read; ChatRead: a look went well.
-	ChatNote string
+	ChatNote model.Note
 	ChatRead bool
 	// Alerts are the alert sources the owner named, and how their reads go.
 	Alerts []sourceState
@@ -92,35 +92,38 @@ func Capabilities(in Inputs) []model.Capability {
 	}
 
 	// Tasks the owner writes in the app need an agent and a repository;
-	// tasks from a tracker are read through the agent and join the same list.
-	fromTracker := ""
+	// tasks from a tracker are read through the agent and join the same
+	// list. The tracker is its own part, apart from the repositories: the
+	// two are set up in different places, and one works without the other.
 	if tracking(in.Tracker) {
-		where := in.TrackerName + ", through " + agent + "'s connector"
-		if in.Tracker == "other" || in.TrackerName == "" {
-			where = "the tracker connected in " + agent
+		name, where := "Tasks from your tracker", "the tracker connected in "+agent
+		if in.Tracker != "other" && in.TrackerName != "" {
+			name, where = "Tasks from "+in.TrackerName, in.TrackerName+", through "+agent+"'s connector"
 		}
 		every := in.TrackerEvery
 		if every == "" {
 			every = "every 15 minutes"
 		}
 		switch {
-		case in.TrackerNote != "":
-			fromTracker = " Tasks from " + where + " are not read: " + in.TrackerNote
+		case !engineReady:
+			out = append(out, needs("tracker", name, noEngine))
+		case in.TrackerNote.Text != "":
+			out = append(out, needs("tracker", name, in.TrackerNote.Text))
 		case in.TrackerRead:
-			fromTracker = " Your tasks from " + where + " are read " + every + " while the app is open, and only read: they are changed in the tracker."
+			out = append(out, ready("tracker", name, "Your tasks from "+where+" are read "+every+" while the app is open, and only read: they are changed in the tracker."))
 		default:
-			fromTracker = " Your tasks from " + where + " are being read."
+			out = append(out, ready("tracker", name, "Your tasks from "+where+" are being read."))
 		}
 	}
 	switch {
 	case !engineReady:
 		out = append(out, needs("tasks", "Tasks", noEngine))
 	case !in.ReposNamed:
-		out = append(out, needs("tasks", "Tasks", "Start the app with -repos and the folder that holds your repositories."+fromTracker))
+		out = append(out, needs("tasks", "Tasks", "The app doesn't know where your git repositories are. Start it with the folder that holds them (its -repos option)."))
 	case in.Repos == 0:
-		out = append(out, needs("tasks", "Tasks", "No git repository was found in the folder named with -repos."+fromTracker))
+		out = append(out, needs("tasks", "Tasks", "No git repository was found in the folder the app was started with."))
 	default:
-		out = append(out, ready("tasks", "Tasks", "Write a task on a project's page. "+in.Engine+" plans it, builds it in the task's own folder and branch, and a second agent reviews it before you do. Nothing is published."+fromTracker))
+		out = append(out, ready("tasks", "Tasks", "Write a task on a project's page. "+in.Engine+" plans it, builds it in the task's own folder and branch, and a second agent reviews it before you do. Nothing is published."))
 	}
 
 	switch {
@@ -148,8 +151,8 @@ func Capabilities(in Inputs) []model.Capability {
 	}
 
 	switch {
-	case engineReady && in.ChatNote != "":
-		out = append(out, needs("chat", "Messages that wait for you", in.ChatNote))
+	case engineReady && in.ChatNote.Text != "":
+		out = append(out, needs("chat", "Messages that wait for you", in.ChatNote.Text))
 	case engineReady:
 		text := "Read through the team chat connected in " + agent + ": direct messages, mentions and replies to you of the last days. " +
 			"It is read again when the last look is four hours old, or when you press refresh. Only a short summary and a link are kept of each message."
@@ -165,10 +168,10 @@ func Capabilities(in Inputs) []model.Capability {
 	first := false
 	for _, a := range in.Alerts {
 		names = append(names, a.Name)
-		if a.Note != "" {
-			notes = append(notes, a.Name+": "+a.Note)
+		if a.Note.Text != "" {
+			notes = append(notes, a.Name+": "+a.Note.Text)
 		}
-		first = first || !a.Read && a.Note == ""
+		first = first || !a.Read && a.Note.Text == ""
 	}
 	from := strings.Join(names, ", ")
 	switch {

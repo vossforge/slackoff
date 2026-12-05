@@ -87,7 +87,7 @@ func TestCodexSaysItIsNotSignedInAndSignsInFromThePageWithADeviceCode(t *testing
 	approve, mark := fakeCodex(t, f)
 	until(t, "Codex is seen not signed in", func() bool { return engineInfo(f, "codex").Signed == agents.SignedNone })
 	looksEnd(t, f)
-	if a := access(f.Facts(), "codex"); a.Status != model.AccessExpired || a.Note != "Installed, but not signed in." {
+	if a := access(f.Facts(), "codex"); a.Status != model.AccessOff || a.Note != "Not signed in." || a.Fix != "" {
 		t.Errorf("the System page says %+v", a)
 	}
 
@@ -162,7 +162,7 @@ func TestGeminiIsSignedInWithAKeyKeptSealed(t *testing.T) {
 
 	until(t, "Gemini is seen not signed in", func() bool { return engineInfo(f, "gemini").Signed == agents.SignedNone })
 	looksEnd(t, f)
-	if a := access(f.Facts(), "gemini"); a.Status != model.AccessExpired || a.Note != "Installed, but not signed in." {
+	if a := access(f.Facts(), "gemini"); a.Status != model.AccessOff || a.Note != "Not signed in." || a.Fix != "" {
 		t.Errorf("the System page says %+v", a)
 	}
 
@@ -199,4 +199,52 @@ func TestGeminiIsSignedInWithAKeyKeptSealed(t *testing.T) {
 	}
 	until(t, "the key is gone", func() bool { e := engineInfo(f, "gemini"); return !e.KeySaved && e.Signed == agents.SignedNone })
 	looksEnd(t, f)
+}
+
+// problems are the accesses the sidebar badge counts and the banners name.
+func problems(f model.Facts) []model.Access {
+	var out []model.Access
+	for _, a := range f.Accesses {
+		if a.Status == model.AccessExpired {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func TestAnAgentThatIsNotTheMainOneIsNeverAProblem(t *testing.T) {
+	f, claudeSigned := fakeClaude(t)
+	if err := os.WriteFile(claudeSigned, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fakeCodex(t, f)
+	if err := f.do(t, action.Action{Type: "setup.engine", ID: "claude-code"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "Codex is seen not signed in", func() bool { return engineInfo(f, "codex").Signed == agents.SignedNone })
+	looksEnd(t, f)
+	facts := f.Facts()
+	if p := problems(facts); len(p) != 0 {
+		t.Errorf("with Claude Code as the main agent, these are problems: %+v", p)
+	}
+	if a := access(facts, "codex"); a.Status != model.AccessOff || a.Note != "Not signed in." || a.Fix != "" {
+		t.Errorf("Codex, not the main agent, says %+v", a)
+	}
+}
+
+func TestTheMainAgentNotSignedInIsAProblem(t *testing.T) {
+	f, _ := fakeClaude(t)
+	fakeCodex(t, f)
+	until(t, "Codex is seen not signed in", func() bool { return engineInfo(f, "codex").Signed == agents.SignedNone })
+	if err := f.do(t, action.Action{Type: "setup.engine", ID: "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	looksEnd(t, f)
+	a := access(f.Facts(), "codex")
+	if a.Status != model.AccessExpired || a.Note != "Installed, but not signed in." || a.Fix == "" {
+		t.Errorf("Codex, the main agent, says %+v", a)
+	}
+	if p := problems(f.Facts()); len(p) != 1 || p[0].ID != "codex" {
+		t.Errorf("the problems are %+v", p)
+	}
 }

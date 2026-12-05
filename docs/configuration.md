@@ -56,9 +56,8 @@ kept.
   (<https://aistudio.google.com/apikey>): the app checks it with Google, keeps it encrypted
   and gives it to Gemini only as `GEMINI_API_KEY` when it starts it. Gemini's own Google
   sign-in works only in a terminal (`gemini`, then **Sign in with Google**). Here it only reads: it answers, explains and reviews, and work that changes
-  files stays with Claude Code or Codex. When it is installed, the skills that write for
-  other people (a message, a letter, proofreading) go to Gemini unless you pick another
-  model for that message. The System page says who does what.
+  files stays with Claude Code or Codex. Pick it under **Who answers** for a message, a
+  letter or proofreading: it writes them well. The System page says who does what.
 - **What the assistant learned.** On the System page, **Study my repositories and
   reviews** has an agent that can only read go through every repository in the `-repos`
   folder, newest code first, together with the latest review comments on its pull
@@ -95,7 +94,12 @@ kept.
   that would lose work that exists nowhere else, the app says so first and asks again.
 - **The one you talk to never hangs.** The agent that answers you only reads, so it
   answers at once; anything long goes to another agent in the background and comes back
-  as a message of its own. Write again while it works: you are answered.
+  as a message of its own. Write again while it works: you are answered. It may use
+  the tools of your agent's connectors whose names say they only read (search, fetch,
+  read, list, get…), such as a search in Google Drive. Tools that create, change, send
+  or delete are refused, and so are the ones whose names say neither; the answer says
+  in one line when the app refused one. The app learns the tool names from the agent's
+  own runs, so a connector added just now is usable from the next message on.
 - **Pictures, voice and video** go along with a message in every chat: attach, paste,
   record the microphone or the screen. A picture is shown to the agent as it is. Speech
   becomes text and a video becomes still pictures on your machine, with
@@ -107,12 +111,14 @@ kept.
   the first start or on the System page. It is unpacked on your machine, and the agent
   searches it when it answers or plans. Text only: a database goes in as a dump (`.sql`,
   `.csv`, `.json`).
-- **Skills** are buttons beside the assistant's chat. Four work on what the app shows
-  you: **What to do next**, **Pull request status**, **Waiting for others** and **Sum up
-  the day**. Three work on words you paste: **Write a message**, **Answer a letter** and
-  **Proofread**; they draft and send nothing. **Read a meeting record** takes a transcript
-  (`.vtt`, `.srt`, `.txt`) or pasted text and answers with what was decided, what you do,
-  what others do and what stayed open, each with its place in the record.
+- **Skills** are rules of their own for some requests. Ask in the assistant's chat in
+  your own words, in any language, and the agent picks the one that fits. Four work on
+  what the app shows you, which then goes along with your message: what to do next, how
+  your pull requests stand, who you wait for, and a summary of the day or the week.
+  Three work on words you paste: write a message, answer a letter, proofread; they draft
+  and send nothing. To have a meeting record read, attach the transcript (`.vtt`, `.srt`,
+  `.txt`) to your message: the answer says what was decided, what you do, what others do
+  and what stayed open, each with its place in the record.
 - **Long chats.** A conversation that grew long continues from a short hand-over note. You
   keep what you see; the agent gets the short version.
 
@@ -290,7 +296,8 @@ The app is meant to be changed by the person who runs it.
   build again.
 - **Skills** are things the assistant does on request by rules of their own: one Markdown
   file in `internal/playbook/skills` and one line in `skills.go`, which says whether the
-  skill works on a file, on words you paste, or on what the app shows you.
+  skill works on a file, on words you paste, or on what the app shows you. The agent in
+  the assistant's chat gets every skill's rules and picks the one a request fits.
 - **Which model does what** is one table in `internal/playbook/models.go`: the strongest
   model plans and reviews, the balanced one builds, the small one summarises. What you
   pick next to a message wins over the table.

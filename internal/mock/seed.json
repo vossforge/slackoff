@@ -561,10 +561,19 @@
 
   "usage": {
     "today": 184300,
+    "week": 1046200,
+    "models": [
+      { "engine": "Claude Code", "model": "Opus 4.7", "today": { "input": 98200, "output": 41300, "cache": 2210000 }, "week": { "input": 611000, "output": 238400, "cache": 13900000 } },
+      { "engine": "Claude Code", "model": "Haiku 4.5", "today": { "input": 30400, "output": 2100, "cache": 0 }, "week": { "input": 121800, "output": 9300, "cache": 0 } },
+      { "engine": "Codex", "model": "gpt-5.5-codex", "today": { "input": 9800, "output": 2500, "cache": 61000 }, "week": { "input": 52100, "output": 13600, "cache": 410000 } }
+    ],
     "limits": [
-      { "name": "This 5-hour window", "used": 62, "resets": "@+2h" },
-      { "name": "This week", "used": 31, "resets": "@+3d" }
-    ]
+      { "engine": "Claude Code", "name": "5-hour window", "used": 62, "resets": "@+2h" },
+      { "engine": "Claude Code", "name": "Week", "used": 31, "resets": "@+3d" },
+      { "engine": "Codex", "name": "5-hour window", "used": 12, "resets": "@+4h" },
+      { "engine": "Codex", "name": "Week", "used": 8, "resets": "@+5d" }
+    ],
+    "quiet": ["Gemini does not report its limits."]
   },
 
   "queue": [

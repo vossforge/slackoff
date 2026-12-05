@@ -71,8 +71,8 @@ export function signInCommand(id) {
 }
 
 /** Folded away: the commands for a terminal, for those who want them. Plain steps stay in view. */
-export function forTerminal(key, summary, body, openByDefault = false) {
-  return fold(key, summary, body, openByDefault, "for-terminal");
+export function forTerminal(key, summary, body) {
+  return fold(key, summary, body, "for-terminal");
 }
 
 /** How to get an agent onto this machine. The commands are the agents' own and may change with them. */
@@ -107,19 +107,56 @@ const SIGNED = {
 
 const signing = {}; // which sign-in is being started or answered right now, so its button waits
 
+/**
+ * Starts an agent's sign-in on a click and, where the browser lets it, opens its sign-in page in the same click:
+ * an empty tab opens at once, inside the click (a tab opened after waiting for the server would be blocked),
+ * and goes to the sign-in page when the link arrives. Without a link the tab closes, and the page says why.
+ * The link stays on the page too, for a browser that blocks the tab.
+ */
+function startSignIn(id) {
+  return () => {
+    if (signing[id]) return;
+    let tab = null;
+    try { tab = window.open("", "_blank"); } catch { tab = null; }
+    if (tab) {
+      try { tab.opener = null; tab.document.title = "Signing in…"; tab.document.body.textContent = "Starting the sign-in… This tab goes to the sign-in page in a moment."; } catch { /* the tab still works */ }
+    }
+    signing[id] = "start";
+    changed();
+    (async () => {
+      const ok = await act({ type: "setup.signin", id }, undefined, 30000);
+      delete signing[id];
+      changed();
+      const s = state.snap?.setup?.signIn;
+      const link = ok && s?.engine === id && s.running && s.link?.startsWith("https://") ? s.link : "";
+      if (!tab || tab.closed) return;
+      if (link) tab.location.replace(link);
+      else tab.close();
+    })();
+  };
+}
+
+/** Why the last sign-in ended without success, and what to do next. */
+function signInProblem(s) {
+  if (!s?.problem) return null;
+  return h("div", { role: "alert" }, h("p", { class: "small warn" }, s.problem),
+    h("p", { class: "small muted" }, "Press the button to try again, or sign in from a terminal (below)."));
+}
+
 /** Sign an agent in from the page; the terminal way stays folded away. */
-export function signInBox(id) {
-  if (id === "codex") return codexSignIn(id);
-  if (id === "gemini") return geminiKey(id);
+export function signInBox(id, { quiet = false } = {}) {
+  const go = quiet ? "" : "primary"; // an agent the app does not use gets a plain button
+  if (id === "codex") return codexSignIn(id, go);
+  if (id === "gemini") return geminiKey(id, go);
   if (id !== "claude-code") return signInSteps(id);
-  return claudeSignIn(id);
+  return claudeSignIn(id, go);
 }
 
 /** Claude Code: the app starts its sign-in, shows the claude.ai page as a button and hands it the code that page shows. */
-function claudeSignIn(id) {
+function claudeSignIn(id, go = "primary") {
   const s = state.snap?.setup?.signIn?.engine === id ? state.snap.setup.signIn : null;
   const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
-  const start = busy("start", () => act({ type: "setup.signin", id }, undefined, 30000));
+  const start = startSignIn(id);
   const cancel = busy("cancel", () => act({ type: "setup.signin.cancel" }));
   const send = (e) => {
     e.preventDefault();
@@ -131,8 +168,8 @@ function claudeSignIn(id) {
   const terminal = forTerminal("signin-terminal:" + id, "For advanced users: sign in from a terminal", () => signInSteps(id));
   if (!s?.running) {
     return h("div", { class: "signin" },
-      s?.problem ? h("p", { class: "small warn" }, s.problem) : null,
-      h("div", { class: "row" }, h("button", { class: "primary", disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with claude.ai")),
+      signInProblem(s),
+      h("div", { class: "row" }, h("button", { class: go, disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with claude.ai")),
       terminal);
   }
   if (!s.link) {
@@ -153,16 +190,16 @@ function claudeSignIn(id) {
 }
 
 /** Codex: the app starts its sign-in with a device code, shows the OpenAI page as a button and the code to type there, and waits. */
-function codexSignIn(id) {
+function codexSignIn(id, go = "primary") {
   const s = state.snap?.setup?.signIn?.engine === id ? state.snap.setup.signIn : null;
   const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
-  const start = busy("start", () => act({ type: "setup.signin", id }, undefined, 30000));
+  const start = startSignIn(id);
   const cancel = busy("cancel", () => act({ type: "setup.signin.cancel" }));
   const terminal = forTerminal("signin-terminal:" + id, "For advanced users: sign in from a terminal", () => signInSteps(id));
   if (!s?.running) {
     return h("div", { class: "signin" },
-      s?.problem ? h("p", { class: "small warn" }, s.problem) : null,
-      h("div", { class: "row" }, h("button", { class: "primary", disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with ChatGPT")),
+      signInProblem(s),
+      h("div", { class: "row" }, h("button", { class: go, disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with ChatGPT")),
       terminal);
   }
   if (!s.link || !s.device) {
@@ -179,7 +216,7 @@ function codexSignIn(id) {
 }
 
 /** Gemini: a key from Google AI Studio, checked with Google and kept sealed. Its Google sign-in works only in a terminal. */
-function geminiKey(id) {
+function geminiKey(id, go = "primary") {
   const a = AGENTS[id], e = state.snap?.setup?.engines?.find((x) => x.id === id);
   const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
   const terminal = forTerminal("signin-terminal:" + id, "For advanced users: sign in with Google in a terminal", () => signInSteps(id));
@@ -200,7 +237,7 @@ function geminiKey(id) {
     h("p", { class: "small" }, "2. Paste it here. It is kept encrypted."),
     h("form", { class: "token", onsubmit: save },
       h("div", { class: "row" }, h("div", { class: "grow" }, secret("agent-key:" + id, { placeholder: "Gemini API key", autocomplete: "off", "aria-label": "Gemini API key" })),
-        h("button", { class: "primary", disabled: !!signing[id] }, signing[id] === "save" ? "Checking…" : "Save"))),
+        h("button", { class: go, disabled: !!signing[id] }, signing[id] === "save" ? "Checking…" : "Save"))),
     terminal);
 }
 
@@ -259,6 +296,7 @@ export function connectionsList(id) {
 }
 
 const small = (...text) => h("p", { class: "muted small" }, text);
+const b = (text) => h("strong", {}, text);
 const KEPT = " Everything works right after you connect. The app keeps the token encrypted and never shows it again.";
 const withIt = (writes, readOnly) => "It reads your pull requests and the reviews asked of you. It writes only when you click and confirm: " + writes + " No agent can use the token. " + readOnly;
 
@@ -271,17 +309,34 @@ function gitlabTokens(typed) {
 // What each code host asks for, and how its token is made.
 const CODE_HOSTS = {
   github: {
-    how: () => small("On GitHub open Settings, Developer settings, Personal access tokens and make a fine-grained token for the repositories you work in, with these permissions: Pull requests, read and write; Contents, read and write; Commit statuses, read. ",
-      link("https://github.com/settings/personal-access-tokens", "Open that page"), "." + KEPT),
+    // the steps follow GitHub's page for a fine-grained token, field by field, in its words
+    how: () => h("div", { class: "token-help" },
+      h("ol", { class: "steps-list small" },
+        h("li", {}, "Open ", link("https://github.com/settings/personal-access-tokens", "GitHub's token page"), " and click ", b("Generate new token"), "."),
+        h("li", {}, b("Token name"), ": anything, for example slackoff. ", b("Expiration"), ": for example 90 days."),
+        h("li", {}, b("Resource owner"), ": your account, or the organisation that owns the repositories.",
+          h("span", { class: "muted" }, " An organisation may have to approve the token first: until then it shows as pending there, and its repositories stay hidden.")),
+        h("li", {}, b("Repository access"), ": ", b("Only select repositories"), ", then pick the ones you work in."),
+        h("li", {}, b("Repository permissions"), ": ", b("Pull requests"), " → Read and write; ", b("Contents"), " → Read and write; ", b("Commit statuses"), " → Read-only. ",
+          b("Metadata"), " turns on by itself. Leave everything else at No access."),
+        h("li", {}, "Click ", b("Generate token"), ", copy it and paste it here.")),
+      small("Only want Slackoff to read? Set Pull requests and Contents to Read-only: it then can't comment or merge." + KEPT)),
     more: () => [
       fold("token-writes:github", "What the app does with it", () => small(withIt("a reply, a comment, a review, a request for reviewers (these need Pull requests, read and write) or a merge (this needs Contents, read and write).",
         "With a token that may only read, everything is still shown, and each button says what the token lacks."))),
-      fold("token-checks", "About checks in private repositories", () => small(
-        "GitHub does not let a fine-grained token read the single checks of a private repository. Such a pull request shows “checks not readable” here, or only the overall result. A classic token with the repo scope reads them and can do everything above as well."))],
+      fold("token-checks", "Checks in private repositories, and classic tokens", () => small(
+        "A fine-grained token can't read the single checks of a private repository: they show as “checks not readable”. A classic token with the repo scope reads them and does everything above. ",
+        "If your organisation uses single sign-on, click Configure SSO, then Authorize next to a classic token once it is made."))],
   },
   gitlab: {
-    how: (typed) => { const page = gitlabTokens(typed); return small("On GitLab open your picture, Edit profile, Personal access tokens, and add a token with the api scope. ",
-      page ? [link(page, "Open that page"), "."] : null, KEPT); },
+    // the steps follow GitLab's page for a personal access token, in its words
+    how: (typed) => { const page = gitlabTokens(typed); return h("div", { class: "token-help" },
+      h("ol", { class: "steps-list small" },
+        h("li", {}, "Open ", page ? link(page, "GitLab's token page") : "your GitLab's Edit profile, Access tokens,", " and click ", b("Add new token"), "."),
+        h("li", {}, b("Token name"), ": anything, for example slackoff. ", b("Expiration date"), ": for example 90 days ahead."),
+        h("li", {}, b("Select scopes"), ": ", b("api"), ". Nothing else."),
+        h("li", {}, "Click ", b("Create personal access token"), ", copy it and paste it here.")),
+      small("Only want Slackoff to read? Pick read_api instead of api: it then can't comment or merge." + KEPT)); },
     more: () => [
       fold("token-writes:gitlab", "What the app does with it", () => small(withIt("a reply, a comment, a review, a request for reviewers or a merge. All of these need the api scope.",
         "With the read_api scope alone everything is still shown, and each button says what the token lacks. Merge requests are shown here as pull requests."))),

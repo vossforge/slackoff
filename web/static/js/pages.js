@@ -8,7 +8,6 @@ import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
 import { turnLine, turnMark, section, empty, fold, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
-import { skillBox } from "./skills.js";
 
 const go = (href, label, cls = "") => h("a", { class: "button " + cls, href }, label);
 /** The way into a thing, as an arrow: the card says in words what it is, the arrow says on hover where it leads. */
@@ -177,8 +176,10 @@ function mergeCard(p) {
 
 // What people talked about in the owner's channels: for reading, nothing to answer.
 function refresh(chat) {
-  const text = chat.looking ? "Looking, about a minute…" : chat.error ? "The last look failed: " + chat.error : chat.lookedAt ? "Last checked " + ago(chat.lookedAt) : "";
-  return h("div", { class: "head-side" }, h("span", { class: chat.error && !chat.looking ? "small warn-text" : "small muted" }, text), refreshButton());
+  const note = chat.note || (chat.error ? { text: chat.error, broken: true } : null);
+  const text = chat.looking ? "Looking, about a minute…" : note ? note.text : chat.lookedAt ? "Last checked " + ago(chat.lookedAt) : "";
+  const go = !chat.looking && note?.link ? [" ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
+  return h("div", { class: "head-side" }, h("span", { class: note?.broken && !chat.looking ? "small warn-text" : "small muted" }, text, go), refreshButton());
 }
 
 export function home() {
@@ -445,16 +446,42 @@ const WHEN = { now: "Now", background: "In the background", overnight: "Overnigh
 
 const TOKENS = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n));
 
-/** What the agents spent today, and how full each limit is where the agent reports one. */
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** When a window starts again: a time today or tomorrow, else a weekday. */
+function resetsAt(iso) {
+  const d = new Date(iso), hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  return days <= 0 ? hm : days === 1 ? "tomorrow " + hm : days < 7 ? DAYS[d.getDay()] + " " + hm : d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+const SUM = (t) => (t?.input || 0) + (t?.output || 0);
+
+/** What the agents spent today and this week by model, and how much of each plan is left. */
 function usageBox(u) {
-  if (!u?.today && !u?.limits?.length) return null;
+  const models = (u?.models || []).filter((m) => SUM(m.week) > 0);
+  if (!u?.today && !u?.week && !models.length && !u?.limits?.length && !u?.quiet?.length) return null;
+  const engines = new Set(models.map((m) => m.engine));
+  const byEngine = new Map();
+  for (const l of u.limits || []) byEngine.set(l.engine || "", [...(byEngine.get(l.engine || "") || []), l]);
   return box("Tokens and limits", [
-    h("p", { class: "fact" }, h("strong", {}, TOKENS(u.today)), " tokens used today"),
-    (u.limits || []).map((l) => h("div", { class: "limit" },
-      h("div", { class: "row between" }, h("span", {}, l.name), h("strong", { class: l.used >= 85 ? "warn" : "" }, l.used + "%")),
-      h("progress", { max: 100, value: l.used, class: l.used >= 85 ? "full" : "", "aria-label": `${l.name}: ${l.used}% used` }),
-      l.resets ? h("p", { class: "muted small" }, "starts again " + ago(l.resets)) : null)),
-    u.limits?.length ? null : h("p", { class: "muted small" }, "The agent reports no limits.")], { pad: true });
+    h("p", { class: "fact" }, h("strong", {}, TOKENS(u.today)), " today",
+      u.week > u.today ? h("span", { class: "muted" }, " · ", TOKENS(u.week), " this week") : null),
+    models.length ? h("table", { class: "usage" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Model"), h("th", {}, "Today"), h("th", {}, "7 days"))),
+      h("tbody", {}, models.map((m) => h("tr", {},
+        h("th", { scope: "row" }, m.model || m.engine, engines.size > 1 && m.model ? h("span", { class: "muted small" }, " " + m.engine) : null,
+          SUM(m.today) || m.today?.cache ? h("span", { class: "split muted small" },
+            `${TOKENS(m.today.input)} in, ${TOKENS(m.today.output)} out` + (m.today.cache ? `, ${TOKENS(m.today.cache)} from cache` : "")) : null),
+        h("td", {}, SUM(m.today) ? TOKENS(SUM(m.today)) : "–"),
+        h("td", {}, TOKENS(SUM(m.week))))))) : null,
+    [...byEngine].map(([engine, limits]) => h("div", { class: "limits" },
+      byEngine.size > 1 || engine ? h("p", { class: "muted small limits-of" }, engine || "Plan") : null,
+      limits.map((l) => h("div", { class: "limit" },
+        h("div", { class: "row between" }, h("span", {}, l.name),
+          h("span", {}, h("strong", { class: l.used >= 85 ? "warn" : "" }, l.used + "% used"), l.resets ? h("span", { class: "muted" }, ", resets " + resetsAt(l.resets)) : null)),
+        h("progress", { max: 100, value: l.used, class: l.used >= 85 ? "full" : "", "aria-label": `${engine ? engine + ", " : ""}${l.name}: ${l.used}% used` }))))),
+    (u.quiet || []).map((q) => h("p", { class: "muted small usage-quiet" }, q))], { pad: true });
 }
 
 // The chat is the page; what runs, what waits and what it costs stay in sight beside it.
@@ -471,7 +498,6 @@ export function assistant() {
         h("div", { class: "row end" }, chatTools("general", true)),
         chat("general", (text) => ({ type: "ask", scope: "general", page: "Assistant", text }), { placeholder: "Ask about your work or about this app" })),
       h("aside", { class: "assistant-side" },
-        skillBox(),
         box("Working now", !a.agents.length ? h("p", { class: "fact muted pad" }, "Nothing. The assistant is free.")
           : a.agents.map((g) => h("div", { class: "pr-row" }, h("span", { class: "dot working" }),
             h("div", { class: "grow" }, g.task ? [h("a", { class: "key", href: "#/task/" + g.task }, g.task), " "] : null, g.about ? [h("strong", {}, g.about), " · "] : null, g.text, h("span", { class: "muted" }, " · " + span(g.since))),
@@ -503,7 +529,7 @@ export function errors() {
   const row = (g) => {
     const st = errorState(g), [word, cls] = ERROR_STATE[st];
     return h("div", { class: "err-row" },
-      fold("alert:" + g.id, g.title, () => h("pre", {}, g.text), false, "err-main"),
+      fold("alert:" + g.id, g.title, () => h("pre", {}, g.text), "err-main"),
       h("span", { class: "muted" }, g.alerts.length + "×"),
       h("span", { class: "muted" }, ago(new Date(latest(g)).toISOString())),
       h("span", {}, h("span", { class: cls }, st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : word)),
@@ -515,7 +541,7 @@ export function errors() {
   };
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Errors"),
-      h("p", { class: "muted" }, e.error ? "The alert channel could not be read: " + e.error : e.readAt ? "Alerts of the last 7 days, read " + ago(e.readAt) : "", e.partial ? " Only the newest alerts are shown." : "")),
+      h("p", { class: "muted" }, e.error ? e.error : e.readAt ? "Alerts of the last 7 days, read " + ago(e.readAt) : "", e.partial ? " Only the newest alerts are shown." : "")),
     !groups.length ? empty("No errors this week.") : [
       h("div", { class: "filters" },
         radios("Which errors to show", ERROR_FILTERS.map(([f, label]) => [f, `${label} ${groups.filter((g) => fits(g, f)).length}`]), filter, (f) => { state.open.errorFilter = f; changed(); }),
@@ -527,11 +553,11 @@ export function errors() {
 
 // --- System ---
 
-const ACCESS = { ok: "Connected", expiring: "Expires soon", expired: "Sign-in needed" };
-const RANK = { expired: 0, expiring: 1, ok: 2 };
+const ACCESS = { ok: "Connected", expiring: "Expires soon", expired: "Sign-in needed", missing: "Not connected", off: "Not in use" };
+const RANK = { expired: 0, missing: 1, expiring: 2, ok: 3, off: 4 };
 
 export function accessButton(a) {
-  if (a.status === "ok") return null;
+  if (a.status === "ok" || a.status === "off") return null; // an agent the app does not use needs nothing
   return h("button", { class: "primary", onclick: () => act({ type: "access.signIn", id: a.id }, "Signed in to " + a.name) }, "Sign in to " + a.name);
 }
 
@@ -559,9 +585,9 @@ export function answerStyle(st) {
 export function system() {
   const s = state.snap, st = s.settings, se = state.session;
   const accesses = [...s.accesses].sort((a, b) => RANK[a.status] - RANK[b.status]);
-  const allOk = accesses.every((a) => a.status === "ok");
+  const allOk = accesses.every((a) => a.status === "ok" || a.status === "off");
   const sw = (key, on, label) => h("input", { type: "checkbox", class: "toggle", checked: on, "aria-label": label, onchange: (e) => act({ type: "settings.update", settings: { [key]: e.target.checked } }) });
-  // green when it works, amber when it is about to end, red when it does not work
+  // green when it works, amber when it is about to end, red when it does not work, grey when the app does not use it
   const integrations = () => h("div", { class: "group" }, accesses.map((a) => h("div", { class: "pr-row" },
     h("span", { class: "dot state-" + a.status, "aria-hidden": "true" }),
     h("div", { class: "grow" }, h("p", { class: "title" }, a.name),

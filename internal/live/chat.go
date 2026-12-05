@@ -178,8 +178,10 @@ func (l *Live) chatFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	}
 	f.Chat.Looking = l.feeding(feedChat)
 	f.Chat.LookedAt = s.At
-	f.Chat.Error = feedNote(s, chatFeed, in.Engine)
-	in.ChatNote, in.ChatRead = f.Chat.Error, s.At != nil
+	in.ChatNote, in.ChatRead = feedNote(s, chatFeed, in.Engine), s.At != nil
+	if in.ChatNote.Text != "" {
+		f.Chat.Error, f.Chat.Note = in.ChatNote.Text, &in.ChatNote
+	}
 	var h heard
 	if len(s.Data) > 0 && json.Unmarshal(s.Data, &h) == nil && h.Items != nil {
 		f.Chat.Items = h.Items

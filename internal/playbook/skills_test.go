@@ -42,3 +42,23 @@ func TestAMeetingRecordIsAnsweredInAFixedOrderWithItsPlaces(t *testing.T) {
 		last = at
 	}
 }
+
+func TestARequestAboutTheOwnersWorkIsKnownInTheirWords(t *testing.T) {
+	for _, text := range []string{"Sum up my day", "What should I do first?", "Which PRs wait for me?", "подведи итоги дня", "Кто мне что должен?", "что по задачам"} {
+		if !AboutWork(text) {
+			t.Errorf("%q is about the owner's work", text)
+		}
+	}
+	for _, text := range []string{"What is for lunch?", "Proofread: Their going.", "Hello.", "Как дела?"} {
+		if AboutWork(text) {
+			t.Errorf("%q is not about the owner's work", text)
+		}
+	}
+	guide := SkillsGuide()
+	for _, s := range Skills() {
+		rules, _ := SkillRules(s.ID)
+		if title, _, _ := strings.Cut(rules, "\n"); !strings.Contains(guide, "## Skill: "+strings.TrimPrefix(title, "# ")) {
+			t.Errorf("the guide misses %s", s.ID)
+		}
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vossforge/slackoff/internal/diff"
+	"github.com/vossforge/slackoff/internal/github"
 	"github.com/vossforge/slackoff/internal/gitlab"
 	"github.com/vossforge/slackoff/internal/host"
 	"github.com/vossforge/slackoff/internal/model"
@@ -51,11 +52,12 @@ type site struct {
 	mark     string // what stands between a repository and a number in the name of a pull request
 	reads    string // the access a token needs to read there
 	writes   string // the access it needs to change things there
+	hidden   string // why a repository may be hidden from a token that has the access
 }
 
 var sites = []site{
 	{id: githubID, name: "GitHub", mark: "#", reads: "read access to Pull requests, Contents and Commit statuses for the repositories you work in",
-		writes: "write access to Pull requests, and to Contents for merging"},
+		writes: "write access to Pull requests, and to Contents for merging", hidden: github.PendingNote},
 	{id: gitlabID, name: "GitLab", mark: "!", reads: "the read_api scope", writes: "the api scope"},
 }
 
@@ -212,18 +214,21 @@ func (l *Live) fetchHub(id string, turn int) {
 		return
 	}
 	h.loading, h.tried = false, time.Now()
+	var no host.Refused
 	switch {
 	case !ok || missing || errors.Is(err, host.ErrRejected): // show nothing stale
 		h = hub{turn: turn + 1}
 	case errors.Is(err, host.ErrRefused):
 		h.pulls, h.read, h.problem, h.refused = host.Pulls{}, time.Time{}, s.noAccess(), true
+	case errors.As(err, &no):
+		h.pulls, h.read, h.problem, h.refused = host.Pulls{}, time.Time{}, no.Reason, true
 	case err != nil:
 		h.problem = fmt.Sprintf(noAnswer, s.name)
 		if h.read.IsZero() {
 			h.problem = fmt.Sprintf(noAnswerYet, s.name)
 		}
 	default:
-		h.pulls, h.read, h.problem, h.refused = got, now, "", false
+		h.pulls, h.read, h.problem, h.refused = got, now, got.Note, false
 	}
 	l.hubs[id] = h
 }
@@ -397,7 +402,7 @@ func (l *Live) codeHost(f *model.Facts, in *Inputs) {
 		seen++
 		if h.refused {
 			refused++
-			noRead = strings.TrimSpace(noRead + " " + s.noAccess())
+			noRead = strings.TrimSpace(noRead + " " + h.problem)
 		}
 		state := model.CodeHost{Problem: h.problem, Reading: h.loading && h.read.IsZero()}
 		if !h.read.IsZero() {

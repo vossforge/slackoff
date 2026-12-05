@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vossforge/slackoff/internal/agents"
+	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/playbook"
 	"github.com/vossforge/slackoff/internal/runner"
 )
@@ -124,13 +125,28 @@ func (l *Live) feeding(id string) bool {
 	return l.feeds[id]
 }
 
+// plugKey is a connector's name as it is compared: without case, without
+// the "claude.ai " that Claude Code puts before a claude.ai connector, and
+// without spaces, underscores and dashes. "claude.ai Linear",
+// "claude_ai_Linear" and "linear" are one connector.
+func plugKey(name string) string {
+	low := strings.ToLower(strings.TrimSpace(name))
+	for _, p := range []string{"claude.ai ", "claude.ai_", "claude_ai_", "claude.ai"} {
+		if rest, ok := strings.CutPrefix(low, p); ok {
+			low = rest
+			break
+		}
+	}
+	return strings.NewReplacer(" ", "", "_", "", "-", "").Replace(low)
+}
+
 // fitting keeps the connectors whose names hold one of the words.
 func fitting(names, words []string) []string {
 	var out []string
 	for _, n := range names {
-		low := strings.ToLower(n)
+		key := plugKey(n)
 		for _, w := range words {
-			if strings.Contains(low, w) {
+			if w := plugKey(w); w != "" && strings.Contains(key, w) {
 				out = append(out, n)
 				break
 			}
@@ -240,8 +256,8 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	}
 	choice := playbook.For(engine.ID, playbook.Bulk)
 	res, err := l.o.Run(context.Background(), runner.Request{Engine: engine.ID, Program: program, Dir: l.o.WorkDir, Prompt: r.prompt(use),
-		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Commands: commands, Timeout: k.timeout, Env: l.agentEnv(engine.ID)}, func(string) {})
-	_ = l.o.Store.AddSpent(l.today(), engine.ID, res.Tokens)
+		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Tools: toolsOf(l.readTools(engine.ID), use), Commands: commands, Timeout: k.timeout, Env: l.agentEnv(engine.ID)}, func(string) {})
+	l.spend(engine.ID, res)
 	switch {
 	case errors.Is(err, runner.ErrSignIn):
 		fail(engine.Name + " is not signed in on this machine. Sign in once in a terminal there, then check again.")
@@ -295,29 +311,38 @@ func the(what string) string {
 	return "The " + what
 }
 
-// feedNote says to the owner what a feed's state means, or nothing when
-// the last read went well.
-func feedNote(s fed, k feed, agent string) string {
+// feedNote says to the owner in one short line why a feed is not read,
+// with the one link that helps; nothing when the last read went well. How
+// to add a connector by hand is not here: it is in the steps folded below
+// the note.
+func feedNote(s fed, k feed, agent string) model.Note {
+	if agent == "" {
+		agent = "Your agent"
+	}
 	switch {
 	case s.Missing && s.Waits != "":
 		return waitNote(agent, s.Waits, s.WaitState)
 	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedNone:
-		return "Claude Code is not signed in, so it has no connectors. Sign in with your Claude account, then check again on the System page."
+		return model.Note{Text: "Claude Code isn't signed in, so it has no connectors yet.", Link: signInPage, Label: "Sign in with your Claude account"}
 	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedOther:
-		return "Claude Code is signed in with an API key, not your Claude account, so claude.ai connectors do not come along. Sign in with your Claude account, or add " + k.what + "'s connector by hand, then check again on the System page."
+		return model.Note{Text: "Claude Code is signed in with an API key, not your Claude account, so your claude.ai connectors don't come along.", Link: signInPage, Label: "Sign in with your Claude account"}
 	case s.Missing && k.connector != "":
-		return agent + " has no connector named " + k.connector + ". Its name is as " + agent + " lists its connectors; change it in Settings, or add the connector. Then check again on the System page."
+		return model.Note{Text: agent + " has no connector named " + k.connector + ".", Broken: true}
 	case s.Missing && k.command != "" && s.Engine == "codex":
-		return "Codex has no " + k.what + " connected, and cannot use gcloud: it reads in a sandbox that does not reach the network. " + missingNote("Codex", "codex", k.what, k.plug)[len("Codex has no "+k.what+" connected. "):]
-	case s.Missing && k.command != "":
-		return missingNote(agent, s.Engine, k.what, k.plug) + " Or install the Google Cloud CLI and sign in once with gcloud auth login: then " + agent + " reads the logs with " + gcloudRead + " and nothing else."
+		n := missingNote("Codex", "codex", k.what, k.plug)
+		n.Text += " Codex can't use gcloud here, so it needs a connector."
+		return n
 	case s.Missing:
 		return missingNote(agent, s.Engine, k.what, k.plug)
 	case s.Failed:
-		return s.Problem
+		return model.Note{Text: s.Problem, Broken: true}
 	}
-	return ""
+	return model.Note{}
 }
+
+// signInPage is the page where the owner signs the agent in: its
+// connectors are shown there, with the sign-in when it is missing.
+const signInPage = "#/settings"
 
 // olderThan says whether a time is missing or further back than d.
 func olderThan(t *time.Time, now time.Time, d time.Duration) bool {

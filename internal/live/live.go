@@ -247,7 +247,6 @@ func (l *Live) Facts() model.Facts {
 		ReviewRequests:   []model.ReviewRequest{},
 		Chat:             model.Chat{Items: []model.ChatItem{}, Discussions: []model.Discussion{}},
 		Assistant:        model.Assistant{Agents: l.working()},
-		Usage:            model.Usage{Today: l.spentToday(), Limits: []model.UsageLimit{}},
 		Queue:            []model.QueueItem{},
 		Activity:         []model.ActivityItem{},
 		MorningBrief:     model.MorningBrief{Important: []string{}, Overnight: []string{}, Meetings: []model.Meeting{}},
@@ -272,11 +271,6 @@ func (l *Live) Facts() model.Facts {
 		for _, u := range playbook.Uses(chosen, installed(engines, "gemini")) {
 			setup.Models = append(setup.Models, model.ModelUse{What: u.What, Model: u.Model})
 		}
-		for _, s := range playbook.Skills() {
-			if s.Needs != playbook.NeedsFile || l.o.Knowledge != nil { // a file the owner gives needs the place such files are kept
-				setup.Skills = append(setup.Skills, model.Skill(s))
-			}
-		}
 	}
 	for _, e := range engines {
 		info := model.EngineInfo{ID: e.ID, Name: e.Name, Command: e.Command, Installed: e.Installed, Version: e.Version, ReadsOnly: e.ReadsOnly}
@@ -296,6 +290,15 @@ func (l *Live) Facts() model.Facts {
 				a.Status = model.AccessExpired
 				a.Note = "Installed, but not signed in."
 				a.Fix = "Sign in on the System page, then check again."
+			}
+		}
+		// Only the main agent has to work. Another one, signed in or not,
+		// installed or not, is there to use when the owner wants it: it is
+		// never a problem, so it never asks for a fix.
+		if e.ID != chosen && a.Status != model.AccessOk {
+			a.Status, a.Fix = model.AccessOff, ""
+			if e.Installed {
+				a.Note = "Not signed in."
 			}
 		}
 		if e.ID == chosen {
@@ -337,7 +340,9 @@ func (l *Live) Facts() model.Facts {
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
 	setupKinds(setup, chosen)
+	setupNotes(setup, in)
 	f.Setup = setup
+	f.Usage = l.usage(setup.Engines)
 	f.Capabilities = Capabilities(in)
 	return f
 }

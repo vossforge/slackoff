@@ -208,7 +208,8 @@ func TestAFreshStartShowsNothingItHasNotRead(t *testing.T) {
 	if a := access(f, "claude-code"); a.Status != model.AccessOk || !strings.Contains(a.Note, "2.0.0") {
 		t.Errorf("claude = %+v", a)
 	}
-	if a := access(f, "codex"); a.Status != model.AccessMissing || a.Fix == "" {
+	// Codex is not installed, but it is not the main agent: nothing to fix.
+	if a := access(f, "codex"); a.Status != model.AccessOff || a.Fix != "" || a.Note != "Not found on this machine." {
 		t.Errorf("codex = %+v", a)
 	}
 	if a := access(f, "github"); a.Status != model.AccessMissing || a.SignIn != "token" {
@@ -454,16 +455,18 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 		{"tasks need the folder of the repositories", Inputs{Engine: "Codex", EngineOK: true}, "tasks", model.CapNeeds, "-repos"},
 		{"tasks need a repository in that folder", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true}, "tasks", model.CapNeeds, "No git repository"},
 		{"tasks the owner writes work", Inputs{Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "a second agent reviews"},
-		{"a tracker is read through the agent", Inputs{Tracker: "other", TrackerName: "Another tracker", Engine: "Claude Code", EngineOK: true, ReposNamed: true, Repos: 1}, "tasks", model.CapReady, "tracker connected in Claude Code are being read"},
-		{"a tracker that was read", Inputs{Tracker: "github", TrackerName: "GitHub Issues", TrackerEvery: "every 30 minutes", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true}, "tasks", model.CapReady, "GitHub Issues, through Codex's connector are read every 30 minutes"},
-		{"a tracker read only on refresh", Inputs{Tracker: "jira", TrackerName: "Jira", TrackerEvery: "when you press refresh", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true}, "tasks", model.CapReady, "are read when you press refresh"},
-		{"a tracker the agent has no connector for", Inputs{Tracker: "other", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: "Codex has no tracker connected."}, "tasks", model.CapReady, "are not read: Codex has no tracker connected."},
+		{"a tracker is read through the agent", Inputs{Tracker: "other", TrackerName: "Another tracker", Engine: "Claude Code", EngineOK: true, ReposNamed: true, Repos: 1}, "tracker", model.CapReady, "tracker connected in Claude Code are being read"},
+		{"a tracker that was read", Inputs{Tracker: "github", TrackerName: "GitHub Issues", TrackerEvery: "every 30 minutes", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true}, "tracker", model.CapReady, "GitHub Issues, through Codex's connector are read every 30 minutes"},
+		{"a tracker read only on refresh", Inputs{Tracker: "jira", TrackerName: "Jira", TrackerEvery: "when you press refresh", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerRead: true}, "tracker", model.CapReady, "are read when you press refresh"},
+		{"a tracker the agent has no connector for", Inputs{Tracker: "other", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: model.Note{Text: "No tracker is connected in Codex yet."}}, "tracker", model.CapNeeds, "No tracker is connected in Codex yet."},
+		{"a tracker without a connector leaves the tasks as they are", Inputs{Tracker: "linear", TrackerName: "Linear", Engine: "Codex", EngineOK: true, ReposNamed: true, Repos: 1, TrackerNote: model.Note{Text: "Linear isn't connected in Codex yet."}}, "tasks", model.CapReady, "Nothing is published."},
+		{"no repositories and no tracker connector: the repositories alone", Inputs{Tracker: "linear", TrackerName: "Linear", Engine: "Codex", EngineOK: true, TrackerNote: model.Note{Text: "Linear isn't connected in Codex yet."}}, "tasks", model.CapNeeds, "where your git repositories are"},
 		{"no place for alerts: errors are not read", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "errors are not read"},
 		{"no source for errors", Inputs{Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "Add one in Settings"},
 		{"alerts named, no agent", Inputs{Alerts: []sourceState{{Name: "#alerts"}}}, "errors", model.CapNeeds, "#alerts"},
 		{"alerts named, agent found", Inputs{Alerts: []sourceState{{Name: "#alerts"}}, Engine: "Codex", EngineOK: true}, "errors", model.CapReady, "#alerts"},
 		{"two sources, one read", Inputs{Alerts: []sourceState{{Name: "#alerts", Read: true}, {Name: "Sentry (acme)", Read: true}}, Engine: "Codex", EngineOK: true}, "errors", model.CapReady, "read from #alerts, Sentry (acme) through Codex"},
-		{"alerts named, no chat connector", Inputs{Alerts: []sourceState{{Name: "#alerts", Note: "Codex has no team chat connected."}, {Name: "Sentry (acme)", Read: true}}, Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "#alerts: Codex has no team chat"},
+		{"alerts named, no chat connector", Inputs{Alerts: []sourceState{{Name: "#alerts", Note: model.Note{Text: "No team chat is connected in Codex yet."}}, {Name: "Sentry (acme)", Read: true}}, Engine: "Codex", EngineOK: true}, "errors", model.CapNeeds, "#alerts: No team chat is connected in Codex yet."},
 		{"chat needs an agent", Inputs{}, "chat", model.CapNeeds, "team chat"},
 		{"overnight needs an agent", Inputs{Hosts: []string{"GitHub"}}, "overnight", model.CapNeeds, "Choose"},
 		{"overnight work is off", Inputs{Engine: "Codex", EngineOK: true}, "overnight", model.CapNeeds, "Switch on Overnight work"},
@@ -480,7 +483,7 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 	}
 	// Only what the app does itself or really reads is ready; nothing else claims to be.
 	for _, c := range Capabilities(Inputs{Engine: "Codex", EngineOK: true, Hosts: []string{"GitHub"}, Tracker: "github", Alerts: []sourceState{{Name: "#alerts"}}, ReposNamed: true, Repos: 1}) {
-		if c.State == model.CapReady && c.ID != "assistant" && c.ID != "tasks" && c.ID != "pulls" && c.ID != "chat" && c.ID != "errors" {
+		if c.State == model.CapReady && c.ID != "assistant" && c.ID != "tasks" && c.ID != "pulls" && c.ID != "chat" && c.ID != "errors" && c.ID != "tracker" {
 			t.Errorf("%s claims to be ready", c.ID)
 		}
 	}

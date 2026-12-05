@@ -83,9 +83,12 @@ export function ownSystem() {
   const agents = setup.engines.map((e) => h("article", { class: "row-item" },
     h("div", { class: "grow" }, h("p", { class: "title" }, e.name),
       h("p", { class: "muted" }, e.installed ? "Found on this machine" + (e.version ? ", version " + e.version : "") : "Not found on this machine"),
-      e.installed && e.signed === "none" ? h("p", { class: "warn" }, h("span", { class: "state-missing" }, "! "), "Installed, but not signed in.") : null,
+      // only the main agent has to be signed in: another one says so calmly, with a plain button
+      e.installed && e.signed === "none" ? (setup.engine === e.id
+        ? h("p", { class: "warn" }, h("span", { class: "state-missing" }, "! "), "Installed, but not signed in.")
+        : h("p", { class: "muted" }, "Not signed in.")) : null,
       part(e) && e.signed !== "none" ? h("p", { class: "small" }, "It " + part(e) + ".") : null,
-      e.installed && (e.signed === "none" || e.keySaved) ? signInBox(e.id) : null,
+      e.installed && (e.signed === "none" || e.keySaved) ? signInBox(e.id, { quiet: setup.engine !== e.id }) : null,
       e.installed ? null : fold("help:" + e.id, "How to install it", () => agentHelp(e.id))),
     h("div", { class: "actions" }, setup.engine === e.id ? h("span", { class: "chip on" }, "Main agent")
       : !e.installed || e.readsOnly ? null : h("button", { onclick: () => use(e) }, "Make it the main one"))));
@@ -100,8 +103,9 @@ export function ownSystem() {
         h("p", { class: a.status === "expired" || a.status === "expiring" ? "warn" : "muted" }, a.note, a.status === "expiring" && a.expires ? " " + span(a.expires) + " left." : "",
           connected && a.address ? " At " + a.address.replace(/^https:\/\//, "") + "." : ""),
         asking ? tokenForm(a, () => { delete state.open["connect:" + a.id]; }) : null),
-      h("div", { class: "actions" }, asking ? null : h("button", { onclick: () => { state.open["connect:" + a.id] = true; changed(); } }, connected ? "Change the token" : "Connect " + a.name),
-        connected ? h("button", { onclick: disconnect }, "Disconnect") : null));
+      // connected, the two buttons stand side by side, the same height; Disconnect is the quieter one
+      h("div", { class: "actions" + (connected && !asking ? " pair" : "") }, asking ? null : h("button", { onclick: () => { state.open["connect:" + a.id] = true; changed(); } }, connected ? "Change the token" : "Connect " + a.name),
+        connected ? h("button", { class: "subtle", onclick: disconnect }, "Disconnect") : null));
   });
 
   const agentName = AGENTS[setup.engine]?.name || "your agent";
@@ -117,7 +121,7 @@ export function ownSystem() {
     section("Code hosts", codeHosts),
     h("div", { id: "inside" }, section("Connect your tools inside " + agentName,
       h("p", {}, `The app reads your tracker, team chat, mail, calendar and documents through ${agentName}'s own connectors. They are connected in ${agentName}, not here: what is not connected there is not read.`),
-      fold("inside", "What to connect, and how", () => connectionsList(setup.engine), true))),
+      fold("inside", "What to connect, and how", () => connectionsList(setup.engine)))),
     s.knowledge ? section("What the assistant knows about your work", knowledge()) : null,
     s.learned ? section("What the assistant learned from your repositories", learned()) : null,
     can("assistant") ? section("The assistant",

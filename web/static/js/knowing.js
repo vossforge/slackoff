@@ -34,6 +34,16 @@ function chooser(primary) {
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+/** The files of an archive that were not kept, the first few by name with why, the rest counted. */
+function leftOut(a) {
+  const named = a.left || [];
+  if (!named.length) return null;
+  const more = a.skipped - named.length;
+  return h("ul", { class: "plain small muted left-out" },
+    named.map((o) => h("li", {}, h("code", {}, o.name), " · " + o.why)),
+    more > 0 ? h("li", {}, `and ${more} more`) : null);
+}
+
 /** The archives, the way to add one, and what the assistant took from them. Nothing where nothing can be kept. */
 export function knowledge() {
   const k = state.snap?.knowledge;
@@ -45,11 +55,12 @@ export function knowledge() {
   return h("div", { class: "knowledge" },
     h("p", {}, "Give the assistant a .zip of your notes or exports, or a single text file. It is unpacked on this machine, and the assistant searches it when it answers."),
     h("p", { class: "muted small" }, k.pretend ? "With the test data the file is not uploaded: it stays on your disk, and what the assistant takes from it is invented."
-      : `Only text is kept, up to ${size(k.maxUpload)} per upload. What the assistant reads there goes to its provider, like anything else you ask it.`),
+      : `Only text files are kept, up to ${size(k.maxFile)} each; pictures, git bundles and other binary files are left out. One upload may be ${size(k.maxUpload)}. What the assistant reads there goes to its provider, like anything else you ask it.`),
     k.archives.map((a) => h("article", { class: "row-item" },
       h("div", { class: "grow" }, h("p", { class: "title" }, a.name),
         h("p", { class: "muted" }, `${k.pretend ? "" : count(a.files, "file", "files") + " · "}${size(a.bytes)} · added ${ago(a.added)}`,
-          a.skipped ? ` · ${count(a.skipped, "file was", "files were")} left out (not text, or too large)` : "")),
+          a.skipped ? ` · ${count(a.skipped, "file was", "files were")} left out` : ""),
+        leftOut(a)),
       h("div", { class: "actions" }, h("button", { onclick: () => remove(a) }, "Remove")))),
     h("div", { class: "row" }, chooser(!has),
       !has ? null

@@ -110,11 +110,6 @@ func (l *Live) working() []model.Agent {
 
 func (l *Live) today() string { return l.o.Now().Format("2006-01-02") }
 
-func (l *Live) spentToday() int {
-	n, _ := l.o.Store.Spent(l.today())
-	return n
-}
-
 // Conversation returns what was said, oldest first. A conversation nobody
 // started yet is empty, not missing.
 func (l *Live) Conversation(name string) (model.Conversation, bool) {
@@ -301,6 +296,13 @@ func (l *Live) ask(a action.Action) error {
 			shown = "\n\n" + l.digest()
 		}
 		rules, workRules, skillRules = rules+"\n"+how, workRules+"\n"+how, how
+	} else if kind == playbook.General {
+		// The owner asks in their own words and the agent picks the skill
+		// that fits (its rules are the talker's); the ones on the owner's
+		// work need what the app shows.
+		if playbook.AboutWork(a.Text) {
+			shown = "\n\n" + l.digest()
+		}
 	}
 	files, err := l.attached(a.Scope, a.Attachments)
 	if err != nil {
@@ -444,8 +446,11 @@ func (l *Live) doing(t *talk, text string) {
 
 func (l *Live) run(ctx context.Context, t *talk, j job, session, prompt string) (runner.Result, error) {
 	res, err := l.o.Run(ctx, runner.Request{Engine: j.engine.ID, Program: j.program, Dir: j.dir, Session: session, Prompt: prompt,
-		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Access: j.access, Env: l.agentEnv(j.engine.ID)}, func(step string) { l.doing(t, step) })
-	_ = l.o.Store.AddSpent(l.today(), j.engine.ID, res.Tokens)
+		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Access: j.access, Tools: l.readTools(j.engine.ID), Env: l.agentEnv(j.engine.ID)}, func(step string) { l.doing(t, step) })
+	l.spend(j.engine.ID, res)
+	if line := runner.BlockedLine(res.Blocked); line != "" && err == nil && j.access == runner.ReadOnly {
+		res.Answer = strings.TrimSpace(res.Answer) + "\n\n" + line
+	}
 	return res, err
 }
 

@@ -59,7 +59,7 @@ and comments. Reply, review and merge on your click.
 | **Writes like you** | Messages and review comments read like a person wrote them, in your own manner. With Gemini installed, Gemini writes them. |
 | **Persistent context** | Project knowledge, conversations and meeting notes. |
 | **Smart model routing** | Different models for planning, implementation, review and summarisation. |
-| **Skills** | What to do next, pull request status, the day's summary, drafts of messages and letters, proofreading, meeting records. |
+| **Skills** | Ask in the chat in your own words: what to do next, pull request status, the day's summary, drafts of messages and letters, proofreading, meeting records. |
 | **Pictures, voice and video** | Attach them to any chat. Speech becomes text on your machine. |
 | **Self-modifying workspace** | Want a feature? Ask the assistant to build it. |
 

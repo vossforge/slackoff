@@ -49,7 +49,7 @@ func TestWithNothingGivenNothingGoesAlong(t *testing.T) {
 		t.Errorf("an empty shelf: %+v, %+v", facts.Knowledge, capability(facts, "knowledge"))
 	}
 	ask(t, f, action.Action{Text: "What is the tax rate?"})
-	if req := agent.requests()[0]; len(req.Also) != 0 || strings.Contains(req.Rules, "gave you to know") {
+	if req := agent.requests()[0]; len(req.Also) != 0 || strings.Contains(req.Rules, "# What the owner gave you to know") {
 		t.Errorf("an empty shelf went along: %v", req.Also)
 	}
 	if err := f.do(t, action.Action{Type: "knowledge.read"}); err == nil {
@@ -183,21 +183,7 @@ func TestAReadingThatFailsSaysWhyAndKeepsWhatWasKnown(t *testing.T) {
 
 func TestASkillAddsItsRulesToTheQuestion(t *testing.T) {
 	f, agent := talking(t)
-	meeting := func() (found model.Skill) {
-		for _, s := range f.Facts().Setup.Skills {
-			if s.ID == "meeting" {
-				found = s
-			}
-		}
-		return found
-	}
-	if meeting().ID != "" || len(f.Facts().Setup.Skills) == 0 {
-		t.Errorf("a skill that reads a file is offered with nowhere to keep the file, or no skill at all: %+v", f.Facts().Setup.Skills)
-	}
 	shelved(t, f)
-	if s := meeting(); s.Name == "" || s.Takes == "" || s.Needs != "file" {
-		t.Fatalf("the meeting skill = %+v", s)
-	}
 	if err := f.do(t, action.Action{Type: "ask", Scope: "general", Skill: "meeting", Text: "Read the record."}); err == nil {
 		t.Error("a skill ran with nothing to read")
 	}

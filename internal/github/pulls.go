@@ -214,6 +214,12 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 	if answer.Data.Asked != nil {
 		out.Asked = pulls(answer.Data.Asked.Nodes, true)
 	}
+	switch {
+	case res.Header.Get("X-GitHub-SSO") != "": // GitHub left out what single sign-on hides
+		out.Note = SSONote
+	case fineGrained(token) && len(out.Mine)+len(out.Merged)+len(out.Asked) == 0:
+		out.Note = "No pull requests were found. " + PendingNote
+	}
 	return out, nil
 }
 

@@ -191,7 +191,7 @@ func TestCloudLoggingIsReadWithGcloudAndNothingElse(t *testing.T) {
 	g2.o.Look = func(command string) (string, bool) { return "/programs/" + command, command != "gcloud" }
 	sources(t, g2, model.AlertSource{Kind: "gcp", Place: "my-project-123"})
 	facts = settledAlerts(t, g2)
-	if !strings.Contains(facts.Errors.Error, "Claude Code has no Google Cloud Logging connected") || !strings.Contains(facts.Errors.Error, "gcloud auth login") {
+	if facts.Errors.Error != "Google Cloud Logging isn't connected in Claude Code yet." {
 		t.Errorf("errors = %+v", facts.Errors)
 	}
 
@@ -201,7 +201,7 @@ func TestCloudLoggingIsReadWithGcloudAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	facts = settledAlerts(t, f)
-	if !strings.Contains(facts.Errors.Error, "cannot use gcloud") || !strings.Contains(facts.Errors.Error, "codex mcp add gcp --url <the address>") {
+	if facts.Errors.Error != "Google Cloud Logging isn't connected in Codex yet. Codex can't use gcloud here, so it needs a connector." {
 		t.Errorf("errors = %+v", facts.Errors)
 	}
 	var gcp model.AlertKind
@@ -303,12 +303,30 @@ func TestWithoutAPlaceOrAConnectorNoAlertsAreRead(t *testing.T) {
 	}
 	sources(t, f, model.AlertSource{Kind: "chat", Place: "#alerts"}, model.AlertSource{Kind: "pagerduty"})
 	facts = settledAlerts(t, f)
-	if len(readsOf(agent, "Linear")) != 0 || !strings.Contains(facts.Errors.Error, "#alerts: Claude Code has no team chat connected") ||
-		!strings.Contains(facts.Errors.Error, "PagerDuty: Claude Code has no PagerDuty connected") || !strings.Contains(facts.Errors.Error, "https://mcp.pagerduty.com/mcp") {
+	if len(readsOf(agent, "Linear")) != 0 || !strings.Contains(facts.Errors.Error, "#alerts: No team chat is connected in Claude Code yet.") ||
+		!strings.Contains(facts.Errors.Error, "PagerDuty: PagerDuty isn't connected in Claude Code yet.") || strings.Contains(facts.Errors.Error, "http") {
 		t.Errorf("errors = %+v", facts.Errors)
 	}
-	if c := capability(facts, "errors"); c.State != model.CapNeeds || !strings.Contains(c.Text, "claude mcp add --transport http --scope user slack https://mcp.slack.com/mcp") {
+	if c := capability(facts, "errors"); c.State != model.CapNeeds || strings.Contains(c.Text, "claude mcp") {
 		t.Errorf("errors capability = %+v", c)
+	}
+	// Each source's note stands beside it in Settings, under its own id.
+	notes := facts.Setup.SourceNotes
+	if len(notes) != 2 {
+		t.Fatalf("source notes = %+v", notes)
+	}
+	for _, src := range facts.Settings.AlertSources {
+		n := notes[src.ID]
+		short(t, n)
+		if n.Link != ClaudeConnectors || n.Broken {
+			t.Errorf("%s: note = %+v", src.ID, n)
+		}
+	}
+	// A connector the owner named that is not there is broken.
+	sources(t, f, model.AlertSource{Kind: "sentry", Connector: "errors-prod"})
+	facts = settledAlerts(t, f)
+	if n := facts.Setup.SourceNotes[facts.Settings.AlertSources[0].ID]; n != (model.Note{Text: "Claude Code has no connector named errors-prod.", Broken: true}) {
+		t.Errorf("a named connector that is missing: %+v", n)
 	}
 }
 
