@@ -5,6 +5,7 @@ package live
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -246,5 +247,79 @@ func TestWhatStrangersWroteStaysMaterialAndNeverBecomesAnOrder(t *testing.T) {
 	}
 	if voice := f.learnedRules(playbook.General, "", true); !strings.Contains(voice, "about wording only") {
 		t.Errorf("the rules for writing: %s", voice)
+	}
+}
+
+// How the owner writes in the chat is learned from a sample of their own
+// messages, read with tools that only read; what is kept is the style,
+// never a message or another person's name, and a reply drafted in the
+// chat follows it.
+func TestHowTheOwnerWritesInTheChatIsLearnedAndDraftsFollowIt(t *testing.T) {
+	f, agent := readChatOnce(t, slackTools)
+	le := f.Facts().Learned
+	if le == nil || le.Chat == nil || le.Chat.ID != chatVoiceID || le.Chat.Text != "" {
+		t.Fatalf("before the study: %+v", le)
+	}
+	agent.answers = append(agent.answers, said(`{"connected": true, "read": 3, "style": "Short."}`))
+	if err := f.do(t, action.Action{Type: "learn.study", ID: chatVoiceID}); err != nil {
+		t.Fatal(err)
+	}
+	if n := studied(t, f).Chat; n.Text != "" || !strings.Contains(n.Problem, "Too few messages") {
+		t.Errorf("from three messages: %+v", n)
+	}
+
+	style := "Short messages, one or two lines.\nRussian in direct messages, English in #payments.\nGreets with \"привет\" or nothing; no sign-off.\n" +
+		"Answers Mia Example in English.\nThanks <@U0123> with 🙏.\nAsks with \"а можно…?\"; declines with \"не успею, давай завтра\".\n" +
+		"Once wrote \"the deploy is broken again and I will not touch it before the release goes out\".\n\nExamples:\n\"ок, гляну\""
+	agent.answers = append(agent.answers, said(`{"connected": true, "read": 48, "style": `+strconv.Quote(style)+`}`))
+	before := len(agent.requests())
+	if err := f.do(t, action.Action{Type: "learn.study", ID: chatVoiceID}); err != nil {
+		t.Fatal(err)
+	}
+	n := studied(t, f).Chat
+	asked := agent.requests()[before:]
+	if len(asked) != 1 {
+		t.Fatalf("%d requests, want one to the chat", len(asked))
+	}
+	r := asked[0]
+	if r.Access != runner.ReadOnly || len(r.Send) != 0 || len(r.Connectors) != 1 || !strings.Contains(r.Prompt, "from:me") || !strings.Contains(r.Prompt, "at most 60 messages") || !strings.Contains(r.Prompt, "never name or describe a person") {
+		t.Errorf("how the chat was read: %+v", r)
+	}
+	want := "Short messages, one or two lines.\nRussian in direct messages, English in #payments.\nGreets with \"привет\" or nothing; no sign-off.\nAsks with \"а можно…?\"; declines with \"не успею, давай завтра\"."
+	if n.Text != want || n.Problem != "" || n.At == nil {
+		t.Errorf("the chat note = %q, %+v", n.Text, n)
+	}
+
+	// A reply drafted in the chat is written the way the owner writes there; other work does not get it.
+	agent.answers = append(agent.answers, said(`{"connected": true, "draft": "ок, гляну"}`))
+	if err := f.do(t, action.Action{Type: "chat.draft", ID: miasMessage}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the draft", func() bool { m := chatItem(f.Facts(), miasMessage); return m != nil && m.Draft != "" && !m.Drafting })
+	all := agent.requests()
+	if rules := all[len(all)-1].Rules; !strings.Contains(rules, "How the owner writes in the team chat") || !strings.Contains(rules, "Russian in direct messages") {
+		t.Errorf("the draft's rules miss the chat note:\n%s", rules)
+	}
+	if strings.Contains(f.learnedRules(playbook.Task, "", true), "Russian in direct messages") {
+		t.Error("the chat note went along with other work")
+	}
+
+	// The owner's own wording is kept, and a study of everything leaves it alone.
+	if err := f.do(t, action.Action{Type: "learn.edit", ID: chatVoiceID, Text: "Short, in Russian."}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.Facts().Learned.Chat; n.Text != "Short, in Russian." || !n.Edited {
+		t.Errorf("the owner's wording: %+v", n)
+	}
+	refused(t, f.do(t, action.Action{Type: "learn.study"}), "no repositories")
+}
+
+func TestOnlyTheStyleOfTheChatIsKept(t *testing.T) {
+	got := chatStyle("Short.\r\nWrites @sam.example often.\nUses «ок» a lot.\nQuotes «I will look at this tomorrow morning before standup».\nSam is answered in Russian.\nE.g.: ok", []string{"Sam Example", "Al"})
+	if got != "Short.\nUses «ок» a lot." {
+		t.Errorf("kept %q", got)
+	}
+	if long := chatStyle(strings.Repeat("Short. ", 400), nil); len([]rune(long)) > chatStyleSize {
+		t.Errorf("kept %d runes", len([]rune(long)))
 	}
 }

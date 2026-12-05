@@ -37,12 +37,12 @@ function note(n, studying) {
 export function learned() {
   const le = state.snap?.learned;
   if (!le) return null;
-  const notes = [...le.repos, le.voice], any = notes.some((n) => n.text || n.problem);
+  const notes = [...le.repos, le.voice, le.chat].filter(Boolean), any = notes.some((n) => n.text || n.problem);
   return h("div", { class: "knowledge" },
-    h("p", { class: "muted" }, "From your code and the review comments on it: how the code is written, what reviewers ask for, what not to copy, and how you write. The assistant follows these notes in every task, review and message. Correct them where they are wrong. What it reads goes to its provider, like the rest of its work."),
-    h("div", { class: "row" }, le.studying
+    h("p", { class: "muted" }, "From your code, the review comments on it and your own Slack messages: how the code is written, what reviewers ask for, what not to copy, and how you write. The assistant follows these notes in every task, review and message. Correct them where they are wrong. What it reads goes to its provider, like the rest of its work."),
+    le.repos.length || le.studying ? h("div", { class: "row" }, le.studying
       ? [h("span", { class: "working", role: "status" }, h("span", { class: "dot working" }), le.studying),
         h("button", { onclick: () => act({ type: "assistant.stop", id: "learning" }) }, "Stop")]
-      : h("button", { class: any ? "" : "primary", onclick: () => act({ type: "learn.study" }) }, any ? "Study everything again" : "Study my repositories and reviews")),
-    any || le.studying ? notes.map((n) => note(n, !!le.studying)) : null);
+      : h("button", { class: any ? "" : "primary", onclick: () => act({ type: "learn.study" }) }, any ? "Study everything again" : "Study my repositories and reviews")) : null,
+    any || le.studying || !le.repos.length ? notes.map((n) => note(n, !!le.studying)) : null);
 }
