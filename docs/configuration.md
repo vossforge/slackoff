@@ -333,7 +333,8 @@ With a clone of the app mounted at `/src` and `-source /src` (see `compose.yaml`
 agent commits there takes effect without a new image:
 
 - **Pages** (`web/static`) are read from `/src` and show on the next reload.
-- **Everything else** shows one line in the app: *The app's code changed · Apply*. Apply
+- **Everything else** shows one line above the input of the chat that changes the app:
+  *The app's code changed · Apply*. Apply
   builds the newest commit, runs `go vet` and `go test ./...`, and restarts the app with the
   new program. If the build or a test fails, nothing changes. If the new program does not
   answer within a minute, the one before comes back by itself and the line says so.

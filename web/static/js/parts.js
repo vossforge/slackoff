@@ -3,7 +3,7 @@
 
 // Pieces shared by several pages.
 import { h, ago, span, clock, dayName, link, firstParagraph, md, icon, mark, MAC, flash } from "./dom.js";
-import { state, act, send, changed, prefs, person, pr as prById, prView, task, taskView, dialog, notice, pendingFor, conversationOf, isOwn } from "./store.js";
+import { state, act, send, changed, prefs, person, pr as prById, prView, task, taskView, dialog, notice, pendingFor, conversationOf, isOwn, applyCode } from "./store.js";
 import { attachTools, attachedRow, takeAttached, giveBack, takeFiles, sentFiles } from "./attach.js";
 import { selectedName, openCode } from "./code.js";
 
@@ -514,6 +514,7 @@ export function chat(conv, make, { last = 30, placeholder = "Write to the assist
         h("span", { class: "grow" }, "In the background: ", h("strong", {}, b.about), b.text ? " · " + b.text : ""),
         h("button", { onclick: () => act({ type: "assistant.stop", id: b.id }) }, "Stop"))),
       c?.state === "working" ? h("p", { class: "working", role: "status" }, h("span", { class: "src src-spark" }, icon("spark")), "Working…") : null),
+    conv === "app" ? applyLine() : null,
     attachedRow(conv),
     h("div", { class: "compose", ondragover: (e) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); }, ondrop: (e) => takeFiles(conv, e) },
       input(key, {
@@ -525,6 +526,25 @@ export function chat(conv, make, { last = 30, placeholder = "Write to the assist
       }),
       h("div", { class: "compose-row" }, attachTools(conv), picker(key),
         h("button", { class: "send", title: "Send", "aria-label": "Send", onclick: submit }, icon("up")))));
+}
+
+// One line above the input of the chat that changes the app, when the
+// assistant changed the app's code: the owner applies it there. After a
+// click it says how it went, in a few words.
+const FAILED = { build: "it did not build", vet: "the checks failed", tests: "the tests failed" };
+let pressed = -1; // how many turns the chat had when the owner applied from here; the result shows until it goes on
+function applyLine() {
+  const a = isOwn() ? state.snap.app.apply : null, turns = conversationOf("app")?.turns?.length || 0;
+  if (a?.state === "changed" || a?.state === "rolledBack" || pressed !== turns) pressed = -1;
+  if (!a && pressed < 0) return null;
+  const press = (label, what) => h("button", { data: { key: "apply:" + what }, onclick: async () => { if ((await applyCode(what)) && what === "apply") pressed = turns; changed(); } }, label);
+  const [text, button] =
+    !a ? ["Applied"]
+      : a.state === "applying" ? ["Applying…"]
+        : a.state === "failed" ? [`Not applied: ${FAILED[a.step] || "it failed"}`, press("OK", "dismiss")]
+          : a.state === "rolledBack" ? ["The new code did not start · rolled back", press("OK", "dismiss")]
+            : ["The app's code changed", press("Apply", "apply")];
+  return h("p", { class: "apply-line", role: "status" }, h("span", { class: "grow" }, text), button);
 }
 
 // --- diff ---

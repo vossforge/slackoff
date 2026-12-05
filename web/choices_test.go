@@ -38,3 +38,17 @@ func TestAChosenPillDoesNotLookLikeTheCardItIsOn(t *testing.T) {
 		t.Errorf("the chosen pill: %s", rule)
 	}
 }
+
+// When the assistant changed the app's code, the chat that changes the app
+// offers to apply it in one line above its input, and says how it went;
+// the top of the page stays as it is. It needs node.
+func TestTheChatThatChangesTheAppOffersToApplyIt(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	out, err := exec.Command(node, "testdata/applying.mjs").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

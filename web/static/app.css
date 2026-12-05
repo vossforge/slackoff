@@ -423,6 +423,9 @@ strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amb
 .turns .turn-assistant { max-width: 95%; line-height: 1.6; } /* the same letters as the owner's own message */
 .turns .turn-assistant code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .turn-event, .working { font-size: 13px; color: var(--soft); margin: 0; }
+.apply-line { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 8px 0 0; }
+.apply-line .grow { flex: 1; min-width: 0; }
+.apply-line button { padding: 2px 10px; font-size: 12px; }
 .when { font-size: 12px; color: var(--soft); }
 .compose { display: flex; align-items: flex-end; gap: 6px; margin-top: 10px; padding: 6px 6px 6px 16px; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); }
 .compose:focus-within { border-color: var(--soft); }
