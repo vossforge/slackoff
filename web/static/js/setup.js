@@ -107,6 +107,42 @@ const SIGNED = {
 
 const signing = {}; // which sign-in is being started or answered right now, so its button waits
 
+/**
+ * Starts an agent's sign-in on a click and, where the browser lets it, opens its sign-in page in the same click:
+ * an empty tab opens at once, inside the click (a tab opened after waiting for the server would be blocked),
+ * and goes to the sign-in page when the link arrives. Without a link the tab closes, and the page says why.
+ * The link stays on the page too, for a browser that blocks the tab.
+ */
+function startSignIn(id) {
+  return () => {
+    if (signing[id]) return;
+    let tab = null;
+    try { tab = window.open("", "_blank"); } catch { tab = null; }
+    if (tab) {
+      try { tab.opener = null; tab.document.title = "Signing in…"; tab.document.body.textContent = "Starting the sign-in… This tab goes to the sign-in page in a moment."; } catch { /* the tab still works */ }
+    }
+    signing[id] = "start";
+    changed();
+    (async () => {
+      const ok = await act({ type: "setup.signin", id }, undefined, 30000);
+      delete signing[id];
+      changed();
+      const s = state.snap?.setup?.signIn;
+      const link = ok && s?.engine === id && s.running && s.link?.startsWith("https://") ? s.link : "";
+      if (!tab || tab.closed) return;
+      if (link) tab.location.replace(link);
+      else tab.close();
+    })();
+  };
+}
+
+/** Why the last sign-in ended without success, and what to do next. */
+function signInProblem(s) {
+  if (!s?.problem) return null;
+  return h("div", { role: "alert" }, h("p", { class: "small warn" }, s.problem),
+    h("p", { class: "small muted" }, "Press the button to try again, or sign in from a terminal (below)."));
+}
+
 /** Sign an agent in from the page; the terminal way stays folded away. */
 export function signInBox(id, { quiet = false } = {}) {
   const go = quiet ? "" : "primary"; // an agent the app does not use gets a plain button
@@ -120,7 +156,7 @@ export function signInBox(id, { quiet = false } = {}) {
 function claudeSignIn(id, go = "primary") {
   const s = state.snap?.setup?.signIn?.engine === id ? state.snap.setup.signIn : null;
   const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
-  const start = busy("start", () => act({ type: "setup.signin", id }, undefined, 30000));
+  const start = startSignIn(id);
   const cancel = busy("cancel", () => act({ type: "setup.signin.cancel" }));
   const send = (e) => {
     e.preventDefault();
@@ -132,7 +168,7 @@ function claudeSignIn(id, go = "primary") {
   const terminal = forTerminal("signin-terminal:" + id, "For advanced users: sign in from a terminal", () => signInSteps(id));
   if (!s?.running) {
     return h("div", { class: "signin" },
-      s?.problem ? h("p", { class: "small warn" }, s.problem) : null,
+      signInProblem(s),
       h("div", { class: "row" }, h("button", { class: go, disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with claude.ai")),
       terminal);
   }
@@ -157,12 +193,12 @@ function claudeSignIn(id, go = "primary") {
 function codexSignIn(id, go = "primary") {
   const s = state.snap?.setup?.signIn?.engine === id ? state.snap.setup.signIn : null;
   const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
-  const start = busy("start", () => act({ type: "setup.signin", id }, undefined, 30000));
+  const start = startSignIn(id);
   const cancel = busy("cancel", () => act({ type: "setup.signin.cancel" }));
   const terminal = forTerminal("signin-terminal:" + id, "For advanced users: sign in from a terminal", () => signInSteps(id));
   if (!s?.running) {
     return h("div", { class: "signin" },
-      s?.problem ? h("p", { class: "small warn" }, s.problem) : null,
+      signInProblem(s),
       h("div", { class: "row" }, h("button", { class: go, disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with ChatGPT")),
       terminal);
   }

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os/exec"
@@ -67,6 +68,7 @@ type signIn struct {
 	sent    bool   // a code was given to it
 	code    string // the code given, only to take it out of the program's last word; forgotten at the end
 	running bool
+	noLink  bool // stopped by the app: the program showed no sign-in page in time
 	problem string
 	out     bytes.Buffer // what the program printed; never shown as it is
 	stdin   io.WriteCloser
@@ -144,8 +146,15 @@ func (l *Live) startSignIn(id string) error {
 	}
 	l.login.mu.Lock()
 	if s := l.login.now; s != nil && s.running {
+		if s.engine == id {
+			l.login.mu.Unlock()
+			return nil // the one that runs goes on: its link is on the page
+		}
+		// Another agent's sign-in still waits, perhaps forgotten on another
+		// page: the owner asked for this one now, so that one ends.
 		l.login.mu.Unlock()
-		return nil // the one that runs goes on: its link is on the page
+		l.cancelSignIn()
+		l.login.mu.Lock()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), SignInFor)
 	cmd := exec.CommandContext(ctx, program, way.args...)
@@ -167,7 +176,20 @@ func (l *Live) startSignIn(id string) error {
 	l.login.now = s
 	l.login.mu.Unlock()
 	go l.signInEnds(ctx, cmd, s, program)
-	l.waitSignIn(s, func() bool { return (s.link != "" && (!way.shown || s.device != "")) || !s.running })
+	ready := func() bool { return s.link != "" && (!way.shown || s.device != "") }
+	l.waitSignIn(s, func() bool { return ready() || !s.running })
+	l.login.mu.Lock()
+	stuck := s.running && !ready()
+	if stuck {
+		s.noLink = true
+	}
+	l.login.mu.Unlock()
+	if stuck {
+		// A sign-in that shows no page cannot be finished from here: it is
+		// stopped, and the page says why instead of waiting in silence.
+		s.cancel()
+		<-s.ended
+	}
 	l.changed()
 	return nil
 }
@@ -244,15 +266,28 @@ func (l *Live) signInEnds(ctx context.Context, cmd *exec.Cmd, s *signIn, program
 		l.mu.Unlock()
 	}
 	l.login.mu.Lock()
+	shown := s.link != ""
 	s.running, s.link, s.asks, s.device, s.stdin = false, "", false, "", nil
 	switch {
+	case s.noLink:
+		s.problem = agentName(s.engine) + " did not show its sign-in page within " + fmt.Sprint(int(signInWaits.Seconds())) + " seconds, so the sign-in was stopped."
+		if last := signInProblem(s.out.String(), s.code); last != "" {
+			s.problem += " It said: " + last
+		}
 	case errors.Is(stopped, context.Canceled) && err != nil:
 		s.problem = ""
 	case errors.Is(stopped, context.DeadlineExceeded):
 		s.problem = "The sign-in waited too long and was stopped. Start it again."
 	case err != nil:
-		s.problem = signInProblem(s.out.String(), s.code)
-		if s.problem == "" {
+		last := signInProblem(s.out.String(), s.code)
+		switch {
+		case !shown && !s.sent && last != "":
+			s.problem = agentName(s.engine) + " stopped before it showed a sign-in page. It said: " + last
+		case !shown && !s.sent:
+			s.problem = agentName(s.engine) + " stopped before it showed a sign-in page, without saying why."
+		case last != "":
+			s.problem = last
+		default:
 			s.problem = "The sign-in did not finish."
 		}
 	case signed == agents.SignedNone, s.engine == "claude-code" && signed == agents.SignedOther:
@@ -313,4 +348,12 @@ func (l *Live) signInFacts() *model.AgentSignIn {
 		return nil
 	}
 	return &model.AgentSignIn{Engine: s.engine, Running: s.running, Link: s.link, Asks: s.asks, Device: s.device, Sent: s.sent && s.running, Problem: s.problem}
+}
+
+// agentName names an agent for a sentence.
+func agentName(id string) string {
+	if a, ok := agents.Known(id); ok {
+		return a.Name
+	}
+	return "The agent"
 }
