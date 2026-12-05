@@ -108,6 +108,9 @@ input[type="checkbox"] { accent-color: var(--clay); width: 16px; height: 16px; }
 .ok { color: var(--good); font-weight: 700; }
 .lead { font-size: 16px; }
 .loading, .empty { color: var(--soft); padding: 24px 0; }
+/* The first "Loading…", before the app has drawn anything: in the middle of the window. It is styled
+   by this file, which the page waits for before it shows anything (no inline style: the CSP allows none). */
+.loading.boot { position: fixed; inset: 0; margin: 0; padding: 16px; display: flex; align-items: center; justify-content: center; text-align: center; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .row.end { justify-content: flex-end; }
 .row.between { justify-content: space-between; }
