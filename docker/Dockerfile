@@ -83,6 +83,9 @@ RUN useradd --create-home --home-dir /agent --shell /bin/bash --uid 1001 agent \
  && chmod 0700 /data /backup
 
 COPY --from=build /out/slackoff /usr/local/bin/slackoff
+# The Go toolchain, so that Apply can build the app from its own code (-source)
+# without a new image. Its caches live on the data volume.
+COPY --from=build /usr/local/go /usr/local/go
 COPY docker/record-screen /usr/local/bin/record-screen
 COPY LICENSE /usr/share/doc/slackoff/LICENSE
 COPY --from=build /out/THIRD_PARTY_LICENSES.txt /usr/share/doc/slackoff/THIRD_PARTY_LICENSES.txt
@@ -105,11 +108,15 @@ LABEL org.opencontainers.image.title="Slackoff" \
       org.opencontainers.image.source="https://github.com/vossforge/slackoff"
 
 USER agent
-ENV HOME=/agent
+ENV HOME=/agent \
+    PATH=/usr/local/go/bin:$PATH \
+    GOTOOLCHAIN=local
 WORKDIR /agent
 VOLUME ["/data", "/agent"]
 EXPOSE 7878
 
 # The app listens on the container's addresses; compose.yaml publishes the
-# port to 127.0.0.1 of the host only.
-ENTRYPOINT ["/usr/bin/tini", "--", "slackoff", "-in-container", "-addr", "0.0.0.0:7878", "-data", "/data", "-key-file", "-repos", "/repos", "-backup-dir", "/backup", "-voice-model", "/opt/voice/ggml-voice.bin"]
+# port to 127.0.0.1 of the host only. -supervise starts the program applied
+# from the app's own code when there is one, and goes back to the one before
+# when it does not start.
+ENTRYPOINT ["/usr/bin/tini", "--", "slackoff", "-supervise", "-in-container", "-addr", "0.0.0.0:7878", "-data", "/data", "-key-file", "-repos", "/repos", "-backup-dir", "/backup", "-voice-model", "/opt/voice/ggml-voice.bin"]
