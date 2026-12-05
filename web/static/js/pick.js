@@ -5,7 +5,7 @@
 // tracker the owner works on. Each is worked on, among the others, or
 // hidden; only the ones worked on are read. The page is built from text
 // nodes only.
-import { h, ago, link } from "./dom.js";
+import { h, ago, link, icon } from "./dom.js";
 import { state, act, changed } from "./store.js";
 import { part, fold, input } from "./parts.js";
 import { grouped } from "./search.js";
@@ -83,11 +83,13 @@ function pickList(scope, list, { unit, empty }) {
   const query = state.drafts[key] || "";
   const showHidden = !!state.open[key + ":hidden"];
   const g = grouped(list.items, query, showHidden);
-  const refresh = h("button", { class: "subtle small", disabled: list.loading, onclick: () => act({ type: "pick.list", scope }) }, list.loading ? "Reading…" : "Read the list again");
+  // one round mark beside the search; its name is said on hover and to a screen reader
+  const again = list.loading ? "Reading the list…" : "Read the list again";
+  const refresh = h("button", { class: "icon-button round" + (list.loading ? " spinning" : ""), title: again, "aria-label": again, disabled: list.loading, onclick: () => act({ type: "pick.list", scope }) }, icon("refresh"));
   // only a state worth a line is said: a read under way, or nothing listed yet
   const status = list.loading && !list.listed ? `Reading the ${unit} from ${list.what}…`
     : !list.listed && !list.problem ? "Not listed yet" : "";
-  const others = g.other.length ? rows(scope, g.other) : [h("p", { class: "muted small" }, query ? "Nothing among the others matches." : `No other ${unit}.`)];
+  const others = g.other.length ? rows(scope, g.other) : [h("p", { class: "empty" }, query ? "Nothing among the others matches." : `No other ${unit}.`)];
   return [
     status ? h("p", { class: "muted small" }, status) : null,
     list.problem ? oneLine(`${key}:problem`, list.fix && list.fix.length
@@ -98,7 +100,7 @@ function pickList(scope, list, { unit, empty }) {
       input(key, { type: "search", placeholder: `Search ${unit} by name or owner`, "aria-label": `Search ${unit}`, oninput: () => { changed(true); if (scope === "repo") askGitHub(); } }, "input"),
       refresh),
     h("h3", {}, "Working on", h("span", { class: "muted" }, String(g.working.length))),
-    g.working.length ? rows(scope, g.working) : h("p", { class: "muted" }, query ? "None that you work on matches." : empty),
+    g.working.length ? rows(scope, g.working) : h("p", { class: "empty" }, query ? "None that you work on matches." : empty),
     // while searching the others open by themselves, so a match is seen at once
     query ? [h("h3", {}, "Other", h("span", { class: "muted" }, String(g.other.length))), others]
       : fold(key + ":other", `Other (${g.other.length})`, () => others),

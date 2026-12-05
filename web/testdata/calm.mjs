@@ -25,7 +25,7 @@ class El {
   }
   fire(type) { const fs = this.on[type] || []; this.on[type] = []; for (const f of fs) f(); }
 }
-globalThis.document = { createElement: (t) => new El(t), createTextNode: (t) => ({ nodeType: 3, text: t }), querySelector: () => null, documentElement: { dataset: {} }, body: new El("body") };
+globalThis.document = { createElement: (t) => new El(t), createElementNS: (_, t) => new El(t), createTextNode: (t) => ({ nodeType: 3, text: t }), querySelector: () => null, documentElement: { dataset: {} }, body: new El("body") };
 El.prototype.nodeType = 1;
 globalThis.window = globalThis;
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
@@ -104,9 +104,12 @@ const about = all(repos).find((e) => e.tag === "details" && text(e.children[0]) 
 check(about && !about.open, "the list's details are not one closed, named toggle");
 check(!all(repos).some((e) => e.tag === "details" && text(e.children[0]) === "Details"), "a toggle is only called Details");
 
-// 4. the button that reads the list again is a small secondary one
-const again = all(repos).find((e) => e.tag === "button" && text(e) === "Read the list again");
-check(again && again.className.includes("subtle") && again.className.includes("small"), "the button is not small and secondary: " + again?.className);
+// 4. the list is read again from one round icon beside the search, named for a screen reader, with no words on it
+const again = all(repos).find((e) => e.tag === "button" && e.getAttribute("aria-label") === "Read the list again");
+check(again && again.className.includes("icon-button") && again.className.includes("round") && again.getAttribute("title") === "Read the list again" && text(again) === "",
+  "the button is not a round icon with a name: " + again?.className + " " + (again && text(again)));
+// what is empty is one quiet line
+check(all(teams).some((e) => e.tag === "p" && e.className === "empty" && text(e) === "None picked yet"), "an empty list is not one quiet line");
 
 // no paragraph on either card is longer than a short line
 for (const card of [repos, teams]) {
@@ -153,6 +156,25 @@ askGitHub();
 await settle();
 check(posted.length === 1, "a whole list was searched on GitHub");
 check(!text(draw()[0]).includes("2000") && !text(draw()[0]).includes("first"), "the cap is said");
+
+// what the assistant knows, under the chat: one closed line with the count,
+// no help text; opened, the files and a way to add one; the choice is kept
+const { knowledgeFold } = await import("../static/js/knowing.js");
+const kept = new Map();
+globalThis.localStorage.getItem = (k) => kept.get(k) ?? null;
+globalThis.localStorage.setItem = (k, v) => kept.set(k, String(v));
+state.snap.assistant = { agents: [] };
+state.snap.knowledge = { archives: [{ id: "a1", name: "notes.zip", files: 3, bytes: 2048, added: now, skipped: 0 }], maxFile: 16 << 20, maxUpload: 256 << 20 };
+const shut = knowledgeFold("");
+check(shut.tag === "details" && !shut.open && text(shut.children[0]) === "Knowledge · 1 file" && text(shut) === "Knowledge · 1 file",
+  "the knowledge is not one closed line: " + text(shut));
+shut.open = true;
+shut.fire("toggle");
+check(kept.get("pref:knowledgeOpen") === "true", "opening it is not remembered");
+const opened2 = knowledgeFold("");
+const inside = text(opened2);
+check(opened2.open && inside.includes("notes.zip") && inside.includes("Add file"), "opened, the files and Add file are missing: " + inside);
+check(!inside.includes(".zip of your notes") && !inside.includes("16 MB") && !inside.includes("Only text files"), "a help text is still shown: " + inside);
 
 if (failed) process.exit(1);
 console.log("ok");

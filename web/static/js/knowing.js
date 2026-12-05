@@ -4,7 +4,7 @@
 // What the owner gives the assistant to know: archives of their own notes,
 // kept as files on this machine. Shown at the first start and on the Assistant page.
 import { h, ago, md } from "./dom.js";
-import { state, act, giveFile, changed, dialog } from "./store.js";
+import { state, act, giveFile, changed, dialog, prefs } from "./store.js";
 import { box } from "./parts.js";
 
 const KINDS = ".zip,.md,.txt,.json,.csv,.tsv,.xml,.html,.yaml,.yml,.sql,.log,text/*,application/zip";
@@ -28,7 +28,7 @@ async function chosen(e) {
 /** The button that opens the file chooser: a label, so the real input stays out of sight and still takes the keyboard. */
 function chooser(primary) {
   return h("label", { class: "button file" + (primary ? " primary" : "") + (unpacking ? " busy" : "") },
-    unpacking ? "Unpacking…" : "Choose a file",
+    unpacking ? "Unpacking…" : "Add file",
     h("input", { type: "file", class: "out-of-sight", "aria-label": "Choose a file for the assistant", accept: KINDS, disabled: unpacking, onchange: chosen }));
 }
 
@@ -44,7 +44,11 @@ function leftOut(a) {
     more > 0 ? h("li", {}, `and ${more} more`) : null);
 }
 
-/** The archives, the way to add one, and what the assistant took from them. Nothing where nothing can be kept. */
+/**
+ * The files, the way to add one, and what the assistant took from them.
+ * Nothing where nothing can be kept. No help text: the limits are said only
+ * when an upload is refused.
+ */
 export function knowledge() {
   const k = state.snap?.knowledge;
   if (!k) return null;
@@ -53,9 +57,6 @@ export function knowledge() {
   const remove = (a) => dialog(`Remove “${a.name}”?`, h("p", {}, "Its files are deleted from this machine, and the assistant no longer searches them."),
     "Remove", () => act({ type: "knowledge.remove", id: a.id }, "Removed"));
   return h("div", { class: "knowledge" },
-    h("p", {}, "Give the assistant a .zip of your notes or exports, or a single text file. It is unpacked on this machine, and the assistant searches it when it answers."),
-    h("p", { class: "muted small" }, k.pretend ? "With the test data the file is not uploaded: it stays on your disk, and what the assistant takes from it is invented."
-      : `Only text files are kept, up to ${size(k.maxFile)} each; pictures, git bundles and other binary files are left out. One upload may be ${size(k.maxUpload)}. What the assistant reads there goes to its provider, like anything else you ask it.`),
     k.archives.map((a) => h("article", { class: "row-item" },
       h("div", { class: "grow" }, h("p", { class: "title" }, a.name),
         h("p", { class: "muted" }, `${k.pretend ? "" : count(a.files, "file", "files") + " · "}${size(a.bytes)} · added ${ago(a.added)}`,
@@ -68,7 +69,26 @@ export function knowledge() {
           h("button", { onclick: () => act({ type: "assistant.stop", id: "knowledge" }) }, "Stop")]
         : h("button", { class: k.summary && !k.stale ? "" : "primary", onclick: () => act({ type: "knowledge.read" }) }, k.summary ? "Read it again" : "Let the assistant read it")),
     k.problem ? h("p", { class: "warn", role: "alert" }, "▲ " + k.problem) : null,
-    has && !k.summary && !k.reading ? h("p", { class: "muted small" }, "Reading it once gives a short summary that goes along with every question. Without it the assistant still searches the files.") : null,
     k.summary ? box("What the assistant took from it", [k.stale ? h("p", { class: "warn" }, "The files changed since this was written.") : null, md(k.summary)],
       { key: "knowledge:summary", open: true, note: "written " + ago(k.summaryAt), pad: true }) : null);
 }
+
+/**
+ * The same, on the Assistant page under the chat: one short line, closed
+ * until clicked. Each viewer's choice is kept in this browser; a link to it,
+ * or a problem to read, opens it.
+ */
+export function knowledgeFold(lit) {
+  const k = state.snap?.knowledge;
+  if (!k) return null;
+  const n = k.archives.length;
+  const open = lit === "knowledge" || !!k.problem || prefs.get(FOLD, false);
+  const d = h("details", { class: "knowledge-fold", open },
+    h("summary", {}, "Knowledge", h("span", { class: "muted" }, " · " + (n ? count(n, "file", "files") : "no files yet"))),
+    open ? knowledge() : null);
+  d.addEventListener("toggle", () => {
+    if (d.open !== open) prefs.set(FOLD, d.open); // it draws the page again
+  });
+  return d;
+}
+const FOLD = "knowledgeOpen";

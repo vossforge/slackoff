@@ -193,7 +193,7 @@ func Capabilities(in Inputs) []model.Capability {
 	switch {
 	case !in.Knowledge:
 	case in.Archives == 0:
-		out = append(out, optional("knowledge", knows, "Add your notes", "Give it a .zip of your notes or exports on the Assistant page. It stays on this machine.", notesPage))
+		out = append(out, optional("knowledge", knows, "Add your notes", "Add a file of your notes on the Assistant page. It stays on this machine.", notesPage))
 	case in.Archives == 1:
 		out = append(out, ready("knowledge", knows, "1 archive", "One archive of your notes is on this machine; "+agent+" searches it when it answers."))
 	default:

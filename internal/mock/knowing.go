@@ -43,7 +43,7 @@ func (m *Mock) tryKnowledge(name string, bytes int64) error {
 	k := m.known()
 	switch {
 	case bytes < 0 || bytes > demoMaxUpload:
-		return refuse("This file is too large")
+		return refuse("This file is too large: one upload may be up to %d MB", demoMaxUpload>>20)
 	case len(k.Archives) >= 20:
 		return refuse("That is enough files for the test data. Remove one first")
 	}

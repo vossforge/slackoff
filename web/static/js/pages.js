@@ -3,7 +3,7 @@
 
 // The pages: Home, My pull requests, Projects, Assistant, Errors, and the test data's tabs of Settings.
 import { h, ago, span, day, link, md, icon } from "./dom.js";
-import { knowledge, size } from "./knowing.js";
+import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
 import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
@@ -659,7 +659,7 @@ export function diagnostics(lit, rows) {
 export function knows(lit) {
   const s = state.snap;
   return [
-    s.knowledge ? part("knowledge", lit, "What the assistant knows about your work", knowledge()) : null,
+    s.knowledge ? part("knowledge", lit, "", knowledgeFold(lit)) : null,
     s.learned ? part("learned", lit, "What it learned from your repositories", learned()) : null];
 }
 
