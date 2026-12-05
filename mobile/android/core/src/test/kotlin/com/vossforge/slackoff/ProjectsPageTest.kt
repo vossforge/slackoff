@@ -308,7 +308,7 @@ class ProjectsPageTest {
             ask.action("other", " A map ", Picker("opus", "high")),
         )
         assertEquals("A document about this task", DocumentAsk("checkout", "LAN-204").title)
-        assertNull("one's own project without an overview has no documents", project("other", Fixture.own)?.writeDocument)
+        assertEquals("a document is asked for with one's own data too, overview or not", DocumentAsk("other"), project("other", Fixture.own)?.writeDocument)
         assertEquals(DocumentAsk("checkout"), project("checkout", Fixture.own)?.writeDocument)
     }
 

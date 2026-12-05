@@ -236,7 +236,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
         )
     }
 
-    val hasOverview = !s.isOwn || p.brief != null // one's own projects have no overview and no documents until something writes them
+    val hasOverview = !s.isOwn || p.brief != null // one's own projects have no overview until something writes one; documents can be asked for in both
     val allOrder = order + s.tasks.map { it.key }.filter { it !in order }
     return ProjectPage(
         id = id,
@@ -295,9 +295,9 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
             )
         },
         decisions = p.decisionsThisWeek.take(3).map { it.text + if (it.source.isEmpty()) "" else " · " + it.source },
-        documents = if (!hasOverview) {
-            emptyList()
-        } else {
+        // one list of what there is to read, with the test data and one's own alike:
+        // the documents the overview names, then the notes written here
+        documents = run {
             // a document of the overview that is also a note is shown once, as the note
             val isNote = { d: Brief.Document -> p.notes.any { n -> d.link.endsWith("/" + n.id) || d.label.trim().equals(n.title.trim(), ignoreCase = true) } }
             p.brief?.documents.orEmpty().mapIndexed { i, d -> i to d }.filterNot { isNote(it.second) }
@@ -312,7 +312,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
                 }
         },
         add = Action("task.add", scope = id),
-        writeDocument = if (hasOverview) DocumentAsk(id) else null,
+        writeDocument = DocumentAsk(id), // a document can be asked for with one's own data too
         order = allOrder,
         keys = tasks.map { it.key },
     )

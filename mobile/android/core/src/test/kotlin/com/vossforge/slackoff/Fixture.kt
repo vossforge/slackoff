@@ -11,6 +11,7 @@ import com.vossforge.slackoff.model.NoteText
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.model.diffFiles
+import com.vossforge.slackoff.model.homePage
 import com.vossforge.slackoff.model.jsonObject
 import com.vossforge.slackoff.model.text
 import kotlinx.serialization.json.Json
@@ -58,6 +59,12 @@ object Fixture {
     /** The fixture as the owner's own data. */
     val own get() = changed { it.asOwn() }
 }
+
+/** The snapshot as a server that does not rank Home sends it: Home then shows its blocks. */
+fun Snapshot.unranked() = copy(derived = derived.copy(home = derived.home.copy(order = null)))
+
+/** Home in blocks, by where each thing comes from, as before the server ranked it. */
+fun blocks(s: Snapshot, now: Instant) = homePage(s.unranked(), now)
 
 fun json(text: String): JsonElement = Json.parseToJsonElement(text)
 

@@ -455,6 +455,8 @@ struct Setup: Decodable, Equatable, Sendable {
     /// The trackers tasks can be read from, and the kinds of sources of errors.
     var trackers: [TrackerKind] = []
     var alertKinds: [AlertKind] = []
+    /// The repositories and the tracker's projects the owner chose to work on; the test data fills these too.
+    var picks: Picks?
 
     struct Engine: Decodable, Equatable, Sendable {
         var id = ""
@@ -496,6 +498,93 @@ struct Setup: Decodable, Equatable, Sendable {
         skills = c.read("skills", or: [])
         trackers = c.read("trackers", or: [])
         alertKinds = c.read("alertKinds", or: [])
+        picks = c.read("picks", or: nil)
+    }
+}
+
+/// What the picker shows: the repositories on the code host, and the projects of the chosen tracker.
+struct Picks: Decodable, Equatable, Sendable {
+    var repos: PickList?
+    var projects: PickList?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        repos = c.read("repos", or: nil)
+        projects = c.read("projects", or: nil)
+    }
+}
+
+/// One list to pick from: each item is worked on, among the others, or hidden; only those worked on are read.
+struct PickList: Decodable, Equatable, Sendable {
+    var what = "" // where the list comes from: GitHub, Linear
+    var unit = "" // what it lists: repositories, teams, boards
+    var items: [Item] = []
+    var listed = false
+    var loading = false
+    var readAt = ""
+    var problem = ""
+    var why = ""
+    var fix: [String] = []
+    /// The few the owner's own activity points at, each with its reason; nothing is picked before a tap.
+    var proposals: [Proposal] = []
+
+    struct Item: Decodable, Equatable, Sendable {
+        var id = ""
+        var name = ""
+        var owner = ""
+        var state = "" // working, other, hidden
+        var isPrivate = false
+        var archived = false
+        var gone = false
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            id = c.read("id", or: "")
+            name = c.read("name", or: "")
+            owner = c.read("owner", or: "")
+            state = c.read("state", or: "")
+            isPrivate = c.read("private", or: false)
+            archived = c.read("archived", or: false)
+            gone = c.read("gone", or: false)
+        }
+    }
+
+    /// One to work on, and why in one line: "12 of your PRs in 30 days".
+    struct Proposal: Decodable, Equatable, Sendable {
+        var id = ""
+        var name = ""
+        var why = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            id = c.read("id", or: "")
+            name = c.read("name", or: "")
+            why = c.read("why", or: "")
+        }
+    }
+
+    private struct Step: Decodable {
+        var line = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            line = [c.read("text", or: ""), c.read("linkText", or: c.read("link", or: "")), c.read("after", or: "")]
+                .filter { !$0.isEmpty }.joined(separator: " ")
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        what = c.read("what", or: "")
+        unit = c.read("unit", or: "")
+        items = c.read("items", or: [])
+        listed = c.read("listed", or: false)
+        loading = c.read("loading", or: false)
+        readAt = c.read("readAt", or: "")
+        problem = c.read("problem", or: "")
+        why = c.read("why", or: "")
+        fix = c.read("fix", or: [Step]()).map(\.line)
+        proposals = c.read("proposals", or: [])
     }
 }
 
@@ -866,12 +955,16 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var publish = ""
     /// Its address on the code host; empty for a local branch.
     var link = ""
+    /// What the branch's rules say about reviews: "required" when they want one it does not have yet,
+    /// "none" when no rule wants one, empty when that is not known.
+    var review = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         id = c.read("id", or: "")
         task = c.read("task", or: "")
         key = c.read("key", or: "")
+        review = c.read("review", or: "")
         number = c.read("number", or: 0)
         title = c.read("title", or: "")
         repo = c.read("repo", or: "")
@@ -1342,6 +1435,23 @@ struct HomeLists: Decodable, Equatable, Sendable {
     var plans: [String] = []
     /// Pull requests no task holds that wait for the owner.
     var pulls: [String] = []
+    /// All of the above in the order to do them: what blocks others, what is broken, what is close to done, then the rest.
+    var order: [Ranked] = []
+
+    /// One thing on Home: the list it comes from (chat, work, review, replies, problem, merge, pull, approval, plan,
+    /// question or message) and its id; for replies, the pull request they are on.
+    struct Ranked: Decodable, Equatable, Sendable {
+        var kind = ""
+        var id = ""
+
+        init(kind: String, id: String) { (self.kind, self.id) = (kind, id) }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            kind = c.read("kind", or: "")
+            id = c.read("id", or: "")
+        }
+    }
 
     init() {}
 
@@ -1358,6 +1468,7 @@ struct HomeLists: Decodable, Equatable, Sendable {
         problems = c.read("problems", or: [])
         plans = c.read("plans", or: [])
         pulls = c.read("pulls", or: [])
+        order = c.read("order", or: [])
     }
 }
 

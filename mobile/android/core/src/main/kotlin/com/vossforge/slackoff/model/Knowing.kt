@@ -145,8 +145,8 @@ fun knowledgePart(s: Snapshot, now: Instant): KnowledgePart? {
  * What the assistant learned from the owner's repositories and reviews.
  *
  * @property studying what it says while it studies, with [stop].
- * @property study the button that starts the study; null while it studies.
- * @property notes shown once there is anything, or while it studies.
+ * @property study the button that starts the study; null while it studies, and where there is no repository to study.
+ * @property notes shown once there is anything, while it studies, or where there is no repository to study.
  */
 data class LearnedPart(
     val studying: String? = null,
@@ -156,7 +156,7 @@ data class LearnedPart(
 ) {
     companion object {
         const val TITLE = "What the assistant learned from your repositories"
-        const val LEAD = "From your code and the review comments on it: how the code is written, what reviewers ask for, what not to copy, and how you write. " +
+        const val LEAD = "From your code, the review comments on it and your own Slack messages: how the code is written, what reviewers ask for, what not to copy, and how you write. " +
             "The assistant follows these notes in every task, review and message. Correct them where they are wrong. What it reads goes to its provider, like the rest of its work."
     }
 }
@@ -192,14 +192,17 @@ data class LearnedRow(
 
 fun learnedPart(s: Snapshot, now: Instant): LearnedPart? {
     val le = s.learned ?: return null
-    val notes = le.repos + listOfNotNull(le.voice)
+    // the repositories, how the owner writes, and how they write in the team chat
+    val notes = le.repos + listOfNotNull(le.voice, le.chat)
     val any = notes.any { it.text.isNotEmpty() || it.problem.isNotEmpty() }
     val studying = le.studying.isNotEmpty()
+    val repos = le.repos.isNotEmpty()
     return LearnedPart(
         studying = le.studying.ifEmpty { null },
         stop = if (studying) Action("assistant.stop", id = "learning") else null,
-        study = if (studying) null else CardButton(if (any) "Study everything again" else "Study my repositories and reviews", primary = !any, does = Deed.Send(Action("learn.study"))),
-        notes = if (!any && !studying) {
+        // without a repository there is nothing to study: the notes stand alone, each with its own button
+        study = if (studying || !repos) null else CardButton(if (any) "Study everything again" else "Study my repositories and reviews", primary = !any, does = Deed.Send(Action("learn.study"))),
+        notes = if (!any && !studying && repos) {
             emptyList()
         } else {
             notes.map { n ->

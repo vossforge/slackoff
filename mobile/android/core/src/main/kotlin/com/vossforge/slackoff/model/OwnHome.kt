@@ -79,8 +79,9 @@ object Own {
                 else -> Fix(part = WORKS)
             }
             link.startsWith("#/settings/behaviour") -> Fix(Place.Settings)
+            // the repositories and projects are picked in Settings, under What I work on
+            link.startsWith("#/settings/scope") -> Fix(Place.Settings, PickPart.TITLE)
             link.startsWith("#/assistant") && at == "knowledge" -> Fix(part = KnowledgePart.FOLD)
-            // the repositories are picked in the browser: the phone shows where things stand
             else -> placeOf(link)?.let { Fix(it) } ?: Fix(part = otherwise)
         }
     }

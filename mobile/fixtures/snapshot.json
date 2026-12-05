@@ -1742,6 +1742,145 @@
   "errorsFrom": "",
   "answerStyle": ""
  },
+ "setup": {
+  "engine": "",
+  "engines": null,
+  "keyPlace": "",
+  "models": null,
+  "picks": {
+   "repos": {
+    "what": "GitHub",
+    "unit": "repositories",
+    "items": [
+     {
+      "id": "lantern/api",
+      "name": "lantern/api",
+      "owner": "lantern",
+      "state": "working"
+     },
+     {
+      "id": "lantern/web",
+      "name": "lantern/web",
+      "owner": "lantern",
+      "state": "working"
+     },
+     {
+      "id": "lantern/search",
+      "name": "lantern/search",
+      "owner": "lantern",
+      "state": "working"
+     },
+     {
+      "id": "lantern/docs",
+      "name": "lantern/docs",
+      "owner": "lantern",
+      "state": "other"
+     },
+     {
+      "id": "lantern/design-tokens",
+      "name": "lantern/design-tokens",
+      "owner": "lantern",
+      "state": "other"
+     },
+     {
+      "id": "lantern/infra",
+      "name": "lantern/infra",
+      "owner": "lantern",
+      "state": "other"
+     },
+     {
+      "id": "lantern/old-site",
+      "name": "lantern/old-site",
+      "owner": "lantern",
+      "state": "hidden",
+      "archived": true
+     }
+    ],
+    "listed": true,
+    "readAt": "2026-12-04T18:37:47.097707Z",
+    "proposals": [
+     {
+      "id": "lantern/docs",
+      "name": "lantern/docs",
+      "why": "4 of your PRs · 2 reviews in 30 days"
+     }
+    ]
+   },
+   "projects": {
+    "what": "Jira",
+    "unit": "projects",
+    "items": [
+     {
+      "id": "checkout",
+      "name": "Checkout rewrite, take 3",
+      "state": "working"
+     },
+     {
+      "id": "search",
+      "name": "Search that finds things",
+      "state": "working"
+     },
+     {
+      "id": "mobile",
+      "name": "Mobile app",
+      "state": "other"
+     },
+     {
+      "id": "marketing",
+      "name": "Marketing site",
+      "state": "other"
+     }
+    ],
+    "listed": true,
+    "readAt": "2026-12-04T18:37:47.097707Z",
+    "proposals": [
+     {
+      "id": "mobile",
+      "name": "Mobile app",
+      "why": "3 of your tasks · 2 tasks in your PRs"
+     }
+    ]
+   }
+  }
+ },
+ "knowledge": {
+  "archives": [],
+  "summary": "",
+  "summaryAt": null,
+  "stale": false,
+  "reading": false,
+  "maxUpload": 268435456,
+  "maxFile": 16777216,
+  "pretend": true
+ },
+ "learned": {
+  "voice": {
+   "id": "voice",
+   "name": "How you write",
+   "text": "",
+   "at": null
+  },
+  "chat": {
+   "id": "chat",
+   "name": "How you write in the chat",
+   "text": "",
+   "at": null
+  },
+  "repos": [
+   {
+    "id": "repo:lantern/api",
+    "name": "lantern/api",
+    "text": "",
+    "at": null
+   },
+   {
+    "id": "repo:lantern/web",
+    "name": "lantern/web",
+    "text": "",
+    "at": null
+   }
+  ]
+ },
  "derived": {
   "prs": {
    "lantern/api#398": {
@@ -2037,7 +2176,45 @@
    "plans": [
     "LAN-232"
    ],
-   "count": 7
+   "count": 7,
+   "order": [
+    {
+     "kind": "replies",
+     "id": "lantern/web#388"
+    },
+    {
+     "kind": "work",
+     "id": "c3"
+    },
+    {
+     "kind": "chat",
+     "id": "c4"
+    },
+    {
+     "kind": "review",
+     "id": "rr2"
+    },
+    {
+     "kind": "problem",
+     "id": "lantern/api#398"
+    },
+    {
+     "kind": "merge",
+     "id": "lantern/api#405"
+    },
+    {
+     "kind": "approval",
+     "id": "LAN-204"
+    },
+    {
+     "kind": "question",
+     "id": "q1"
+    },
+    {
+     "kind": "plan",
+     "id": "LAN-232"
+    }
+   ]
   },
   "live": {
    "state": "working",

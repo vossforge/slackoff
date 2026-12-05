@@ -167,7 +167,7 @@ extension TaskPage {
         if t.started {
             if let w = writing {
                 writingDocument = "The assistant is writing “\(w.title)”…"
-            } else if !s.isOwn { // with one's own data nothing writes documents yet
+            } else {
                 writeDocument = DocumentAsk(project: t.project, task: key)
             }
         }

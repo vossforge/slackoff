@@ -85,7 +85,7 @@ final class TaskPageTests: XCTestCase {
                                            to: nil, link: "https://docs.example.test/d/saved-cards-api")])
         XCTAssertEqual(TaskPage.documentsTitle, "Documents and threads")
         XCTAssertNotNil(page("LAN-204")?.writeDocument, "a document can be asked for in the demo")
-        XCTAssertNil(page("LAN-204", Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] })?.writeDocument)
+        XCTAssertNotNil(page("LAN-204", Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] })?.writeDocument, "and with one's own data")
     }
 
     func testAPlanWaitsForTheOwnersYes() throws {

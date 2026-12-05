@@ -13,6 +13,10 @@ struct SettingsScreen: View {
         let page = store.settings
         SubPage(title: SettingsPage.title) {
             Text(page.lead).font(Type.body).foregroundStyle(Palette.soft)
+            if let parts = page.workOn {
+                SectionTitle(WorkOnPart.title).padding(.top, 8) // 24 between the parts of Settings
+                ForEach(parts) { WorkOnView(part: $0) }
+            }
             SectionTitle(SettingsPage.trackerSection).padding(.top, 8) // 24 between the parts of Settings
             TrackerPart(page: page)
             SectionTitle(SettingsPage.errorsSection).padding(.top, 8) // 24 between the parts of Settings
@@ -300,5 +304,85 @@ private struct NightPart: View {
         c.hour = parts.first ?? 0
         c.minute = parts.count > 1 ? parts[1] : 0
         return Calendar.current.date(from: c) ?? Date(timeIntervalSince1970: 0)
+    }
+}
+
+/// One list of What I work on: its search, the suggestions, what is worked on, the others and the hidden ones folded.
+private struct WorkOnView: View {
+    @Environment(Store.self) private var store
+    var part: WorkOnPart
+    @State private var query = ""
+
+    var body: some View {
+        Text(part.title).font(Type.title).padding(.top, 8)
+            .task(id: part.id) { if let first = part.listFirst { await store.act(first) } } // listed once by itself
+        if part.list == nil {
+            EmptyLine(part.missing)
+        } else {
+            let found = part.found(query)
+            if let status = part.status { EmptyLine(status) }
+            if let problem = part.problem {
+                Text(problem).font(Type.small).foregroundStyle(Palette.warn)
+                if let why = part.why { Fold("Details") { Text(why).font(Type.small).foregroundStyle(Palette.soft) } }
+            }
+            HStack(spacing: 8) {
+                TextField(part.searchLabel, text: $query)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .fieldFrame()
+                    .accessibilityLabel(part.searchLabel)
+                if let again = part.again {
+                    Button { press(again) } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(PlainButton()).disabled(part.list?.loading ?? false)
+                        .accessibilityLabel(again.label)
+                }
+            }
+            if !found.suggested.isEmpty {
+                heading(WorkOnPart.suggested, found.suggested.count)
+                ForEach(found.suggested) { row($0, workOn: true) }
+            }
+            heading(WorkOnPart.working, found.working.count)
+            if found.working.isEmpty { EmptyLine(found.noWorking) }
+            ForEach(found.working) { row($0) }
+            // while searching the others open by themselves, so a match is seen at once
+            Fold("\(WorkOnPart.other) (\(found.other.count))", open: !query.trimmed.isEmpty) {
+                if found.other.isEmpty { EmptyLine(found.noOther) }
+                ForEach(found.other) { row($0) }
+            }
+            .id("other:" + part.id + ":" + String(query.trimmed.isEmpty))
+            if !found.hidden.isEmpty {
+                Fold("\(WorkOnPart.hidden) (\(found.hidden.count))") { ForEach(found.hidden) { row($0) } }
+            }
+        }
+    }
+
+    private func heading(_ title: String, _ n: Int) -> some View {
+        (Text(title) + Text("  \(n)").foregroundStyle(Palette.soft)).font(Type.what).padding(.top, 4)
+    }
+
+    private func row(_ r: WorkOnPart.Row, workOn: Bool = false) -> some View {
+        RowCard {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.name).font(Type.body)
+                    if !r.note.isEmpty { Text(r.note).font(Type.small).foregroundStyle(Palette.soft) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if r.buttons.count == 1 { buttons(r, workOn: workOn) }
+            }
+            if r.buttons.count > 1 { HStack(spacing: 8) { buttons(r, workOn: workOn) }.padding(.top, 4) }
+        }
+    }
+
+    private func buttons(_ r: WorkOnPart.Row, workOn: Bool) -> some View {
+        ForEach(r.buttons) { b in
+            Button(b.label) { press(b) }.buttonStyle(PlainButton())
+                .accessibilityLabel(workOn ? "Work on " + r.name : b.label)
+        }
+    }
+
+    private func press(_ b: CardButton) {
+        guard case .send(let action) = b.does else { return }
+        Task { await store.act(action, done: b.done) }
     }
 }

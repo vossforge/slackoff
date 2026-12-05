@@ -102,7 +102,7 @@ data class Snapshot(
                     checksState = p.part("ci").text("state"), kind = p.text("kind"), head = p.text("head"), base = p.text("base"),
                     description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
                     approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),
-                    link = p.text("link"), key = p.text("key"),
+                    link = p.text("link"), key = p.text("key"), review = p.text("review"),
                 )
             },
             reviewerThreads = o.list("reviewerThreads") {
@@ -164,6 +164,7 @@ data class Snapshot(
                         chat = home.texts("chat"), work = home.texts("work"), reviews = home.texts("reviews"), questions = home.texts("questions"),
                         approvals = home.texts("approvals"), messages = home.texts("messages"), replies = home.texts("replies"),
                         merges = home.texts("merges"), problems = home.texts("problems"), plans = home.texts("plans"), pulls = home.texts("pulls"),
+                        order = (home["order"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { r -> Ranked(r.text("kind"), r.text("id")) } },
                     ),
                     live = Live(live.text("state", "free"), live.text("text"), live.text("since"), live.number("count")),
                     prs = d.part("prs").views(),
@@ -237,6 +238,7 @@ data class Snapshot(
                     alertKinds = u.list("alertKinds") {
                         AlertKind(it.text("id"), it.text("name"), it.text("place"), it.text("placeHint"), it.flag("filter"), it.helpSteps())
                     },
+                    picks = (u["picks"] as? JsonObject)?.let { p -> Picks((p["repos"] as? JsonObject)?.pickList(), (p["projects"] as? JsonObject)?.pickList()) },
                 )
             },
             knowledge = (o["knowledge"] as? JsonObject)?.let { k ->
@@ -248,7 +250,7 @@ data class Snapshot(
             },
             learned = (o["learned"] as? JsonObject)?.let { l ->
                 fun JsonObject.note() = LearnedNote(text("id"), text("name"), text("text"), text("at"), flag("edited"), text("missing"), text("problem"))
-                Learned(l.text("studying"), (l["voice"] as? JsonObject)?.note(), l.list("repos") { it.note() })
+                Learned(l.text("studying"), (l["voice"] as? JsonObject)?.note(), l.list("repos") { it.note() }, (l["chat"] as? JsonObject)?.note())
             },
             uiScenarios = o.part("uiScenarios").mapValues { (_, v) ->
                 (v as? JsonArray)?.mapNotNull { it as? JsonObject }?.map { u ->
@@ -347,8 +349,12 @@ data class Knowledge(
     data class Archive(val id: String, val name: String, val files: Int, val bytes: Long, val skipped: Int, val added: String)
 }
 
-/** What the assistant learned: how the owner writes, and one note per repository. */
-data class Learned(val studying: String = "", val voice: LearnedNote? = null, val repos: List<LearnedNote> = emptyList())
+/**
+ * What the assistant learned: how the owner writes, and one note per repository.
+ *
+ * @property chat how the owner writes in the team chat; there once the chat was read.
+ */
+data class Learned(val studying: String = "", val voice: LearnedNote? = null, val repos: List<LearnedNote> = emptyList(), val chat: LearnedNote? = null)
 
 data class LearnedNote(val id: String, val name: String, val text: String = "", val at: String = "", val edited: Boolean = false, val missing: String = "", val problem: String = "")
 
@@ -462,12 +468,53 @@ data class Setup(
     val alertKinds: List<AlertKind> = emptyList(),
     /** Something was set up at all: the owner's own data. */
     val present: Boolean = false,
+    /** The repositories and the tracker's projects to pick from; null on a server before the picker. */
+    val picks: Picks? = null,
 ) {
     /** `readsOnly`: it answers and reviews when picked; it changes no files. */
     data class Engine(val id: String, val name: String, val installed: Boolean, val version: String = "", val readsOnly: Boolean = false)
 
     data class ModelUse(val what: String, val model: String)
 }
+
+/** The picker's two lists: the repositories on GitHub when it is connected, the tracker's projects when there is one. */
+data class Picks(val repos: PickList? = null, val projects: PickList? = null)
+
+/**
+ * One list to pick from.
+ * @property what where it comes from, in words: GitHub, Linear.
+ * @property unit what it lists, in words: repositories, teams, boards.
+ * @property more the list stopped before the end: a search with few matches asks the host for the rest by name.
+ * @property proposals the few the owner's own activity points at; nothing is picked until the owner confirms one.
+ */
+data class PickList(
+    val what: String,
+    val unit: String = "",
+    val items: List<PickItem> = emptyList(),
+    val listed: Boolean = false,
+    val loading: Boolean = false,
+    val more: Boolean = false,
+    val readAt: String = "",
+    val problem: String = "",
+    val why: String = "",
+    val fix: List<HowStep> = emptyList(),
+    val proposals: List<Proposal> = emptyList(),
+    val access: List<PickNote> = emptyList(),
+)
+
+/** One repository or project: working, other or hidden. [gone]: picked, and the last list no longer has it. */
+data class PickItem(
+    val id: String,
+    val name: String,
+    val owner: String = "",
+    val state: String = "other",
+    val private: Boolean = false,
+    val archived: Boolean = false,
+    val gone: Boolean = false,
+)
+
+/** One repository or project to work on, and why in one line: "12 of your PRs in 30 days". */
+data class Proposal(val id: String, val name: String, val why: String)
 
 data class Person(val id: String, val name: String)
 
@@ -635,6 +682,8 @@ data class PullRequest(
     val link: String = "",
     /** The tracker key its branch or title names, when a task has it and does not hold the pull request: the two are one piece of work. */
     val key: String = "",
+    /** What the branch's rules say about reviews: "required" when they want one it lacks, "none" when no rule wants one, empty when not known. */
+    val review: String = "",
 )
 
 /** `detail` says why it failed, in the code host's words. */
@@ -824,7 +873,17 @@ data class HomeLists(
     val plans: List<String> = emptyList(),
     /** Pull requests no task holds that wait for the owner. */
     val pulls: List<String> = emptyList(),
+    /** All of the above in the order to do them; null from a server that does not rank them. */
+    val order: List<Ranked>? = null,
 )
+
+/**
+ * One thing on Home, in the server's order.
+ *
+ * @property kind chat, work, review, replies, problem, merge, pull, approval, plan, question or message: the list it comes from.
+ * @property id for replies, the pull request they are on.
+ */
+data class Ranked(val kind: String, val id: String)
 
 /** The one line about the assistant: paused, free or working. */
 data class Live(val state: String = "free", val text: String = "", val since: String = "", val count: Int = 0)
@@ -868,6 +927,17 @@ internal fun JsonObject.text(name: String, fallback: String = ""): String =
 internal fun JsonObject.long(name: String): Long = (this[name] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: 0
 
 private fun JsonArray?.stageRules() = this?.mapNotNull { it as? JsonObject }?.map { StageRule(it.text("state"), it.number("stage")) } ?: emptyList()
+
+private fun JsonObject.howSteps(name: String) = list(name) { HowStep(it.text("text"), it.text("link"), it.text("linkText"), it.text("after")) }
+
+private fun JsonObject.pickList() = PickList(
+    what = text("what"), unit = text("unit"),
+    items = list("items") { PickItem(it.text("id"), it.text("name"), it.text("owner"), it.text("state"), it.flag("private"), it.flag("archived"), it.flag("gone")) },
+    listed = flag("listed"), loading = flag("loading"), more = flag("more"), readAt = text("readAt"),
+    problem = text("problem"), why = text("why"), fix = howSteps("fix"),
+    proposals = list("proposals") { Proposal(it.text("id"), it.text("name"), it.text("why")) },
+    access = list("access") { PickNote(it.text("text"), it.text("label"), it.text("detail"), it.howSteps("steps")) },
+)
 
 private fun JsonObject.helpSteps() = list("help") { HelpStep(it.text("text"), it.text("command")) }
 

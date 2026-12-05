@@ -109,8 +109,8 @@ class ChatAlertsTest {
         val ranked = Fixture.changed { tree ->
             tree.inside("chat") { chat -> chat.with("items", JsonArray((chat.getValue("items") as JsonArray).reversed())) }
         }
-        assertEquals(listOf("chat:c4", "chat:c3"), homePage(ranked, Fixture.now).sections.last().cards.map { it.id })
-        assertEquals(listOf("chat:c3", "chat:c4"), homePage(Fixture.snapshot, Fixture.now).sections.last().cards.map { it.id })
+        assertEquals(listOf("chat:c4", "chat:c3"), blocks(ranked, Fixture.now).sections.last().cards.map { it.id })
+        assertEquals(listOf("chat:c3", "chat:c4"), blocks(Fixture.snapshot, Fixture.now).sections.last().cards.map { it.id })
     }
 
     @Test
@@ -120,7 +120,7 @@ class ChatAlertsTest {
                 .inside("derived") { d -> d.inside("home") { it.with("pulls", json("""["lantern/web#371"]""")) } }
                 .inside("chat") { chat -> chat.having("items", "c3") { it.with("task", "LAN-198") }.having("items", "c4") { it.with("pr", "lantern/web#388") } }
         }
-        val cards = homePage(joined, Fixture.now).sections.flatMap { it.cards }
+        val cards = blocks(joined, Fixture.now).sections.flatMap { it.cards }
         val pull = cards.first { it.id == "pull:lantern/web#371" }
         assertEquals(Lead("Open the pull request", Place.Changes("lantern/web#371")), pull.leads)
         assertEquals("the task of the same key is the same piece of work", Lead("Open LAN-198", Place.Task("LAN-198")), pull.also)

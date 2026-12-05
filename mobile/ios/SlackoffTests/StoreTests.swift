@@ -311,7 +311,8 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.address?.shown, "100.64.0.5:7878")
         XCTAssertTrue(store.loaded)
         XCTAssertFalse(store.offline)
-        XCTAssertEqual(store.home?.sections.first?.title, "The assistant asks")
+        XCTAssertEqual(store.home?.sections.first?.title, "", "home is one ranked list")
+        XCTAssertFalse(store.home?.sections.first?.cards.isEmpty ?? true)
         store.pause()
 
         let again = self.store()

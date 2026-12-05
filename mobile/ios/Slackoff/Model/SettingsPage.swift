@@ -11,6 +11,8 @@ struct SettingsPage: Equatable, Sendable {
     static let title = "Settings"
     var lead = ""
     var agent = "your agent"
+    /// What I work on: the repositories and the tracker's projects to pick from; nil where the server sends none.
+    var workOn: [WorkOnPart]?
 
     // Tasks from your tracker
     var tracker = "none"
@@ -130,6 +132,8 @@ struct SettingsPage: Equatable, Sendable {
         agent = setup.engines.first { $0.id == setup.engine }?.name ?? "your agent"
         lead = "Your tracker and your sources of errors are read through \(agent)'s own connectors, and only read. A part whose connector is missing says what to add and how."
 
+        workOn = WorkOnPart.parts(s)
+
         trackerNote = "Tasks and their states are read from it through \(agent)'s connector, and only read."
         connectorNote = "The connector's name as \(agent) lists it. Leave it empty and it is found by the tracker's name."
         tracker = st.tracker.isEmpty ? "none" : st.tracker
@@ -195,4 +199,114 @@ struct SettingsPage: Equatable, Sendable {
     func night(trackerSync on: Bool) -> Action { Self.update(.init(trackerSync: on)) }
     func quiet(from: String) -> Action { Self.update(.init(quietFrom: from)) }
     func quiet(to: String) -> Action { Self.update(.init(quietTo: to)) }
+}
+
+/// One list of "What I work on" (pick.js): the repositories on the code host, or the tracker's projects.
+/// Each is worked on, among the others, or hidden; only the ones worked on are read.
+struct WorkOnPart: Equatable, Identifiable, Sendable {
+    /// What the server calls the list: "repo" or "project".
+    var id: String
+    var title: String
+    var list: PickList?
+    /// Said where there is no list: "GitHub: not connected", "No tracker".
+    var missing = ""
+    /// Only a state worth a line: a read under way, or nothing listed yet.
+    var status: String?
+    var problem: String?
+    /// The problem's reason, or its numbered steps.
+    var why: String?
+    var unit = ""
+    var again: CardButton?
+
+    static let title = "What I work on"
+    static let suggested = "Suggested"
+    static let working = "Working on"
+    static let other = "Other"
+    static let hidden = "Hidden"
+    static let noneYet = "None picked yet"
+
+    /// The lists of the picker; nil where the server sends none.
+    static func parts(_ s: Snapshot) -> [WorkOnPart]? {
+        guard let picks = s.setup.picks else { return nil }
+        let projects = picks.projects, unit = projects.map { $0.unit.isEmpty ? "projects" : $0.unit } ?? "projects"
+        return [
+            WorkOnPart(id: "repo", title: "Repositories on GitHub", list: picks.repos, missing: "GitHub: not connected", unit: "repositories"),
+            WorkOnPart(id: "project", title: projects.map { unit.prefix(1).uppercased() + unit.dropFirst() + " in " + $0.what } ?? "Projects in your tracker",
+                       list: projects, missing: "No tracker", unit: unit),
+        ].map { $0.filled() }
+    }
+
+    private func filled() -> WorkOnPart {
+        var part = self
+        guard let l = list else { return part }
+        part.status = l.loading && !l.listed ? "Reading the \(unit) from \(l.what)…" : !l.listed && l.problem.isEmpty ? "Not listed yet" : nil
+        if !l.problem.isEmpty {
+            part.problem = l.problem
+            let steps = l.fix.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+            part.why = !steps.isEmpty ? steps : l.why.isEmpty ? nil : l.why
+        }
+        part.again = CardButton(label: l.loading ? "Reading the list…" : "Read the list again", does: .send(Action(type: "pick.list", scope: id)))
+        return part
+    }
+
+    /// The tracker's projects are listed once by themselves, the first time the page is opened.
+    var listFirst: Action? {
+        guard id == "project", let l = list, !l.listed, !l.loading, l.problem.isEmpty else { return nil }
+        return Action(type: "pick.list", scope: id)
+    }
+
+    var searchLabel: String { "Search \(unit) by name or owner" }
+
+    /// One line of a list: its name, what else is known of it, and the buttons that move it.
+    struct Row: Equatable, Identifiable, Sendable {
+        var id: String
+        var name: String
+        /// "private · archived", or for a suggestion its reason.
+        var note = ""
+        var buttons: [CardButton]
+    }
+
+    /// What a search finds, by state; each group sorted by name. Suggestions only while nothing is searched.
+    struct Found: Equatable, Sendable {
+        var suggested: [Row] = []
+        var working: [Row] = []
+        var other: [Row] = []
+        var hidden: [Row] = []
+        /// Said where nothing is worked on.
+        var noWorking = ""
+        var noOther = ""
+    }
+
+    func found(_ query: String) -> Found {
+        guard let l = list else { return Found() }
+        let words = query.lowercased().split { $0.isWhitespace || $0 == "/" }.map(String.init)
+        let hits = l.items.filter { i in
+            let hay = (i.name + " " + i.owner).lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }.sorted { $0.name.lowercased() < $1.name.lowercased() }
+        func set(_ itemID: String, _ mode: String) -> Action { Action(type: "pick.set", id: itemID, mode: mode, scope: id) }
+        func row(_ i: PickList.Item) -> Row {
+            let note = [i.isPrivate ? "private" : "", i.archived ? "archived" : "", i.gone ? "no longer listed" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            let buttons: [CardButton] = switch i.state {
+            case "working": [CardButton(label: "Move to Other", does: .send(set(i.id, "other")))]
+            case "hidden": [CardButton(label: "Un-hide", does: .send(set(i.id, "other")), done: i.name + " is among the others again")]
+            default: [CardButton(label: "Work on it", does: .send(set(i.id, "working"))),
+                      CardButton(label: "Hide", does: .send(set(i.id, "hidden")), done: i.name + " is hidden")]
+            }
+            return Row(id: i.id, name: i.name, note: note, buttons: buttons)
+        }
+        var out = Found()
+        if words.isEmpty {
+            out.suggested = l.proposals.map { p in
+                Row(id: p.id, name: p.name, note: p.why,
+                    buttons: [CardButton(label: "Work on it", does: .send(set(p.id, "working")), done: p.name + " is worked on")])
+            }
+        }
+        out.working = hits.filter { $0.state == "working" }.map(row)
+        out.other = hits.filter { $0.state != "working" && $0.state != "hidden" }.map(row)
+        out.hidden = hits.filter { $0.state == "hidden" }.map(row)
+        out.noWorking = words.isEmpty ? Self.noneYet : "None that you work on matches."
+        out.noOther = words.isEmpty ? "No other \(unit)." : "Nothing among the others matches."
+        return out
+    }
 }

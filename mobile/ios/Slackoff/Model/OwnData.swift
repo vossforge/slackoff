@@ -185,6 +185,8 @@ struct Knowledge: Decodable, Equatable, Sendable {
 /// What the assistant wrote down after studying the owner's repositories and reviews.
 struct Learned: Decodable, Equatable, Sendable {
     var voice: Note?
+    /// How the owner writes in the team chat; there once the chat was read.
+    var chat: Note?
     var repos: [Note] = []
     /// What the study is doing now; empty when it is not running.
     var studying = ""
@@ -214,12 +216,13 @@ struct Learned: Decodable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         voice = c.read("voice", or: nil)
+        chat = c.read("chat", or: nil)
         repos = c.read("repos", or: [])
         studying = c.read("studying", or: "")
     }
 
-    /// The notes in the web's order: each repository, then how the owner writes.
-    var notes: [Note] { repos + (voice.map { [$0] } ?? []) }
+    /// The notes in the web's order: each repository, then how the owner writes, then how in the chat.
+    var notes: [Note] { repos + [voice, chat].compactMap { $0 } }
 }
 
 /// A way through the app the assistant clicks, and how it went each time.

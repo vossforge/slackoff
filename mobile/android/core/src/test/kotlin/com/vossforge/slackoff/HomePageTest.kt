@@ -26,6 +26,7 @@ import com.vossforge.slackoff.model.HomeCard
 import com.vossforge.slackoff.model.HomeSection
 import com.vossforge.slackoff.model.Lead
 import com.vossforge.slackoff.model.Own
+import com.vossforge.slackoff.model.PickPart
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.Talk
@@ -41,8 +42,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomePageTest {
-    private val page = homePage(Fixture.snapshot, Fixture.now)
+    private val page = blocks(Fixture.snapshot, Fixture.now)
     private val nothing = emptyList<HomeSection>()
+
+    @Test
+    fun `home is one list in the order the server ranked it`() {
+        // what blocks others, what is broken, what is close to done, then the rest (rules.rank), as pages.js shows it
+        val ranked = homePage(Fixture.snapshot, Fixture.now)
+        assertEquals(listOf(""), ranked.sections.map { it.title })
+        assertEquals(
+            listOf(
+                "replies:lantern/web#388", "chat:c3", "chat:c4", "review:rr2", "problem:lantern/api#398",
+                "merge:lantern/api#405", "approval:LAN-204", "question:q1", "plan:LAN-232",
+            ),
+            ranked.sections[0].cards.map { it.id },
+        )
+        assertEquals("the line under the heading still names every block", page.summary, ranked.summary)
+        assertEquals("each card says what it said in its block", page.sections.flatMap { it.cards }.toSet(), ranked.sections[0].cards.toSet())
+    }
+
+    @Test
+    fun `the ranked list leaves out what it cannot show`() {
+        fun ranked(order: String, change: (JsonObject) -> JsonObject = { it }) = homePage(
+            Fixture.changed { tree -> change(tree).inside("derived") { d -> d.inside("home") { it.with("order", json(order)) } } },
+            Fixture.now,
+        )
+        // a kind the app does not know, and a thing the facts do not hold
+        assertEquals(
+            listOf("review:rr2"),
+            ranked("""[{"kind":"poll","id":"x"},{"kind":"question","id":"gone"},{"kind":"review","id":"rr2"}]""").sections.single().cards.map { it.id },
+        )
+        // what the order does not name is not shown, though its list names it
+        assertEquals(nothing, ranked("[]").sections)
+        // comments on a pull request that also fails are on its problem card, once
+        val both = ranked("""[{"kind":"problem","id":"lantern/web#388"},{"kind":"replies","id":"lantern/web#388"}]""") { tree ->
+            tree.inside("derived") { d -> d.inside("home") { it.with("problems", json("""["lantern/web#388"]""")) } }
+        }
+        val cards = both.sections.single().cards
+        assertEquals(listOf("problem:lantern/web#388"), cards.map { it.id })
+        assertEquals(Muted("1 comment from a reviewer also waits for your reply."), cards[0].pieces.last())
+        // an older server ranks nothing: the blocks stay
+        assertNull(Snapshot.parse("""{"derived":{"home":{"chat":["c3"]}}}""")?.derived?.home?.order)
+    }
 
     @Test
     fun `blocks come in the order of the browser client`() {
@@ -120,7 +161,7 @@ class HomePageTest {
                 buttons = listOf(CardButton("Copy", does = Deed.Copy("Done, have a look.")), CardButton("I sent it", primary = true, does = Send(Action("message.sent", id = "m1")))),
                 leads = Lead("Open the task", Place.Task("LAN-198")),
             ),
-            homePage(s, Fixture.now).sections[0].cards.last(),
+            blocks(s, Fixture.now).sections[0].cards.last(),
         )
     }
 
@@ -169,7 +210,7 @@ class HomePageTest {
 
     @Test
     fun `a pull request that cannot merge says why and a conflict can be handed to the assistant`() {
-        val blocked = homePage(
+        val blocked = blocks(
             Fixture.changed { tree ->
                 tree.inside("derived") { derived ->
                     derived.inside("prs") { prs ->
@@ -183,7 +224,7 @@ class HomePageTest {
         assertEquals(Muted("Waits for a second approval"), card.pieces.last())
         assertEquals(listOf(CardButton("Fix the conflict", does = Send(Action("task.fixConflicts", task = "LAN-187")))), card.buttons)
 
-        val asked = homePage(
+        val asked = blocks(
             Fixture.changed { tree ->
                 tree.having("pullRequests", "lantern/api#398") { it.with("conflict", JsonPrimitive(true)) }
                     .with("tasks", JsonArray((tree.getValue("tasks") as JsonArray).map { if ((it as JsonObject).text("key") == "LAN-176") it.with("conflictAskedAt", "2026-12-04T17:57:50Z") else it }))
@@ -235,7 +276,7 @@ class HomePageTest {
         assertEquals("work no task covers can become a task, under the title the assistant suggests", "Dark mode by tomorrow (how hard can it be)", colleagues[1].talk?.task)
         assertEquals(5, Talk.reactions.size)
 
-        val later = homePage(
+        val later = blocks(
             Fixture.changed { tree ->
                 tree.inside("chat") { chat ->
                     chat.having("items", "c4") {
@@ -266,12 +307,12 @@ class HomePageTest {
         val also = "And another thing."
         // the same pull request also fails its checks
         val failing = commented(listOf(Triple("t8", "tomas-lind", also), Triple("t9", "someone-new", also)), """["t1","t8","t9"]""", """["lantern/web#388"]""")
-        val mine = homePage(failing, Fixture.now).sections[1].cards
+        val mine = blocks(failing, Fixture.now).sections[1].cards
         assertEquals("a pull request with a problem takes its comments along", listOf("problem:lantern/web#388", "merge:lantern/api#405"), mine.map { it.id })
         assertEquals(Muted("3 comments from reviewers also wait for your reply."), mine[0].pieces.last())
 
         val apart = commented(listOf("t7", "t8", "t9").map { Triple(it, "tomas-lind", "Note $it.") }, """["t1","t7","t8","t9"]""", "[]")
-        val card = homePage(apart, Fixture.now).sections[1].cards[0]
+        val card = blocks(apart, Fixture.now).sections[1].cards[0]
         assertEquals(listOf("4 comments from reviewers", "replies are drafted"), card.facts)
         assertEquals(
             listOf(
@@ -286,26 +327,26 @@ class HomePageTest {
     @Test
     fun `nothing waits`() {
         val free = Fixture.changed { tree -> tree.inside("derived") { it.with("home", json("{}")).with("live", json("""{"state":"free","count":0}""")) } }
-        val quiet = homePage(free, Fixture.now)
+        val quiet = blocks(free, Fixture.now)
         assertEquals(nothing, quiet.sections)
         assertEquals("", quiet.summary)
         assertEquals("Nothing needs you right now. The assistant is free.", quiet.nothing)
         assertNull(quiet.live)
 
         val busy = Fixture.changed { tree -> tree.inside("derived") { it.with("home", json("{}")) } }
-        assertEquals("Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.", homePage(busy, Fixture.now).nothing)
+        assertEquals("Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.", blocks(busy, Fixture.now).nothing)
     }
 
     @Test
     fun `a failed look into the chat is said`() {
-        val failed = homePage(Fixture.changed { tree -> tree.inside("chat") { it.with("error", "the chat did not answer") } }, Fixture.now)
+        val failed = blocks(Fixture.changed { tree -> tree.inside("chat") { it.with("error", "the chat did not answer") } }, Fixture.now)
         assertEquals("The last look failed: the chat did not answer", failed.looked)
         assertTrue(failed.lookFailed)
     }
 
     @Test
     fun `with own data home is the same dashboard once something is read`() {
-        fun own(caps: String, accesses: String? = null) = homePage(
+        fun own(caps: String, accesses: String? = null) = blocks(
             Fixture.changed { tree ->
                 var t = tree.asOwn().with("capabilities", json(caps))
                 if (accesses != null) t = t.with("accesses", json(accesses)).with("setup", json("""{"engines":[{"id":"codex","name":"Codex"}]}"""))
@@ -313,7 +354,7 @@ class HomePageTest {
             },
             Fixture.now,
         )
-        val demo = homePage(Fixture.snapshot, Fixture.now)
+        val demo = blocks(Fixture.snapshot, Fixture.now)
         assertNull("no line with the test data", demo.act)
         assertFalse(demo.setup)
 
@@ -337,12 +378,12 @@ class HomePageTest {
         assertEquals(ActLine("1 thing needs you", "Fix", Fix(part = Own.AGENT)), agent.act)
 
         val pick = own("""[{"id":"tasks","state":"ready"},{"id":"pulls","state":"optional","link":"#/settings/scope"}]""")
-        assertEquals(ActLine("Pick the repos you work on", "Pick", Fix(part = Own.WORKS)), pick.act)
+        assertEquals(ActLine("Pick the repos you work on", "Pick", Fix(Place.Settings, PickPart.TITLE)), pick.act)
     }
 
     @Test
     fun `with own data and nothing read home says what to set up first`() {
-        val fresh = homePage(Fixture.changed { it.asOwn().with("capabilities", json("""[{"id":"tasks","state":"optional"}]""")) }, Fixture.now)
+        val fresh = blocks(Fixture.changed { it.asOwn().with("capabilities", json("""[{"id":"tasks","state":"optional"}]""")) }, Fixture.now)
         assertTrue(fresh.setup)
         assertEquals(nothing, fresh.sections)
         assertEquals(ActLine("Connect your code host or tracker", "Connect", Fix(part = HostPart.TITLE)), fresh.act)
@@ -350,7 +391,7 @@ class HomePageTest {
 
     @Test
     fun `a pull request no task holds gets a card of its own`() {
-        val page = homePage(
+        val page = blocks(
             Fixture.changed { tree -> tree.inside("derived") { d -> d.inside("home") { it.with("pulls", json("""["lantern/api#398"]""")) } } },
             Fixture.now,
         )
@@ -368,7 +409,7 @@ class HomePageTest {
     fun `a newer server does not break the app`() {
         val odd = """{"fetchedAt": 7, "tasks": null, "people": "nobody", "derived": {"home": {"questions": ["gone"]}}, "somethingNew": [1, 2]}"""
         val read = checkNotNull(Snapshot.parse(odd))
-        assertEquals("what the lists name and the facts do not hold is left out", nothing, homePage(read, Fixture.now).sections)
+        assertEquals("what the lists name and the facts do not hold is left out", nothing, blocks(read, Fixture.now).sections)
         assertNull("text that is no snapshot at all is not read as one", Snapshot.parse("<html>"))
         assertNull(Snapshot.parse("[1, 2]"))
     }
@@ -382,11 +423,11 @@ class HomePageTest {
         assertEquals("Read the chat, the code host and the tracker again", look.button.label)
         assertEquals(Deed.Send(Action("context.refresh")), look.button.does)
 
-        val looking = homePage(Fixture.changed { it.inside("chat") { c -> c.with("looking", json("true")).with("error", "the chat did not answer") } }, Fixture.now)
+        val looking = blocks(Fixture.changed { it.inside("chat") { c -> c.with("looking", json("true")).with("error", "the chat did not answer") } }, Fixture.now)
         assertEquals("Looking, about a minute…", looking.chatLook?.text)
         assertFalse("no warning while it looks again", looking.chatLook!!.warn)
         assertTrue(looking.chatLook!!.looking)
-        val failed = homePage(Fixture.changed { it.inside("chat") { c -> c.with("error", "the chat did not answer") } }, Fixture.now)
+        val failed = blocks(Fixture.changed { it.inside("chat") { c -> c.with("error", "the chat did not answer") } }, Fixture.now)
         assertEquals("The last look failed: the chat did not answer", failed.chatLook?.text)
         assertTrue(failed.chatLook!!.warn)
     }

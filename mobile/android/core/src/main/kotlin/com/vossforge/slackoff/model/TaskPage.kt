@@ -222,8 +222,8 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
                 (if (a.date.isEmpty()) "" else " · " + Words.day(a.date, zone)) + if (a.mentionedIn.isEmpty()) "" else " · discussed in " + a.mentionedIn,
             )
         },
-        // with one's own data nothing writes documents yet
-        writeDocument = if (s.isOwn || writing != null) null else DocumentAsk(t.project, key),
+        // with the test data and one's own alike; not while one is written
+        writeDocument = if (writing != null) null else DocumentAsk(t.project, key),
         writing = writing?.let { "The assistant is writing “${it.title}”…" },
     )
 }

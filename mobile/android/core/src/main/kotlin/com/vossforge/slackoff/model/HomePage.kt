@@ -184,20 +184,35 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
     // one's own data, nothing read yet: one line to set up, and the test data to look around meanwhile
     if (s.isOwn && !Own.reading(s)) return HomePage(live = liveLine, act = Own.line(s, fresh = true), setup = true)
 
-    val assistant = lists.questions.mapNotNull(build::question) + lists.plans.mapNotNull(build::plan) +
-        lists.approvals.mapNotNull(build::approval) + lists.messages.mapNotNull(build::message)
-
     // One card for a pull request, however many comments wait on it.
     val waiting = LinkedHashMap<String, MutableList<ReviewerThread>>()
     for (thread in lists.replies.mapNotNull { id -> s.reviewerThreads.firstOrNull { it.id == id } }) waiting.getOrPut(thread.pr) { mutableListOf() } += thread
-    val mine = lists.problems.mapNotNull { build.problem(it, waiting.remove(it)) } +
-        waiting.mapNotNull { (pr, threads) -> build.replies(pr, threads) } +
-        lists.merges.mapNotNull(build::merge) + lists.pulls.mapNotNull(build::pull)
+    val inProblem = lists.problems.toSet()
+    // one card for each thing on Home, by its kind; a pull request with a problem holds its comments itself
+    val make: Map<String, (String) -> HomeCard?> = mapOf(
+        "chat" to build::chat,
+        "work" to build::chat,
+        "review" to build::review,
+        "question" to build::question,
+        "plan" to build::plan,
+        "approval" to build::approval,
+        "message" to build::message,
+        "problem" to { id -> build.problem(id, waiting[id]) },
+        "replies" to { id -> if (id in inProblem) null else waiting[id]?.let { build.replies(id, it) } },
+        "merge" to build::merge,
+        "pull" to build::pull,
+    )
+    fun cards(kind: String, ids: Collection<String>) = ids.mapNotNull { make.getValue(kind)(it) }
 
-    val reviews = lists.reviews.mapNotNull(build::review)
+    val assistant = cards("question", lists.questions) + cards("plan", lists.plans) + cards("approval", lists.approvals) + cards("message", lists.messages)
+    val mine = cards("problem", lists.problems) + cards("replies", waiting.keys) + cards("merge", lists.merges) + cards("pull", lists.pulls)
+    val reviews = cards("review", lists.reviews)
     // in the order the server ranked them: a question first, the longest-waiting first
     val asking = (lists.chat + lists.work).toSet()
     val colleagues = s.chat.items.filter { it.id in asking }.mapNotNull { build.chat(it.id) }
+    // what to do first comes first: what blocks others, what is broken, what is close to done,
+    // then the rest, the longest waiting first (the server's rank); one list, as in the browser
+    val ranked = lists.order?.mapNotNull { r -> make[r.kind]?.invoke(r.id) }
 
     // The line under the heading names every block, so nothing hides behind "more".
     val summary = listOf(
@@ -227,13 +242,16 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
         errors = s.errorsLead,
         // something is read: the same Home as the test data's, and one line when the owner must act
         act = if (s.isOwn) Own.line(s, fresh = false) else null,
-        // By where it comes from: the assistant, the code host, the chat.
-        sections = listOf(
-            HomeSection("The assistant asks", assistant),
-            HomeSection("My pull requests", mine),
-            HomeSection("Your review is asked", reviews),
-            HomeSection("Colleagues ask", colleagues),
-        ).filter { it.cards.isNotEmpty() },
+        sections = when {
+            ranked == null -> listOf( // by where it comes from: the assistant, the code host, the chat
+                HomeSection("The assistant asks", assistant),
+                HomeSection("My pull requests", mine),
+                HomeSection("Your review is asked", reviews),
+                HomeSection("Colleagues ask", colleagues),
+            ).filter { it.cards.isNotEmpty() }
+            ranked.isEmpty() -> emptyList()
+            else -> listOf(HomeSection("", ranked))
+        },
     )
 }
 

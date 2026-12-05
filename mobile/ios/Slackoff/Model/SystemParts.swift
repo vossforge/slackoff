@@ -201,7 +201,7 @@ struct KnowledgeBox: Equatable, Sendable {
 
 /// What the assistant wrote down after studying the owner's repositories and reviews.
 struct LearnedBox: Equatable, Sendable {
-    var lead = "From your code and the review comments on it: how the code is written, what reviewers ask for, what not to copy, and how you write. The assistant follows these notes in every task, review and message. Correct them where they are wrong. What it reads goes to its provider, like the rest of its work."
+    var lead = "From your code, the review comments on it and your own Slack messages: how the code is written, what reviewers ask for, what not to copy, and how you write. The assistant follows these notes in every task, review and message. Correct them where they are wrong. What it reads goes to its provider, like the rest of its work."
     var studying: String?
     /// "Study my repositories and reviews" or "Study everything again"; nil while it studies.
     var study: CardButton?
@@ -234,10 +234,10 @@ struct LearnedBox: Equatable, Sendable {
         let all = le.notes, any = all.contains { !$0.text.isEmpty || !$0.problem.isEmpty }
         if !le.studying.isEmpty {
             studying = le.studying
-        } else {
+        } else if !le.repos.isEmpty { // with no repository there is nothing to study; the notes are written by hand
             study = CardButton(label: any ? "Study everything again" : "Study my repositories and reviews", primary: !any, does: .send(Action(type: "learn.study")))
         }
-        guard any || !le.studying.isEmpty else { return }
+        guard any || !le.studying.isEmpty || le.repos.isEmpty else { return }
         notes = all.map { n in
             let act = Action(type: "learn.study", id: n.id)
             return NoteRow(id: n.id, name: n.name,

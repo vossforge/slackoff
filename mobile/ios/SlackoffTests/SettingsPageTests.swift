@@ -103,4 +103,70 @@ final class SettingsPageTests: XCTestCase {
         XCTAssertEqual(page.night(trackerSync: true), Action(type: "settings.update", settings: .init(trackerSync: true)))
         XCTAssertEqual(sent(page.quiet(from: "23:00")), #"{"settings":{"quietFrom":"23:00"},"type":"settings.update"}"#)
     }
+
+    // What I work on: the picker of pick.js, with its suggestions confirmed by one tap
+    private static var picks: [String: Any] { [
+        "repos": ["what": "GitHub", "unit": "repositories", "listed": true, "readAt": "2026-12-05T23:29:16Z",
+                  "items": [["id": "lantern/web", "name": "lantern/web", "owner": "lantern", "state": "working"],
+                            ["id": "lantern/api", "name": "lantern/api", "owner": "lantern", "state": "working"],
+                            ["id": "lantern/infra", "name": "lantern/infra", "owner": "lantern", "state": "other", "private": true],
+                            ["id": "lantern/docs", "name": "lantern/docs", "owner": "lantern", "state": "other"],
+                            ["id": "lantern/old-site", "name": "lantern/old-site", "owner": "lantern", "state": "hidden", "archived": true]],
+                  "proposals": [["id": "lantern/docs", "name": "lantern/docs", "why": "4 of your PRs · 2 reviews in 30 days"]]],
+        "projects": ["what": "Jira", "unit": "projects", "items": [Any]()],
+    ] }
+
+    private func workOn(_ picks: [String: Any]? = SettingsPageTests.picks) -> [WorkOnPart]? {
+        SettingsPage(Fixture.changed { tree in
+            var setup = tree["setup"] as? [String: Any] ?? [:]
+            setup["picks"] = picks
+            tree["setup"] = setup
+        }).workOn
+    }
+
+    func testWhatIWorkOnSuggestsAndPicksWithOneTap() throws {
+        let parts = try XCTUnwrap(workOn())
+        XCTAssertEqual(parts.map(\.title), ["Repositories on GitHub", "Projects in Jira"])
+        XCTAssertEqual(WorkOnPart.title, "What I work on")
+        let repos = parts[0], found = repos.found("")
+        XCTAssertNil(repos.status, "a list that was read says nothing about it")
+        XCTAssertEqual(repos.searchLabel, "Search repositories by name or owner")
+        XCTAssertEqual(found.suggested, [WorkOnPart.Row(id: "lantern/docs", name: "lantern/docs", note: "4 of your PRs · 2 reviews in 30 days",
+            buttons: [CardButton(label: "Work on it", does: .send(Action(type: "pick.set", id: "lantern/docs", mode: "working", scope: "repo")), done: "lantern/docs is worked on")])])
+        XCTAssertEqual(sent(Action(type: "pick.set", id: "lantern/docs", mode: "working", scope: "repo")), #"{"id":"lantern/docs","mode":"working","scope":"repo","type":"pick.set"}"#)
+        XCTAssertEqual(found.working.map(\.name), ["lantern/api", "lantern/web"], "sorted by name")
+        XCTAssertEqual(found.working[0].buttons.map(\.label), ["Move to Other"])
+        XCTAssertEqual(found.other.map(\.name), ["lantern/docs", "lantern/infra"])
+        XCTAssertEqual(found.other[1].note, "private")
+        XCTAssertEqual(found.other[0].buttons.map(\.label), ["Work on it", "Hide"])
+        XCTAssertEqual(found.hidden.map(\.note), ["archived"])
+        XCTAssertEqual(found.hidden[0].buttons.map(\.label), ["Un-hide"])
+
+        // a search hides the suggestions and narrows every group
+        let searched = repos.found("WEB")
+        XCTAssertEqual(searched.suggested, [])
+        XCTAssertEqual(searched.working.map(\.id), ["lantern/web"])
+        XCTAssertEqual(searched.other, [])
+        XCTAssertEqual(searched.noOther, "Nothing among the others matches.")
+        XCTAssertEqual(repos.found("lantern docs").other.map(\.id), ["lantern/docs"], "each word, in any order")
+
+        // the tracker's projects are listed once by themselves
+        let projects = parts[1]
+        XCTAssertEqual(projects.status, "Not listed yet")
+        XCTAssertEqual(projects.listFirst, Action(type: "pick.list", scope: "project"))
+        XCTAssertNil(repos.listFirst)
+        XCTAssertEqual(projects.found("").noWorking, "None picked yet")
+        XCTAssertEqual(projects.again?.does, .send(Action(type: "pick.list", scope: "project")))
+    }
+
+    func testWhatIWorkOnSaysWhatIsMissing() throws {
+        let parts = try XCTUnwrap(workOn([:]))
+        XCTAssertEqual(parts.map(\.missing), ["GitHub: not connected", "No tracker"])
+        XCTAssertEqual(parts[1].title, "Projects in your tracker")
+        let failed = try XCTUnwrap(workOn(["repos": ["what": "GitHub", "unit": "repositories", "problem": "GitHub refused the list",
+                                                    "fix": [["text": "Sign in again"], ["text": "Open", "link": "https://github.example.test", "linkText": "the settings"]]]]))
+        XCTAssertEqual(failed[0].problem, "GitHub refused the list")
+        XCTAssertEqual(failed[0].why, "1. Sign in again\n2. Open the settings")
+        XCTAssertNil(failed[0].status, "the problem says it")
+    }
 }

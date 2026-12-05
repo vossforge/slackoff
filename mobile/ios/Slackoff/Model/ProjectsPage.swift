@@ -244,9 +244,9 @@ struct ProjectPage: Equatable, Sendable {
         }
         decisions = p.decisionsThisWeek.prefix(3).map { $0.text + ($0.source.isEmpty ? "" : " · " + $0.source) }
 
-        // one's own projects have no overview and no documents until something writes them
+        // one's own projects have no overview until something writes one; documents can be asked for in both
         hasOverview = !s.isOwn || p.brief != nil
-        if hasOverview { writeDocument = DocumentAsk(project: id) }
+        writeDocument = DocumentAsk(project: id)
         if let b = p.brief {
             overview = Overview(
                 about: b.about, ownerPart: b.ownerPart,
@@ -258,18 +258,16 @@ struct ProjectPage: Equatable, Sendable {
         } else {
             noOverview = p.notes.isEmpty ? "No overview yet. With your agents connected, one can be written from this project's tasks." : "No overview has been written yet."
         }
-        if hasOverview {
-            // a document of the overview that is also a note is shown once, as the note
-            let same = { (a: String, b: String) in a.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(b.trimmingCharacters(in: .whitespaces)) == .orderedSame }
-            documents = (p.brief?.documents ?? []).enumerated().filter { _, d in
-                !p.notes.contains { n in d.link.hasSuffix("/" + n.id) || same(d.label, n.title) }
-            }.map { i, d in
-                DocRow(id: "doc:\(i)", title: d.label, link: d.link.hasPrefix("https://") ? d.link : nil)
-            } + p.notes.map { n in
-                n.writing ? DocRow(id: "note:" + n.id, title: n.title, note: DocumentAsk.writing, writing: true)
-                    : DocRow(id: "note:" + n.id, title: n.title, note: (n.task.isEmpty ? "" : n.task + " · ") + "updated " + Words.day(n.updated, zone: zone),
-                             to: .note(project: id, note: n.id))
-            }
+        // a document of the overview that is also a note is shown once, as the note
+        let same = { (a: String, b: String) in a.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(b.trimmingCharacters(in: .whitespaces)) == .orderedSame }
+        documents = (p.brief?.documents ?? []).enumerated().filter { _, d in
+            !p.notes.contains { n in d.link.hasSuffix("/" + n.id) || same(d.label, n.title) }
+        }.map { i, d in
+            DocRow(id: "doc:\(i)", title: d.label, link: d.link.hasPrefix("https://") ? d.link : nil)
+        } + p.notes.map { n in
+            n.writing ? DocRow(id: "note:" + n.id, title: n.title, note: DocumentAsk.writing, writing: true)
+                : DocRow(id: "note:" + n.id, title: n.title, note: (n.task.isEmpty ? "" : n.task + " · ") + "updated " + Words.day(n.updated, zone: zone),
+                         to: .note(project: id, note: n.id))
         }
     }
 

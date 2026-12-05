@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,6 +44,12 @@ import com.vossforge.slackoff.model.AddSource
 import com.vossforge.slackoff.model.ErrorsPart
 import com.vossforge.slackoff.model.HelpStep
 import com.vossforge.slackoff.model.NightRow
+import com.vossforge.slackoff.model.PickListView
+import com.vossforge.slackoff.model.PickNote
+import com.vossforge.slackoff.model.PickPart
+import com.vossforge.slackoff.model.PickRow
+import com.vossforge.slackoff.model.Picking
+import com.vossforge.slackoff.model.pickPart
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.SettingsPage
 import com.vossforge.slackoff.model.SourceRow
@@ -60,6 +68,8 @@ fun SettingsScreen() {
             return@SubPage
         }
         Text(page.lead, style = Type.body, color = palette.soft)
+        SectionTitle(PickPart.TITLE)
+        PicksView()
         page.tracker?.let {
             SectionTitle(SettingsPage.TRACKER)
             TrackerView(it)
@@ -258,6 +268,121 @@ private fun NightView(row: NightRow) {
                         (to.typed == row.to || act(NightRow.quietTo(to.typed), SettingsPage.SAVED))
                 })
             }
+        }
+    }
+}
+
+/** What I work on: the repositories on GitHub, then the tracker's projects; a search for each, typed here and kept on the page. */
+@Composable
+private fun PicksView() {
+    val shown = LocalShown.current
+    val phone = LocalPhone.current
+    val snapshot = shown.snapshot ?: return
+    val repo = rememberTextFieldState()
+    val project = rememberTextFieldState()
+    var hidden by rememberSaveable { mutableStateOf(setOf<String>()) }
+    // the tracker's projects are listed once by themselves, and GitHub is asked for a search once a term
+    var listedOnce by rememberSaveable { mutableStateOf(false) }
+    val asked = remember { mutableSetOf<String>() }
+    val queries = mapOf("repo" to repo.text.toString(), "project" to project.text.toString())
+    val part = pickPart(snapshot, shown.now, queries, hidden)
+    val first = part.lists.firstNotNullOfOrNull { it.listFirst }
+    LaunchedEffect(first != null) {
+        if (first != null && !listedOnce) {
+            listedOnce = true
+            phone.store.act(first)
+        }
+    }
+    val query = repo.text.toString()
+    LaunchedEffect(query) {
+        kotlinx.coroutines.delay(500)
+        val list = snapshot.setup.picks?.repos ?: return@LaunchedEffect
+        val search = Picking.searching(list, query, asked) ?: return@LaunchedEffect
+        asked.add(query.trim().lowercase())
+        phone.store.act(search)
+    }
+    for (list in part.lists) {
+        PickListPart(list, if (list.scope == "repo") repo else project, list.scope in hidden) { show ->
+            hidden = if (show) hidden + list.scope else hidden - list.scope
+        }
+    }
+}
+
+@Composable
+private fun PickListPart(list: PickListView, search: TextFieldState, showHidden: Boolean, show: (Boolean) -> Unit) {
+    val ways = LocalWays.current
+    val phone = LocalPhone.current
+    val busy = rememberBusy()
+    Text(list.title, style = Type.title)
+    list.missing?.let { line ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(line.text + " · ", style = Type.body, color = palette.soft)
+            LeadLink(line.label, underline = true) { ways.fix(line.fix) }
+        }
+        return
+    }
+    list.status?.let { Text(it, style = Type.small, color = palette.soft) }
+    list.problem?.let { PickNoteView(it, palette.warn) }
+    for (note in list.access) PickNoteView(note, palette.soft)
+    Field(search, list.search, list.search, KeyboardType.Text) {}
+    list.refresh?.let { button ->
+        Flow { PlainButton(button.label, !busy.on && !list.refreshing) { (button.does as? com.vossforge.slackoff.model.Deed.Send)?.let { phone.send(busy, it.action) } } }
+    }
+    if (list.suggested.isNotEmpty()) {
+        Text("${PickListView.SUGGESTED} (${list.suggested.size})", style = Type.small, color = palette.soft)
+        for (row in list.suggested) PickRowView(row)
+    }
+    Text("${PickListView.WORKING} (${list.working.size})", style = Type.small, color = palette.soft)
+    list.workingEmpty?.let { Text(it, style = Type.body, color = palette.soft) }
+    for (row in list.working) PickRowView(row)
+    val others = @Composable {
+        list.othersEmpty?.let { Text(it, style = Type.body, color = palette.soft) }
+        for (row in list.others) PickRowView(row)
+    }
+    if (list.othersOpen) {
+        Text(list.othersTitle, style = Type.small, color = palette.soft)
+        others()
+    } else {
+        // kept open by the list, not by its title: the count in it changes with a pick
+        var open by rememberSaveable(list.scope) { mutableStateOf(false) }
+        Fold(list.othersTitle, open = open, toggle = { open = it }) { others() }
+    }
+    list.showHidden(showHidden)?.let { title ->
+        Fold(title, open = showHidden, toggle = show) { for (row in list.hidden) PickRowView(row) }
+    }
+    if (list.about.isNotEmpty()) {
+        Fold(PickListView.ABOUT) { for (line in list.about) Text(line, style = Type.small, color = palette.soft) }
+    }
+}
+
+/** One repository or project: its name, its marks or why it is suggested, its buttons. A row with no id says how many more there are. */
+@Composable
+private fun PickRowView(row: PickRow) {
+    if (row.id.isEmpty()) {
+        Text(row.note, style = Type.small, color = palette.soft)
+        return
+    }
+    val busy = rememberBusy()
+    val asking = rememberAsking()
+    RowCard {
+        Text(row.name, style = Type.title)
+        if (row.note.isNotEmpty()) Text(row.note, style = Type.small, color = palette.soft)
+        Flow(Modifier.padding(top = 4.dp)) { for (b in row.buttons) SendButton(b, busy, asking) }
+    }
+}
+
+/** One short line; its reason or steps open on a tap. */
+@Composable
+private fun PickNoteView(note: PickNote, colour: Color) {
+    val uri = LocalUriHandler.current
+    Text(note.text, style = Type.small, color = colour)
+    if (!note.opens) return
+    Fold(note.label) {
+        if (note.detail.isNotEmpty()) Text(note.detail, style = Type.small, color = palette.soft)
+        note.steps.forEachIndexed { i, step ->
+            Text("${i + 1}. " + step.text, style = Type.small, color = palette.soft)
+            if (step.link.startsWith("https://")) LeadLink(step.linkText.ifEmpty { step.link }, small = true) { runCatching { uri.openUri(step.link) } }
+            if (step.after.isNotEmpty()) Text(step.after, style = Type.small, color = palette.soft)
         }
     }
 }

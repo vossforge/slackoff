@@ -214,6 +214,7 @@ final class ProjectsPageTests: XCTestCase {
         let own = Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] }
         XCTAssertEqual(project("other", in: own)?.hasOverview, false, "one's own project has no overview until something writes it")
         XCTAssertEqual(project("checkout", in: own)?.hasOverview, true)
+        XCTAssertNotNil(project("other", in: own)?.writeDocument, "a document can be asked for with one's own data too")
 
         let empty = Fixture.changed { $0["tasks"] = [[String: Any]]() }
         XCTAssertEqual(project("other", in: empty)?.noTasks, "No tasks yet. Write the first one: say what should be done, in your own words.")

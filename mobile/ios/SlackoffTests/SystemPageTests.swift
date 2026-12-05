@@ -365,6 +365,28 @@ final class SystemPageTests: XCTestCase {
         XCTAssertEqual(LearnedBox.title, "What the assistant learned from your repositories")
     }
 
+    func testHowTheOwnerWritesInTheChatIsANoteOfItsOwn() throws {
+        let note: [String: Any] = ["id": "chat", "name": "How you write in the chat", "text": "", "at": NSNull()]
+        let withChat = Fixture.ownChanged { tree in
+            var le = tree["learned"] as! [String: Any]
+            le["chat"] = note
+            tree["learned"] = le
+        }
+        let box = try XCTUnwrap(SystemPage(withChat, session: nil, offline: false, now: ownNow).learned)
+        XCTAssertEqual(box.notes.map(\.id), ["repo:lantern/web", "voice", "chat"], "the chat's note comes after how the owner writes")
+        XCTAssertEqual(box.notes[2].empty, "Nothing is written here yet.")
+        XCTAssertTrue(box.lead.hasPrefix("From your code, the review comments on it and your own Slack messages:"))
+
+        // without a repository nothing can be studied, but the notes are there to be written by hand
+        let noRepos = Fixture.ownChanged { tree in
+            tree["learned"] = ["voice": ["id": "voice", "name": "How you write", "text": ""], "chat": note, "repos": [Any]()]
+        }
+        let bare = try XCTUnwrap(SystemPage(noRepos, session: nil, offline: false, now: ownNow).learned)
+        XCTAssertNil(bare.study)
+        XCTAssertEqual(bare.notes.map(\.id), ["voice", "chat"])
+        XCTAssertEqual(bare.notes[0].editLabel, "Write it myself")
+    }
+
     func testHowTheAssistantAnswersIsKeptOnThePhoneAndInTheOwnersWords() throws {
         let page = SystemPage(Fixture.own, session: nil, offline: false, now: ownNow, full: false)
         XCTAssertEqual(page.answers?.summary, "Short answers · in your words: “Short, plain sentences.”")
