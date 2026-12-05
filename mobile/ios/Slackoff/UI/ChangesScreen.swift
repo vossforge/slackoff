@@ -130,7 +130,7 @@ struct ChangesScreen: View {
                                 if !other.badge.isEmpty { Pill(text: other.badge) }
                             }
                             .font(Type.small)
-                            .padding(.horizontal, 12).frame(minHeight: 40)
+                            .padding(.horizontal, 12).frame(minHeight: 44)
                             .background(other.current ? Palette.raised : Palette.surface, in: RoundedRectangle(cornerRadius: 10))
                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(other.current ? Palette.lineStrong : Palette.line))
                         }
@@ -220,7 +220,7 @@ struct ChangesScreen: View {
                     Button(CodePage.allFiles) { ways.go(.code(page.id, view: .allFiles)) }.buttonStyle(PlainButton())
                         .accessibilityHint(Self.allFilesTitle)
                     if !page.settled.isEmpty { Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
-                    Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 32) }
+                    Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44) }
                 }
             }
         }

@@ -93,7 +93,7 @@ fun CodeScreen(id: String, file: String = "") {
 @Composable
 private fun FileButton(text: String, changed: Boolean, strong: Boolean = false, go: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = go).heightIn(min = 40.dp).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = go).heightIn(min = 48.dp).padding(vertical = 6.dp),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {

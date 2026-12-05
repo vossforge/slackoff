@@ -231,7 +231,7 @@ struct Segments: View {
             ForEach(options, id: \.id) { option in
                 Button { chosen = option.id } label: {
                     Text(option.label).font(.system(.subheadline, weight: chosen == option.id ? .semibold : .regular))
-                        .padding(.horizontal, 12).frame(minHeight: 36)
+                        .padding(.horizontal, 12).frame(minHeight: 44)
                         .background(chosen == option.id ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 7))
                         .shadow(color: .black.opacity(chosen == option.id ? 0.12 : 0), radius: 1, y: 1)
                         .contentShape(Rectangle())

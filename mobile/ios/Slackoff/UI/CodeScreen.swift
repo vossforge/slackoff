@@ -74,7 +74,7 @@ struct CodeScreen: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if f.changed { Pill(text: CodePage.changedTag) }
                         }
-                        .frame(minHeight: 40)
+                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -115,7 +115,7 @@ struct CodeScreen: View {
                         Text(g.file).font(.system(.footnote, design: .monospaced, weight: .semibold)).multilineTextAlignment(.leading)
                         if g.changed { Pill(text: CodePage.changedTag) }
                     }
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                 }
                 .buttonStyle(.plain)
                 ForEach(Array(g.lines.enumerated()), id: \.offset) { _, l in

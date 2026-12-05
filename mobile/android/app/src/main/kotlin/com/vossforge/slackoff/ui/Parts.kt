@@ -356,7 +356,7 @@ fun Segments(label: String, options: List<Pair<String, String>>, chosen: String,
                     .background(if (on) palette.surface else Color.Transparent)
                     .clickable(role = Role.Tab) { choose(id) }
                     .semantics { stateDescription = if (on) "selected" else "" }
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 48.dp)
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -455,7 +455,7 @@ fun Fold(title: String, open: Boolean = false, wrong: Boolean = false, content: 
             Modifier
                 .clickable(role = Role.Button) { opened = !opened }
                 .semantics { stateDescription = if (opened) "open" else "closed" }
-                .heightIn(min = 36.dp),
+                .heightIn(min = 48.dp),
             Arrangement.spacedBy(6.dp),
             Alignment.CenterVertically,
         ) {
@@ -518,7 +518,7 @@ fun LeadLink(label: String, underline: Boolean = false, go: () -> Unit) {
         if (underline) label else "$label →",
         Modifier
             .clickable(role = Role.Button, onClick = go)
-            .heightIn(min = 36.dp)
+            .heightIn(min = 48.dp)
             .padding(vertical = 8.dp),
         style = if (underline) Type.body.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else Type.button,
         color = palette.accent,

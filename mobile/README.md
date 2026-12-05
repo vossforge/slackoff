@@ -112,7 +112,7 @@ The aim is everything the browser client does, one page after another. Where thi
 | The assistant: choosing who answers and how hard it thinks, pictures and recordings sent with a message, skills, the question about a page asked from that page | iOS and Android |
 | Errors: each one once with how often and when it was raised, who reacted, your mark (**On it**, **Checked**, **Hide**, **Show again**), the filters, the search by words, the links to the logs and to the alert | iOS and Android |
 | System: changing the app by talking to the assistant, what is connected and signing in again, the server, cleaning long conversations, the schedule, how the assistant answers in your own words, the theme, switching between the test data and your own, signing out; with your own data the agent in use, the code hosts and what the app reads | iOS and Android |
-| System: a token for a code host and disconnecting one, what the assistant knows about your work, short or detailed answers | iOS and Android
+| System: a token for a code host and disconnecting one, what the assistant knows about your work, short or detailed answers | iOS and Android |
 | Settings, with your own data: the tracker and its connector, how often it is read, which state is which stage, the sources of errors, the work at night and the quiet hours | iOS and Android |
 
 The first set-up of your own data (the passphrase, what to connect) stays on the computer.

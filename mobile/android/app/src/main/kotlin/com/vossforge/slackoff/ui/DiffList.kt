@@ -24,6 +24,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -91,7 +92,7 @@ fun DiffList(
                     .background(palette.raised)
                     .clickable(role = Role.Button) { open[file.name] = !unfolded }
                     .semantics { stateDescription = if (unfolded) "open" else "closed" }
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 48.dp)
                     .padding(horizontal = 16.dp),
                 Arrangement.spacedBy(8.dp),
                 Alignment.CenterVertically,
@@ -101,7 +102,7 @@ fun DiffList(
                 if (whole != null && file.lines.any { it.new > 0 }) {
                     Text(
                         CodeWords.WHOLE_FILE,
-                        Modifier.clickable(role = Role.Button) { whole(file.name) }.heightIn(min = 40.dp).padding(horizontal = 6.dp, vertical = 10.dp),
+                        Modifier.clickable(role = Role.Button) { whole(file.name) }.heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 10.dp),
                         style = Type.small, color = palette.accent,
                     )
                 }
@@ -167,6 +168,7 @@ fun UnderLine(content: @Composable ColumnScope.() -> Unit) {
         Modifier
             .padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
             .fillMaxWidth()
+            .shadow(6.dp, shape, clip = false) // it lies on top of the code, not in it
             .background(palette.surface, shape)
             .border(1.dp, palette.lineStrong, shape)
             .padding(12.dp),

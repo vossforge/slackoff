@@ -15,7 +15,7 @@ struct SystemScreen: View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("System").font(Type.heading).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
+                PageHeading("System", ask: "system").padding(.bottom, 4)
                 if let change = page.change {
                     NavigationLink(value: change.to) {
                         RowCard {
@@ -107,7 +107,7 @@ struct SystemScreen: View {
             SectionTitle("Agent")
             Spacer()
             Button("Check again") { send(Action(type: "integration.check"), done: "Checked") }.font(Type.small).tint(Palette.accent)
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
         }
         ForEach(page.agents) { agent in
             RowCard {

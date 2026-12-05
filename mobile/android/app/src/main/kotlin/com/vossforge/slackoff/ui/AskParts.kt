@@ -79,7 +79,7 @@ fun Radios(label: String, options: List<Pair<String, String>>, chosen: String, c
                     .fillMaxWidth()
                     .clickable(role = Role.RadioButton) { choose(id) }
                     .semantics { stateDescription = if (on) "selected" else "" }
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = 48.dp)
                     .padding(horizontal = 4.dp),
                 Arrangement.spacedBy(10.dp),
                 Alignment.CenterVertically,
@@ -108,7 +108,7 @@ fun PickerButton(picker: Picker, startOpen: Boolean = false, choose: (Picker) ->
             .border(1.dp, if (picker.chosen) palette.clay else palette.lineStrong, shape)
             .clickable(role = Role.Button) { open = true }
             .semantics { contentDescription = picker.label }
-            .heightIn(min = 36.dp)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         style = Type.small.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
         color = if (picker.chosen) palette.clay else palette.ink,
@@ -199,7 +199,7 @@ fun AttachTools(scope: String) {
 private fun IconText(mark: String, label: String, press: () -> Unit) {
     Box(
         Modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClick = press)
             .semantics { contentDescription = label }
             .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -377,7 +377,7 @@ fun AskButton(page: String) {
             .border(1.dp, palette.lineStrong, RoundedCornerShape(18.dp))
             .clickable(role = Role.Button) { open = true }
             .semantics { contentDescription = AskPanel.TITLE }
-            .heightIn(min = 36.dp)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         Arrangement.spacedBy(6.dp),
         Alignment.CenterVertically,

@@ -49,7 +49,7 @@ struct ChoiceMenu: View {
                 Text(choices.first { $0.value == chosen }?.name ?? chosen).font(Type.body)
                 Image(systemName: "chevron.up.chevron.down").font(.caption).accessibilityHidden(true)
             }
-            .padding(.horizontal, 12).frame(minHeight: 40)
+            .padding(.horizontal, 12).frame(minHeight: 44)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
         }

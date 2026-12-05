@@ -138,7 +138,7 @@ struct PickerSheet: View {
                 Spacer()
                 if on { Image(systemName: "checkmark").foregroundStyle(Palette.accent).accessibilityHidden(true) }
             }
-            .frame(minHeight: 40)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

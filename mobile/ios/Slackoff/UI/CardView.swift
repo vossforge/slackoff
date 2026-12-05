@@ -41,7 +41,7 @@ struct CardView: View {
                             Text(ChatLook.openInChat)
                             Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
                         }
-                        .font(Type.small).frame(minHeight: 32).contentShape(Rectangle())
+                        .font(Type.small).frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .foregroundStyle(Palette.accent)
                 }
@@ -53,7 +53,7 @@ struct CardView: View {
                             Image(systemName: "arrow.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
                         }
                         .font(.system(.subheadline, weight: .medium))
-                        .frame(minHeight: 36)
+                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .foregroundStyle(Palette.accent)

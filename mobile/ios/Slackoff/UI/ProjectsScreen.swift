@@ -13,7 +13,7 @@ struct ProjectsScreen: View {
         let page = store.projects()
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(page.title).font(Type.heading).accessibilityAddTraits(.isHeader)
+                PageHeading(page.title, ask: "projects")
                 if let nothing = page.nothing { Text(nothing).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 18) }
                 ForEach(page.cards) { card in
                     NavigationLink(value: Place.project(card.id)) {

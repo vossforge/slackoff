@@ -27,16 +27,30 @@ struct AskButton: View {
             Button { open = true } label: {
                 Label(AskPanel.button, systemImage: "sparkles")
                     .font(.system(.subheadline, weight: .semibold))
-                    .padding(.horizontal, 16).frame(minHeight: 44)
-                    .background(Palette.surface, in: Capsule())
+                    .padding(.horizontal, 14).frame(minHeight: 44)
                     .overlay(Capsule().stroke(Palette.lineStrong))
-                    .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .foregroundStyle(Palette.ink)
             .accessibilityLabel(AskPanel.buttonTitle)
-            .padding(16)
             .sheet(isPresented: $open) { AskSheet(panel: panel) }
+        }
+    }
+}
+
+/// A top page's title, with the button that asks the assistant about the page on its right.
+struct PageHeading: View {
+    var title: String
+    var ask: String
+
+    init(_ title: String, ask: String) { self.title = title; self.ask = ask }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(title).font(Type.heading).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            AskButton(page: ask)
         }
     }
 }

@@ -112,6 +112,7 @@ struct UnderLine<Content: View>: View {
             .padding(12)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .shadow(color: .black.opacity(0.10), radius: 6, y: 3) // it lies on top of the code, not in it
             .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 6)
     }
 }

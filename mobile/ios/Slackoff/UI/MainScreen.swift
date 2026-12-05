@@ -41,11 +41,11 @@ struct MainScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack { // every page stays as it was left
-                shown("home") { pages($opened, ask: "home") { HomeScreen() } }
-                shown("pulls") { pages($openedFromPulls, ask: "pulls") { PullsScreen() } }
-                shown("projects") { pages($openedFromProjects, ask: "projects") { ProjectsScreen() } }
+                shown("home") { pages($opened) { HomeScreen() } }
+                shown("pulls") { pages($openedFromPulls) { PullsScreen() } }
+                shown("projects") { pages($openedFromProjects) { ProjectsScreen() } }
                 if canAsk { shown("assistant") { pages($openedFromAssistant) { AssistantScreen() } } }
-                shown("system") { pages($openedFromSystem, ask: "system") { SystemScreen() } }
+                shown("system") { pages($openedFromSystem) { SystemScreen() } }
             }
             if !typing {
                 HStack(spacing: 0) {
@@ -96,11 +96,10 @@ struct MainScreen: View {
         id == "home" ? $opened : id == "pulls" ? $openedFromPulls : id == "assistant" ? $openedFromAssistant : id == "system" ? $openedFromSystem : $openedFromProjects
     }
 
-    /// A section's pages; its first one has the button that asks the assistant about it, where there is one.
-    private func pages(_ path: Binding<[Place]>, ask: String? = nil, @ViewBuilder first: () -> some View) -> some View {
+    /// A section's pages, one on top of another.
+    private func pages(_ path: Binding<[Place]>, @ViewBuilder first: () -> some View) -> some View {
         NavigationStack(path: path) {
             first()
-                .overlay(alignment: .bottomTrailing) { if let ask { AskButton(page: ask) } }
                 .background(Palette.paper)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: Place.self) { place in
@@ -172,7 +171,7 @@ struct Fold<Content: View>: View {
                         .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
                     Text(title).font(Type.body).multilineTextAlignment(.leading)
                 }
-                .frame(minHeight: 32)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

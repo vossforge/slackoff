@@ -217,25 +217,28 @@ private fun Opened(place: Place) {
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.Tab(name: String, icon: DrawScope.(Color) -> Unit, on: Boolean, mark: Boolean, press: () -> Unit) {
+    // as Material 3 does: the chosen tab's icon sits on a soft pill of the accent
     val colour = if (on) palette.ink else palette.soft
-    val clay = palette.clay
+    val iconColour = if (on) palette.accent else colour
     val warn = palette.warn
     Column(
         Modifier
             .weight(1f)
-            .drawBehind { if (on) drawRect(clay, size = Size(size.width, 2.dp.toPx())) }
             .clickable(role = Role.Tab, onClick = press)
             .semantics { stateDescription = if (mark) "sign-in needed" else if (on) "selected" else "" }
-            .heightIn(min = 56.dp)
-            .padding(top = 7.dp, bottom = 6.dp),
-        Arrangement.spacedBy(3.dp),
+            .heightIn(min = 64.dp)
+            .padding(top = 8.dp, bottom = 6.dp),
+        Arrangement.spacedBy(4.dp),
         Alignment.CenterHorizontally,
     ) {
-        Box {
-            Canvas(Modifier.size(22.dp)) { icon(colour) }
-            if (mark) Box(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-2).dp).size(8.dp).background(warn, CircleShape))
+        Box(
+            Modifier.size(width = 56.dp, height = 30.dp).background(if (on) palette.accentSoft else Color.Transparent, RoundedCornerShape(15.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(22.dp)) { icon(iconColour) }
+            if (mark) Box(Modifier.align(Alignment.TopEnd).offset(x = (-12).dp, y = 3.dp).size(8.dp).background(warn, CircleShape))
         }
-        Text(name, style = Type.small.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium), color = colour, maxLines = 1)
+        Text(name, style = Type.small.copy(fontSize = 11.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), color = colour, maxLines = 1)
     }
 }
 

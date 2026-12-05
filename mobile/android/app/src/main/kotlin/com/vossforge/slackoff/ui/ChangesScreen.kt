@@ -182,7 +182,7 @@ private fun ColumnScope.Head(page: ChangesPage, switch: (String) -> Unit) {
                         .background(if (s.current) palette.raised else palette.surface, shape)
                         .border(1.dp, palette.line, shape)
                         .clickable(enabled = !s.current, role = Role.Button) { switch(s.id) }
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     Arrangement.spacedBy(8.dp),
                     Alignment.CenterVertically,

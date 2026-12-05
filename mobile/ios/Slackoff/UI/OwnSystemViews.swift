@@ -294,7 +294,7 @@ struct AnswersView: View {
                 Text(AnswersBox.title).font(Type.title)
                 Spacer(minLength: 8)
                 if open || changed {
-                    Button(AnswersBox.done) { open = false }.font(Type.small).tint(Palette.accent).frame(minHeight: 36)
+                    Button(AnswersBox.done) { open = false }.font(Type.small).tint(Palette.accent).frame(minHeight: 44)
                 }
             }
             if !open && !changed {

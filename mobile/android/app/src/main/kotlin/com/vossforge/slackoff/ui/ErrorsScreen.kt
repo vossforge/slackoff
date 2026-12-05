@@ -94,7 +94,7 @@ private fun ErrorRowView(row: ErrorRow) {
                         .background(if (mark.on) palette.raised else palette.surface, shape)
                         .border(1.dp, if (mark.on) palette.ink else palette.lineStrong, shape)
                         .clickable(role = Role.Button) { phone.send(busy, mark.action) }
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -109,7 +109,7 @@ private fun ErrorRowView(row: ErrorRow) {
                     if (link == null) continue
                     Text(
                         name,
-                        Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.heightIn(min = 36.dp).padding(vertical = 8.dp),
+                        Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
                         style = Type.body, color = palette.accent,
                     )
                 }
