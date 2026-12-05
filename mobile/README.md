@@ -10,8 +10,28 @@ same rules. Whatever the browser client says on a page, the apps say on theirs.
 
 ## How the phone reaches the server
 
-The server listens on `127.0.0.1` only and answers only to its own name. That stays. The
-apps need nothing changed in it:
+The server listens on `127.0.0.1` only. It answers to its own name, `127.0.0.1` or
+`localhost`, and to the names you allow with `-allow-host`. There are two ways in; the
+apps need nothing changed in the server for either.
+
+### With Tailscale
+
+Put the phone and the computer into one tailnet, then on the computer:
+
+```sh
+tailscale serve --bg --https=8449 http://127.0.0.1:8048
+./build/slackoff -addr 127.0.0.1:8048 -allow-host home-server.example-tailnet.ts.net:8449
+```
+
+The name is the computer's name in your tailnet, as `tailscale status` shows it. In a
+container, set `SLACKOFF_ALLOW_HOST` in `compose.yaml` instead of the flag. In the app, type
+`https://home-server.example-tailnet.ts.net:8449`. See
+[Open it from your other devices](../docs/configuration.md#open-it-from-your-other-devices).
+
+**Never use Tailscale Funnel** (`tailscale funnel`) for this: it publishes the address to
+the whole internet. `tailscale serve` keeps it inside your tailnet.
+
+### With a forwarded port
 
 1. Put the phone and the computer into one private network of your own (a VPN, or the
    network at home).
@@ -29,13 +49,15 @@ What the apps do with the address:
 - Over plain http they call the server by the name it answers to (`Host: 127.0.0.1`),
   whatever address you typed. A page in a browser cannot do that, so the server's guard
   against other sites keeps working.
+- Over `https` they send the name you typed, so the server has to allow it with
+  `-allow-host`.
 - Plain http goes only to an address of a private network or of the phone itself; there
   your own network does the encrypting. Any other address has to be `https`.
 - No cloud, no account, no telemetry. The app talks to the address you typed and to
   nothing else: an answer that sends it to another address is not followed.
 
-Mind what the forwarded port means: while it is open, every device in that private
-network can reach the server. The demo (`-memory`) holds only invented data. Your own
+Mind what either way means: while it is open, every device in that private network (or
+tailnet) can reach the server. The demo (`-memory`) holds only invented data. Your own
 data is behind your passphrase, as in the browser.
 
 ## What the phone keeps
