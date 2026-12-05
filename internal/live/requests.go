@@ -81,10 +81,12 @@ func noteRequest(n store.Note) string {
 	return b.String()
 }
 
-func reviewRequest(t store.Task, changes string) string {
+// reviewRequest hands the second reviewer the diff, at most room
+// characters of it; it can read the rest in the folder.
+func reviewRequest(t store.Task, changes string, room int) string {
 	cutNote := ""
-	if len(changes) > MaxReviewDiff {
-		changes, cutNote = changes[:MaxReviewDiff], "\n(The diff is cut here; read the files in this folder for the rest.)\n"
+	if len(changes) > room {
+		changes, cutNote = changes[:room], "\n(The diff is cut here; read the files in this folder for the rest.)\n"
 	}
 	plan := strings.TrimSpace(t.Plan)
 	if plan == "" {

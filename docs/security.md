@@ -26,7 +26,8 @@ Slackoff runs on your machine, for you alone. No cloud, no account, no telemetry
   GitHub or GitLab are sent by the app with your token, never by an agent. The app hands
   agents no token.
 - Only the repositories and tracker projects you mark as **Working on** are read; every
-  one starts unpicked. The list of repositories is read with your token by the app
+  one starts unpicked. The one exception is a review asked of you or of your team: it
+  shows from any repository you have not hidden. The list of repositories is read with your token by the app
   itself, and the token is never written into a page, a log or an error.
 
 ## What does not

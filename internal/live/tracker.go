@@ -148,13 +148,14 @@ func trackerPrompt(set model.Settings, only ...string) func([]string) string {
 		}
 		return fmt.Sprintf(`Read the owner's tasks from %s through the connector %s.`+in+`
 
-Take the tasks assigned to the owner that are open, and those resolved in the last 14 days; at most %d, the most recently changed first.
+Take the tasks assigned to the owner (the account the connector signs in as) that are open, and those resolved in the last 14 days; at most %d, the most recently changed first. Ask the tracker for the assignee: a task assigned to someone else, or to nobody, is not the owner's.
 
 Answer with one JSON object of this shape:
 {"connected": true,
  "site": %s,
  "issues": [{"key": "%s",
    "title": "its title, shortened to 12 words at most",
+   "mine": true when it is assigned to the owner, false when to someone else or to nobody,
    "state": "the name of its state, status or column in the tracker",
    "category": "todo" or "started" or "review" or "testing" or "done",
    "resolved": "when it was resolved, as 2026-03-01T12:00:00Z, or empty",%s
@@ -170,6 +171,7 @@ func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json
 			Site   string `json:"site"`
 			Issues []struct {
 				Key, Title, State, Category, Resolved, Parent, ParentTitle, Project string
+				Mine                                                                *bool // false: the tracker says someone else holds it, or nobody
 			} `json:"issues"`
 		}
 		if err := json.Unmarshal(answer, &got); err != nil || got.Issues == nil {
@@ -196,7 +198,7 @@ func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json
 		seen := map[string]bool{}
 		for _, i := range got.Issues {
 			k := strings.TrimSpace(i.Key)
-			if !key.MatchString(k) || seen[k] {
+			if !key.MatchString(k) || seen[k] || (i.Mine != nil && !*i.Mine) {
 				continue
 			}
 			it := trackedIssue{Key: k, Title: oneLine(i.Title, 160), State: oneLine(i.State, 40),

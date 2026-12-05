@@ -695,6 +695,17 @@ func (l *Live) workingProjects(kind string) []string {
 
 // workedOn says whether the pull requests of a repository on a code host
 // are shown: on GitHub only the ones of the repositories worked on.
+// askedIn says in which repositories a review asked of the owner is shown:
+// any one the owner did not hide. Being asked is about the owner whichever
+// repository it is in.
+func (l *Live) askedIn(s site) func(repo string) bool {
+	if s.id != githubID {
+		return func(string) bool { return true }
+	}
+	p := l.picks()
+	return func(repo string) bool { return p.repoState(repo) != model.PickHidden }
+}
+
 func (l *Live) workedOn(s site) func(repo string) bool {
 	if s.id != githubID {
 		return func(string) bool { return true }

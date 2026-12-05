@@ -55,6 +55,9 @@ const (
 	ReviewApproved  = "approved"
 	ReviewChanges   = "changes"
 	ReviewCommented = "commented"
+	// ReviewRequired is a decision only: the branch's rules want a review
+	// the pull request does not have yet.
+	ReviewRequired = "required"
 )
 
 // MaxText is how much of a description or a comment is kept.
@@ -116,8 +119,11 @@ type Pull struct {
 	StartCommit   string // the same, for a host that tells the two apart
 	DefaultBranch string
 	Conflict      bool
-	Decision      string // ReviewApproved, ReviewChanges, or empty
-	CI            string // CheckOk, CheckFail, CheckRunning, or empty for none
+	Decision      string // ReviewApproved, ReviewChanges, ReviewRequired, or empty
+	// Ruled: Decision is what the branch's rules say, so an empty one means
+	// no rule wants a review. Without it an empty Decision is not known.
+	Ruled bool
+	CI    string // CheckOk, CheckFail, CheckRunning, or empty for none
 	// ChecksHidden: the code host has checks for it and did not let the
 	// token read them.
 	ChecksHidden bool

@@ -282,22 +282,26 @@ type Reviewer struct {
 }
 
 type PullRequest struct {
-	ID          string     `json:"id"`
-	Task        string     `json:"task"`
-	Number      int        `json:"number"` // 0 for a local branch
-	Kind        string     `json:"kind"`
-	Title       string     `json:"title"`
-	Repo        string     `json:"repo"`
-	State       string     `json:"state"`
-	CI          CI         `json:"ci"`
-	After       string     `json:"after,omitempty"` // the PR this one must follow in a chain
-	Reviewers   []Reviewer `json:"reviewers"`
-	Conflict    bool       `json:"conflict"`
-	Link        string     `json:"link"`
-	Head        string     `json:"head"`
-	Base        string     `json:"base"`
-	BaseWarning string     `json:"baseWarning,omitempty"`
-	Description string     `json:"description"`
+	ID        string     `json:"id"`
+	Task      string     `json:"task"`
+	Number    int        `json:"number"` // 0 for a local branch
+	Kind      string     `json:"kind"`
+	Title     string     `json:"title"`
+	Repo      string     `json:"repo"`
+	State     string     `json:"state"`
+	CI        CI         `json:"ci"`
+	After     string     `json:"after,omitempty"` // the PR this one must follow in a chain
+	Reviewers []Reviewer `json:"reviewers"`
+	Conflict  bool       `json:"conflict"`
+	// Review is what the branch's rules say about reviews: "required" when
+	// they want one it does not have yet, "none" when no rule wants one,
+	// empty when that is not known.
+	Review      string `json:"review,omitempty"`
+	Link        string `json:"link"`
+	Head        string `json:"head"`
+	Base        string `json:"base"`
+	BaseWarning string `json:"baseWarning,omitempty"`
+	Description string `json:"description"`
 	// Approved marks a local branch the owner approved and has not published yet.
 	Approved bool `json:"approved,omitempty"`
 	// Publish is the command that publishes an approved local branch. The

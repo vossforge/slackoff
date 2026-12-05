@@ -162,8 +162,8 @@ type gqlThread struct {
 }
 
 // Pulls reads the owner's open pull requests, the ones merged since a day,
-// and the open ones whose review is asked of the owner personally. It is
-// one question to GitHub. No error it returns contains the token.
+// and the open ones whose review is asked of the owner or of a team the
+// owner is in, as code owners are asked. It is one question to GitHub. No error it returns contains the token.
 func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time.Time) (Pulls, error) {
 	if !validLogin(login) {
 		return Pulls{}, ErrUnreachable
@@ -171,7 +171,7 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 	question, err := json.Marshal(map[string]any{"query": pullsQuery, "variables": map[string]string{
 		"mine":   "is:pr is:open archived:false sort:updated-desc author:" + login,
 		"merged": "is:pr is:merged sort:updated-desc author:" + login + " merged:>=" + mergedSince.UTC().Format("2006-01-02"),
-		"asked":  "is:pr is:open archived:false sort:updated-desc user-review-requested:" + login,
+		"asked":  "is:pr is:open archived:false sort:updated-desc review-requested:" + login, // the owner, or a team of the owner's
 	}})
 	if err != nil {
 		return Pulls{}, ErrUnreachable
@@ -208,6 +208,9 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 		}
 	}
 	out := Pulls{Mine: pulls(answer.Data.Mine.Nodes, false), Merged: []Pull{}, Asked: []Pull{}}
+	for i := range out.Mine { // their review decision was asked for: GitHub leaves it empty when no rule wants a review
+		out.Mine[i].Ruled = true
+	}
 	if answer.Data.Merged != nil {
 		out.Merged = pulls(answer.Data.Merged.Nodes, false)
 	}
@@ -255,6 +258,8 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 		p.Decision = ReviewApproved
 	case "CHANGES_REQUESTED":
 		p.Decision = ReviewChanges
+	case "REVIEW_REQUIRED":
+		p.Decision = host.ReviewRequired
 	}
 
 	asked := map[string]time.Time{} // the latest time each person was asked

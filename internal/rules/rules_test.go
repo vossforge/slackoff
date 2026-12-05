@@ -540,3 +540,69 @@ func TestHomeCountsPullRequestsNoTaskHolds(t *testing.T) {
 		t.Fatalf("count = %d, want 3", h.Count)
 	}
 }
+
+func TestWhatTheBranchRulesWantDecidesWhoIsNext(t *testing.T) {
+	yours := func(p *model.PullRequest) { p.Yours = true }
+	rules := func(r string) func(*model.PullRequest) { return func(p *model.PullRequest) { p.Review = r } }
+	cases := []struct {
+		name      string
+		pr        model.PullRequest
+		want      Turn
+		text      string
+		mergeable bool
+	}{
+		{"no rule wants a review: no nag, ready to merge", pr("a", model.PRPublished, yours, rules("none"), ci(model.CIOk)), Mine, "No review is needed; ready to merge", true},
+		{"no rule wants a review, checks still run", pr("a", model.PRPublished, yours, rules("none"), ci(model.CIRunning)), Colleagues, "checks are still running", false},
+		{"no rule wants a review, but someone is asked", pr("a", model.PRPublished, yours, rules("none"), reviewers(model.Reviewer{Person: "ben", Verdict: "silent"})), Colleagues, "", false},
+		{"the rules are not known: ask someone", pr("a", model.PRPublished, yours), Mine, "Nobody is asked to review it yet", false},
+		{"the rules want more approvals than there are", pr("a", model.PRPublished, yours, rules("required"), reviewers(model.Reviewer{Person: "ben", Verdict: "approved"})), Mine, "more approvals", false},
+		{"the rules want more, and someone is asked", pr("a", model.PRPublished, yours, rules("required"), reviewers(model.Reviewer{Person: "ben", Verdict: "silent"})), Colleagues, "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &model.Facts{People: people(), PullRequests: []model.PullRequest{c.pr}}
+			got := NewIndex(f, now).PR(&f.PullRequests[0])
+			if got.Turn != c.want || !strings.Contains(got.Text, c.text) || got.Mergeable != c.mergeable {
+				t.Fatalf("turn %q (%s), mergeable %v; want %q with %q, mergeable %v", got.Turn, got.Text, got.Mergeable, c.want, c.text, c.mergeable)
+			}
+			if strings.Contains(got.Text, "Nobody is asked") && c.pr.Review == "none" {
+				t.Fatalf("a branch no rule guards is nagged: %s", got.Text)
+			}
+		})
+	}
+}
+
+func TestHomeIsInTheOrderToDoThings(t *testing.T) {
+	yours := func(updated time.Duration) func(*model.PullRequest) {
+		return func(p *model.PullRequest) { p.Task, p.Yours, p.Updated = "", true, ago(updated) }
+	}
+	f := &model.Facts{
+		People: people(),
+		Tasks:  []model.Task{startedTask(stage(2))},
+		PullRequests: []model.PullRequest{
+			pr("ready", model.PRApproved, yours(30*time.Hour), ci(model.CIOk)),
+			pr("red", model.PRPublished, yours(10*time.Hour), ci(model.CIFail)),
+		},
+		Questions:      []model.Question{{ID: "q1", Task: "T-1", Status: model.QuestionOpen, Asked: ago(50 * time.Hour)}},
+		ReviewRequests: []model.ReviewRequest{{ID: "r1", Time: ago(time.Hour)}},
+		Chat:           model.Chat{Items: []model.ChatItem{{ID: "c1", Kind: "wants_reply", Time: ago(2 * time.Hour)}}},
+	}
+	order := func() string {
+		var s []string
+		for _, r := range Derive(f, now).Home.Order {
+			s = append(s, r.Kind+":"+r.ID)
+		}
+		return strings.Join(s, " ")
+	}
+	// what blocks others, the longest waiting first; then what is broken; then
+	// what is close to done; then the rest, however long it waited
+	if got, want := order(), "chat:c1 review:r1 problem:red pull:ready question:q1"; got != want {
+		t.Fatalf("order = %s, want %s", got, want)
+	}
+	// a broken pull request a reviewer waits on blocks the reviewer too: it
+	// comes with its comments, as old as the oldest, and once
+	f.ReviewerThreads = []model.ReviewerThread{{ID: "t1", PR: "red", Person: "rosa", Status: model.ThreadOpen, DraftReply: "Sure.", Time: ago(3 * time.Hour)}}
+	if got, want := order(), "problem:red chat:c1 review:r1 pull:ready question:q1"; got != want {
+		t.Fatalf("order = %s, want %s", got, want)
+	}
+}

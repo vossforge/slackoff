@@ -195,22 +195,27 @@ function refresh(chat) {
 
 export function home() {
   const s = state.snap, d = s.derived.home;
-  const colleagues = [...d.chat, ...d.work].map((id) => chatCard(byId(s.chat.items, id)));
-  const reviews = d.reviews.map((id) => reviewCard(byId(s.reviewRequests, id)));
-  const assistant = [
-    ...d.questions.map((id) => questionCard(byId(s.questions, id))),
-    ...(d.plans || []).map(planCard),
-    ...d.approvals.map(approvalCard),
-    ...d.messages.map((id) => messageCard(byId(s.outgoingMessages, id))),
-  ];
   const waiting = new Map(); // pull request -> its comments that wait for a reply
   for (const th of d.replies.map((id) => byId(s.reviewerThreads, id))) waiting.set(th.pr, [...(waiting.get(th.pr) || []), th]);
-  const mine = [
-    ...(d.problems || []).map((id) => { const threads = waiting.get(id); waiting.delete(id); return problemCard(pr(id), threads); }),
-    ...[...waiting].map(([id, threads]) => repliesCard(pr(id), threads)),
-    ...d.merges.map((id) => mergeCard(pr(id))),
-    ...(d.pulls || []).map((id) => pullCard(pr(id))),
-  ];
+  const inProblem = new Set(d.problems || []);
+  // one card for each thing on Home, by its kind
+  const make = {
+    chat: (id) => chatCard(byId(s.chat.items, id)),
+    work: (id) => chatCard(byId(s.chat.items, id)),
+    review: (id) => reviewCard(byId(s.reviewRequests, id)),
+    question: (id) => questionCard(byId(s.questions, id)),
+    plan: planCard,
+    approval: approvalCard,
+    message: (id) => messageCard(byId(s.outgoingMessages, id)),
+    problem: (id) => problemCard(pr(id), waiting.get(id)),
+    replies: (id) => (inProblem.has(id) ? null : repliesCard(pr(id), waiting.get(id))),
+    merge: (id) => mergeCard(pr(id)),
+    pull: (id) => pullCard(pr(id)),
+  };
+  const colleagues = [...d.chat.map(make.chat), ...d.work.map(make.work)];
+  const reviews = d.reviews.map(make.review);
+  const assistant = [...d.questions.map(make.question), ...(d.plans || []).map(make.plan), ...d.approvals.map(make.approval), ...d.messages.map(make.message)];
+  const mine = [...(d.problems || []).map(make.problem), ...[...waiting.keys()].map(make.replies), ...d.merges.map(make.merge), ...(d.pulls || []).map(make.pull)].filter(Boolean);
   // The line under the heading names every block, so nothing hides behind "more".
   const summary = [
     [assistant.length, "from the assistant"],
@@ -220,6 +225,9 @@ export function home() {
   ].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(" · ");
   const live = s.derived.live;
   const errors = (s.errors?.groups || []).filter((g) => g.mark !== "fine").length;
+  // what to do first comes first: what blocks others, what is broken, what is
+  // close to done, then the rest, the longest waiting first (rules.rank)
+  const ranked = d.order ? d.order.map((r) => make[r.kind]?.(r.id)).filter(Boolean) : null;
 
   return h("div", {},
     h("header", { class: "page-head" },
@@ -228,12 +236,13 @@ export function home() {
       summary ? h("p", { class: "muted" }, summary) : null),
     errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} errors this week`)) : null,
     summary ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
-    h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
-      assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
-      mine.length || reviews.length ? h("div", {},
-        mine.length ? section("My pull requests", mine) : null,
-        reviews.length ? section("Your review is asked", reviews) : null) : null,
-      colleagues.length ? h("div", {}, section("Colleagues ask", colleagues)) : null));
+    ranked ? (ranked.length ? section("", ranked) : null)
+      : h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
+        assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
+        mine.length || reviews.length ? h("div", {},
+          mine.length ? section("My pull requests", mine) : null,
+          reviews.length ? section("Your review is asked", reviews) : null) : null,
+        colleagues.length ? h("div", {}, section("Colleagues ask", colleagues)) : null));
 }
 
 // --- My pull requests ---

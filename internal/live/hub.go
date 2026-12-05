@@ -253,16 +253,38 @@ func (l *Live) hubNow(id string) hub {
 // --- a code host's words as the app's facts ---
 
 // prState follows the rule for a pull request's state: merged; draft;
-// changes requested (the overall decision or anybody's latest review);
-// approved (the same; one approval is enough); otherwise published.
+// changes requested; approved; otherwise published. A reviewer asked again
+// after their review has not said anything yet. What the code host decided
+// by the branch's rules wins over counting reviews: one approval where the
+// rules want two is not approved, and changes asked by a reviewer who is
+// asked again wait for that reviewer. Only where the code host decides
+// nothing do the reviews themselves count.
 func prState(p host.Pull, owner string) string {
-	changes, approved := p.Decision == host.ReviewChanges, p.Decision == host.ReviewApproved
+	again := map[string]time.Time{} // asked right now, and since when
+	for _, a := range p.Asked {
+		again[strings.ToLower(a.Login)] = a.Since
+	}
+	pending, saidChanges, approvedBy := false, false, false
 	for _, r := range p.Reviews {
 		if r.Bot || strings.EqualFold(r.Login, owner) {
 			continue
 		}
-		changes = changes || r.State == host.ReviewChanges
-		approved = approved || r.State == host.ReviewApproved
+		since, asked := again[strings.ToLower(r.Login)]
+		asked = asked && (since.IsZero() || since.After(r.At))
+		saidChanges = saidChanges || r.State == host.ReviewChanges
+		pending = pending || (r.State == host.ReviewChanges && !asked)
+		approvedBy = approvedBy || (r.State == host.ReviewApproved && !asked)
+	}
+	var changes, approved bool
+	switch p.Decision {
+	case host.ReviewChanges: // whoever asked is asked again; a team's or an unknown reviewer's word stands
+		changes = pending || !saidChanges
+	case host.ReviewApproved:
+		approved = true
+	case host.ReviewRequired:
+		changes = pending
+	default:
+		changes, approved = pending, approvedBy
 	}
 	switch {
 	case p.Merged:
@@ -345,8 +367,21 @@ func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
 
 func hostedPull(s site, p host.Pull, owner string) model.PullRequest {
 	return model.PullRequest{ID: s.pullID(p.Repo, p.Number), Number: p.Number, Kind: "code", Title: p.Title, Repo: p.Repo, State: prState(p, owner),
-		CI: prChecks(p), Reviewers: prReviewers(p, owner), Conflict: p.Conflict && !p.Merged, Link: p.Link, Head: p.Head, Base: p.Base,
+		CI: prChecks(p), Reviewers: prReviewers(p, owner), Conflict: p.Conflict && !p.Merged, Review: prRules(p), Link: p.Link, Head: p.Head, Base: p.Base,
 		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated}
+}
+
+// prRules says what the branch's rules want of reviews, when the code host said.
+func prRules(p host.Pull) string {
+	switch {
+	case !p.Ruled:
+		return ""
+	case p.Decision == host.ReviewRequired:
+		return "required"
+	case p.Decision == "":
+		return "none"
+	}
+	return ""
 }
 
 var stageOf = map[string]int{model.PRDraft: 1, model.PRPublished: 3, model.PRChanges: 3, model.PRApproved: 4, model.PRMerged: 5}
@@ -522,9 +557,9 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 		}
 	}
 
-	notes := l.reviewNotes()
+	notes, shown := l.reviewNotes(), l.askedIn(s)
 	for _, p := range h.pulls.Asked {
-		if strings.EqualFold(p.Author, owner) || !worked(p.Repo) {
+		if strings.EqualFold(p.Author, owner) || !shown(p.Repo) { // asked of the owner: shown in any repository not hidden
 			continue
 		}
 		asked := p.Updated
@@ -564,6 +599,9 @@ func (l *Live) pulled(id string, asked bool) (found, bool) {
 			tasks = l.taskPulls(s)
 		}
 		worked := l.workedOn(s)
+		if asked {
+			worked = l.askedIn(s)
+		}
 		l.mu.Lock()
 		h := l.hubs[s.id]
 		list := h.pulls.Mine
@@ -574,7 +612,8 @@ func (l *Live) pulled(id string, asked bool) (found, bool) {
 		for i := range list {
 			p := &list[i]
 			// what is not shown can't be opened or acted on either: on GitHub, a
-			// repository the owner does not work on, unless a task holds it
+			// repository the owner does not work on, unless a task holds it, or
+			// for a review asked of the owner, one the owner hid
 			if t, mine := tasks[pullKey(*p)]; mine && prID(t) == id {
 				hit = p
 			} else if s.pullID(p.Repo, p.Number) == id && (mine || worked(p.Repo)) {

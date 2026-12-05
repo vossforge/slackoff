@@ -29,6 +29,13 @@ const (
 	LongShare   = 65 // percent
 	LongContext = 120_000
 
+	// The changes handed to an agent to review take at most DiffShare of
+	// what its model holds, or of DiffWindow tokens where the agent has not
+	// said; a token is about tokenChars characters of code.
+	DiffShare  = 40 // percent
+	DiffWindow = 200_000
+	tokenChars = 3
+
 	// MaxTalks is how many conversations may be answered at once.
 	MaxTalks = 4
 
@@ -52,6 +59,32 @@ func long(window int) int {
 		return LongContext
 	}
 	return window * LongShare / 100
+}
+
+// diffRoom is how many characters of changes one request may carry, for a
+// model that holds window tokens; 0 is not known.
+func diffRoom(window int) int {
+	if window <= 0 {
+		window = DiffWindow
+	}
+	return window * DiffShare / 100 * tokenChars
+}
+
+// window is how many tokens an agent's model holds, as its latest answer
+// that said so told; 0 when none did.
+func (l *Live) window(engine string) int {
+	convs, err := l.o.Store.Conversations()
+	if err != nil {
+		return 0
+	}
+	var latest time.Time
+	out := 0
+	for _, c := range convs {
+		if c.Engine == engine && c.Window > 0 && !c.Updated.Before(latest) {
+			latest, out = c.Updated, c.Window
+		}
+	}
+	return out
 }
 
 // talk is one answer in the making.

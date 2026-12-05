@@ -87,7 +87,7 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 			t.Errorf("the question must only read, with its limits filled in: %s", q.Query)
 		}
 		if q.Variables["mine"] != "is:pr is:open archived:false sort:updated-desc author:example-login" ||
-			q.Variables["asked"] != "is:pr is:open archived:false sort:updated-desc user-review-requested:example-login" ||
+			q.Variables["asked"] != "is:pr is:open archived:false sort:updated-desc review-requested:example-login" ||
 			q.Variables["merged"] != "is:pr is:merged sort:updated-desc author:example-login merged:>=2026-02-20" {
 			t.Errorf("asked for %v", q.Variables)
 		}

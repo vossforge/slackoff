@@ -240,15 +240,21 @@ func (c Client) one(ctx context.Context, token string, m mergeRequest, full bool
 			At   time.Time `json:"approved_at"`
 		} `json:"approved_by"`
 	}
-	if _, err := c.get(ctx, path+"/approvals", token, &approvals); softly(err) != nil {
+	_, err = c.get(ctx, path+"/approvals", token, &approvals)
+	if softly(err) != nil {
 		return host.Pull{}, err
 	}
+	p.Ruled = err == nil // the approval rules were read: what they still want is known
 	for _, a := range approvals.By {
 		if !said[a.User.Username] { // somebody approved without being asked
 			p.Reviews = append(p.Reviews, host.Review{Login: a.User.Username, Bot: a.User.automation(), State: host.ReviewApproved, At: a.At})
 		}
 	}
-	if p.Decision == "" && approvals.Approved && approvals.Left == 0 && len(approvals.By) > 0 {
+	switch {
+	case p.Decision != "" || !p.Ruled:
+	case approvals.Left > 0:
+		p.Decision = host.ReviewRequired
+	case approvals.Approved && len(approvals.By) > 0:
 		p.Decision = host.ReviewApproved
 	}
 

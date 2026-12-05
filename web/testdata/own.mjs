@@ -79,15 +79,24 @@ check(!said.includes("Waiting for you"), "fresh: the dashboard is shown with not
 
 // 2. all connected: the dashboard, filled from what was read; no line, no test data
 const ready = [cap("assistant", "The assistant", "ready"), cap("pulls", "Pull requests", "ready"), cap("tasks", "Tasks", "ready"), cap("chat", "Chat", "ready")];
-state.snap = snap(ready, { pulls: ["pr-1"], count: 1 });
+state.snap = snap(ready, { pulls: ["pr-1"], count: 1, order: [{ kind: "pull", id: "pr-1" }] });
 page = draw(); said = text(page);
 calm(said, "connected");
 check(said.includes("Waiting for you"), "connected: not the dashboard: " + said);
-check(said.includes("My pull requests") && said.includes("Fix the cart total"), "connected: a pull request that waits is not shown");
+check(said.includes("Fix the cart total"), "connected: a pull request that waits is not shown");
 check(!all(page).some((e) => e.tag === "a" && (e.getAttribute("href") || "").startsWith("#/task/")), "connected: a pull request no task holds links to a task");
 check(!said.includes("Test data"), "connected: the test data is offered on Home");
 check(!said.includes("needs you ·") && !said.includes("· Fix"), "connected: a line to act when nothing needs the owner");
 check(!said.includes("The assistant asks") && !said.includes("Colleagues ask"), "connected: an empty section is shown");
+
+// Home follows the order the rules gave, not where things come from
+state.snap = snap(ready, { pulls: ["pr-1"], merges: ["pr-2"], count: 2, order: [{ kind: "merge", id: "pr-2" }, { kind: "pull", id: "pr-1" }] }, {
+  pullRequests: [{ id: "pr-1", host: "GitHub", repo: "example-org/shop", number: 7, title: "Fix the cart total", task: "" },
+    { id: "pr-2", host: "GitHub", repo: "example-org/shop", number: 8, title: "Add the coupon field", task: "" }],
+});
+state.snap.derived.prs["pr-2"] = { text: "Ready to merge", turn: "mine" };
+said = text(draw());
+check(said.indexOf("Add the coupon field") >= 0 && said.indexOf("Add the coupon field") < said.indexOf("Fix the cart total"), "the order is not followed: " + said);
 
 // 3. one source broken: the dashboard, and one short line to fix it
 state.snap = snap([...ready.slice(0, 3), cap("chat", "Chat", "needs", { text: "Slack: sign-in ended", detail: "The token was revoked.", link: "#/settings/connections?at=connectors" })]);

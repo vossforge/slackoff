@@ -91,6 +91,16 @@ type Home struct {
 	Pulls     []string `json:"pulls"`     // pull requests no task holds that wait for the owner
 	Plans     []string `json:"plans"`     // tasks whose plan waits for the owner's yes
 	Count     int      `json:"count"`
+	// Order is all of the above in the order to do them (see rank).
+	Order []Ranked `json:"order"`
+}
+
+// Ranked is one thing on Home.
+type Ranked struct {
+	// Kind is chat, work, review, replies, problem, merge, pull, approval,
+	// plan, question or message: the list above it comes from.
+	Kind string `json:"kind"`
+	ID   string `json:"id"` // for replies, the pull request they are on
 }
 
 // Live is the one always-visible line about the assistant.
@@ -216,9 +226,11 @@ func ciPasses(pr *model.PullRequest) bool {
 // PR applies the whose-turn rules to one pull request; the first match wins.
 func (ix *Index) PR(pr *model.PullRequest) PRView {
 	v := PRView{MergeFirst: ix.MergeFirst(pr), UnfixedNotes: ix.newNotes[pr.ID]}
-	v.Mergeable = pr.State == model.PRApproved && ciPasses(pr) && !pr.Conflict && len(v.MergeFirst) == 0 && pr.Unpublished == ""
+	// a pull request the branch's rules want no review for may merge as it is
+	free := pr.State == model.PRPublished && pr.Number > 0 && pr.Review == "none" && len(pr.Reviewers) == 0
+	v.Mergeable = (pr.State == model.PRApproved || free) && ciPasses(pr) && !pr.Conflict && len(v.MergeFirst) == 0 && pr.Unpublished == ""
 
-	if pr.State == model.PRApproved && !v.Mergeable {
+	if (pr.State == model.PRApproved || free) && !v.Mergeable {
 		switch {
 		case pr.Unpublished != "":
 			v.MergeBlock = "New commits are not published yet"
@@ -274,8 +286,17 @@ func (ix *Index) PR(pr *model.PullRequest) PRView {
 	case pr.State == model.PRPublished && pr.Number == 0:
 		// Only the owner opens a pull request; until then nobody can review it.
 		v.Turn, v.Text = Mine, "Published as a branch: open the pull request on the code host"
-	case pr.State == model.PRPublished && len(pr.Reviewers) == 0 && pr.Yours:
+	case free && len(v.MergeFirst) > 0:
+		v.Turn, v.Text = Colleagues, "No review is needed; "+v.MergeBlock
+	case free && pr.CI.State == model.CIRunning:
+		v.Turn, v.Text = Colleagues, "No review is needed; checks are still running"
+	case free && pr.Yours:
+		v.Turn, v.Text = Mine, "No review is needed; ready to merge"
+	case pr.State == model.PRPublished && len(pr.Reviewers) == 0 && pr.Yours && pr.Review != "none":
+		// said only where a review is wanted, or where the code host does not say
 		v.Turn, v.Text = Mine, "Nobody is asked to review it yet: ask someone"
+	case pr.State == model.PRPublished && pr.Review == "required" && pr.Yours && !ix.anySilent(pr):
+		v.Turn, v.Text = Mine, "The branch needs more approvals: ask someone"
 	case pr.State == model.PRPublished:
 		v.Turn = Colleagues
 		v.Text, v.Since = ix.waitingForReviewers(pr)
@@ -325,6 +346,15 @@ func (ix *Index) whoAskedForChanges(pr *model.PullRequest) string {
 		}
 	}
 	return "A reviewer"
+}
+
+func (ix *Index) anySilent(pr *model.PullRequest) bool {
+	for _, r := range pr.Reviewers {
+		if r.Verdict == "silent" {
+			return true
+		}
+	}
+	return false
 }
 
 func (ix *Index) waitingForReviewers(pr *model.PullRequest) (string, *time.Time) {
@@ -589,6 +619,7 @@ func Derive(f *model.Facts, now time.Time) Derived {
 	for _, r := range asked {
 		h.Reviews = append(h.Reviews, r.ID)
 	}
+	h.Order = rank(f, ix, d, h, now)
 	h.Count = len(h.Approvals) + len(h.Replies) + len(h.Questions) + len(h.Merges) + len(h.Messages) + len(h.Reviews) + len(h.Problems) + len(h.Pulls) + len(h.Plans)
 	d.Home = h
 
@@ -601,6 +632,155 @@ func Derive(f *model.Facts, now time.Time) Derived {
 		d.Live = Live{State: "working", Text: a.Text, Task: a.Task, Since: &a.Since, Count: len(f.Assistant.Agents)}
 	}
 	return d
+}
+
+// What comes first on Home, as the owner's "what next" skill says it
+// (playbook/skills/next.md): what blocks other people (a review asked of
+// the owner, a reviewer's or a colleague's question), then what is broken
+// (failing checks, a conflict), then what is close to done (ready to
+// merge, a change ready for the owner's review, the owner's own pull
+// request that waits for the owner), then the rest; within each, what has
+// waited longest first.
+const (
+	blocksOthers = iota
+	broken
+	closeToDone
+	theRest
+)
+
+func rank(f *model.Facts, ix *Index, d Derived, h Home, now time.Time) []Ranked {
+	type item struct {
+		Ranked
+		tier  int
+		since time.Time
+	}
+	var all []item
+	add := func(kind, id string, tier int, since time.Time) {
+		if since.IsZero() || since.After(now) { // not known: as if it came just now
+			since = now
+		}
+		all = append(all, item{Ranked{kind, id}, tier, since})
+	}
+	prs := map[string]*model.PullRequest{}
+	for i := range f.PullRequests {
+		prs[f.PullRequests[i].ID] = &f.PullRequests[i]
+	}
+	prSince := func(id string) time.Time {
+		if v := d.PRs[id]; v.Since != nil {
+			return *v.Since
+		}
+		if pr := prs[id]; pr != nil {
+			return pr.Updated
+		}
+		return time.Time{}
+	}
+	chat := map[string]time.Time{}
+	for _, c := range f.Chat.Items {
+		chat[c.ID] = c.Time
+	}
+	for _, id := range h.Chat {
+		add("chat", id, blocksOthers, chat[id])
+	}
+	for _, id := range h.Work {
+		add("work", id, blocksOthers, chat[id])
+	}
+	for _, id := range h.Reviews {
+		for _, r := range f.ReviewRequests {
+			if r.ID == id {
+				add("review", id, blocksOthers, r.Time)
+			}
+		}
+	}
+	// the comments waiting on one pull request are one thing, as old as the oldest
+	threads := map[string]time.Time{}
+	var order []string
+	for _, id := range h.Replies {
+		for _, th := range f.ReviewerThreads {
+			if th.ID != id {
+				continue
+			}
+			if at, ok := threads[th.PR]; !ok || th.Time.Before(at) {
+				if !ok {
+					order = append(order, th.PR)
+				}
+				threads[th.PR] = th.Time
+			}
+		}
+	}
+	for _, id := range h.Problems {
+		if at, ok := threads[id]; ok { // broken, and a reviewer waits: it blocks them too
+			delete(threads, id)
+			add("problem", id, blocksOthers, at)
+			continue
+		}
+		if pr := prs[id]; pr != nil && len(ix.waitingThreads(pr)) > 0 {
+			add("problem", id, blocksOthers, oldest(ix.waitingThreads(pr)))
+			continue
+		}
+		add("problem", id, broken, prSince(id))
+	}
+	for _, id := range order {
+		if at, ok := threads[id]; ok {
+			add("replies", id, blocksOthers, at)
+		}
+	}
+	for _, id := range h.Merges {
+		add("merge", id, closeToDone, prSince(id))
+	}
+	for _, id := range h.Pulls {
+		tier := closeToDone
+		since := prSince(id)
+		if pr := prs[id]; pr != nil && len(ix.waitingThreads(pr)) > 0 { // a reviewer asked something
+			tier, since = blocksOthers, oldest(ix.waitingThreads(pr))
+		}
+		add("pull", id, tier, since)
+	}
+	taskSince := func(key string) time.Time {
+		if v := d.Tasks[key]; v.Since != nil {
+			return *v.Since
+		}
+		return time.Time{}
+	}
+	for _, key := range h.Approvals {
+		add("approval", key, closeToDone, taskSince(key))
+	}
+	for _, key := range h.Plans {
+		add("plan", key, theRest, taskSince(key))
+	}
+	for _, id := range h.Questions {
+		var at time.Time
+		for _, q := range f.Questions {
+			if q.ID == id {
+				at = q.Asked
+			}
+		}
+		add("question", id, theRest, at)
+	}
+	for _, id := range h.Messages {
+		add("message", id, theRest, time.Time{})
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].tier != all[j].tier {
+			return all[i].tier < all[j].tier
+		}
+		return all[i].since.Before(all[j].since)
+	})
+	out := make([]Ranked, 0, len(all))
+	for _, it := range all {
+		out = append(out, it.Ranked)
+	}
+	return out
+}
+
+// oldest is when the longest waiting of the comments came.
+func oldest(threads []*model.ReviewerThread) time.Time {
+	var at time.Time
+	for _, th := range threads {
+		if at.IsZero() || th.Time.Before(at) {
+			at = th.Time
+		}
+	}
+	return at
 }
 
 // answered says whether the owner's reply or reaction came after the message it belongs to.

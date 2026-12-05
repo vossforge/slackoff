@@ -159,15 +159,20 @@ func TestOnlyThePickedRepositoriesShowTheirPullRequests(t *testing.T) {
 	if hosted(facts, "example-org/shop#12") != nil {
 		t.Error("the owner's pull request in a hidden repository is shown")
 	}
-	if len(facts.ReviewRequests) != 0 {
-		t.Errorf("a review asked in a repository among the others is shown: %+v", facts.ReviewRequests)
+	if len(facts.ReviewRequests) != 1 {
+		t.Errorf("a review asked of the owner is not shown in a repository among the others: %+v", facts.ReviewRequests)
+	}
+	pick(t, f, "repo", "example-org/web", model.PickHidden)
+	if facts = again(t, f); len(facts.ReviewRequests) != 0 {
+		t.Errorf("a review asked in a hidden repository is shown: %+v", facts.ReviewRequests)
 	}
 }
 
-// Right after GitHub is connected nothing of it is shown: not the owner's
-// pull requests, not the reviews asked of the owner, not their comments,
-// and nothing of them can be opened or acted on, until a repository is
-// picked; then only the picked ones are.
+// Right after GitHub is connected nothing of the owner's own pull requests
+// is shown, not their comments, and nothing of them can be opened or acted
+// on, until a repository is picked; then only the picked ones are. A
+// review asked of the owner is about the owner, and shows in any
+// repository the owner did not hide.
 func TestNothingFromGitHubIsShownBeforeARepositoryIsPicked(t *testing.T) {
 	f := newLive(t)
 	web := giftCards()
@@ -179,7 +184,7 @@ func TestNothingFromGitHubIsShownBeforeARepositoryIsPicked(t *testing.T) {
 		t.Fatal(err)
 	}
 	facts := again(t, f)
-	if len(facts.PullRequests) != 0 || len(facts.ReviewRequests) != 0 || len(facts.ReviewerThreads) != 0 {
+	if len(facts.PullRequests) != 0 || len(facts.ReviewRequests) != 2 || len(facts.ReviewerThreads) != 0 {
 		t.Fatalf("shown before anything is picked: %+v %+v %+v", facts.PullRequests, facts.ReviewRequests, facts.ReviewerThreads)
 	}
 	pulls := capability(facts, "pulls")
@@ -187,7 +192,9 @@ func TestNothingFromGitHubIsShownBeforeARepositoryIsPicked(t *testing.T) {
 		t.Errorf("the pull requests should ask for a pick: %+v", pulls)
 	}
 	// what is not shown can't be reached by its id either
-	refused(t, f.do(t, action.Action{Type: "review.start", ID: "example-org/web#30"}), "")
+	if _, ok := f.pulled("example-org/web#30", true); !ok {
+		t.Error("a review asked of the owner can't be opened")
+	}
 	if _, ok := f.pulled("example-org/shop#12", false); ok {
 		t.Error("the owner's pull request in a repository not picked can be opened")
 	}
@@ -195,18 +202,18 @@ func TestNothingFromGitHubIsShownBeforeARepositoryIsPicked(t *testing.T) {
 		t.Error("a comment in a repository not picked can be answered")
 	}
 
-	// picked and not picked, side by side: only the picked one is shown,
-	// though the owner is asked to review in the public one too
+	// picked, not picked and hidden, side by side: the hidden one's review is not shown
 	pick(t, f, "repo", "example-org/web", model.PickWorking)
+	pick(t, f, "repo", "example-public/lib", model.PickHidden)
 	facts = again(t, f)
 	if len(facts.ReviewRequests) != 1 || facts.ReviewRequests[0].Repo != "example-org/web" {
-		t.Errorf("only the review asked in the picked repository: %+v", facts.ReviewRequests)
+		t.Errorf("only the review asked outside the hidden repository: %+v", facts.ReviewRequests)
 	}
 	if len(facts.PullRequests) != 0 || len(facts.ReviewerThreads) != 0 {
 		t.Errorf("the owner's pull request in a repository not picked is shown: %+v %+v", facts.PullRequests, facts.ReviewerThreads)
 	}
 	if _, ok := f.pulled("example-public/lib#7", true); ok {
-		t.Error("a review asked in a public repository not picked can be opened")
+		t.Error("a review asked in a hidden repository can be opened")
 	}
 	pick(t, f, "repo", "example-org/shop", model.PickWorking)
 	facts = again(t, f)

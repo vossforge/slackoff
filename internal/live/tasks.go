@@ -36,9 +36,6 @@ const (
 	// one go: after a serious verdict the author fixes and it is reviewed
 	// once more; a second serious verdict is the owner's to decide.
 	MaxReviewRounds = 2
-	// MaxReviewDiff is how many characters of a diff the reviewer is handed;
-	// it can read the rest in the folder.
-	MaxReviewDiff = 200_000
 	// MaxFindings is how much of a review is kept and passed on.
 	MaxFindings = 8_000
 
@@ -1053,7 +1050,7 @@ func (l *Live) review(ctx context.Context, tk *talk, key string, s looked) bool 
 		l.update(key, func(t *store.Task) { step(t, now, by+" reviews the change", "working") })
 		l.doing(tk, by+" reviews the change")
 		l.rest(key, model.ConvWorking)
-		res, err := l.run(ctx, tk, j, "", reviewRequest(t, changes))
+		res, err := l.run(ctx, tk, j, "", reviewRequest(t, changes, diffRoom(l.window(engine.ID))))
 		switch {
 		case ctx.Err() != nil:
 			l.event(taskScope(key), "Stopped.")

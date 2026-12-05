@@ -118,8 +118,8 @@ func TestProposalsRankByTheOwnersOwnActivityAndLinkTheTracker(t *testing.T) {
 
 // Home holds only what is about the owner, from the repositories worked
 // on: the owner's own pull requests and the reviews asked of the owner
-// personally, the one asked longest ago first. A pull request of the
-// owner's own among the asked ones, or one in a repository not picked, is
+// or the owner's team, the one asked longest ago first. A pull request of
+// the owner's own among the asked ones, or one in a hidden repository, is
 // not there, and the picks proposed change nothing on Home.
 func TestHomeHoldsOnlyTheOwnersItemsWhatWaitsLongestFirst(t *testing.T) {
 	f := newLive(t)
@@ -133,7 +133,7 @@ func TestHomeHoldsOnlyTheOwnersItemsWhatWaitsLongestFirst(t *testing.T) {
 	// GitHub answers the most recently changed first
 	f.gh.acts = []github.RepoActivity{{Name: "example-org/ads", Pulls: 9, Last: f.o.Now()}}
 	facts := reading(t, f, github.Pulls{Mine: []github.Pull{rounding()}, Asked: []github.Pull{newer, giftCards(), own}})
-	pick(t, f, "repo", "example-org/ads", model.PickOther)
+	pick(t, f, "repo", "example-org/ads", model.PickHidden)
 	f.gh.set(github.Pulls{Mine: []github.Pull{rounding()}, Asked: []github.Pull{newer, giftCards(), own, elsewhere}}, nil)
 	facts = again(t, f)
 

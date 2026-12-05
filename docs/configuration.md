@@ -49,8 +49,9 @@ kept.
   every project of your tracker (teams in Linear, boards in Trello), each with a search by
   name and owner. Each one is **Working on**, **Other** or **Hidden**, and one click moves
   it. Everything starts as Other, so **nothing is read until you pick**: only the
-  repositories you work on show their pull requests and the reviews asked in them, and
-  only the projects you work on are read from the tracker. Other ones stay in a folded
+  repositories you work on show their pull requests, and only the projects you work on
+  are read from the tracker. A review asked of you or of your team shows from any
+  repository you have not hidden, picked or not. Other ones stay in a folded
   list; hidden ones show only with **Show hidden**, where they can be un-hidden. Above
   the list, **Suggested** proposes up to five of each, from what you did in the last 30
   days: repositories with your pull requests, your reviews, reviews asked of you and
@@ -96,7 +97,13 @@ kept.
 - **Pushing is yours.** Neither the agents nor the app push or open a pull request.
   Approving hands you the exact `git push` command.
 - **Pull requests** are read from GitHub and GitLab with your token: checks, reviewers,
-  the comments that wait for you and the reviews asked of you, with the diff. A reply, a
+  the comments that wait for you and the reviews asked of you, with the diff. Whether a
+  pull request is approved, or waits for changes, is what the code host decides by the
+  branch's rules, not a count of approvals; a reviewer asked again after asking for
+  changes is waited for. Where no rule wants a review, nobody is nagged for one. Home
+  lists everything in the order to do it: what blocks others (reviews asked of you,
+  reviewers' and colleagues' questions), then what is broken, then what is close to
+  done, then the rest, the longest waiting first. A reply, a
   comment, a review, a request for reviewers and a merge go out from the app, each on your
   click and never by an agent. A token that may only read still shows everything, and
   each button says what the token lacks. GitLab's merge requests are called pull requests
@@ -157,7 +164,8 @@ kept.
   trackers the app asks the agent which connectors it has (`claude mcp list`,
   `codex mcp list`) and, when one fits (or the one you named), starts it read-only with
   only that connector allowed, asking for your open issues and those resolved in the last
-  14 days. It does this every 15 minutes while the app is open (or every 2, 5, 30 or 60
+  14 days, with whom each is assigned to; one assigned to someone else, or to nobody, is
+  left out. It does this every 15 minutes while the app is open (or every 2, 5, 30 or 60
   minutes, or only when you press refresh), and always at once with the refresh button.
   Which tracker state is which stage has usual rules per tracker, and you can change
   them. The answer must be one JSON object; issue links are built by the app from the
