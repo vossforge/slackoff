@@ -147,8 +147,13 @@ func named(names []string, name, about string) []string {
 // agent can be limited to it (Claude Code).
 const gcloudRead = "gcloud logging read"
 
+// ClaudeConnectors is where connectors are switched on for a Claude account;
+// Claude Code signed in with that account has them too.
+const ClaudeConnectors = "https://claude.ai/settings/connectors"
+
 // connectHelp is how a service's connector is added to an agent, step by
-// step. engine is the agent's id.
+// step. engine is the agent's id. The steps without a command come first:
+// the pages show the commands for a terminal folded away.
 func connectHelp(engine string, c connector) []model.HelpStep {
 	if c.name == "" {
 		return []model.HelpStep{{Text: "Add the connector your tracker or source offers to your agent, as its own guide says. Name it in Settings when its name does not say what it is."}}
@@ -172,9 +177,10 @@ func connectHelp(engine string, c connector) []model.HelpStep {
 		if c.url == "" {
 			first = model.HelpStep{Text: c.guide + ". Add it to Claude Code in a terminal with that address, for every folder:", Command: "claude mcp add --transport http --scope user " + c.name + " <the address>"}
 		}
-		return []model.HelpStep{first,
+		return []model.HelpStep{
+			{Text: "Switch on " + c.service + " on claude.ai, under Settings, Connectors, with the Claude account Claude Code is signed in with. Claude Code has it then too.", Link: ClaudeConnectors},
+			first,
 			{Text: "Sign in to it: start Claude Code, type /mcp, choose " + c.name + " and sign in.", Command: "claude"},
-			{Text: "Or, if you use claude.ai with the same account: a connector switched on there, under Settings, Connectors, is one Claude Code has too."},
 			{Text: "See that Claude Code lists it:", Command: "claude mcp list"},
 		}
 	}
@@ -199,7 +205,8 @@ func missingNote(agent, engine, what string, c connector) string {
 	case "codex":
 		return text + add + "codex mcp add " + c.name + " --url " + address + ", then sign in with codex mcp login " + c.name + ". Then check again on the System page."
 	case "claude-code", "":
-		return text + add + "claude mcp add --transport http --scope user " + c.name + " " + address + ", then start claude, type /mcp and sign in to " + c.name +
+		return text + "Switch on " + c.service + " at " + ClaudeConnectors + " with the Claude account Claude Code uses. Or, for a terminal: " + add +
+			"claude mcp add --transport http --scope user " + c.name + " " + address + ", then start claude, type /mcp and sign in to " + c.name +
 			". Then check again on the System page."
 	}
 	return text + "Connect " + c.service + " in " + agent + " as its own guide says, then check again on the System page."

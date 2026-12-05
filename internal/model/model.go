@@ -500,6 +500,7 @@ type AlertKind struct {
 type HelpStep struct {
 	Text    string `json:"text"`
 	Command string `json:"command,omitempty"`
+	Link    string `json:"link,omitempty"` // a page to open for this step
 }
 
 // Skill is one such thing, in the words the owner sees.

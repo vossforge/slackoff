@@ -184,7 +184,7 @@ func TestTheOwnersRulesTurnStatesIntoStages(t *testing.T) {
 			linear = k
 		}
 	}
-	if len(linear.Stages) == 0 || len(linear.Help) == 0 || !strings.Contains(linear.Help[0].Command, "claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp") {
+	if len(linear.Stages) == 0 || len(linear.Help) < 2 || linear.Help[0].Link != ClaudeConnectors || !strings.Contains(linear.Help[1].Command, "claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp") {
 		t.Errorf("the page is not told Linear's usual rules or how to connect it: %+v", linear)
 	}
 }

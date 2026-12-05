@@ -123,7 +123,11 @@ kept.
   Which tracker state is which stage has usual rules per tracker, and you can change
   them. The answer must be one JSON object; issue links are built by the app from the
   keys. Tracker tasks are only read: change them in the tracker. When the connector is
-  missing, Settings shows the commands that add it, for Claude Code and for Codex:
+  missing, Settings shows how to add it. With Claude Code the simplest way is the site:
+  switch the connector on at <https://claude.ai/settings/connectors> with the Claude
+  account Claude Code is signed in with, and Claude Code has it too. The commands for a
+  terminal are folded away under it (in the container, prefixed with
+  `docker compose exec -it slackoff`), for Claude Code and for Codex:
 
   ```bash
   claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp

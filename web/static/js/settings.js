@@ -4,10 +4,10 @@
 // Settings: what the app reads, how often, and when it works at night.
 // Everything here is read through the agent's own connectors; each part
 // says which connector it needs and how it is added.
-import { h } from "./dom.js";
+import { h, link } from "./dom.js";
 import { state, act, changed } from "./store.js";
 import { section, setting, input, command, fold } from "./parts.js";
-import { AGENTS } from "./setup.js";
+import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal } from "./setup.js";
 
 const EVERY = [[2, "Every 2 minutes"], [5, "Every 5 minutes"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [-1, "Only when I press refresh"]];
 const save = (settings, done = "Saved") => act({ type: "settings.update", settings }, done);
@@ -20,9 +20,13 @@ function select(label, options, current, onPick, attrs = {}) {
     options.map(([v, text]) => h("option", { value: String(v), selected: String(v) === String(current) }, text)));
 }
 
-/** How a connector is added: words, and the commands to type. */
-function help(steps) {
-  return h("div", { class: "help-steps" }, (steps || []).map((s) => [h("p", { class: "muted small" }, s.text), s.command ? command(s.command) : null]));
+/** How a connector is added: the plain steps in view, the commands for a terminal folded away (open when there is nothing else). */
+function help(key, steps) {
+  const plain = (steps || []).filter((s) => !s.command), typed = (steps || []).filter((s) => s.command);
+  return h("div", { class: "help-steps" },
+    plain.map((s) => [h("p", { class: "muted small" }, s.text), s.link ? h("p", {}, link(s.link, s.link === CLAUDE_CONNECTORS ? "Open the connectors on claude.ai" : "Open it", { class: "button" })) : null]),
+    typed.length ? forTerminal(key + ":terminal", plain.length ? "For advanced users: in a terminal" : "In a terminal", () =>
+      h("div", {}, typed.map((s) => [h("p", { class: "muted small" }, s.text), command(inBox(s.command))])), !plain.length) : null);
 }
 
 /** A one-line text that is sent with its own Save button. */
@@ -65,7 +69,7 @@ function trackerPart(st, setup, agent) {
       line("trackerConnector", "The tracker's connector", st.trackerConnector, kind.id === "other" ? "the connector's name" : kind.name.split(" ")[0].toLowerCase(), (v) => save({ trackerConnector: v }), 80)) : null,
     kind ? setting("How often", "While the app is open. Refresh always reads at once.", select("How often", EVERY, every, (v) => save({ trackerEvery: Number(v) }))) : null,
     kind && task?.state === "needs" && task.text ? h("p", { class: "warn small" }, task.text) : null,
-    kind ? fold("tracker-connect:" + kind.id, `How to connect ${kind.id === "other" ? "your tracker" : kind.name} in ${agent}`, () => help(kind.help), false) : null,
+    kind ? fold("tracker-connect:" + kind.id, `How to connect ${kind.id === "other" ? "your tracker" : kind.name} in ${agent}`, () => help("tracker-help:" + kind.id, kind.help), false) : null,
     kind ? fold("tracker-stages:" + kind.id, "Which state is which stage", () => stagesEditor(kind, st), false) : null,
   ];
 }
@@ -78,7 +82,7 @@ function sourceRow(src, kinds, all) {
     h("div", { class: "grow" }, h("p", { class: "title" }, name),
       src.filter ? h("p", { class: "muted small" }, "Filter: ", h("code", {}, src.filter)) : null,
       src.connector ? h("p", { class: "muted small" }, "Through the connector " + src.connector) : null,
-      kind ? fold("source-connect:" + src.id, "How to connect it", () => help(kind.help)) : null),
+      kind ? fold("source-connect:" + src.id, "How to connect it", () => help("source-help:" + src.id, kind.help)) : null),
     h("div", { class: "actions" }, h("button", { onclick: remove }, "Remove")));
 }
 
@@ -105,7 +109,7 @@ function addSource(kinds, all) {
     kind.id === "other" ? setting("Which source", "In your own words: where the errors are, and how they look.",
       input("source:about", { type: "text", "aria-label": "Which source", maxlength: "200" }, "input")) : null,
     setting("Its connector", "Optional: the connector's name, when it is not found by the kind's name.", input("source:connector", { type: "text", "aria-label": "Its connector", maxlength: "80" }, "input")),
-    help(kind.help),
+    help("source-new:" + kind.id, kind.help),
     h("div", { class: "row" }, h("button", { class: "primary" }, "Add this source")));
 }
 

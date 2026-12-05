@@ -50,33 +50,65 @@ function forget() {
 }
 
 
+/** Where connectors are switched on for a Claude account; Claude Code signed in with it has them too. */
+export const CLAUDE_CONNECTORS = "https://claude.ai/settings/connectors";
+
 /** The service of compose.yaml the app runs in. */
 const SERVICE = "slackoff";
 
-/** The command that signs an agent in where the app runs: in its container, through docker compose. */
+/** An agent's command as it is typed where the app runs: in its container, through docker compose. */
+export function inBox(cmd) {
+  return state.snap?.setup?.container ? `docker compose exec -it ${SERVICE} ${cmd}` : cmd;
+}
+
+/** The command that signs an agent in where the app runs. */
 export function signInCommand(id) {
   const a = AGENTS[id];
-  return state.snap?.setup?.container ? `docker compose exec -it ${SERVICE} ${a.boxSignIn || a.signIn}` : a.signIn;
+  return state.snap?.setup?.container ? inBox(a.boxSignIn || a.signIn) : a.signIn;
+}
+
+/** Folded away: the commands for a terminal, for those who want them. Plain steps stay in view. */
+export function forTerminal(key, summary, body, openByDefault = false) {
+  return fold(key, summary, body, openByDefault, "for-terminal");
 }
 
 /** How to get an agent onto this machine. The commands are the agents' own and may change with them. */
 export function agentHelp(id) {
   const a = AGENTS[id];
-  return h("ol", { class: "steps-list" },
-    a.install ? h("li", {}, "Install it in a terminal:", command(a.install)) : h("li", {}, "Install it as ", link(a.docs, "its own guide"), " says."),
-    h("li", {}, "Sign in once:", command(signInCommand(id))),
-    h("li", {}, "Come back here and check again. ", link(a.docs, "The agent's own guide"), "."));
+  return h("div", {},
+    h("ol", { class: "steps-list" },
+      h("li", {}, "Install it as ", link(a.docs, "its own guide"), " says, and sign in once."),
+      h("li", {}, "Come back here and check again.")),
+    forTerminal("agent-commands:" + id, "The commands for a terminal", () => h("div", {},
+      a.install ? [h("p", { class: "muted small" }, "Install it:"), command(a.install)] : null,
+      h("p", { class: "muted small" }, "Sign in once:"), command(signInCommand(id)))));
+}
+
+/** How the agent is signed in, folded away: most people are signed in already. */
+function signInHelp(id) {
+  const a = AGENTS[id], boxed = !!state.snap?.setup?.container;
+  return forTerminal("agent-signin:" + id, "Not signed in yet? How to sign in", () => h("div", {},
+    h("p", { class: "muted small" }, boxed
+      ? `It signs in inside the app's container, once: run this in a terminal on your computer, in the folder with compose.yaml${a.signInHint ? ", " + a.signInHint : ""}.`
+      : `Run it once in a terminal and sign in${a.signInHint ? " (" + a.signInHint + ")" : ""}.`),
+    command(signInCommand(id))));
 }
 
 export function connectionsList(id) {
-  const a = AGENTS[id] || AGENTS["claude-code"];
+  const a = AGENTS[id] || AGENTS["claude-code"], claude = id !== "codex", boxed = !!state.snap?.setup?.container;
   return h("div", {},
+    claude
+      ? [h("p", {}, "Switch on the ones you use on claude.ai, with the Claude account Claude Code is signed in with. They appear in Claude Code then, and the app reads through them."),
+        h("p", {}, link(CLAUDE_CONNECTORS, "Open the connectors on claude.ai", { class: "button" }))]
+      : h("p", {}, "Add the ones you use in Codex, as ", link(a.docs, "its guide"), " says."),
     h("ul", { class: "plain" }, CONNECTIONS.map(([name, examples, unlocks]) =>
       h("li", { class: "line-item" }, h("strong", {}, name), examples ? h("span", { class: "muted" }, " · " + examples) : null, h("br", {}), unlocks))),
-    h("p", { class: "muted small" }, "Add a connector in a terminal, then see what is connected:"),
-    command(a.add), command(a.list),
-    id === "codex" ? null : h("p", { class: "muted small" }, "Inside Claude Code, typing /mcp shows the connectors and signs you in to them."),
-    h("p", { class: "muted small" }, "GitHub and GitLab are the connections made here in the app, on the System page, with a token of your own."));
+    h("p", { class: "muted small" }, "GitHub and GitLab are the connections made here in the app, on the System page, with a token of your own."),
+    forTerminal("connect-commands:" + (claude ? "claude" : "codex"), "For advanced users: add a connector by hand" + (boxed ? " in Docker" : ""), () => h("div", {},
+      h("p", { class: "muted small" }, boxed ? "In the app's container, from a terminal on your computer in the folder with compose.yaml. Add a connector, then see what is connected:"
+        : "Add a connector in a terminal, then see what is connected:"),
+      command(inBox(a.add)), command(inBox(a.list)),
+      claude ? h("p", { class: "muted small" }, "Inside Claude Code, typing /mcp shows the connectors and signs you in to them" + (boxed ? `; start it with ${inBox("claude")}.` : ".")) : null)));
 }
 
 const small = (...text) => h("p", { class: "muted small" }, text);
@@ -315,9 +347,7 @@ function agent(f) {
     h("h1", {}, "Connect " + a.name),
     found?.installed
       ? [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + (boxed ? " is in the app's container" : " is on this machine") + (found.version ? ", version " + found.version : "") + "."),
-        h("p", { class: "muted" }, boxed
-          ? `It must be signed in inside the container, once: run this in a terminal on your computer, in the folder with compose.yaml${a.signInHint ? ", " + a.signInHint : ""}.`
-          : "It should be signed in: if you have not used it yet, run it once in a terminal first."), command(signInCommand(f.agent))]
+        h("p", { class: "muted" }, `It works with the account ${a.name} is signed in with.`), signInHelp(f.agent)]
       : [h("p", { class: "lead" }, a.name + " was not found on this machine."), agentHelp(f.agent)],
     f.slow ? h("p", { class: "muted", role: "status" }, "Still waiting for the server…") : null,
     h("div", { class: "row between" },
@@ -351,7 +381,7 @@ function connect(f) {
   const next = () => { if (!state.snap?.knowledge) return finish(); f.step = "know"; changed(); };
   return h("section", { class: "panel" },
     h("h1", {}, "Connect your tools inside " + a.name),
-    h("p", { class: "lead" }, `The app reads your tracker, chat, mail and documents through ${a.name}'s own connectors. Connect the ones you use inside ${a.name}: each one switches on a part of the app, and what is not connected is not read.`),
+    h("p", { class: "lead" }, `The app reads your tracker, chat, mail and documents through ${a.name}'s connectors. Each one switches on a part of the app; what is not connected is not read.`),
     connectionsList(f.agent),
     h("div", { class: "row between" },
       h("button", { class: "quiet", onclick: () => { f.step = "agent"; changed(); } }, "Back"),
