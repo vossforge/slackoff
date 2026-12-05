@@ -175,13 +175,13 @@ function nav(current, r, phone) {
 
 function banners(current) {
   const s = state.snap, out = [];
-  if (state.offline) out.push(h("div", { class: "banner warn", role: "status" }, "The server cannot be reached. You are looking at the last saved data."));
+  if (state.offline) out.push(h("div", { class: "banner warn", role: "status" }, "Offline · last saved data"));
   const expired = s.accesses.filter((a) => a.status === "expired");
   if (isOwn()) {
-    if (expired.length && current === "home") out.push(h("div", { class: "banner warn" }, expired[0].note, " ", h("a", { class: "button", href: "#/system" }, "Open the connections")));
+    if (expired.length && current === "home") out.push(h("div", { class: "banner warn" }, expired[0].note, " ", h("a", { class: "button", href: "#/system" }, "Fix")));
   } else if (expired.length && (current === "home" || current === "system"))
-    out.push(h("div", { class: "banner warn" }, h("span", {}, expired.length === 1 ? `The sign-in to ${expired[0].name} has ended.` : "Some sign-ins have ended."), " ",
-      expired.map((a) => (a.signIn === "app" ? accessButton(a) : h("a", { class: "button", href: "#/system" }, "Fix " + a.name + " in System")))));
+    out.push(h("div", { class: "banner warn" }, h("span", {}, expired.length === 1 ? `${expired[0].name}: sign-in ended` : "Sign-ins ended"), " ",
+      expired.map((a) => (a.signIn === "app" ? accessButton(a) : h("a", { class: "button", href: "#/system", "aria-label": "Fix " + a.name }, "Fix " + a.name)))));
   return out;
 }
 

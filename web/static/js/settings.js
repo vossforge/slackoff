@@ -6,7 +6,7 @@
 // says which connector it needs and how it is added.
 import { h, link } from "./dom.js";
 import { state, act, changed } from "./store.js";
-import { section, setting, input, command, fold, noteLine } from "./parts.js";
+import { section, setting, input, command, fold, why, noteLine } from "./parts.js";
 import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs } from "./setup.js";
 
 const EVERY = [[2, "Every 2 minutes"], [5, "Every 5 minutes"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [-1, "Only when I press refresh"]];
@@ -45,7 +45,8 @@ function stagesEditor(kind, st) {
   const send = () => save({ trackerStages: { kind: kind.id, rules: rules.filter((r) => r.state.trim()) } }, "The rules are saved").then((ok) => { if (ok) { delete editing[kind.id]; changed(); } });
   const usual = () => save({ trackerStages: { kind: kind.id } }, "The usual rules are back").then((ok) => { if (ok) { delete editing[kind.id]; changed(); } });
   return h("div", { class: "stage-rules" },
-    h("p", { class: "muted small" }, own ? "Your own rules." : `The usual rules for ${kind.name}.`, " A state that is not listed moves nothing; a resolved issue is always released."),
+    h("p", { class: "muted small" }, own ? "Your own rules" : `Usual rules for ${kind.name}`),
+    why("stages:" + kind.id, "A state that is not listed moves nothing; a resolved issue is always released."),
     h("ul", { class: "plain" }, rules.map((r, i) => h("li", { class: "row" },
       h("input", { type: "text", value: r.state, maxlength: "60", "aria-label": "State in the tracker", placeholder: "State, as the tracker shows it", oninput: (e) => { r.state = e.target.value; editing[kind.id] = rules; } }),
       select("Stage", stages.map((name, n) => [n, `${n} · ${name}`]), r.stage, (v) => { r.stage = Number(v); edit(); }),
@@ -61,17 +62,17 @@ function trackerPart(st, setup, agent) {
   const kind = kinds.find((k) => k.id === st.tracker);
   const every = st.trackerEvery === 0 || st.trackerEvery === undefined ? 15 : st.trackerEvery;
   return [
-    setting("Tracker", "Tasks and their states are read from it through " + agent + "'s connector, and only read.",
+    setting("Tracker", "",
       select("Tracker", [["none", "No tracker"], ...kinds.map((k) => [k.id, k.id === "other" ? "Another tracker" : k.name])], st.tracker || "none", (v) => save({ tracker: v }))),
-    kind?.id === "other" ? setting("Which tracker", "In your own words, such as its name. The agent looks for its connector by these words.",
+    kind?.id === "other" ? setting("Which tracker", "Its name, in your words.",
       line("trackerAbout", "Which tracker", st.trackerAbout, "Shortcut", (v) => save({ trackerAbout: v }), 200)) : null,
-    kind ? setting("Its connector", `The connector's name as ${agent} lists it. Leave it empty and it is found by the tracker's name.`,
+    kind ? setting("Its connector", "Optional",
       line("trackerConnector", "The tracker's connector", st.trackerConnector, kind.id === "other" ? "the connector's name" : kind.name.split(" ")[0].toLowerCase(), (v) => save({ trackerConnector: v }), 80)) : null,
-    kind ? setting("How often", "While the app is open. Refresh always reads at once.", select("How often", EVERY, every, (v) => save({ trackerEvery: Number(v) }))) : null,
+    kind ? setting("How often", "", select("How often", EVERY, every, (v) => save({ trackerEvery: Number(v) }))) : null,
     kind ? noteLine(setup.trackerNote) : null,
     // once the tracker is read, how to connect it is no longer needed
-    kind && setup.trackerNote ? fold("tracker-connect:" + kind.id, `How to connect ${kind.id === "other" ? "your tracker" : kind.name} in ${agent}`, () => help("tracker-help:" + kind.id, kind.help)) : null,
-    kind ? fold("tracker-stages:" + kind.id, "Which state is which stage", () => stagesEditor(kind, st)) : null,
+    kind && setup.trackerNote ? fold("tracker-connect:" + kind.id, `How to connect it in ${agent}`, () => help("tracker-help:" + kind.id, kind.help)) : null,
+    kind ? fold("tracker-stages:" + kind.id, "Stages", () => stagesEditor(kind, st)) : null,
   ];
 }
 
@@ -82,9 +83,9 @@ function sourceRow(src, kinds, all, note) {
   return h("article", { class: "row-item" },
     h("div", { class: "grow" }, h("p", { class: "title" }, name),
       src.filter ? h("p", { class: "muted small" }, "Filter: ", h("code", {}, src.filter)) : null,
-      src.connector ? h("p", { class: "muted small" }, "Through the connector " + src.connector) : null,
+      src.connector ? h("p", { class: "muted small" }, "Connector: " + src.connector) : null,
       noteLine(note),
-      kind && note ? fold("source-connect:" + src.id, "How to connect it", () => help("source-help:" + src.id, kind.help)) : null),
+      kind && note ? fold("source-connect:" + src.id, "How to connect", () => help("source-help:" + src.id, kind.help)) : null),
     h("div", { class: "actions" }, h("button", { onclick: remove }, "Remove")));
 }
 
@@ -110,15 +111,15 @@ function addSource(kinds, all) {
     h("div", { class: "form-rows" },
       setting("Kind", null, select("Kind of source", kinds.map((k) => [k.id, k.id === "other" ? "Another source" : k.name]), kind.id, (v) => { state.drafts["source:kind"] = v; changed(); })),
       kind.place ? setting(kind.place, null, text("place", kind.place, { maxlength: "120", placeholder: kind.placeHint || "" })) : null,
-      kind.filter ? setting("Filter", "Optional. Only entries of severity ERROR or worse are read; this narrows them further.",
+      kind.filter ? setting("Filter", "Optional",
         text("filter", "Filter", { maxlength: "500", placeholder: 'resource.type="k8s_container"' })) : null,
-      kind.id === "other" ? setting("Which source", "In your own words: where the errors are, and how they look.", text("about", "Which source", { maxlength: "200" })) : null),
+      kind.id === "other" ? setting("Which source", "Where the errors are, in your words.", text("about", "Which source", { maxlength: "200" })) : null),
     fold("source-more", "More options", () => h("div", { class: "form-rows" },
-      setting("Its connector", "Only when its name does not say what it is.", text("connector", "Its connector", { maxlength: "80", placeholder: kind.service ? kind.service.split(" ")[0].toLowerCase() : "the connector's name" }))), "quiet-fold"),
-    h("div", { class: "row end" }, h("button", { class: "primary" }, "Add this source")),
+      setting("Its connector", "Optional", text("connector", "Its connector", { maxlength: "80", placeholder: kind.service ? kind.service.split(" ")[0].toLowerCase() : "the connector's name" }))), "quiet-fold"),
+    h("div", { class: "row end" }, h("button", { class: "primary" }, "Add")),
     kind.connected ? null : h("div", { class: "form-note" },
-      known && kind.service ? h("p", { class: "muted small" }, `${agent} has no ${kind.service} connector yet.`) : null,
-      fold("source-new:" + kind.id, kind.service ? `How to connect ${kind.service}` : "How to connect it", () => help("source-new-help:" + kind.id, kind.help), "quiet-fold")));
+      known && kind.service ? h("p", { class: "muted small" }, `${kind.service}: not in ${agent}`) : null,
+      fold("source-new:" + kind.id, "How to connect", () => help("source-new-help:" + kind.id, kind.help), "quiet-fold")));
 }
 
 function alertsPart(st, setup) {
@@ -126,8 +127,8 @@ function alertsPart(st, setup) {
   const all = st.alertSources || [];
   const notes = setup.sourceNotes || {};
   return [
-    h("p", { class: "muted" }, "Errors of the last 7 days are read from each source at most once an hour, and grouped into one row per error per day. Add as many sources as you use."),
-    all.length ? all.map((src) => sourceRow(src, kinds, all, notes[src.id])) : h("p", { class: "empty" }, "No source yet: errors are not read."),
+    all.length ? all.map((src) => sourceRow(src, kinds, all, notes[src.id])) : h("p", { class: "empty" }, "No sources"),
+    why("errors:how", "Errors of the last 7 days are read from each source at most once an hour, one row per error per day."),
     all.length < 10 ? fold("source-add", "Add a source", () => addSource(kinds, all)) : null,
   ];
 }
@@ -136,9 +137,9 @@ function nightPart(st) {
   const sw = (key, on, label) => h("input", { type: "checkbox", class: "toggle", checked: on, "aria-label": label, onchange: (e) => save({ [key]: e.target.checked }) });
   const time = (key, label, value) => h("input", { type: "time", "aria-label": label, value: value || "", onchange: (e) => save({ [key]: e.target.value }) });
   return [
-    setting("Overnight work", "The tasks you queue for the night get their plans written in the quiet hours. Nothing is built before your yes.", sw("overnight", !!st.schedule?.overnight, "Overnight work")),
-    setting("Read the tracker at night", "The tracker is read in the quiet hours too.", sw("trackerSync", !!st.schedule?.trackerSync, "Read the tracker at night")),
-    setting("Quiet hours", "When the night's work runs.", h("div", { class: "row" }, time("quietFrom", "Quiet hours start", st.quietHours?.from), h("span", { class: "muted" }, "to"), time("quietTo", "Quiet hours end", st.quietHours?.to))),
+    setting("Overnight work", "Plans only; nothing is built before your yes.", sw("overnight", !!st.schedule?.overnight, "Overnight work")),
+    setting("Read the tracker at night", "", sw("trackerSync", !!st.schedule?.trackerSync, "Read the tracker at night")),
+    setting("Quiet hours", "", h("div", { class: "row" }, time("quietFrom", "Quiet hours start", st.quietHours?.from), h("span", { class: "muted" }, "to"), time("quietTo", "Quiet hours end", st.quietHours?.to))),
   ];
 }
 
@@ -146,12 +147,11 @@ export function settingsPage() {
   const s = state.snap, st = s.settings, setup = s.setup || {};
   const agent = AGENTS[setup.engine]?.name || "your agent";
   if (!s.setup) return h("div", {}, h("header", { class: "page-head" }, h("h1", {}, "Settings")),
-    h("p", { class: "empty" }, "The test data reads nothing. These settings are for your own data. ", h("a", { href: "#/system" }, "Open System.")));
+    h("p", { class: "empty" }, "Only for your own data. ", h("a", { href: "#/system" }, "System")));
   return h("div", {},
-    h("header", { class: "page-head" }, h("h1", {}, "Settings"),
-      h("p", { class: "muted" }, `Your tracker and your sources of errors are read through ${agent}'s own connectors, and only read. A part whose connector is missing says what to add and how.`)),
+    h("header", { class: "page-head" }, h("h1", {}, "Settings")),
     setup.plugs ? h("div", { id: "agent-plugs" }, section(agent + "'s connectors", agentPlugs())) : null,
-    section("Tasks from your tracker", trackerPart(st, setup, agent)),
+    section("Tracker", trackerPart(st, setup, agent)),
     section("Errors", alertsPart(st, setup)),
     section("At night", nightPart(st)));
 }

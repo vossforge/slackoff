@@ -7,7 +7,7 @@
 // nodes only.
 import { h, ago } from "./dom.js";
 import { state, act, changed } from "./store.js";
-import { section, fold, input } from "./parts.js";
+import { section, fold, why, input } from "./parts.js";
 import { grouped } from "./search.js";
 
 // How many rows of the others are drawn at once: a search narrows the rest.
@@ -74,12 +74,12 @@ export function pickPage() {
   const unit = projects?.unit || "projects";
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "What you work on")),
-    h("p", {}, "Pick the repositories and projects you work on. Only those are read: their pull requests, the reviews asked in them, and the tracker's tasks in them. Everything starts among the others, so nothing is read until you pick. Hide what you never want to see in the list."),
+    h("p", { class: "muted" }, "Only what you pick is read."),
     section("Repositories on GitHub",
-      picks.repos ? pickList("repo", picks.repos, { unit: "repositories", empty: "Pick the repositories you work on from the others below." })
-        : [h("p", { class: "muted" }, "Connect GitHub to list the repositories your token can see."), h("div", { class: "row" }, h("a", { class: "button", href: "#/system" }, "Open System"))],
-      h("p", { class: "muted small" }, "A git folder the app was started with (its -repos option) is used as well.")),
+      picks.repos ? pickList("repo", picks.repos, { unit: "repositories", empty: "None picked yet" })
+        : h("p", { class: "muted" }, "GitHub: not connected · ", h("a", { href: "#/system", "aria-label": "Connect GitHub" }, "Connect")),
+      why("pick:repos", "A git folder the app was started with (its -repos option) is read as well.")),
     section(projects ? `${unit[0].toUpperCase() + unit.slice(1)} in ${projects.what}` : "Projects in your tracker",
-      projects ? pickList("project", projects, { unit, empty: `Pick the ${unit} you work on from the others below.` })
-        : [h("p", { class: "muted" }, "Choose your tracker in Settings to pick its projects."), h("div", { class: "row" }, h("a", { class: "button", href: "#/settings" }, "Open Settings"))]));
+      projects ? pickList("project", projects, { unit, empty: "None picked yet" })
+        : h("p", { class: "muted" }, "No tracker · ", h("a", { href: "#/settings", "aria-label": "Choose a tracker in Settings" }, "Choose"))));
 }

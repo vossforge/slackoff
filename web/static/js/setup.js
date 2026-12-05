@@ -5,7 +5,7 @@
 // between an agent and the test data, and the set-up of one's own data.
 import { h, link } from "./dom.js";
 import { state, act, changed, signIn, enter, notice } from "./store.js";
-import { logo, source, command, fold, input, rail } from "./parts.js";
+import { logo, source, command, fold, why, input, rail } from "./parts.js";
 import { knowledge } from "./knowing.js";
 
 export const AGENTS = {
@@ -26,12 +26,12 @@ export const AGENTS = {
 
 /** What is connected inside the agent, and the part of the app each one switches on. */
 export const CONNECTIONS = [
-  ["Task tracker", "for example Linear, Jira, YouTrack or GitHub Issues", "Tasks and their stages, work started from a ticket, overnight work. Without a tracker, tasks are not read."],
-  ["Team chat", "for example Slack", "Messages that wait for you, prepared replies, alerts from a channel."],
+  ["Task tracker", "Linear, Jira, YouTrack, GitHub Issues", "Tasks and their stages."],
+  ["Team chat", "Slack", "Messages and prepared replies."],
   ["Mail", "", "Letters that need your answer."],
-  ["Calendar", "", "Today's meetings in the morning brief."],
-  ["Documents and notes", "for example Notion, Google Drive or Confluence", "Project knowledge and the context for one feature."],
-  ["Error monitoring or logs", "for example Sentry or Datadog", "The Errors page. You name the place alerts are read from."],
+  ["Calendar", "", "Meetings in the morning brief."],
+  ["Documents and notes", "Notion, Google Drive, Confluence", "Project knowledge."],
+  ["Error monitoring or logs", "Sentry, Datadog", "The Errors page."],
 ];
 
 // What is typed into a secret field lives here, in memory only, until it is sent.
@@ -99,10 +99,10 @@ function signInHelp(id) {
 
 const PLUG = { connected: ["Connected", "ok"], "sign-in": ["Needs a sign-in", "expiring"], failed: ["Not answering", "missing"], off: ["Switched off", "missing"] };
 const SIGNED = {
-  "claude.ai": ["ok", "Signed in with your Claude account."],
-  yes: ["ok", "Signed in."],
-  other: ["missing", "Signed in with an API key: claude.ai connectors do not come along."],
-  none: ["missing", "Not signed in, so it has no connectors yet."],
+  "claude.ai": ["ok", "Signed in"],
+  yes: ["ok", "Signed in"],
+  other: ["missing", "API key: no claude.ai connectors"],
+  none: ["missing", "Not signed in"],
 };
 
 const signing = {}; // which sign-in is being started or answered right now, so its button waits
@@ -263,7 +263,7 @@ export function agentPlugs(id) {
       signInBox(p.engine), again);
   }
   return h("div", { class: "agent-plugs" },
-    h("p", { class: "small" }, h("strong", {}, "What " + name + " has now"), looking ? h("span", { class: "muted" }, " · looking…") : null),
+    h("p", { class: "small" }, h("strong", {}, "Connectors"), looking ? h("span", { class: "muted" }, " · looking…") : null),
     signed ? h("p", { class: "small" }, h("strong", { class: "state-" + signed[0] }, name + ": "), signed[1]) : null,
     p.problem ? h("p", { class: "small warn" }, p.problem) : null,
     p.list.length ? h("ul", { class: "plain small" }, p.list.map((c) => {
@@ -271,7 +271,7 @@ export function agentPlugs(id) {
       return h("li", { class: "line-item" }, h("span", { class: "dot state-" + (tone || "ok") }), " ",
         c.claudeAI ? c.name.replace(/^claude\.ai /, "") : c.name, c.claudeAI ? h("span", { class: "muted" }, " · from claude.ai") : null,
         " · ", h("strong", { class: tone ? "state-" + tone : "" }, word));
-    })) : (looking ? null : h("p", { class: "small muted" }, "No connectors listed.")),
+    })) : (looking ? null : h("p", { class: "small muted" }, "None")),
     p.note ? h("p", { class: "small" }, p.note) : null,
     p.signed === "other" ? signInBox(p.engine) : null,
     again);
@@ -281,13 +281,14 @@ export function connectionsList(id) {
   const a = AGENTS[id] || AGENTS["claude-code"], claude = id !== "codex", boxed = !!state.snap?.setup?.container;
   return h("div", {},
     claude
-      ? [h("p", {}, "Switch on the ones you use on claude.ai. Claude Code gets them by itself when it is signed in with the same Claude account."),
-        h("p", {}, link(CLAUDE_CONNECTORS, "Open the connectors on claude.ai", { class: "button" }))]
-      : h("p", {}, "Add the ones you use in Codex, as ", link(a.docs, "its guide"), " says."),
+      ? h("p", {}, link(CLAUDE_CONNECTORS, "Connectors on claude.ai", { class: "button" }))
+      : h("p", {}, link(a.docs, "Codex guide", { class: "button" })),
     agentPlugs(id),
-    h("ul", { class: "plain" }, CONNECTIONS.map(([name, examples, unlocks]) =>
-      h("li", { class: "line-item" }, h("strong", {}, name), examples ? h("span", { class: "muted" }, " · " + examples) : null, h("br", {}), unlocks))),
-    h("p", { class: "muted small" }, "GitHub and GitLab are the connections made here in the app, on the System page, with a token of your own."),
+    fold("connections:" + (claude ? "claude" : "codex"), "What each one is for", () => h("div", {},
+      claude ? h("p", { class: "muted small" }, "Switch them on at claude.ai; Claude Code signed in with the same account gets them.") : null,
+      h("ul", { class: "plain small" }, CONNECTIONS.map(([name, examples, unlocks]) =>
+        h("li", { class: "line-item" }, h("strong", {}, name), examples ? h("span", { class: "muted" }, " · " + examples) : null, " — ", unlocks))),
+      h("p", { class: "muted small" }, "GitHub and GitLab are connected on the System page, with a token."))),
     forTerminal("connect-commands:" + (claude ? "claude" : "codex"), "For advanced users: add a connector by hand" + (boxed ? " in Docker" : ""), () => h("div", {},
       h("p", { class: "muted small" }, boxed ? "In the app's container, from a terminal on your computer in the folder with compose.yaml. Add a connector, then see what is connected:"
         : "Add a connector in a terminal, then see what is connected:"),
@@ -551,19 +552,20 @@ function agent(f) {
   const useIt = (primary, label) => h("button", { class: primary ? "primary" : "", autofocus: primary, disabled: f.busy, onclick: use }, f.busy ? "One moment…" : label);
   let body, buttons;
   if (!found?.installed) {
-    body = [h("p", { class: "lead" }, a.name + " was not found on this machine."), agentHelp(f.agent)];
+    body = [h("p", { class: "lead" }, a.name + ": not found"), agentHelp(f.agent)];
     buttons = again(true);
   } else if (signed === "none") {
-    body = [h("p", { class: "lead" }, h("span", { class: "state-missing" }, "! "), a.name + " is installed, but not signed in."), signInBox(f.agent)];
+    body = [h("p", { class: "lead" }, h("span", { class: "state-missing", "aria-hidden": "true" }, "! "), a.name + ": not signed in"), signInBox(f.agent)];
     buttons = h("div", { class: "row" }, useIt(false, "Continue anyway"), again(false));
   } else if (signed === "other") {
     body = [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + where + "."),
-      h("p", { class: "muted" }, "It is signed in with an API key, so claude.ai connectors do not come along. To get them, sign in with your Claude account:"), signInBox(f.agent)];
+      h("p", { class: "muted" }, "API key sign-in: no claude.ai connectors"), signInBox(f.agent)];
     buttons = h("div", { class: "row" }, again(false), useIt(true, "Use " + a.name));
   } else {
     const ready = signed === "claude.ai" || signed === "yes";
-    body = [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + where + (found.version ? ", version " + found.version : "") + (signed === "claude.ai" ? ", signed in with your Claude account." : ready ? ", signed in." : ".")),
-      found.checking && !signed ? h("p", { class: "muted" }, "Looking whether it is signed in…") : null,
+    body = [h("p", { class: "lead" }, h("span", { class: "ok", "aria-hidden": "true" }, "✓ "), a.name + (ready ? ": signed in" : ": found")),
+      found.checking && !signed ? h("p", { class: "muted" }, "Looking…") : null,
+      why("agent-found:" + f.agent, a.name + where + (found.version ? ", version " + found.version : "") + "."),
       ready ? null : signInHelp(f.agent)];
     buttons = useIt(true, "Use " + a.name);
   }
@@ -588,8 +590,8 @@ async function finish() {
 function know(f) {
   const given = state.snap?.knowledge?.archives?.length > 0;
   return h("section", { class: "panel" },
-    h("h1", {}, "Give the assistant what you already know"),
-    h("p", { class: "lead" }, "With your own notes it can answer about your work from the first day. You can also do this later, on the System page."),
+    h("h1", {}, "Your notes"),
+    h("p", { class: "lead" }, "Optional. You can add them later in System."),
     knowledge(),
     h("div", { class: "row between" },
       h("button", { class: "quiet", onclick: () => { f.step = "connect"; changed(); } }, "Back"),
@@ -600,8 +602,8 @@ function connect(f) {
   const a = AGENTS[f.agent];
   const next = () => { if (!state.snap?.knowledge) return finish(); f.step = "know"; changed(); };
   return h("section", { class: "panel" },
-    h("h1", {}, "Connect your tools inside " + a.name),
-    h("p", { class: "lead" }, `The app reads your tracker, chat, mail and documents through ${a.name}'s connectors. Each one switches on a part of the app; what is not connected is not read.`),
+    h("h1", {}, "Your tools in " + a.name),
+    h("p", { class: "lead" }, "What is not connected is not read."),
     connectionsList(f.agent),
     h("div", { class: "row between" },
       h("button", { class: "quiet", onclick: () => { f.step = "agent"; changed(); } }, "Back"),
