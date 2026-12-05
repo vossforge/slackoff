@@ -21,3 +21,17 @@ func TestOwnHomeIsTheDashboard(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// With one's own data no button on any page sends an action only the test
+// data has (TEST_DATA_ONLY, checked against live.Do in internal/live), a
+// chosen file is uploaded, and a document can be asked for.
+func TestOwnPagesSendNoTestDataAction(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	out, err := exec.Command(node, "testdata/reach.mjs").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

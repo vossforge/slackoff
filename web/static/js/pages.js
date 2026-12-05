@@ -392,7 +392,7 @@ function newTask(project) {
 export function project(id) {
   const s = state.snap, p = byId(s.projects, id);
   if (!p) return empty("This project no longer exists.");
-  const written = !isOwn() || !!p.brief; // one's own projects have no overview and no documents until something writes them
+  const written = !isOwn() || !!p.brief; // one's own projects have no overview until something writes one; documents can be asked for in both
   const view = written ? prefs.get("projectView", "board") : prefs.get("projectView", "board") === "list" ? "list" : "board";
   const tasks = ordered(s.tasks.filter((t) => t.project === id));
   const tab = (name, label) => choice("tab", "projectView", name, view === name, false, { class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
@@ -425,8 +425,8 @@ export function project(id) {
   return h("div", {},
     h("header", { class: "page-head" },
       h("div", { class: "head-line" }, h("div", { class: "title-row" }, h("h1", {}, p.name), star(id)),
-        written && !documentOpen(id) ? h("span", { class: "row head-actions" }, writeDocument(id)) : null), // a page action; its form opens under the head
-      written && documentOpen(id) ? writeDocument(id) : null,
+        !documentOpen(id) ? h("span", { class: "row head-actions" }, writeDocument(id)) : null), // a page action; its form opens under the head
+      documentOpen(id) ? writeDocument(id) : null,
       h("p", {}, p.focus),
       p.brief?.deadline ? deadline(p.brief.deadline) : null,
       h("div", { class: "row" },
@@ -441,7 +441,7 @@ export function project(id) {
       meta: `${w.task ? w.task + " · " : ""}${span(w.since)} · ${w.sent ? "asked" : "not asked yet"}` }))) : null,
     view !== "overview" && p.decisionsThisWeek.length ? section("Decisions this week", p.decisionsThisWeek.slice(0, 3).map((x) => h("p", { class: "line-item" }, x.text, h("span", { class: "muted" }, x.source ? " · " + x.source : "")))) : null,
     // one list of what there is to read: the documents the overview names, then the notes written here
-    !written || !(p.brief?.documents?.length || p.notes.length) ? null : section("Documents",
+    !(p.brief?.documents?.length || p.notes.length) ? null : section("Documents",
       (p.brief?.documents || []).map((x) => h("p", { class: "line-item" }, link(x.link, x.label))),
       p.notes.map((n) => n.writing ? h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…"))
         : h("p", { class: "line-item" }, h("a", { href: `#/note/${id}/${n.id}` }, n.title), h("span", { class: "muted" }, (n.task ? " · " + n.task : "") + " · updated " + day(n.updated))))));

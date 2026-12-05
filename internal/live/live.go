@@ -207,7 +207,6 @@ func (l *Live) changed() {
 }
 
 // Project notes are not read yet.
-func (l *Live) Note(string, string) (model.KnowledgeNote, bool) { return model.KnowledgeNote{}, false }
 
 func defaultSettings() model.Settings {
 	return model.Settings{Theme: "system", PingAfterDays: 2, DoNotPing: []string{}, Favourites: []string{}, TaskOrder: []string{}, Tracker: "none"}
@@ -359,6 +358,7 @@ func (l *Live) Facts() model.Facts {
 	l.copyFacts(&in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
+	l.documentFacts(&f)
 	setupKinds(setup, chosen)
 	setupNotes(setup, in)
 	if in.TrackerDirect {
@@ -469,6 +469,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.approveTask(a)
 	case "task.close":
 		err = l.closeTask(a)
+	case "document.write":
+		err = l.writeDocument(a)
 	case "note.add":
 		err = l.addNote(a, model.NoteNew)
 	case "line.comment":
