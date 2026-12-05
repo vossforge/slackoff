@@ -44,6 +44,9 @@ services:
       # To let the agent change the app itself, give it a clone of its own,
       # not this folder: its commits would land in your working copy and
       # break your next git pull. Once: git clone <repo> ~/src/slackoff-self
+      # A change to the pages shows on a reload; any other shows a line
+      # in the app with Apply, which builds, tests and starts it, and goes
+      # back by itself if it does not start. See docs/configuration.md.
       # - ~/src/slackoff-self:/src
     # command: ["-source", "/src"]
     #

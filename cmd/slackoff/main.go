@@ -6,17 +6,22 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/vossforge/slackoff/internal/app"
+	"github.com/vossforge/slackoff/internal/apply"
 	"github.com/vossforge/slackoff/internal/auth"
 	"github.com/vossforge/slackoff/internal/backup"
 	"github.com/vossforge/slackoff/internal/knowledge"
@@ -33,7 +38,11 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
+	err := run()
+	if errors.Is(err, errRestart) {
+		os.Exit(apply.RestartCode) // the launcher starts the newly applied program
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, strings.ToLower(app.Name)+":", err)
 		os.Exit(1)
 	}
@@ -53,6 +62,7 @@ func run() error {
 	backupDir := flag.String("backup-dir", "", "the folder for the app's own nightly backups, which hold no key and no sign-in (default: the folder backups in the data folder)")
 	restore := flag.String("restore", "", "put back the backup in this folder (or of this name in the backup folder) into a new or emptied data folder, and exit")
 	version := flag.Bool("version", false, "print the version and exit")
+	supervise := flag.Bool("supervise", false, "start the app and keep it running; with -source, the owner can apply the agent's changes to the app's code from the app, and a change that does not start is taken back")
 	apnsKey := flag.String("apns-key", os.Getenv("SLACKOFF_APNS_KEY"), "your own APNs key (.p8) from your Apple developer account; with it, iPhones are told at once when something new waits (also SLACKOFF_APNS_KEY)")
 	apnsKeyID := flag.String("apns-key-id", os.Getenv("SLACKOFF_APNS_KEY_ID"), "the ID of that APNs key (also SLACKOFF_APNS_KEY_ID)")
 	apnsTeam := flag.String("apns-team", os.Getenv("SLACKOFF_APNS_TEAM"), "your Apple team ID (also SLACKOFF_APNS_TEAM)")
@@ -70,6 +80,13 @@ func run() error {
 	if *version {
 		fmt.Println(app.Name, app.Version)
 		return nil
+	}
+	if *supervise {
+		dir, err := dataDir(*data)
+		if err != nil {
+			return err
+		}
+		return launch(dir, *addr)
 	}
 	host, _, err := net.SplitHostPort(*addr)
 	if err != nil {
@@ -103,6 +120,9 @@ func run() error {
 	}
 
 	var srv *server.Server
+	var applier *apply.Applier
+	restart := make(chan struct{})
+	var restartOnce sync.Once
 	devicesFile := ""
 	if *memory {
 		if *resetLogin || *restore != "" {
@@ -114,19 +134,9 @@ func run() error {
 		}
 		srv = server.New(demo, static)
 	} else {
-		dir := *data
-		if dir == "" {
-			base, err := os.UserConfigDir()
-			if err != nil {
-				return errors.New("no private folder was found for the app's files; name one with -data")
-			}
-			dir = filepath.Join(base, strings.ToLower(app.Name))
-		}
-		if abs, err := filepath.Abs(dir); err == nil {
-			dir = abs // agents and git are started in other folders: nothing may depend on this one
-		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return fmt.Errorf("the data folder could not be created: %s", filepath.Base(dir))
+		dir, err := dataDir(*data)
+		if err != nil {
+			return err
 		}
 		backups := *backupDir
 		if backups == "" {
@@ -213,6 +223,12 @@ func run() error {
 		srv.Protect(login, sw)
 		srv.Knowledge(real, shelf.MaxUpload())
 		srv.Attachments(real)
+		if source != "" && os.Getenv(apply.SupervisedEnv) == "1" {
+			applier = &apply.Applier{Source: source, Dir: filepath.Join(dir, "bin"), Cache: filepath.Join(dir, "cache", "go"),
+				Restart: func() { restartOnce.Do(func() { close(restart) }) }}
+			srv.Apply(applier)
+			go applier.Watch(make(chan struct{}), 10*time.Second)
+		}
 	}
 	devices, err := push.OpenDevices(devicesFile)
 	if err != nil {
@@ -240,7 +256,65 @@ func run() error {
 		fmt.Printf("%s %s is running.\nOpen http://%s in your browser. Press Ctrl+C to stop.\n", app.Name, app.Version, ln.Addr())
 	}
 	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	return hs.Serve(ln)
+	go func() {
+		<-restart
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if hs.Shutdown(ctx) != nil {
+			hs.Close() // the event streams do not end by themselves
+		}
+	}()
+	err = hs.Serve(ln)
+	select {
+	case <-restart:
+		return errRestart
+	default:
+		return err
+	}
+}
+
+// errRestart ends the program so that its launcher starts it again.
+var errRestart = errors.New("restart")
+
+// dataDir finds and makes the folder for the app's own files.
+func dataDir(dir string) (string, error) {
+	if dir == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return "", errors.New("no private folder was found for the app's files; name one with -data")
+		}
+		dir = filepath.Join(base, strings.ToLower(app.Name))
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs // agents and git are started in other folders: nothing may depend on this one
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("the data folder could not be created: %s", filepath.Base(dir))
+	}
+	return dir, nil
+}
+
+// launch runs the app as a child with the same arguments, less -supervise,
+// and starts it again when it asks to; see package apply.
+func launch(dir, addr string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return errors.New("the app could not find its own program")
+	}
+	var args []string
+	for _, a := range os.Args[1:] {
+		if a == "-supervise" || a == "--supervise" || a == "-supervise=true" || a == "--supervise=true" {
+			continue
+		}
+		args = append(args, a)
+	}
+	signals := make(chan os.Signal, 4)
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	l := &apply.Launcher{Dir: filepath.Join(dir, "bin"), Image: self, Args: args, Health: apply.HealthAddress(addr),
+		Signals: signals, Stdout: os.Stdout, Stderr: os.Stderr,
+		Log: func(s string) { fmt.Fprintln(os.Stderr, strings.ToLower(app.Name)+": "+s) }}
+	os.Exit(l.Run())
+	return nil
 }
 
 // hostList is a flag that may be given more than once.
