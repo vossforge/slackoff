@@ -21,7 +21,7 @@ data class HomePage(
     /** The line about the assistant; null while it has nothing to say. */
     val live: String? = null,
     val sections: List<HomeSection> = emptyList(),
-    /** "3 errors this week", and the way to them. */
+    /** "3 errors nobody took", and the way to them. */
     val errors: Lead? = null,
     /** The look into the chat on demand: how fresh it is, and the button that looks again. */
     val chatLook: ChatLook? = null,
@@ -59,6 +59,8 @@ data class HomeCard(
     val buttons: List<CardButton> = emptyList(),
     val leads: Lead? = null,
     val talk: Talk? = null,
+    /** A second way on, after [leads]: the task a pull request's tracker key names. */
+    val also: Lead? = null,
     /** The message's original in the chat, opened outside the app; empty for none. */
     val link: String = "",
 ) {
@@ -88,6 +90,8 @@ data class HomeCard(
  * @property first "👍 is on Jonas's message": the name the reactions are reported with.
  * @property hidden said after the card was put away, with the way to bring it back.
  * @property pull the owner's pull request the message is about, at the comment it belongs to when that is known.
+ * @property canReply the app can send a reply (and draft one) with the agent's connector; [canReact], a reaction. Without, the button is not shown.
+ * @property canReact see [canReply].
  */
 data class Talk(
     val id: String,
@@ -103,7 +107,30 @@ data class Talk(
     val first: String,
     val hidden: String,
     val pull: Place? = null,
+    val canReply: Boolean = true,
+    val canReact: Boolean = true,
+    /** Said under the box for a new task's title. */
+    val taskNote: String = "A new task in your tracker, with this message as its description.",
 ) {
+    // What the buttons send: the same actions as the browser client's, for the test data and one's own alike.
+
+    /** Sends the owner's reply in the chat, as their own message. */
+    fun replying(text: String) = Action("chat.reply", id = id, text = text)
+
+    /** Asks the assistant for a reply; what the owner typed so far goes along. */
+    fun askingDraft(text: String) = Action("chat.draft", id = id, text = text)
+
+    fun reacting(reaction: String) = Action("chat.react", id = id, text = reaction)
+
+    /** "👍 is on Jonas's message" */
+    fun reacted(reaction: String) = "$reaction is on $first's message"
+
+    fun making(title: String) = Action("chat.task", id = id, text = title)
+
+    /** Puts the card away; [unhiding] brings it back. */
+    val hiding get() = Action("chat.hide", id = id)
+    val unhiding get() = Action("chat.unhide", id = id)
+
     companion object {
         /** The reactions the server accepts. */
         val reactions = listOf("👍", "✅", "👀", "🙏", "❤️")
@@ -168,7 +195,9 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
         lists.merges.mapNotNull(build::merge) + lists.pulls.mapNotNull(build::pull)
 
     val reviews = lists.reviews.mapNotNull(build::review)
-    val colleagues = (lists.chat + lists.work).mapNotNull(build::chat)
+    // in the order the server ranked them: a question first, the longest-waiting first
+    val asking = (lists.chat + lists.work).toSet()
+    val colleagues = s.chat.items.filter { it.id in asking }.mapNotNull { build.chat(it.id) }
 
     // The line under the heading names every block, so nothing hides behind "more".
     val summary = listOf(
@@ -179,26 +208,21 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
     ).filter { it.first > 0 }.joinToString(" · ") { "${it.first} ${it.second}" }
 
     val chat = s.chat
+    // a failed read warns only when the server's note does: one it tries again by itself is not news
+    val warning = chat.warning
+    val looked = when {
+        chat.looking -> "Looking, about a minute…"
+        warning != null -> warning
+        chat.lookedAt.isEmpty() -> ""
+        else -> "Last checked " + Words.ago(chat.lookedAt, now)
+    }
+    val warns = !chat.looking && warning != null
     return HomePage(
         summary = summary,
         nothing = idle.takeIf { summary.isEmpty() },
-        looked = when {
-            chat.looking -> "Looking, about a minute…"
-            chat.error.isNotEmpty() -> "The last look failed: " + chat.error
-            chat.lookedAt.isEmpty() -> ""
-            else -> "Last checked " + Words.ago(chat.lookedAt, now)
-        },
-        lookFailed = !chat.looking && chat.error.isNotEmpty(),
-        chatLook = ChatLook(
-            when {
-                chat.looking -> "Looking, about a minute…"
-                chat.error.isNotEmpty() -> "The last look failed: " + chat.error
-                chat.lookedAt.isEmpty() -> ""
-                else -> "Last checked " + Words.ago(chat.lookedAt, now)
-            },
-            !chat.looking && chat.error.isNotEmpty(), chat.looking,
-            CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh)),
-        ),
+        looked = looked,
+        lookFailed = warns,
+        chatLook = ChatLook(looked, warns, chat.looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh))),
         live = liveLine,
         errors = s.errorsLead,
         // something is read: the same Home as the test data's, and one line when the owner must act
@@ -238,7 +262,8 @@ private class Builder(val s: Snapshot, val now: Instant) {
         val p = pullRequest(id) ?: return null
         return HomeCard(
             "pull:$id", CardSource.CodeHost(p.host), s.derived.prs[id]?.text ?: "", facts = listOf(name(p)), pieces = listOf(CardPiece.Title(p.title)),
-            leads = toChanges(id),
+            // a task of the same tracker key is the same piece of work: its key leads there
+            leads = toChanges(id), also = task(p.key, "Open ${p.key}"),
         )
     }
 
@@ -342,6 +367,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
         val c = s.chat.items.firstOrNull { it.id == id } ?: return null
         val first = c.who.split(" ").firstOrNull { it.isNotEmpty() } ?: c.who
         val demo = s.isDemo
+        val cannot = s.chat.cannot // what the app cannot do with these messages: its button is not shown
         // the person's own words say what there is to answer; the summary stands in when they are not known
         return HomeCard(
             "chat:$id", CardSource.Chat, c.who + (chatKinds[c.kind] ?: " wrote to you"),
@@ -354,11 +380,14 @@ private class Builder(val s: Snapshot, val now: Instant) {
             talk = Talk(
                 id = c.id, reply = if (c.reply.isEmpty()) "Reply" else "Reply again", placeholder = "Your reply to $first",
                 note = "Goes to ${c.place} as your own message.", sent = if (demo) "With the test data nothing is really sent" else "Your reply is sent",
-                task = c.taskTitle.takeIf { c.kind == "wants_work" }, taskDone = if (demo) "The task is created in the test data" else "The task is created",
+                task = c.taskTitle.takeIf { c.kind == "wants_work" && c.task.isEmpty() && "task" !in cannot }, taskDone = if (demo) "The task is created in the test data" else "The task is created",
                 draft = c.draft, drafting = c.drafting, reaction = c.reaction, first = first,
                 hidden = "Hidden. It comes back if $first writes again",
                 pull = pullRequest(c.pr)?.let { p -> Place.Changes(p.id, thread = s.reviewerThreads.firstOrNull { it.id == c.prThread }?.id) },
+                canReply = "reply" !in cannot, canReact = "react" !in cannot,
+                taskNote = if (demo) "A new task in your tracker, with this message as its description." else "A new task, with this message as its description.",
             ),
+            leads = task(c.task, "Open ${c.task}"),
             link = c.link,
         )
     }

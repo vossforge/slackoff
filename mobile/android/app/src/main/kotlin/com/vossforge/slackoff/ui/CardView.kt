@@ -115,6 +115,7 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
             if (answering && question != null) OwnAnswer(question, busy)
             card.talk?.let { TalkView(it) }
             card.leads?.let { lead -> LeadLink(lead.label) { ways.go(lead.to) } }
+            card.also?.let { lead -> LeadLink(lead.label) { ways.go(lead.to) } }
             if (card.talk == null) original()
         }
     }
@@ -162,7 +163,7 @@ private fun TalkView(talk: Talk) {
         PlainButton(if (talk.drafting) "Writing…" else "✦ Draft it", enabled = !busy.on && !talk.drafting) {
             wanted = true
             open = Open.Reply
-            phone.launch { act(Action("chat.draft", id = talk.id, text = text.typed)) }
+            phone.launch { act(talk.askingDraft(text.typed)) }
         }
     }
     Column(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
@@ -170,7 +171,7 @@ private fun TalkView(talk: Talk) {
             Open.Reply -> {
                 InputBox(text, talk.placeholder)
                 Flow {
-                    PrimaryButton("Send", enabled = !busy.on && text.typed.isNotEmpty()) { send(Action("chat.reply", id = talk.id, text = text.typed), talk.sent, null) }
+                    PrimaryButton("Send", enabled = !busy.on && text.typed.isNotEmpty()) { send(talk.replying(text.typed), talk.sent, null) }
                     helper()
                     PlainButton("Cancel", onClick = close)
                 }
@@ -179,14 +180,14 @@ private fun TalkView(talk: Talk) {
             Open.Task -> {
                 InputBox(text, "Title of the new task")
                 Flow {
-                    PrimaryButton("Create the task", enabled = !busy.on && text.typed.isNotEmpty()) { send(Action("chat.task", id = talk.id, text = text.typed), talk.taskDone, null) }
+                    PrimaryButton("Create the task", enabled = !busy.on && text.typed.isNotEmpty()) { send(talk.making(text.typed), talk.taskDone, null) }
                     PlainButton("Cancel", onClick = close)
                 }
-                Text("A new task in your tracker, with this message as its description.", style = Type.small, color = palette.soft)
+                Text(talk.taskNote, style = Type.small, color = palette.soft)
             }
             Open.Reactions -> Flow {
                 for (reaction in Talk.reactions) {
-                    PlainButton(reaction, enabled = !busy.on) { send(Action("chat.react", id = talk.id, text = reaction), "$reaction is on ${talk.first}'s message", null) }
+                    PlainButton(reaction, enabled = !busy.on) { send(talk.reacting(reaction), talk.reacted(reaction), null) }
                 }
                 PlainButton("Cancel", onClick = close)
             }
@@ -197,14 +198,17 @@ private fun TalkView(talk: Talk) {
                         open = Open.Task
                     }
                 }
-                PlainButton(talk.reply) {
-                    text.clearText()
-                    open = Open.Reply
+                // a button the agent's connector cannot do is not shown
+                if (talk.canReply) {
+                    PlainButton(talk.reply) {
+                        text.clearText()
+                        open = Open.Reply
+                    }
+                    helper()
                 }
-                helper()
-                PlainButton(talk.reaction.ifEmpty { "React" }) { open = Open.Reactions }
+                if (talk.canReact) PlainButton(talk.reaction.ifEmpty { "React" }) { open = Open.Reactions }
                 talk.pull?.let { pull -> PlainButton("Open the pull request") { ways.go(pull) } }
-                PlainButton("Hide", enabled = !busy.on) { send(Action("chat.hide", id = talk.id), talk.hidden, Action("chat.unhide", id = talk.id)) }
+                PlainButton("Hide", enabled = !busy.on) { send(talk.hiding, talk.hidden, talk.unhiding) }
             }
         }
     }

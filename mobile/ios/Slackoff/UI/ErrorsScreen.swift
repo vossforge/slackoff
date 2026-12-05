@@ -39,11 +39,7 @@ private struct ErrorRowView: View {
 
     var body: some View {
         RowCard {
-            Fold(row.title) {
-                Text(row.text).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10).background(Palette.raised, in: RoundedRectangle(cornerRadius: 8))
-            }
+            Fold(row.title) { ErrorDetailsView(row: row) }
             HStack(spacing: 8) {
                 Text(row.state).font(.system(.caption, weight: .semibold))
                     .padding(.horizontal, 8).padding(.vertical, 2)
@@ -91,5 +87,38 @@ private struct ErrorRowView: View {
 
     private func send(_ action: Action) {
         Task { await store.act(action) }
+    }
+}
+
+/// Behind a row's fold: the log line, the days, and what the source gave of the error, or one line that it gave nothing.
+private struct ErrorDetailsView: View {
+    var row: ErrorRow
+
+    var body: some View {
+        let more = row.more
+        VStack(alignment: .leading, spacing: 8) {
+            Text(row.text).font(Type.body)
+            if let days = more.days { fact("Days", days) }
+            if !more.message.isEmpty { block(more.message) }
+            if !more.stack.isEmpty { block(more.stack) }
+            ForEach(more.facts, id: \.label) { fact($0.label, $0.value) }
+            if let none = more.none { Text(none).font(Type.body).foregroundStyle(Palette.soft) }
+            if let way = more.source, let url = URL(string: way.link) {
+                Link(way.label + " ↗", destination: url)
+                    .font(Type.body).foregroundStyle(Palette.accent).tint(Palette.accent).frame(minHeight: 44)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func fact(_ label: String, _ value: String) -> some View {
+        (Text(label + ": ").foregroundStyle(Palette.soft) + Text(value).foregroundStyle(Palette.ink))
+            .font(Type.body).textSelection(.enabled)
+    }
+
+    private func block(_ text: String) -> some View {
+        Text(text).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10).background(Palette.raised, in: RoundedRectangle(cornerRadius: 8))
     }
 }

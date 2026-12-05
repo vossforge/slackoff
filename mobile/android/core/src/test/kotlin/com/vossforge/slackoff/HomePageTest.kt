@@ -52,7 +52,7 @@ class HomePageTest {
                 listOf("question:q1", "plan:LAN-232", "approval:LAN-204"),
                 listOf("problem:lantern/api#398", "replies:lantern/web#388", "merge:lantern/api#405"),
                 listOf("review:rr2"),
-                listOf("chat:c4", "chat:c3"),
+                listOf("chat:c3", "chat:c4"), // in the server's order, as it ranked them
             ),
             page.sections.map { section -> section.cards.map { it.id } },
         )
@@ -210,7 +210,7 @@ class HomePageTest {
             ),
             page.sections[2].cards,
         )
-        val colleagues = page.sections[3].cards
+        val colleagues = page.sections[3].cards.reversed()
         assertEquals("Jonas Weber wrote to you", colleagues[0].what)
         assertEquals(listOf("#platform", "3 hours ago"), colleagues[0].facts)
         assertEquals(
@@ -223,7 +223,7 @@ class HomePageTest {
 
     @Test
     fun `a colleague's message can be answered, reacted to, made a task of or put away`() {
-        val colleagues = page.sections[3].cards
+        val colleagues = page.sections[3].cards.reversed()
         assertEquals(
             Talk(
                 id = "c4", reply = "Reply", placeholder = "Your reply to Jonas", note = "Goes to #platform as your own message.",

@@ -60,9 +60,38 @@ struct ErrorsPage: Equatable, Sendable {
                     marks: kind == "hidden" ? [] : Self.marks.map { mark, label, _ in
                         ErrorRow.Mark(label: label, on: g.mark == mark, action: Action(type: "error.mark", id: g.id, mark: g.mark == mark ? "" : mark))
                     },
-                    again: kind == "hidden" ? Action(type: "error.mark", id: g.id, mark: "") : nil)
+                    again: kind == "hidden" ? Action(type: "error.mark", id: g.id, mark: "") : nil,
+                    more: Self.details(g))
             }
         if rows.isEmpty { noFit = "Nothing fits this filter." }
+    }
+
+    /// What the source told of one error, behind the row's fold: the row itself stays one line.
+    static func details(_ g: Errors.Group) -> ErrorRow.Details {
+        let from = g.source.isEmpty ? "the source" : g.source
+        var more = ErrorRow.Details()
+        if g.days.count > 1 { more.days = g.days.map { "\($0.day) ×\($0.count)" }.joined(separator: " · ") }
+        if let d = g.detail {
+            more.message = d.message
+            more.stack = d.stack
+            more.facts = [("Where", d.place), ("Service", d.service), ("Environment", d.environment),
+                          ("First seen", utc(d.firstSeen)), ("Last seen", utc(d.lastSeen)), ("Count", d.count > 0 ? String(d.count) : "")]
+                .filter { !$0.1.isEmpty }.map { ErrorRow.Fact(label: $0.0, value: $0.1) }
+        } else {
+            more.none = "No details from " + from
+        }
+        if let link = secure(g.alerts.first?.link ?? "") { more.source = ErrorRow.Way(label: "Open in " + from, link: link) }
+        return more
+    }
+
+    /// "2026-12-04 09:00 UTC", as the browser client writes a time of the source.
+    static func utc(_ time: String) -> String {
+        guard let date = Words.date(time) else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.string(from: date) + " UTC"
     }
 
     /// Only a secure address is ever opened.
@@ -86,6 +115,31 @@ struct ErrorRow: Equatable, Identifiable, Sendable {
     var marks: [Mark]
     /// "Show again", for an error the owner hid.
     var again: Action?
+    /// What the source gave of the error, shown when the row is opened.
+    var more = Details()
+
+    struct Details: Equatable, Sendable {
+        /// "2026-12-05 ×2 · 2026-12-04 ×1", when the error came on more than one day.
+        var days: String?
+        var message = ""
+        var stack = ""
+        /// Where, service, environment, first and last seen, count: those the source gave.
+        var facts: [Fact] = []
+        /// "No details from #alerts", when the source gave nothing more than the title.
+        var none: String?
+        /// "Open in #alerts": the error where it was raised.
+        var source: Way?
+    }
+
+    struct Fact: Equatable, Sendable {
+        var label: String
+        var value: String
+    }
+
+    struct Way: Equatable, Sendable {
+        var label: String
+        var link: String
+    }
 
     struct Mark: Equatable, Identifiable, Sendable {
         var label: String
@@ -96,9 +150,9 @@ struct ErrorRow: Equatable, Identifiable, Sendable {
 }
 
 extension Snapshot {
-    /// "3 errors this week": the way from Home to the errors, when there are some the owner did not hide.
+    /// "3 errors nobody took": the way from Home to the errors, when some have no reaction and no mark of the owner's.
     var errorsLead: Lead? {
-        let n = errors.groups.filter { $0.mark != "fine" }.count
-        return n == 0 ? nil : Lead(label: "\(n) errors this week", to: .errors)
+        let n = errors.groups.filter { !$0.reacted && $0.mark.isEmpty }.count
+        return n == 0 ? nil : Lead(label: "\(n) \(Words.plural(n, "error", "errors")) nobody took", to: .errors)
     }
 }

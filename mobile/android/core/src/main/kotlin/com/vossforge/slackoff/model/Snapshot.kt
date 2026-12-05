@@ -102,7 +102,7 @@ data class Snapshot(
                     checksState = p.part("ci").text("state"), kind = p.text("kind"), head = p.text("head"), base = p.text("base"),
                     description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
                     approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),
-                    link = p.text("link"),
+                    link = p.text("link"), key = p.text("key"),
                 )
             },
             reviewerThreads = o.list("reviewerThreads") {
@@ -129,11 +129,13 @@ data class Snapshot(
             chat = o.part("chat").let { c ->
                 Chat(
                     lookedAt = c.text("lookedAt"), looking = c.flag("looking"), error = c.text("error"),
+                    note = (c["note"] as? JsonObject)?.let { Chat.Note(it.text("text"), it.text("detail"), it.text("link"), it.text("label"), it.flag("broken")) },
+                    cannot = c.texts("cannot"),
                     items = c.list("items") {
                         ChatItem(
                             it.text("id"), it.text("kind"), it.text("who"), it.text("where"), it.text("time"), it.text("text"), it.text("quote"), it.text("reply"),
                             it.text("reaction"), taskTitle = it.text("taskTitle"), link = it.text("link"), pr = it.text("pr"), prThread = it.text("prThread"),
-                            draft = it.text("draft"), drafting = it.flag("drafting"),
+                            draft = it.text("draft"), drafting = it.flag("drafting"), task = it.text("task"),
                         )
                     },
                 )
@@ -202,6 +204,13 @@ data class Snapshot(
                         Errors.Group(
                             g.text("id"), g.text("title"), g.text("text"), g.text("logs"), g.flag("reacted"), g.text("mark"),
                             g.list("alerts") { Errors.Alert(it.text("time"), it.text("link")) },
+                            days = g.list("days") { Errors.Day(it.text("day"), it.number("count")) }, source = g.text("source"),
+                            detail = (g["detail"] as? JsonObject)?.let {
+                                Errors.Detail(
+                                    it.text("message"), it.text("stack"), it.text("where"), it.text("service"), it.text("environment"),
+                                    it.text("firstSeen"), it.text("lastSeen"), it.number("count"),
+                                )
+                            },
                         )
                     },
                 )
@@ -372,9 +381,41 @@ data class Errors(val readAt: String = "", val error: String = "", val partial: 
      * @property reacted somebody answered the alert where it was raised.
      * @property mark the owner's own mark: on_it, checked, fine (hidden), or none.
      */
-    data class Group(val id: String, val title: String, val text: String, val logs: String, val reacted: Boolean, val mark: String, val alerts: List<Alert>)
+    data class Group(
+        val id: String,
+        val title: String,
+        val text: String,
+        val logs: String,
+        val reacted: Boolean,
+        val mark: String,
+        val alerts: List<Alert>,
+        /** How many alerts came on each day, the newest day first. */
+        val days: List<Day> = emptyList(),
+        /** Where the alerts were read: "#alerts", "Sentry (acme/backend)". */
+        val source: String = "",
+        /** What the source said of the error; null when it said nothing more than the title. */
+        val detail: Detail? = null,
+    ) {
+        /** Nobody took it: nobody reacted where it was raised, and the owner put no mark on it. */
+        val open get() = !reacted && mark.isEmpty()
+    }
 
     data class Alert(val time: String, val link: String)
+
+    /** `day` as 2026-03-01. */
+    data class Day(val day: String, val count: Int)
+
+    /** What an alert source gave of an error, shown on a tap; `count` as the source counted it, 0 when it did not. */
+    data class Detail(
+        val message: String = "",
+        val stack: String = "",
+        val where: String = "",
+        val service: String = "",
+        val environment: String = "",
+        val firstSeen: String = "",
+        val lastSeen: String = "",
+        val count: Int = 0,
+    )
 }
 
 /**
@@ -592,6 +633,8 @@ data class PullRequest(
     val publish: String = "",
     /** Where the pull request is on its code host; empty for a local branch. */
     val link: String = "",
+    /** The tracker key its branch or title names, when a task has it and does not hold the pull request: the two are one piece of work. */
+    val key: String = "",
 )
 
 /** `detail` says why it failed, in the code host's words. */
@@ -706,7 +749,29 @@ data class ReviewRequest(
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */
 data class Draft(val id: String, val file: String, val line: Int, val side: String, val text: String, val mine: Boolean)
 
-data class Chat(val lookedAt: String = "", val looking: Boolean = false, val error: String = "", val items: List<ChatItem> = emptyList())
+/**
+ * @property note [error] with its link, and whether something the owner set up is broken; only a broken one is a warning.
+ * @property cannot what the app cannot do with these messages, so its button is not shown: "reply", "react", "task".
+ */
+data class Chat(
+    val lookedAt: String = "",
+    val looking: Boolean = false,
+    val error: String = "",
+    val items: List<ChatItem> = emptyList(),
+    val note: Note? = null,
+    val cannot: List<String> = emptyList(),
+) {
+    /** One short line on why the chat is not read; `detail` says why, `link` and `label` the one way to put it right. */
+    data class Note(val text: String, val detail: String = "", val link: String = "", val label: String = "", val broken: Boolean = false)
+
+    /** The warning the last look leaves: a broken note's line, or the error of a server that sends no note; null for none. */
+    val warning: String?
+        get() = when {
+            note != null -> note.text.takeIf { note.broken && it.isNotEmpty() }
+            error.isNotEmpty() -> "The last look failed: $error"
+            else -> null
+        }
+}
 
 /**
  * `kind` is wants_reply, answered_me or wants_work; `place` is "where" in the server's words.
@@ -715,6 +780,7 @@ data class Chat(val lookedAt: String = "", val looking: Boolean = false, val err
  * @property link where the message stands in the chat.
  * @property pr the owner's pull request the message is about, and in [prThread] the reviewer's comment it belongs to, when known.
  * @property draft a reply the assistant wrote for the owner to change and send; [drafting] while it writes.
+ * @property task the task the message is about, by its key, when one is.
  */
 data class ChatItem(
     val id: String,
@@ -732,6 +798,7 @@ data class ChatItem(
     val prThread: String = "",
     val draft: String = "",
     val drafting: Boolean = false,
+    val task: String = "",
 )
 
 /** What the server's rules made of the facts. */

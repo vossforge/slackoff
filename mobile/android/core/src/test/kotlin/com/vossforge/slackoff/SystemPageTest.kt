@@ -74,8 +74,8 @@ class ErrorsPageTest {
         assertEquals(listOf("Hidden", "hidden"), listOf(row.state, row.kind))
         assertEquals(emptyList<ErrorRow.Mark>(), row.marks)
         assertEquals(Action("error.mark", id = "payment-timeout", mark = ""), row.again)
-        assertEquals(Lead("2 errors this week", Place.Errors), snapshot.errorsLead)
-        assertEquals(Lead("3 errors this week", Place.Errors), homePage(Fixture.snapshot, Fixture.now).errors)
+        assertNull("the one nobody took is hidden; the others somebody took", snapshot.errorsLead)
+        assertEquals(Lead("1 error nobody took", Place.Errors), homePage(Fixture.snapshot, Fixture.now).errors)
     }
 
     @Test

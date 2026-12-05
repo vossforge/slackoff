@@ -59,8 +59,8 @@ final class ErrorsPageTests: XCTestCase {
         XCTAssertEqual([row.state, row.kind], ["Hidden", "hidden"])
         XCTAssertEqual(row.marks, [])
         XCTAssertEqual(row.again, Action(type: "error.mark", id: "payment-timeout", mark: ""))
-        XCTAssertEqual(snapshot.errorsLead, Lead(label: "2 errors this week", to: .errors))
-        XCTAssertEqual(HomePage(Fixture.snapshot, now: Fixture.now).errors, Lead(label: "3 errors this week", to: .errors))
+        XCTAssertNil(snapshot.errorsLead, "the one error nobody took is hidden now")
+        XCTAssertEqual(HomePage(Fixture.snapshot, now: Fixture.now).errors, Lead(label: "1 error nobody took", to: .errors))
     }
 
     func testNoErrorsAndAChannelThatCouldNotBeRead() {
@@ -71,6 +71,55 @@ final class ErrorsPageTests: XCTestCase {
         let failed = Fixture.changed { $0["errors"] = ["error": "the channel is gone", "groups": [[String: Any]]()] }
         XCTAssertEqual(page(failed).note, "The alert channel could not be read: the channel is gone")
         XCTAssertTrue(page(failed).failed)
+    }
+
+    func testBehindTheFoldIsWhatTheSourceGave() throws {
+        let rows = page().rows
+        let full = rows[0].more
+        XCTAssertEqual(full.message, "ERROR payment: provider call timed out after 10s (route /pay)")
+        XCTAssertEqual(full.stack, "payments/client.go:88 in Charge\npayments/handler.go:41 in Pay")
+        XCTAssertEqual(full.facts.map { "\($0.label): \($0.value)" }, ["Where: payments/client.go:88", "Service: payments", "Environment: production", "Count: 3"])
+        XCTAssertNil(full.none)
+        XCTAssertNil(full.days, "the days are named only when there are several")
+        XCTAssertEqual(full.source, ErrorRow.Way(label: "Open in #alerts", link: "https://chat.example.test/archives/alerts/p5001"))
+        XCTAssertEqual(rows[1].more.none, "No details from #alerts")
+        XCTAssertEqual(rows[1].more.facts, [])
+
+        let s = Fixture.changed { tree in
+            var errors = tree["errors"] as! [String: Any]
+            var groups = errors["groups"] as! [[String: Any]]
+            groups[0]["source"] = "Sentry (acme/backend)"
+            groups[0]["days"] = [["day": "2026-12-04", "count": 2], ["day": "2026-12-03", "count": 1]]
+            groups[0]["detail"] = ["message": "ValueError: missing customer address", "firstSeen": "2026-12-03T09:00:00Z", "lastSeen": "2026-12-04T10:00:00Z", "count": 3]
+            groups[1]["source"] = ""
+            errors["groups"] = groups
+            tree["errors"] = errors
+        }
+        let other = page(s).rows
+        XCTAssertEqual(other[0].more.days, "2026-12-04 ×2 · 2026-12-03 ×1")
+        XCTAssertEqual(other[0].more.facts.map { "\($0.label): \($0.value)" }, ["First seen: 2026-12-03 09:00 UTC", "Last seen: 2026-12-04 10:00 UTC", "Count: 3"])
+        XCTAssertEqual(other[0].more.source?.label, "Open in Sentry (acme/backend)")
+        XCTAssertEqual(other[1].more.none, "No details from the source", "a source without a name is still named")
+        XCTAssertEqual(s.errors.groups[0].days.map(\.count), [2, 1])
+    }
+
+    func testHomeCountsOnlyTheErrorsNobodyTook() {
+        func lead(_ marks: [(Bool, String)]) -> Lead? {
+            Fixture.changed { tree in
+                var errors = tree["errors"] as! [String: Any]
+                var groups = errors["groups"] as! [[String: Any]]
+                for (i, (reacted, mark)) in marks.enumerated() {
+                    groups[i]["reacted"] = reacted
+                    groups[i]["mark"] = mark
+                }
+                errors["groups"] = groups
+                tree["errors"] = errors
+            }.errorsLead
+        }
+        XCTAssertEqual(Fixture.snapshot.errorsLead, Lead(label: "1 error nobody took", to: .errors))
+        XCTAssertEqual(lead([(false, ""), (false, ""), (false, "")]), Lead(label: "3 errors nobody took", to: .errors))
+        XCTAssertEqual(lead([(false, ""), (false, "checked"), (true, "")]), Lead(label: "1 error nobody took", to: .errors), "a reaction or a mark of one's own takes it")
+        XCTAssertNil(lead([(false, "fine"), (false, "on_it"), (true, "")]))
     }
 
     func testAMarkTravelsEvenWhenItIsTakenOff() throws {

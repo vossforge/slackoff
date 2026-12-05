@@ -17,7 +17,7 @@ struct HomePage: Equatable, Sendable {
     var chatLook: ChatLook?
     /// The line about the assistant; nil while it has nothing to say.
     var live: String?
-    /// "3 errors this week", and the way to them.
+    /// "3 errors nobody took", and the way to them.
     var errors: Lead?
     var sections: [HomeSection] = []
     /// With one's own data: the one short line when the owner must act; nil when all is fine.
@@ -102,6 +102,8 @@ struct HomeCard: Equatable, Identifiable, Sendable {
     var leads: Lead?
     /// For a colleague's message: the ways to answer it.
     var talk: Talk?
+    /// The task of the same tracker key, named by its key ("PAY-12"): the two are one piece of work.
+    var key: Lead?
     /// The message where it was written, opened outside the app; empty when there is none.
     var link = ""
 }
@@ -129,6 +131,11 @@ struct Talk: Equatable, Sendable {
     var hidden: String
     /// The owner's pull request the message is about, at the comment it belongs to when that is known.
     var pull: Place?
+    /// Whether a reply and a reaction can be sent: not where the agent has no tool that sends them.
+    var canReply = true
+    var canReact = true
+    /// Said under the box for a new task.
+    var taskNote = "A new task in your tracker, with this message as its description."
 
     /// The reactions the server accepts.
     static let reactions = ["👍", "✅", "👀", "🙏", "❤️"]
@@ -223,7 +230,9 @@ extension HomePage {
         mine += lists.pulls.compactMap(build.pull)
 
         let reviews = lists.reviews.compactMap(build.review)
-        let colleagues = (lists.chat + lists.work).compactMap(build.chat)
+        // in the order the app ranked them: a question first, the longest-waiting first
+        let asking = Set(lists.chat + lists.work)
+        let colleagues = s.chat.items.map(\.id).filter(asking.contains).compactMap(build.chat)
 
         // The line under the heading names every block, so nothing hides behind "more".
         summary = [
@@ -235,12 +244,13 @@ extension HomePage {
 
         if summary.isEmpty { nothing = idle }
 
-        let chat = s.chat
+        // only a chat that is set up and broken is named here; one not set up is Settings' business
+        let chat = s.chat, warning = chat.warning
         chatLook = ChatLook(
             text: chat.looking ? "Looking, about a minute…"
-                : !chat.error.isEmpty ? "The last look failed: " + chat.error
-                : chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now),
-            wrong: !chat.looking && !chat.error.isEmpty, looking: chat.looking,
+                : warning.map { "The last look failed: " + $0 }
+                ?? (chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now)),
+            wrong: !chat.looking && warning != nil, looking: chat.looking,
             button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))))
 
         // By where it comes from: the assistant, the code host, the chat.
@@ -277,8 +287,10 @@ private struct Builder {
     /// A pull request no task holds that waits for the owner: what it needs, and the way to it.
     func pull(_ id: String) -> HomeCard? {
         guard let p = pullRequest(id) else { return nil }
+        // a task of the same tracker key is the same piece of work: its key leads there
         return HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
-                        facts: [name(p)], pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)))
+                        facts: [name(p)], pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)),
+                        key: p.key.isEmpty ? nil : Lead(label: p.key, to: .task(p.key)))
     }
 
     func question(_ id: String) -> HomeCard? {
@@ -389,12 +401,17 @@ private struct Builder {
         if !c.reply.isEmpty { card.pieces.append(.muted("You replied: " + c.reply)) }
         if !c.reaction.isEmpty { card.pieces.append(.muted("You reacted " + c.reaction)) }
         let first = c.who.split(separator: " ").first.map(String.init) ?? c.who, demo = s.isDemo
+        // what the app cannot do with these messages has no button: no tool sends it
+        let cannot = s.chat.cannot, wantsWork = c.kind == "wants_work" && c.task.isEmpty && !cannot.contains("task")
         card.talk = Talk(id: c.id, reply: c.reply.isEmpty ? "Reply" : "Reply again", placeholder: "Your reply to " + first,
                          note: "Goes to \(c.place) as your own message.", sent: demo ? "With the test data nothing is really sent" : "Your reply is sent",
-                         task: c.kind == "wants_work" ? c.taskTitle : nil, taskDone: demo ? "The task is created in the test data" : "The task is created",
+                         task: wantsWork ? c.taskTitle : nil, taskDone: demo ? "The task is created in the test data" : "The task is created",
                          draft: c.draft, drafting: c.drafting, reaction: c.reaction, first: first,
                          hidden: "Hidden. It comes back if \(first) writes again",
-                         pull: pullRequest(c.pr).map { .changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) })
+                         pull: pullRequest(c.pr).map { .changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) },
+                         canReply: !cannot.contains("reply"), canReact: !cannot.contains("react"),
+                         taskNote: demo ? "A new task in your tracker, with this message as its description." : "A new task, with this message as its description.")
+        if !c.task.isEmpty { card.key = Lead(label: c.task, to: .task(c.task)) }
         card.link = c.link
         return card
     }

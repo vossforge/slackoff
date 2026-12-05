@@ -23,6 +23,12 @@ struct CardView: View {
                 if !card.facts.isEmpty {
                     Text(card.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft)
                 }
+                // the task of the same tracker key: a quiet word among the facts, not one more button
+                if let key = card.key {
+                    NavigationLink(value: key.to) { Text(key.label).font(Type.small).frame(minHeight: 44, alignment: .leading).contentShape(Rectangle()) }
+                        .foregroundStyle(Palette.accent)
+                        .accessibilityLabel("Open the task " + key.label)
+                }
                 ForEach(Array(card.pieces.enumerated()), id: \.offset) { _, piece in
                     self.piece(piece).fixedSize(horizontal: false, vertical: true) // every word is shown: a card grows with its text
                 }
@@ -178,7 +184,7 @@ private struct TalkView: View {
                         .buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
                     Button("Cancel") { close() }.buttonStyle(PlainButton())
                 }
-                Text("A new task in your tracker, with this message as its description.").font(Type.small).foregroundStyle(Palette.soft)
+                Text(talk.taskNote).font(Type.small).foregroundStyle(Palette.soft)
             case .reactions:
                 Flow {
                     ForEach(Talk.reactions, id: \.self) { reaction in
@@ -196,14 +202,18 @@ private struct TalkView: View {
                         }
                         .buttonStyle(PrimaryButton())
                     }
-                    Button(talk.reply) {
-                        text = ""
-                        open = .reply
+                    if talk.canReply {
+                        Button(talk.reply) {
+                            text = ""
+                            open = .reply
+                        }
+                        .buttonStyle(PlainButton())
+                        helper
                     }
-                    .buttonStyle(PlainButton())
-                    helper
-                    Button(talk.reaction.isEmpty ? "React" : talk.reaction) { open = .reactions }.buttonStyle(PlainButton())
-                        .accessibilityLabel("React to the message")
+                    if talk.canReact {
+                        Button(talk.reaction.isEmpty ? "React" : talk.reaction) { open = .reactions }.buttonStyle(PlainButton())
+                            .accessibilityLabel("React to the message")
+                    }
                     if let pull = talk.pull { NavigationLink("Open the pull request", value: pull).buttonStyle(PlainButton()) }
                     Button("Hide") { send(Action(type: "chat.hide", id: talk.id), done: talk.hidden, undo: Action(type: "chat.unhide", id: talk.id)) {} }
                         .buttonStyle(PlainButton()).accessibilityHint("Nothing is needed here")

@@ -282,6 +282,12 @@ struct Errors: Decodable, Equatable, Sendable {
         /// The owner's own mark: on_it, checked, fine (hidden), or none.
         var mark = ""
         var alerts: [Alert] = []
+        /// How many alerts came on each day, the newest day first.
+        var days: [Day] = []
+        /// Where the alerts were read ("#alerts", "Sentry (acme/backend)").
+        var source = ""
+        /// What the source said of the error; nil when it said nothing more than the title.
+        var detail: Detail?
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
@@ -292,6 +298,47 @@ struct Errors: Decodable, Equatable, Sendable {
             reacted = c.read("reacted", or: false)
             mark = c.read("mark", or: "")
             alerts = c.read("alerts", or: [])
+            days = c.read("days", or: [])
+            source = c.read("source", or: "")
+            detail = c.read("detail", or: nil)
+        }
+    }
+
+    /// How many alerts of one error came on one day.
+    struct Day: Decodable, Equatable, Sendable {
+        var day = "" // as 2026-03-01
+        var count = 0
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            day = c.read("day", or: "")
+            count = c.read("count", or: 0)
+        }
+    }
+
+    /// What an alert source gave of an error, shown on a tap.
+    struct Detail: Decodable, Equatable, Sendable {
+        var message = ""
+        var stack = ""
+        /// file:line or a function
+        var place = ""
+        var service = ""
+        var environment = ""
+        var firstSeen = ""
+        var lastSeen = ""
+        /// As the source counted it; 0 when it did not.
+        var count = 0
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            message = c.read("message", or: "")
+            stack = c.read("stack", or: "")
+            place = c.read("where", or: "")
+            service = c.read("service", or: "")
+            environment = c.read("environment", or: "")
+            firstSeen = c.read("firstSeen", or: "")
+            lastSeen = c.read("lastSeen", or: "")
+            count = c.read("count", or: 0)
         }
     }
 
@@ -790,6 +837,8 @@ struct Activity: Decodable, Equatable, Sendable {
 struct PullRequest: Decodable, Equatable, Sendable {
     var id = ""
     var task = ""
+    /// The tracker key its branch or title names, when a task has it and does not hold the pull request: the two are one piece of work.
+    var key = ""
     var number = 0 // 0 for a local branch
     var title = ""
     var repo = ""
@@ -822,6 +871,7 @@ struct PullRequest: Decodable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: Field.self)
         id = c.read("id", or: "")
         task = c.read("task", or: "")
+        key = c.read("key", or: "")
         number = c.read("number", or: 0)
         title = c.read("title", or: "")
         repo = c.read("repo", or: "")
@@ -1174,7 +1224,12 @@ struct Chat: Decodable, Equatable, Sendable {
     var lookedAt = ""
     var looking = false
     var error = ""
+    /// The error with its link, and whether something is broken; nil from a server that sends only the error.
+    var note: Note?
+    /// The messages in the order the app ranked them: a question first, the longest-waiting first.
     var items: [ChatItem] = []
+    /// What the app cannot do with these messages, so its button is not shown: "reply", "react", "task".
+    var cannot: [String] = []
 
     init() {}
 
@@ -1183,7 +1238,29 @@ struct Chat: Decodable, Equatable, Sendable {
         lookedAt = c.read("lookedAt", or: "")
         looking = c.read("looking", or: false)
         error = c.read("error", or: "")
+        note = c.read("note", or: nil)
         items = c.read("items", or: [])
+        cannot = c.read("cannot", or: [])
+    }
+
+    /// The state of the look into the chat in a few words; `broken` when something is wrong.
+    struct Note: Decodable, Equatable, Sendable {
+        var text = ""
+        var detail = ""
+        var broken = false
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            text = c.read("text", or: "")
+            detail = c.read("detail", or: "")
+            broken = c.read("broken", or: false)
+        }
+    }
+
+    /// The warning about the chat, shown only when the server's note shows one: a chat that is not set up is Settings' business.
+    var warning: String? {
+        if let note { return note.broken && !note.text.isEmpty ? note.text : nil }
+        return error.isEmpty ? nil : error
     }
 }
 
@@ -1207,9 +1284,12 @@ struct ChatItem: Decodable, Equatable, Sendable {
     /// A reply the assistant wrote for the owner to change and send; `drafting` while it writes.
     var draft = ""
     var drafting = false
+    /// The task the message is about, by its tracker key, or the task made of it.
+    var task = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
+        task = c.read("task", or: "")
         taskTitle = c.read("taskTitle", or: "")
         link = c.read("link", or: "")
         pr = c.read("pr", or: "")
