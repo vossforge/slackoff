@@ -15,6 +15,7 @@ type Inputs struct {
 	Engine   string   // the chosen agent's name, or empty when none is chosen
 	EngineOK bool     // the chosen agent is installed on this machine
 	Hosts    []string // the code hosts connected in the app, by name
+	Ended    []string // the code hosts whose sign-in in the app ended
 	// PullsRefused says what to do when no connected code host lets the
 	// saved token read pull requests; empty when one does.
 	PullsRefused string
@@ -49,6 +50,11 @@ type Inputs struct {
 // The rule behind it: the app reads only what a connection exists for.
 // Without a tracker no tasks are read; without a place for alerts no
 // errors are read; nothing is guessed.
+//
+// Only the main agent is a step the owner must take. Another part is a
+// step only when the owner chose it and it does not work; one they have not
+// set up is optional, and one that waits only for the agent says so, and is
+// not a step of its own.
 func Capabilities(in Inputs) []model.Capability {
 	agent := in.Engine
 	if agent == "" {
@@ -62,6 +68,15 @@ func Capabilities(in Inputs) []model.Capability {
 		noEngine = in.Engine + " was not found on this machine."
 	}
 	engineReady := in.Engine != "" && in.EngineOK
+	// waits is a part the owner chose that waits only for the agent.
+	waits := func(id, name string) model.Capability {
+		c := needs(id, name, noEngine)
+		c.Waits = "assistant"
+		return c
+	}
+	optional := func(id, name, text, link string) model.Capability {
+		return model.Capability{ID: id, Name: name, State: model.CapOptional, Text: text, Link: link}
+	}
 
 	var out []model.Capability
 
@@ -74,17 +89,19 @@ func Capabilities(in Inputs) []model.Capability {
 		out = append(out, needs("assistant", "Questions to the assistant", noEngine))
 	}
 	switch {
-	case !engineReady:
-		out = append(out, needs("app", "Changing this app from inside", noEngine))
 	case !in.Source:
-		out = append(out, needs("app", "Changing this app from inside", "Start the app with -source and the folder of its code."))
+		out = append(out, optional("app", "Changing this app from inside", "Start the app with -source and the folder of its code.", ""))
+	case !engineReady:
+		out = append(out, waits("app", "Changing this app from inside"))
 	default:
 		out = append(out, ready("app", "Changing this app from inside", in.Engine+" edits the app's code in the folder you named, runs its tests and saves the change on this machine. It never publishes."))
 	}
 
 	switch {
+	case len(in.Hosts) == 0 && len(in.Ended) > 0:
+		out = append(out, needs("pulls", "Your pull requests and reviews", "The sign-in to "+strings.Join(in.Ended, " and ")+" ended. Sign in again on the System page."))
 	case len(in.Hosts) == 0:
-		out = append(out, needs("pulls", "Your pull requests and reviews", "Connect GitHub or GitLab."))
+		out = append(out, optional("pulls", "Your pull requests and reviews", "Connect GitHub or GitLab.", "#/system"))
 	case in.PullsRefused != "":
 		out = append(out, needs("pulls", "Your pull requests and reviews", in.PullsRefused))
 	default:
@@ -106,7 +123,7 @@ func Capabilities(in Inputs) []model.Capability {
 		}
 		switch {
 		case !engineReady:
-			out = append(out, needs("tracker", name, noEngine))
+			out = append(out, waits("tracker", name))
 		case in.TrackerNote.Text != "":
 			out = append(out, needs("tracker", name, in.TrackerNote.Text))
 		case in.TrackerRead:
@@ -114,12 +131,14 @@ func Capabilities(in Inputs) []model.Capability {
 		default:
 			out = append(out, ready("tracker", name, "Your tasks from "+where+" are being read."))
 		}
+	} else {
+		out = append(out, optional("tracker", "Tasks from your tracker", "Choose your tracker in Settings: Jira, Linear, GitHub Issues and others are read through "+agent+"'s connector.", "#/settings"))
 	}
 	switch {
-	case !engineReady:
-		out = append(out, needs("tasks", "Tasks", noEngine))
 	case !in.ReposNamed:
-		out = append(out, needs("tasks", "Tasks", "The app doesn't know where your git repositories are. Start it with the folder that holds them (its -repos option)."))
+		out = append(out, optional("tasks", "Tasks", "The app doesn't know where your git repositories are. Start it with the folder that holds them (its -repos option).", ""))
+	case !engineReady:
+		out = append(out, waits("tasks", "Tasks"))
 	case in.Repos == 0:
 		out = append(out, needs("tasks", "Tasks", "No git repository was found in the folder the app was started with."))
 	default:
@@ -129,7 +148,7 @@ func Capabilities(in Inputs) []model.Capability {
 	switch {
 	case !in.Knowledge:
 	case in.Archives == 0:
-		out = append(out, needs("knowledge", "What the assistant knows about your work", "Give it a .zip of your notes or exports on the System page. It stays on this machine."))
+		out = append(out, optional("knowledge", "What the assistant knows about your work", "Give it a .zip of your notes or exports on the System page. It stays on this machine.", "#/system"))
 	case in.Archives == 1:
 		out = append(out, ready("knowledge", "What the assistant knows about your work", "One archive of your notes is on this machine; "+agent+" searches it when it answers."))
 	default:
@@ -141,18 +160,22 @@ func Capabilities(in Inputs) []model.Capability {
 		if in.NoVoice == "" {
 			out = append(out, ready("voice", voice, "Record a voice message in any chat. It is turned into text on this machine; the sound goes nowhere else."))
 		} else {
-			out = append(out, needs("voice", voice, "Speech is turned into text on this machine, by whisper.cpp. Missing: "+in.NoVoice+"."))
+			out = append(out, optional("voice", voice, "Speech is turned into text on this machine, by whisper.cpp. Missing: "+in.NoVoice+".", ""))
 		}
 		if in.NoVideo == "" {
 			out = append(out, ready("video", video, "Attach a video or record your screen. The assistant gets still pictures taken from it, and the words said in it when voice messages work."))
 		} else {
-			out = append(out, needs("video", video, "Pictures are taken out of a video on this machine, by ffmpeg. Missing: "+in.NoVideo+"."))
+			out = append(out, optional("video", video, "Pictures are taken out of a video on this machine, by ffmpeg. Missing: "+in.NoVideo+".", ""))
 		}
 	}
 
+	// The chat is looked for in the agent's connectors, not chosen: only a
+	// chat connector that is there and does not work is a step.
 	switch {
-	case engineReady && in.ChatNote.Text != "":
+	case engineReady && in.ChatNote.Broken:
 		out = append(out, needs("chat", "Messages that wait for you", in.ChatNote.Text))
+	case engineReady && in.ChatNote.Text != "":
+		out = append(out, optional("chat", "Messages that wait for you", in.ChatNote.Text, "#/system"))
 	case engineReady:
 		text := "Read through the team chat connected in " + agent + ": direct messages, mentions and replies to you of the last days. " +
 			"It is read again when the last look is four hours old, or when you press refresh. Only a short summary and a link are kept of each message."
@@ -161,7 +184,7 @@ func Capabilities(in Inputs) []model.Capability {
 		}
 		out = append(out, ready("chat", "Messages that wait for you", text))
 	default:
-		out = append(out, needs("chat", "Messages that wait for you", "Needs a team chat connected in your agent. "+noEngine))
+		out = append(out, optional("chat", "Messages that wait for you", "Needs a team chat connected in your agent. "+noEngine, "#/system"))
 	}
 
 	var names, notes []string
@@ -176,9 +199,11 @@ func Capabilities(in Inputs) []model.Capability {
 	from := strings.Join(names, ", ")
 	switch {
 	case len(in.Alerts) == 0:
-		out = append(out, needs("errors", "Errors", "No source for errors is set, so errors are not read. Add one in Settings: a chat channel, Sentry, PagerDuty, Datadog, Grafana, Google Cloud Logging, or another you describe."))
+		out = append(out, optional("errors", "Errors", "No source for errors is set, so errors are not read. Add one in Settings: a chat channel, Sentry, PagerDuty, Datadog, Grafana, Google Cloud Logging, or another you describe.", "#/settings"))
 	case !engineReady:
-		out = append(out, needs("errors", "Errors", "Errors are read from "+from+" through your agent. "+noEngine))
+		c := waits("errors", "Errors")
+		c.Text = "Errors are read from " + from + " through your agent. " + noEngine
+		out = append(out, c)
 	case len(notes) > 0:
 		out = append(out, needs("errors", "Errors", "Errors are read from "+from+" through "+agent+". "+strings.Join(notes, " ")))
 	default:
@@ -194,10 +219,10 @@ func Capabilities(in Inputs) []model.Capability {
 		quiet = "in your quiet hours"
 	}
 	switch {
-	case !engineReady:
-		out = append(out, needs("overnight", "Overnight and repeating work", noEngine))
 	case !in.Overnight:
-		out = append(out, needs("overnight", "Overnight and repeating work", "Switch on Overnight work in Settings. Then the tasks you queue for the night are started "+quiet+"."))
+		out = append(out, optional("overnight", "Overnight and repeating work", "Switch on Overnight work in Settings. Then the tasks you queue for the night are started "+quiet+".", "#/settings"))
+	case !engineReady:
+		out = append(out, waits("overnight", "Overnight and repeating work"))
 	default:
 		text := "Once a night, " + quiet + ", " + in.Engine + " starts the tasks you queued for the night: it writes their plans, and nothing is built before your yes."
 		if in.TrackerSync && tracking(in.Tracker) {

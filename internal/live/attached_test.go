@@ -72,10 +72,10 @@ func TestAPictureGoesAlongWithAMessage(t *testing.T) {
 	}
 
 	// Voice and video say what they need.
-	if c := capability(f.Facts(), "voice"); c.State != "needs" || !strings.Contains(c.Text, "ffmpeg") {
+	if c := capability(f.Facts(), "voice"); c.State != "optional" || !strings.Contains(c.Text, "ffmpeg") {
 		t.Errorf("voice: %+v", c)
 	}
-	if c := capability(f.Facts(), "video"); c.State != "needs" || !strings.Contains(c.Text, "ffmpeg") {
+	if c := capability(f.Facts(), "video"); c.State != "optional" || !strings.Contains(c.Text, "ffmpeg") {
 		t.Errorf("video: %+v", c)
 	}
 	f.o.Media = nil

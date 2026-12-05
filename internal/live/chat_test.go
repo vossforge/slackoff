@@ -113,7 +113,7 @@ func TestWithoutAChatConnectorTheOwnerIsToldHowToConnectOne(t *testing.T) {
 	if n := facts.Chat.Note; n == nil || *n != want || facts.Chat.Error != want.Text || len(facts.Chat.Items) != 0 {
 		t.Errorf("chat = %+v, note %+v", facts.Chat, n)
 	}
-	if c := capability(facts, "chat"); c.State != model.CapNeeds || c.Text != want.Text {
+	if c := capability(facts, "chat"); c.State != model.CapOptional || c.Text != want.Text {
 		t.Errorf("chat capability = %+v", c)
 	}
 

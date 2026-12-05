@@ -63,9 +63,12 @@ const (
 
 // Capability states.
 const (
-	CapNeeds = "needs" // something has to be connected or chosen first
-	CapLater = "later" // everything is in place; this version does not read it yet
-	CapReady = "ready"
+	CapNeeds = "needs" // the main agent, or a part the owner chose, needs a step first
+	// CapOptional is a part the owner has not set up: nothing is missing
+	// until they want it.
+	CapOptional = "optional"
+	CapLater    = "later" // everything is in place; this version does not read it yet
+	CapReady    = "ready"
 )
 
 // Stage names, index 0 to 5.
@@ -571,6 +574,11 @@ type Capability struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
 	Text  string `json:"text"`
+	// Waits names the part this one waits for, when only that part's step
+	// is missing: "assistant" while no agent works. It is not a step of its own.
+	Waits string `json:"waits,omitempty"`
+	// Link is where a part that is not set up is set up.
+	Link string `json:"link,omitempty"`
 }
 
 type ChatItem struct {

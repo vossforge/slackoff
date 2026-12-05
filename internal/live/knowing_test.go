@@ -45,7 +45,7 @@ func TestWithNothingGivenNothingGoesAlong(t *testing.T) {
 
 	shelf := shelved(t, f)
 	facts := f.Facts()
-	if k := facts.Knowledge; k == nil || len(k.Archives) != 0 || k.MaxUpload != shelf.MaxUpload() || capability(facts, "knowledge").State != model.CapNeeds {
+	if k := facts.Knowledge; k == nil || len(k.Archives) != 0 || k.MaxUpload != shelf.MaxUpload() || capability(facts, "knowledge").State != model.CapOptional {
 		t.Errorf("an empty shelf: %+v, %+v", facts.Knowledge, capability(facts, "knowledge"))
 	}
 	ask(t, f, action.Action{Text: "What is the tax rate?"})

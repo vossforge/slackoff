@@ -25,7 +25,7 @@ func TestATaskQueuedForTheNightIsPlannedInTheQuietHours(t *testing.T) {
 	if len(q) != 1 || q[0].Task != taskKey || q[0].When != "overnight" || q[0].Text != theTask(f).Title {
 		t.Fatalf("queue = %+v", q)
 	}
-	if c := capability(f.Facts(), "overnight"); c.State != model.CapNeeds || !strings.Contains(c.Text, "Switch on Overnight work") {
+	if c := capability(f.Facts(), "overnight"); c.State != model.CapOptional || !strings.Contains(c.Text, "Switch on Overnight work") {
 		t.Errorf("overnight capability = %+v", c)
 	}
 

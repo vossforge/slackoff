@@ -326,6 +326,8 @@ func (l *Live) Facts() model.Facts {
 			}
 			if access.Status != model.AccessExpired {
 				in.Hosts = append(in.Hosts, st.name)
+			} else {
+				in.Ended = append(in.Ended, st.name)
 			}
 		}
 		f.Accesses = append(f.Accesses, access)

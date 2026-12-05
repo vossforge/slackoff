@@ -14,6 +14,8 @@ import { answerStyle } from "./pages.js";
 
 const STATE = {
   needs: ["●", "turn-mine", "Your step"],
+  waits: ["…", "turn-idle", "Waits for the agent"],
+  optional: ["○", "turn-idle", "Not set up"],
   later: ["–", "turn-idle", "Not in this version yet"],
   ready: ["✓", "turn-done", "Works"],
 };
@@ -34,8 +36,15 @@ export const can = (id) => !isOwn() || ability(id)?.state === "ready";
 const toDemo = () => act({ type: "mode.set", mode: "demo" }).then((ok) => { if (ok) location.hash = "#/"; });
 
 export function ownHome() {
-  const s = state.snap, list = s.capabilities || [];
-  const steps = list.filter((c) => c.state === "needs").length;
+  const s = state.snap;
+  // only the main agent, and a part the owner chose that does not work, is a step; a part waiting for the agent is not
+  // one more, and one not set up is optional. What works comes first, then the steps, then what waits, then the optional.
+  const look = (c) => c.state === "needs" && c.waits ? "waits" : c.state;
+  const ORDER = ["ready", "needs", "waits", "later", "optional"];
+  const list = (s.capabilities || []).map((c, i) => [c, i])
+    .sort(([a, i], [b, j]) => (ORDER.indexOf(look(a)) - ORDER.indexOf(look(b))) || i - j).map(([c]) => c);
+  const steps = list.filter((c) => look(c) === "needs").length;
+  const optional = list.some((c) => c.state === "optional");
   // what waits for the owner in the tasks comes first; the rest of the page is about what is connected
   const waits = (v) => v.turn === "mine" || v.turn === "problem";
   const row = (href, title, text, turn) => h("a", { class: "row-item", href },
@@ -52,14 +61,17 @@ export function ownHome() {
     mine.length ? section("Waiting for you", mine) : null,
     h("header", { class: "page-head" },
       h("h1", {}, "Your own data"),
-      h("p", { class: "lead" }, steps ? `${steps} ${steps === 1 ? "part needs" : "parts need"} a step from you.` : "Everything that can be connected is connected."),
+      h("p", { class: "lead" }, steps ? `${steps} ${steps === 1 ? "part needs" : "parts need"} a step from you.`
+        : optional ? "Connect what you want to use; everything else is optional." : "Everything that can be connected is connected."),
       h("p", { class: "muted" }, `You can talk to your agent, give it tasks in your repositories, and read, answer, review and merge your pull requests on GitHub or GitLab; reading your tracker and messages arrives version by version. Your tracker, team chat, mail and documents are connected inside ${AGENTS[s.setup?.engine]?.name || "Claude Code or Codex"}, with its own connectors: the System page says which, and how.`),
       h("div", { class: "row" }, h("a", { class: "button primary", href: "#/system" }, "Open the connections"), h("button", { onclick: toDemo }, "Look at the test data"))),
     section("What the app can do for you", list.map((c) => {
-      const [glyph, cls, word] = STATE[c.state] || STATE.later;
+      const [glyph, cls, word] = STATE[look(c)] || STATE.later;
+      const quiet = c.state === "optional";
       return h("article", { class: "row-item" },
         h("div", { class: "grow" }, h("p", { class: "title" }, c.name), h("p", { class: "muted" }, c.text)),
-        h("div", { class: "actions" }, h("span", { class: "turn " + cls }, h("span", { class: "glyph", "aria-hidden": "true" }, glyph), " ", word)));
+        h("div", { class: "actions" }, h("span", { class: "turn " + cls }, h("span", { class: "glyph", "aria-hidden": "true" }, glyph), " ", word),
+          quiet && c.link ? h("a", { class: "quiet-link", href: c.link }, "Set up") : null));
     })));
 }
 
