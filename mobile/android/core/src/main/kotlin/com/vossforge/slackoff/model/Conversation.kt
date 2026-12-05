@@ -188,8 +188,8 @@ object Files {
     /** "0:42": how long a recording is; empty when that is not known. */
     fun length(seconds: Int) = if (seconds == 0) "" else "${seconds / 60}:" + (seconds % 60).toString().padStart(2, '0')
 
-    /** What a file is called on its chip: "Voice message", its name, or "Video". */
-    fun name(a: Attached) = if (a.kind == "voice") "Voice message" else a.name.ifEmpty { "Video" }
+    /** What a file is called on its chip: "Voice message", its name, or "Spreadsheet" or "Video" without one. */
+    fun name(a: Attached) = if (a.kind == "voice") "Voice message" else a.name.ifEmpty { if (a.kind == "table") "Spreadsheet" else "Video" }
 
     /** "0:42 · 6 pictures for the assistant" */
     fun about(a: Attached) = length(a.seconds) + if (a.kind == "video") " · ${a.stills} ${if (a.stills == 1) "picture" else "pictures"} for the assistant" else ""
@@ -205,11 +205,13 @@ object Files {
     fun busy(kind: String) = when (kind) {
         "picture" -> "Sending the picture…"
         "voice" -> "Turning the recording into text…"
+        "table" -> "Reading the spreadsheet…"
         else -> "Preparing the video…"
     }
 
-    /** The kind of a file by its type: picture, voice or video. */
-    fun kind(type: String) = when {
+    /** The kind of a file by its name and type: table (a spreadsheet), picture, voice or video. */
+    fun kind(type: String, name: String = "") = when {
+        TABLE.containsMatchIn(name) -> "table"
         type.startsWith("image/") -> "picture"
         type.startsWith("audio/") -> "voice"
         else -> "video"
@@ -221,7 +223,18 @@ object Files {
     const val NOT_TAKEN = "The file was not taken"
     const val NOT_SENT = "No connection to the server; the file was not sent"
     const val STILL_PREPARED = "A file is still being prepared; send when it is ready"
-    const val ATTACH = "Attach a picture, a sound file or a video"
+    const val ATTACH = "Attach a picture, a sound file, a video or a spreadsheet"
+
+    /** The spreadsheets the chat takes, by the end of their name. */
+    private val TABLE = Regex("""\.(xlsx|xlsm|ods|xls|csv|tsv)$""", RegexOption.IGNORE_CASE)
+
+    /** What the file chooser offers: pictures, sound, video and spreadsheets. */
+    val TYPES = arrayOf(
+        "image/*", "audio/*", "video/*",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "application/vnd.oasis.opendocument.spreadsheet", "application/vnd.ms-excel", "text/csv", "text/comma-separated-values",
+        "text/tab-separated-values",
+    )
     const val RECORD = "Record a voice message"
     const val STOP = "Stop and attach"
     const val REMOVE = "Do not send this"

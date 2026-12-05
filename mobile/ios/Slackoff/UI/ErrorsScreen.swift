@@ -18,15 +18,14 @@ struct ErrorsScreen: View {
                 if !page.note.isEmpty { Text(page.note).font(Type.body).foregroundStyle(page.failed ? Palette.warn : Palette.soft) }
             }
             if let nothing = page.nothing {
-                Text(nothing).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 18)
+                EmptyLine(nothing)
             } else {
-                Segments(label: "Which errors to show", options: page.filters.map { ($0.id, $0.label) }, chosen: $filter)
+                Segments(label: "Which errors to show", options: page.filters.map { ($0.id, $0.label) }, chosen: $filter, scrolls: true)
                 TextField("Filter by words", text: $words)
                     .font(.system(.body)).autocorrectionDisabled().textInputAutocapitalization(.never)
                     .padding(.horizontal, 12).frame(minHeight: 44)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
-                if let none = page.noFit { Text(none).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12) }
+                    .fieldFrame()
+                if let none = page.noFit { EmptyLine(none) }
                 ForEach(page.rows) { ErrorRowView(row: $0) }
             }
         }
@@ -40,11 +39,7 @@ private struct ErrorRowView: View {
 
     var body: some View {
         RowCard {
-            Fold(row.title) {
-                Text(row.text).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10).background(Palette.raised, in: RoundedRectangle(cornerRadius: 8))
-            }
+            Fold(row.title) { ErrorDetailsView(row: row) }
             HStack(spacing: 8) {
                 Text(row.state).font(.system(.caption, weight: .semibold))
                     .padding(.horizontal, 8).padding(.vertical, 2)
@@ -59,9 +54,13 @@ private struct ErrorRowView: View {
                     Button { send(mark.action) } label: {
                         Text(mark.label).font(.system(.subheadline, weight: mark.on ? .semibold : .regular))
                             .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(mark.on ? Palette.raised : Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(mark.on ? Palette.ink : Palette.lineStrong))
+                            // chosen, it looks like a chosen tab: the soft accent, underlined in clay
+                            .background(mark.on ? Palette.accentSoft : Palette.surface)
+                            .overlay(alignment: .bottom) { if mark.on { Palette.clay.frame(height: 2) } }
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(mark.on ? .clear : Palette.lineStrong))
                     }
+                    .foregroundStyle(Palette.ink)
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(mark.on ? .isSelected : [])
                 }
@@ -72,7 +71,7 @@ private struct ErrorRowView: View {
                     if let logs = row.logs.flatMap(URL.init(string:)) { Link("Logs ↗", destination: logs) }
                     if let alert = row.alert.flatMap(URL.init(string:)) { Link("Alert ↗", destination: alert) }
                 }
-                .font(Type.body).tint(Palette.accent).frame(minHeight: 44)
+                .font(Type.body).foregroundStyle(Palette.accent).tint(Palette.accent).frame(minHeight: 44)
             }
         }
     }
@@ -88,5 +87,38 @@ private struct ErrorRowView: View {
 
     private func send(_ action: Action) {
         Task { await store.act(action) }
+    }
+}
+
+/// Behind a row's fold: the log line, the days, and what the source gave of the error, or one line that it gave nothing.
+private struct ErrorDetailsView: View {
+    var row: ErrorRow
+
+    var body: some View {
+        let more = row.more
+        VStack(alignment: .leading, spacing: 8) {
+            Text(row.text).font(Type.body)
+            if let days = more.days { fact("Days", days) }
+            if !more.message.isEmpty { block(more.message) }
+            if !more.stack.isEmpty { block(more.stack) }
+            ForEach(more.facts, id: \.label) { fact($0.label, $0.value) }
+            if let none = more.none { Text(none).font(Type.body).foregroundStyle(Palette.soft) }
+            if let way = more.source, let url = URL(string: way.link) {
+                Link(way.label + " ↗", destination: url)
+                    .font(Type.body).foregroundStyle(Palette.accent).tint(Palette.accent).frame(minHeight: 44)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func fact(_ label: String, _ value: String) -> some View {
+        (Text(label + ": ").foregroundStyle(Palette.soft) + Text(value).foregroundStyle(Palette.ink))
+            .font(Type.body).textSelection(.enabled)
+    }
+
+    private func block(_ text: String) -> some View {
+        Text(text).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10).background(Palette.raised, in: RoundedRectangle(cornerRadius: 8))
     }
 }

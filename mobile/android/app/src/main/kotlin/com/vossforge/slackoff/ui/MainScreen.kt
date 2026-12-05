@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.vossforge.slackoff.Phone
 import com.vossforge.slackoff.Shown
 import com.vossforge.slackoff.model.Place
+import com.vossforge.slackoff.model.Tabs
 import com.vossforge.slackoff.model.endedSignIn
 import kotlinx.coroutines.delay
 
@@ -113,7 +115,8 @@ val LocalLaunch = staticCompositionLocalOf { Launch() }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
-    var page by remember { mutableStateOf(if (launch.page == "settings") "system" else launch.page ?: "home") }
+    // the page stays when the phone turns or changes between light and dark
+    var page by rememberSaveable { mutableStateOf(if (launch.page == "settings") "system" else launch.page ?: "home") }
     val stacks = remember {
         mapOf(
             "home" to places(
@@ -125,15 +128,19 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
             ),
             "projects" to places(launch.project?.let { Place.Project(it) }, launch.project?.let { p -> launch.note?.let { Place.Note(p, it) } }),
             "assistant" to places(),
+            "team" to places(),
             "system" to places(if (launch.page == "settings") Place.Settings else null),
         )
     }
     val snapshot = shown.snapshot
     val canAsk = snapshot?.can("assistant") ?: false
     val canPull = snapshot?.can("pulls") ?: false
-    if ((page == "assistant" && !canAsk) || (page == "pulls" && !canPull)) page = "home"
+    val teamOn = snapshot?.settings?.team?.on ?: false
+    Tabs.kept(page, snapshot).let { if (it != page) page = it }
     val stack = stacks.getValue(page)
     val saved = rememberSaveableStateHolder()
+    // the part of the System page a step on another page leads to
+    var systemAt by rememberSaveable { mutableStateOf(launch.systemPart) }
 
     // back leads down the page's stack, then to Home
     BackHandler(enabled = stack.isNotEmpty() || page != "home") {
@@ -147,6 +154,15 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
             home = {
                 stacks.getValue("home").clear()
                 page = "home"
+            },
+            system = { part ->
+                stacks.getValue("system").clear()
+                systemAt = part
+                page = "system"
+            },
+            team = {
+                stacks.getValue("team").clear()
+                page = "team"
             },
         )
     }
@@ -162,7 +178,8 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
                             "pulls" -> PullsScreen()
                             "projects" -> ProjectsScreen()
                             "assistant" -> AssistantScreen()
-                            "system" -> SystemScreen(launch.systemPart)
+                            "system" -> SystemScreen(systemAt)
+                            "team" -> TeamScreen()
                             else -> HomeScreen(phone, shown, launch.card)
                         }
                     } else {
@@ -188,6 +205,7 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
                     if (canPull) tab("pulls", "Pull requests", { branchIcon(it) }, false)
                     tab("projects", "Projects", { grid(it) }, false)
                     if (canAsk) tab("assistant", "Assistant", { spark(it) }, false)
+                    if (teamOn) tab("team", "Team", { people(it) }, false)
                     tab("system", "System", { sliders(it) }, snapshot?.endedSignIn != null)
                 }
             }
@@ -306,6 +324,19 @@ private fun DrawScope.grid(c: Color) {
     for (x in listOf(w * 0.15f, w * 0.55f)) for (y in listOf(h * 0.15f, h * 0.55f)) {
         drawRoundRect(c, Offset(x, y), Size(s, s), androidx.compose.ui.geometry.CornerRadius(w * 0.06f), style = stroke(1.6f))
     }
+}
+
+private fun DrawScope.people(c: Color) {
+    val (w, h) = size
+    drawCircle(c, w * 0.13f, Offset(w * 0.38f, h * 0.32f), style = stroke(1.6f))
+    drawCircle(c, w * 0.1f, Offset(w * 0.7f, h * 0.36f), style = stroke(1.6f))
+    val bodies = Path().apply {
+        moveTo(w * 0.14f, h * 0.82f)
+        quadraticTo(w * 0.38f, h * 0.44f, w * 0.62f, h * 0.82f)
+        moveTo(w * 0.62f, h * 0.58f)
+        quadraticTo(w * 0.78f, h * 0.5f, w * 0.9f, h * 0.76f)
+    }
+    drawPath(bodies, c, style = stroke(1.6f))
 }
 
 private fun DrawScope.sliders(c: Color) {

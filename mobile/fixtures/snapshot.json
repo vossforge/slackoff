@@ -328,13 +328,7 @@
       "outcome": "Not settled"
      }
     ],
-    "documents": [
-     {
-      "kind": "document",
-      "label": "How we know search is not lying",
-      "link": "https://docs.example.test/d/search-relevance"
-     }
-    ]
+    "documents": []
    }
   },
   {
@@ -1604,7 +1598,17 @@
       "time": "2026-12-03T18:57:46Z",
       "link": "https://chat.example.test/archives/alerts/p4990"
      }
-    ]
+    ],
+    "days": null,
+    "source": "#alerts",
+    "detail": {
+     "message": "ERROR payment: provider call timed out after 10s (route /pay)",
+     "stack": "payments/client.go:88 in Charge\npayments/handler.go:41 in Pay",
+     "where": "payments/client.go:88",
+     "service": "payments",
+     "environment": "production",
+     "count": 3
+    }
    },
    {
     "id": "search-index-lag",
@@ -1618,7 +1622,9 @@
       "time": "2026-12-04T09:57:46Z",
       "link": "https://chat.example.test/archives/alerts/p4985"
      }
-    ]
+    ],
+    "days": null,
+    "source": "#alerts"
    },
    {
     "id": "image-resize-oom",
@@ -1632,7 +1638,9 @@
       "time": "2026-12-01T18:57:46Z",
       "link": "https://chat.example.test/archives/alerts/p4801"
      }
-    ]
+    ],
+    "days": null,
+    "source": "#alerts"
    }
   ]
  },

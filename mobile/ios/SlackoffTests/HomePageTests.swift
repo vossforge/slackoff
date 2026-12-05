@@ -16,7 +16,7 @@ final class HomePageTests: XCTestCase {
             ["question:q1", "plan:LAN-232", "approval:LAN-204"],
             ["problem:lantern/api#398", "replies:lantern/web#388", "merge:lantern/api#405"],
             ["review:rr2"],
-            ["chat:c4", "chat:c3"],
+            ["chat:c3", "chat:c4"], // in the chat's own order, as the server ranked them
         ])
     }
 
@@ -106,19 +106,19 @@ final class HomePageTests: XCTestCase {
             .muted("Shows grey placeholders while products load, so the page at least looks fast."),
         ], leads: Lead(label: "Open the review", to: .review("rr2")))])
         let colleagues = page.sections[3].cards
-        XCTAssertEqual(colleagues[0].what, "Jonas Weber wrote to you")
-        XCTAssertEqual(colleagues[0].facts, ["#platform", "3 hours ago"])
-        XCTAssertEqual(colleagues[0].pieces, [.quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")])
-        XCTAssertEqual(colleagues[1].what, "Viktor Brandt asks for work no task covers")
-        XCTAssertEqual(colleagues[1].facts, ["direct message", "1 hour ago"])
+        XCTAssertEqual(colleagues[1].what, "Jonas Weber wrote to you")
+        XCTAssertEqual(colleagues[1].facts, ["#platform", "3 hours ago"])
+        XCTAssertEqual(colleagues[1].pieces, [.quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")])
+        XCTAssertEqual(colleagues[0].what, "Viktor Brandt asks for work no task covers")
+        XCTAssertEqual(colleagues[0].facts, ["direct message", "1 hour ago"])
     }
 
     func testAColleaguesMessageCanBeAnsweredReactedToMadeATaskOfOrPutAway() {
         let colleagues = page.sections[3].cards
-        XCTAssertEqual(colleagues[0].talk, Talk(id: "c4", reply: "Reply", placeholder: "Your reply to Jonas", note: "Goes to #platform as your own message.",
+        XCTAssertEqual(colleagues[1].talk, Talk(id: "c4", reply: "Reply", placeholder: "Your reply to Jonas", note: "Goes to #platform as your own message.",
                                                 sent: "With the test data nothing is really sent", task: nil, taskDone: "The task is created in the test data",
                                                 first: "Jonas", hidden: "Hidden. It comes back if Jonas writes again"))
-        XCTAssertEqual(colleagues[1].talk?.task, "Dark mode by tomorrow (how hard can it be)", "work no task covers can become a task, under the title the assistant suggests")
+        XCTAssertEqual(colleagues[0].talk?.task, "Dark mode by tomorrow (how hard can it be)", "work no task covers can become a task, under the title the assistant suggests")
         XCTAssertEqual(Talk.reactions.count, 5)
 
         let later = HomePage(Fixture.changed { tree in
@@ -230,36 +230,163 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(page.chatLook?.wrong, true)
     }
 
-    func testOnesOwnDataIsOneListOfWhatWaits() {
-        func own(_ ready: [String]) -> HomePage {
+    func testOnesOwnDataIsTheSameHomeOnceSomethingIsRead() {
+        func own(_ caps: [[String: Any]], change: (inout [String: Any]) -> Void = { _ in }) -> HomePage {
             HomePage(Fixture.changed { tree in
                 tree["app"] = ["name": "Slackoff", "mode": "real"]
-                tree["capabilities"] = ready.map { ["id": $0, "state": "ready"] } + [["id": "errors", "state": "later"]]
-                var prs = tree["pullRequests"] as! [[String: Any]]
-                let loose = prs.firstIndex { $0["id"] as? String == "lantern/api#398" }!
-                prs[loose]["task"] = "" // a pull request no task holds
-                prs[loose]["host"] = "GitLab"
-                tree["pullRequests"] = prs
+                tree["capabilities"] = caps
+                change(&tree)
             }, now: Fixture.now)
         }
-        let all = own(["tasks", "pulls"])
-        XCTAssertEqual(all.sections.map(\.title), [""], "the heading of the page is the only one")
-        XCTAssertNil(all.nothing)
-        let cards = all.sections[0].cards
-        XCTAssertEqual(cards.first, HomeCard(id: "task:LAN-204", source: .assistant, what: "Your turn", pieces: [
-            .title("Pay without finding the wallet"), .muted("Review and approve “Pay without finding the wallet”"),
-        ], leads: Lead(label: "Open the task", to: .task("LAN-204"))))
-        XCTAssertEqual(cards.first { $0.id == "pr:lantern/api#398" }, HomeCard(id: "pr:lantern/api#398", source: .codeHost("GitLab"), what: "Problem", wrong: true, pieces: [
-            .title("Order confirmation, sent only once"), .muted("lantern/api !398 · Checks are failing"),
-        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398"))))
-        XCTAssertEqual(cards.last, HomeCard(id: "review:rr2", source: .codeHost(""), what: "Your turn", pieces: [
-            .title("Skeleton loaders instead of the eternal spinner"), .muted("lantern/web #392 · Elif Kaya asks for your review"),
-        ], leads: Lead(label: "Open the review", to: .review("rr2"))))
-        XCTAssertTrue(cards.allSatisfy { !$0.id.hasPrefix("chat:") }, "what the app does not read with one's own data is not shown")
+        let demo = HomePage(Fixture.snapshot, now: Fixture.now)
+        let reading = own([["id": "assistant", "state": "ready"], ["id": "pulls", "state": "ready"]])
+        XCTAssertFalse(reading.first)
+        XCTAssertEqual(reading.sections.map { $0.cards.map(\.id) }, demo.sections.map { $0.cards.map(\.id) }, "the same Home as the test data's, filled from what was read")
+        XCTAssertEqual(reading.sections.map(\.title), demo.sections.map(\.title))
+        XCTAssertEqual(reading.summary, demo.summary)
+        XCTAssertNil(reading.act, "nothing needs the owner: no line")
 
-        XCTAssertTrue(own(["tasks"]).sections[0].cards.allSatisfy { $0.id.hasPrefix("task:") }, "nothing from a code host that is not connected")
-        XCTAssertEqual(own([]).sections, [])
-        XCTAssertEqual(own([]).nothing, "Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.")
+        let first = own([["id": "assistant", "state": "ready"], ["id": "errors", "state": "later"]])
+        XCTAssertTrue(first.first, "nothing is read yet")
+        XCTAssertEqual(first.sections, [])
+        XCTAssertEqual(first.act, ActLine(text: "Connect your code host or tracker", label: "Connect", hint: "Connect a code host or a tracker", at: "Code hosts"))
+
+        let pick = own([["id": "pulls", "state": "optional", "link": "#/settings/scope?at=repos"]])
+        XCTAssertEqual(pick.act, ActLine(text: "Pick the repos you work on", label: "Pick", hint: "Pick the repositories you work on", at: "What works"))
+
+        let one = own([["id": "pulls", "state": "ready"], ["id": "tracker", "name": "Jira", "state": "needs"], ["id": "chat", "state": "needs", "waits": "assistant"]])
+        XCTAssertEqual(one.act, ActLine(text: "1 thing needs you", label: "Fix", hint: "Fix: Jira", at: "What works"), "a part that waits for another is no step of its own")
+        let agent = own([["id": "assistant", "name": "Questions", "state": "needs"]])
+        XCTAssertEqual(agent.act?.at, "Agent")
+        let ended = own([["id": "pulls", "state": "ready"], ["id": "tracker", "name": "Jira", "state": "needs"]]) { tree in
+            tree["setup"] = ["engines": [["id": "codex", "name": "Codex"]]]
+            tree["accesses"] = [["id": "codex", "name": "Codex", "status": "expired"], ["id": "github", "name": "GitHub", "status": "expired"]]
+        }
+        XCTAssertEqual(ended.act, ActLine(text: "2 things need you", label: "Fix", hint: "Fix in System", at: "What works"), "an agent's sign-in that ended is a step; a code host's is not")
+    }
+
+    func testAPullRequestNoTaskHoldsIsACard() {
+        let id = "lantern/api#398"
+        let s = Fixture.changed { tree in
+            tree["app"] = ["name": "Slackoff", "mode": "real"]
+            tree["capabilities"] = [["id": "pulls", "state": "ready"]]
+            var derived = tree["derived"] as! [String: Any]
+            var home = derived["home"] as! [String: Any]
+            home["pulls"] = [id]
+            derived["home"] = home
+            tree["derived"] = derived
+        }
+        let page = HomePage(s, now: Fixture.now)
+        let p = s.pullRequests.first { $0.id == id }!
+        let card = page.sections.flatMap(\.cards).first { $0.id == "pull:" + id }
+        XCTAssertEqual(card, HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: "Checks are failing", facts: [Names.pullRequest(p)],
+                                      pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id))))
+        XCTAssertNil(HomePage(Fixture.snapshot, now: Fixture.now).sections.flatMap(\.cards).first { $0.id.hasPrefix("pull:") }, "none when the server lists none")
+    }
+
+    /// The fixture's chat changed in what a test needs.
+    private func chat(own: Bool = false, _ change: @escaping (inout [String: Any], inout [[String: Any]]) -> Void) -> Snapshot {
+        Fixture.changed { tree in
+            if own {
+                tree["app"] = ["name": "Slackoff", "mode": "real"]
+                tree["capabilities"] = [["id": "chat", "state": "ready"]]
+            }
+            var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
+            change(&chat, &items)
+            chat["items"] = items
+            tree["chat"] = chat
+        }
+    }
+
+    func testTheChatKeepsTheServersOrder() {
+        let s = chat { _, items in items.reverse() }
+        XCTAssertEqual(HomePage(s, now: Fixture.now).sections[3].cards.map(\.id), ["chat:c4", "chat:c3"], "the messages come as the app ranked them, not as the lists name them")
+        let one = chat { _, items in items.removeAll { $0["id"] as? String == "c4" } }
+        XCTAssertEqual(HomePage(one, now: Fixture.now).sections[3].cards.map(\.id), ["chat:c3"], "only what the lists name is shown")
+    }
+
+    func testAFailedReadIsSaidOnlyWhenTheNoteSaysIt() {
+        let notSetUp = chat { chat, _ in
+            chat["error"] = "Team chat: not connected"
+            chat["note"] = ["text": "Team chat: not connected", "broken": false]
+        }
+        var page = HomePage(notSetUp, now: Fixture.now)
+        XCTAssertEqual(page.chatLook?.text, "Last checked 50 min ago", "a chat that is not set up is Settings' business")
+        XCTAssertEqual(page.chatLook?.wrong, false)
+        let broken = chat { chat, _ in
+            chat["error"] = "Team chat: not read"
+            chat["note"] = ["text": "Team chat: not read", "detail": "The chat did not answer in time.", "broken": true]
+        }
+        page = HomePage(broken, now: Fixture.now)
+        XCTAssertEqual(page.chatLook?.text, "The last look failed: Team chat: not read")
+        XCTAssertEqual(page.chatLook?.wrong, true)
+        XCTAssertEqual(broken.chat.note?.detail, "The chat did not answer in time.")
+        XCTAssertNil(chat { chat, _ in chat["error"] = "" }.chat.warning, "a failure the server keeps to itself while it tries again is not shown")
+    }
+
+    func testAPullRequestAndAMessageLeadToTheTaskOfTheirKey() {
+        let id = "lantern/api#398"
+        let s = Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let at = pulls.firstIndex { $0["id"] as? String == id }!
+            pulls[at]["task"] = ""
+            pulls[at]["key"] = "LAN-221"
+            tree["pullRequests"] = pulls
+            var derived = tree["derived"] as! [String: Any], home = derived["home"] as! [String: Any]
+            home["pulls"] = [id]
+            derived["home"] = home
+            tree["derived"] = derived
+            var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
+            let c3 = items.firstIndex { $0["id"] as? String == "c3" }!
+            items[c3]["task"] = "LAN-232"
+            let c4 = items.firstIndex { $0["id"] as? String == "c4" }!
+            items[c4]["pr"] = "lantern/web#388"
+            chat["items"] = items
+            tree["chat"] = chat
+        }
+        XCTAssertEqual(s.pullRequests.first { $0.id == id }?.key, "LAN-221")
+        let cards = HomePage(s, now: Fixture.now).sections.flatMap(\.cards)
+        let pull = cards.first { $0.id == "pull:" + id }
+        XCTAssertEqual(pull?.key, Lead(label: "LAN-221", to: .task("LAN-221")), "the pull request leads to the task of its key")
+        XCTAssertEqual(pull?.leads, Lead(label: "Open the pull request", to: .changes(id)), "and stays a way to itself")
+        let asked = cards.first { $0.id == "chat:c3" }
+        XCTAssertEqual(asked?.key, Lead(label: "LAN-232", to: .task("LAN-232")), "the message leads to its task")
+        XCTAssertNil(asked?.talk?.task, "work a task covers is not made a task again")
+        XCTAssertEqual(cards.first { $0.id == "chat:c4" }?.talk?.pull, .changes("lantern/web#388", thread: nil), "the message leads to its pull request")
+        XCTAssertNil(cards.first { $0.id == "chat:c4" }?.key)
+        XCTAssertNil(HomePage(Fixture.snapshot, now: Fixture.now).sections.flatMap(\.cards).first { $0.key != nil }, "no key, no link")
+    }
+
+    func testOwnDataMessagesCanBePutAwayAnsweredReactedToOrMadeATask() throws {
+        let own = HomePage(chat(own: true) { _, _ in }, now: Fixture.now).sections.flatMap(\.cards)
+        let asks = try XCTUnwrap(own.first { $0.id == "chat:c3" }?.talk)
+        XCTAssertEqual(asks.task, "Dark mode by tomorrow (how hard can it be)")
+        XCTAssertEqual([asks.canReply, asks.canReact], [true, true])
+        XCTAssertEqual(asks.sent, "Your reply is sent")
+        XCTAssertEqual(asks.taskDone, "The task is created")
+        XCTAssertEqual(asks.taskNote, "A new task, with this message as its description.", "one's own task is not said to be in a tracker")
+        XCTAssertEqual(asks.hidden, "Hidden. It comes back if Viktor writes again")
+        let demo = try XCTUnwrap(page.sections[3].cards.first { $0.id == "chat:c3" }?.talk)
+        XCTAssertEqual(demo.taskNote, "A new task in your tracker, with this message as its description.")
+
+        let cannot = HomePage(chat(own: true) { chat, _ in chat["cannot"] = ["reply", "react", "task"] }, now: Fixture.now).sections.flatMap(\.cards)
+        let bare = try XCTUnwrap(cannot.first { $0.id == "chat:c3" }?.talk)
+        XCTAssertNil(bare.task, "no tool makes the task: no button")
+        XCTAssertEqual([bare.canReply, bare.canReact], [false, false], "no tool sends it: no button")
+        XCTAssertEqual(bare.id, "c3", "the card can still be put away")
+        let some = HomePage(chat(own: true) { chat, _ in chat["cannot"] = ["react"] }, now: Fixture.now).sections.flatMap(\.cards)
+        let half = try XCTUnwrap(some.first { $0.id == "chat:c3" }?.talk)
+        XCTAssertEqual([half.canReply, half.canReact, half.task != nil], [true, false, true])
+
+        // what the buttons send, in the browser's words
+        func sent(_ action: Action) throws -> [String: String] {
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(action)) as! [String: String]
+        }
+        XCTAssertEqual(try sent(Action(type: "chat.hide", id: "c3")), ["type": "chat.hide", "id": "c3"])
+        XCTAssertEqual(try sent(Action(type: "chat.unhide", id: "c3")), ["type": "chat.unhide", "id": "c3"])
+        XCTAssertEqual(try sent(Action(type: "chat.reply", id: "c3", text: "On it")), ["type": "chat.reply", "id": "c3", "text": "On it"])
+        XCTAssertEqual(try sent(Action(type: "chat.react", id: "c3", text: "👀")), ["type": "chat.react", "id": "c3", "text": "👀"])
+        XCTAssertEqual(try sent(Action(type: "chat.task", id: "c3", text: "Dark mode")), ["type": "chat.task", "id": "c3", "text": "Dark mode"])
     }
 
     func testANewerServerDoesNotBreakTheApp() throws {

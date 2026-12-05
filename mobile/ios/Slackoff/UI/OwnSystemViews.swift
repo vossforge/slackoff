@@ -61,8 +61,7 @@ struct FormField: View {
             }
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .font(.system(.body)).padding(.horizontal, 12).frame(minHeight: 44)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .fieldFrame()
             .accessibilityLabel(label.isEmpty ? placeholder : label)
         }
     }
@@ -152,8 +151,7 @@ struct KnowledgeView: View {
 
     var body: some View {
         RowCard {
-            Text(box.lead).font(Type.body)
-            Text(box.note).font(Type.small).foregroundStyle(Palette.soft)
+            if box.archives.isEmpty { EmptyLine(box.files) }
             ForEach(box.archives) { a in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -173,10 +171,9 @@ struct KnowledgeView: View {
                     Button(KnowledgeBox.stop) { Task { await store.act(Action(type: "assistant.stop", id: "knowledge")) } }.buttonStyle(PlainButton())
                 }
             }
-            .padding(.top, 6)
+            .padding(.top, box.archives.isEmpty ? 8 : 24)
             if let reading = box.reading { Text(reading).font(Type.small).foregroundStyle(Palette.soft) }
             if let problem = box.problem { Text(problem).font(Type.small).foregroundStyle(Palette.warn) }
-            if let hint = box.hint { Text(hint).font(Type.small).foregroundStyle(Palette.soft) }
             if let summary = box.summary {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(KnowledgeBox.summaryTitle).font(Type.title)
@@ -187,7 +184,7 @@ struct KnowledgeView: View {
                 .padding(.top, 8)
             }
         }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.zip, .text, .plainText, .data]) { result in
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.zip, .text, .plainText] + Attaching.sheetTypes + [.data]) { result in
             guard case .success(let url) = result else { return }
             take(url)
         }

@@ -48,8 +48,7 @@ struct CodeScreen: View {
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .font(.system(.body, design: .monospaced))
             .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .fieldFrame()
             .submitLabel(.search)
             .onSubmit {
                 let w = word.trimmed
@@ -63,8 +62,7 @@ struct CodeScreen: View {
             TextField(page.filterPlaceholder, text: $filter)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 12).frame(minHeight: 44)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.line))
+                .fieldFrame()
             if let none = page.noFile { Text(none).font(Type.body).foregroundStyle(Palette.soft) }
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(page.files) { f in

@@ -54,6 +54,8 @@ protocol Backend: Sendable {
     func signOut() async throws
     /// Sends one thing the owner did; the answer is everything as it stands after it.
     func act(_ action: Action) async throws -> Snapshot
+    /// Applies the app's own code after a change, or puts the line about it away: "apply" or "dismiss".
+    func applyCode(_ what: String) async throws -> Snapshot
     /// The changes of a pull request, read when its page is opened.
     func diff(_ id: String) async throws -> [DiffFile]
     /// A conversation with the assistant by its name: "general", "review:<id>", "task:<key>".
@@ -62,6 +64,8 @@ protocol Backend: Sendable {
     func task(_ key: String) async throws -> TaskExtras
     /// Something written down about a project, read when its page is opened.
     func note(project: String, note: String) async throws -> NoteText
+    /// The team lead's view, read while its page is open; the server refuses it while it is off.
+    func team() async throws -> Team
     /// One whole file of a pull request, as its latest commit holds it.
     func code(id: String, file: String) async throws -> Code
     /// Every file of the project, as the pull request leaves it.
@@ -145,6 +149,10 @@ struct Server: Backend {
         try await read(Done.self, request("api/action", post: try JSONEncoder().encode(action))).snapshot
     }
 
+    func applyCode(_ what: String) async throws -> Snapshot {
+        try await read(Done.self, request("api/apply", post: try JSONEncoder().encode(["do": what]))).snapshot
+    }
+
     func diff(_ id: String) async throws -> [DiffFile] {
         try await read(Diff.self, request("api/diff", query: ["id": id])).files
     }
@@ -161,6 +169,10 @@ struct Server: Backend {
 
     func note(project: String, note: String) async throws -> NoteText {
         try await read(NoteText.self, request("api/note", query: ["project": project, "note": note]))
+    }
+
+    func team() async throws -> Team {
+        try await read(Team.self, request("api/team"))
     }
 
     func code(id: String, file: String) async throws -> Code {

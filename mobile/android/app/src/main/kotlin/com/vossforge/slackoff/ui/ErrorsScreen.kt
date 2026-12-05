@@ -28,12 +28,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import com.vossforge.slackoff.model.ErrorDetails
 import com.vossforge.slackoff.model.ErrorRow
 
 @Composable
@@ -68,15 +81,8 @@ private fun ErrorRowView(row: ErrorRow) {
         else -> palette.soft
     }
     RowCard {
-        Fold(row.title) {
-            SelectionContainer {
-                Text(
-                    row.text,
-                    Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(8.dp)).padding(10.dp),
-                    style = Type.small.copy(fontFamily = FontFamily.Monospace),
-                )
-            }
-        }
+        // the row stays one line; what the source told of the error opens on a tap
+        Fold(row.title) { ErrorDetailsView(row.details) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 row.state,
@@ -89,31 +95,70 @@ private fun ErrorRowView(row: ErrorRow) {
             row.again?.let { again -> PlainButton("Show again", enabled = !busy.on) { phone.send(busy, again) } }
             for (mark in row.marks) {
                 val shape = RoundedCornerShape(8.dp)
+                val clay = palette.clay
                 Box(
                     Modifier
-                        .background(if (mark.on) palette.raised else palette.surface, shape)
-                        .border(1.dp, if (mark.on) palette.ink else palette.lineStrong, shape)
+                        .clip(shape)
+                        .background(if (mark.on) palette.accentSoft else palette.surface)
+                        .border(1.dp, if (mark.on) palette.accentSoft else palette.lineStrong, shape)
+                        // the chosen mark looks like a chosen tab: a clay line along its bottom
+                        .drawBehind { if (mark.on) drawRect(clay, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
                         .clickable(role = Role.Button) { phone.send(busy, mark.action) }
+                        .semantics { stateDescription = if (mark.on) "selected" else "" }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(mark.label, style = Type.small.copy(fontSize = 15.sp, fontWeight = if (mark.on) FontWeight.SemiBold else FontWeight.Normal))
+                    Text(mark.label, style = Type.small.copy(fontSize = 15.sp, fontWeight = if (mark.on) FontWeight.SemiBold else FontWeight.Normal), color = palette.ink)
                 }
             }
         }
-        if (row.logs != null || row.alert != null) {
-            // where to read more: a link is a word, a button does something
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                for ((name, link) in listOf("Logs ↗" to row.logs, "Alert ↗" to row.alert)) {
-                    if (link == null) continue
-                    Text(
-                        name,
-                        Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
-                        style = Type.body, color = palette.accent,
-                    )
-                }
-            }
+        // where to read more: a link is a word, a button does something; the alert itself is opened from the details
+        row.logs?.let { link ->
+            Text(
+                "Logs ↗",
+                Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
+                style = Type.body, color = palette.accent,
+            )
         }
     }
+}
+
+/** What the source told of one error: the full message and stack, where and when, the days, and the way to the source. */
+@Composable
+private fun ErrorDetailsView(d: ErrorDetails) {
+    val context = LocalContext.current
+    val block = Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(8.dp)).padding(10.dp)
+    val mono = Type.small.copy(fontFamily = FontFamily.Monospace)
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(d.text, style = Type.body)
+            d.days?.let { Line("Days", it) }
+            d.message?.let { Text(it, block, style = mono) }
+            d.stack?.let { Text(it, block.horizontalScroll(rememberScrollState()), style = mono, softWrap = false) }
+            for ((name, value) in d.lines) Line(name, value)
+            d.none?.let { Text(it, style = Type.small, color = palette.soft) }
+        }
+    }
+    val link = d.link
+    if (d.open != null && link != null) {
+        Text(
+            d.open + " ↗",
+            Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
+            style = Type.body, color = palette.accent,
+        )
+    }
+}
+
+/** "Service: billing", the name soft. */
+@Composable
+private fun Line(name: String, value: String) {
+    val soft = palette.soft
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = soft)) { append("$name: ") }
+            append(value)
+        },
+        style = Type.small, color = palette.ink,
+    )
 }

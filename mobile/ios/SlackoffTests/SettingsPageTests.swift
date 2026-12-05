@@ -17,17 +17,27 @@ func sent(_ action: Action) -> String {
 final class SettingsPageTests: XCTestCase {
     private let page = SettingsPage(Fixture.own)
 
-    func testTheTestDataReadsNothing() {
+    func testTheTestDataHasTheSamePageFilledFromItsSnapshot() {
         let demo = SettingsPage(Fixture.snapshot)
-        XCTAssertEqual(demo.empty, "The test data reads nothing. These settings are for your own data. ")
-        XCTAssertEqual(demo.emptyLead, "Open System.")
+        XCTAssertEqual(demo.lead, "Your tracker and your sources of errors are read through your agent's own connectors, and only read. A part whose connector is missing says what to add and how.")
+        XCTAssertEqual(demo.tracker, "none", "no tracker yet: the part shows its usual choice")
+        XCTAssertEqual(demo.trackers.map(\.name), ["No tracker"])
         XCTAssertNil(demo.kind)
         XCTAssertTrue(demo.sources.isEmpty)
+        XCTAssertFalse(demo.canAdd, "no kinds of source are sent, so none can be added")
+        XCTAssertTrue(demo.overnight)
+        XCTAssertTrue(demo.trackerSync)
         XCTAssertEqual(SettingsPage.title, "Settings")
+
+        let picked = SettingsPage(Fixture.changed { tree in
+            var settings = tree["settings"] as! [String: Any]
+            settings["alertSources"] = [["id": "a1", "kind": "sentry", "place": "web", "filter": "", "connector": "", "about": ""]]
+            tree["settings"] = settings
+        })
+        XCTAssertEqual(picked.sources.map(\.id), ["a1"], "what the demo sends is shown as with one's own data")
     }
 
     func testTheTrackerHowOftenItIsReadAndWhichStateIsWhichStage() throws {
-        XCTAssertNil(page.empty)
         XCTAssertEqual(page.lead, "Your tracker and your sources of errors are read through Claude Code's own connectors, and only read. A part whose connector is missing says what to add and how.")
         XCTAssertEqual(page.trackerNote, "Tasks and their states are read from it through Claude Code's connector, and only read.")
         XCTAssertEqual(page.tracker, "jira")

@@ -91,6 +91,39 @@ struct Brand: View {
     }
 }
 
+/// One radius for cards, rows, groups, banners and the boxes to write in.
+enum Radius {
+    static let card: CGFloat = 12
+}
+
+/// A list with nothing in it: one quiet line, no block of space around it.
+struct EmptyLine: View {
+    var text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(Type.small).foregroundStyle(Palette.soft).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The frame of a box to write in: a quiet line, and the brand's colour with a faint ring while it is being written in.
+struct FieldFrame: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(focused ? Palette.accent : Palette.lineStrong))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card + 2).stroke(Palette.clay.opacity(focused ? 0.25 : 0), lineWidth: 3).padding(-2))
+    }
+}
+
+extension View {
+    func fieldFrame() -> some View { modifier(FieldFrame()) }
+}
+
 /// A sentence on a tinted plate; red when it says that something is wrong.
 struct Banner: View {
     var text: String
@@ -101,7 +134,7 @@ struct Banner: View {
             .font(Type.body)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(wrong ? Palette.warnSoft : Palette.raised, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(wrong ? Palette.warn.opacity(0.3) : .clear))
+            .background(wrong ? Palette.warnSoft : Palette.raised, in: RoundedRectangle(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(wrong ? Palette.warn.opacity(0.3) : .clear))
     }
 }

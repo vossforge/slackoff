@@ -8,6 +8,7 @@ package com.vossforge.slackoff.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -92,11 +93,13 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
             if (page.button != null || page.chat != null) {
                 Flow(Modifier.padding(top = 4.dp)) {
                     page.button?.let { button ->
-                        PrimaryButton(if (busy.on) "One moment…" else button.label, enabled = !busy.on) {
+                        // joined to it: who answers and how hard it thinks, for this one start
+                        StartButton(
+                            if (busy.on) "One moment…" else button.label, picker, enabled = !busy.on,
+                            startOpen = launch.picker == "yes" && launch.task == page.key, choose = { picker = it },
+                        ) {
                             (button.does as? Deed.Send)?.let { phone.send(busy, picker.apply(it.action)) { done -> if (done) picker = Picker() } }
                         }
-                        // who answers and how hard it thinks, for this one start
-                        PickerButton(picker, launch.picker == "yes" && launch.task == page.key) { picker = it }
                     }
                     page.chat?.let { chat -> PlainButton(chat.label) { ways.go(chat.to) } }
                 }
@@ -194,9 +197,12 @@ private fun TicketView(ticket: TicketCard, commentsOpen: Boolean) {
             } else if (ticket.description.isNotEmpty()) {
                 MarkdownText(ticket.description)
             }
-            Flow {
-                Text(ticket.byline.trimEnd(' ', '·'), Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
-                if (ticket.bylineLink.startsWith("https://")) LeadLink(TicketCard.BYLINE_LINK, underline = true) { uri.openUri(ticket.bylineLink) }
+            // the link stands on the same line as who reported it
+            Row {
+                Text(ticket.byline.trimEnd(' ', '·'), Modifier.weight(1f, fill = false).alignByBaseline(), style = Type.small, color = palette.soft)
+                if (ticket.bylineLink.startsWith("https://")) {
+                    LeadLink(TicketCard.BYLINE_LINK, underline = true, small = true, modifier = Modifier.padding(start = 8.dp).alignByBaseline()) { uri.openUri(ticket.bylineLink) }
+                }
             }
             if (ticket.comments.isNotEmpty()) {
                 Fold(ticket.commentsTitle, open = commentsOpen) { for (c in ticket.comments) CommentView(c) }

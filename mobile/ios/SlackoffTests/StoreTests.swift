@@ -31,6 +31,15 @@ final class PretendServer: Backend, @unchecked Sendable {
         return try actAnswer.get()
     }
 
+    private var _applied: [String] = []
+    /// What was asked of the app's own code, in order: "apply" or "dismiss".
+    var applied: [String] { lock.withLock { _applied } }
+
+    func applyCode(_ what: String) async throws -> Snapshot {
+        lock.withLock { _applied.append(what) }
+        return try actAnswer.get()
+    }
+
     private var _diffAnswer: Result<[DiffFile], ServerError> = .success(Fixture.files)
     private var _diffsAsked: [String] = []
 
@@ -96,6 +105,22 @@ final class PretendServer: Backend, @unchecked Sendable {
     func note(project: String, note: String) async throws -> NoteText {
         lock.withLock { _notesAsked.append(project + "/" + note) }
         return try noteAnswer.get()
+    }
+
+    private var _teamAnswer: Result<Team, ServerError> = .success(Team())
+    private var _teamReads = 0
+
+    /// How many times the team view was read, and what the server says to the next reading.
+    var teamReads: Int { lock.withLock { _teamReads } }
+
+    var teamAnswer: Result<Team, ServerError> {
+        get { lock.withLock { _teamAnswer } }
+        set { lock.withLock { _teamAnswer = newValue } }
+    }
+
+    func team() async throws -> Team {
+        lock.withLock { _teamReads += 1 }
+        return try teamAnswer.get()
     }
 
     private var _codeAnswer: Result<Code, ServerError> = .success(Code())
@@ -437,6 +462,23 @@ final class StoreTests: XCTestCase {
         let said = await store.act(Action(type: "message.sent", id: "m1"), done: "Noted")
         XCTAssertTrue(said)
         XCTAssertEqual(store.notice, Store.Notice(text: "Noted"))
+        store.pause()
+    }
+
+    func testTheAppsOwnCodeIsAppliedAndTheAnswerIsShown() async {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        server.actAnswer = .success(Fixture.taken(at: "2026-12-04T19:00:00Z"))
+        let applied = await store.applyCode("apply")
+        XCTAssertTrue(applied)
+        XCTAssertEqual(server.applied, ["apply"])
+        XCTAssertEqual(store.snapshot?.fetchedAt, "2026-12-04T19:00:00Z")
+
+        server.actAnswer = .failure(.refused("Nothing to apply"))
+        let refused = await store.applyCode("dismiss")
+        XCTAssertFalse(refused)
+        XCTAssertEqual(server.applied, ["apply", "dismiss"])
+        XCTAssertEqual(store.notice, Store.Notice(text: "Nothing to apply", wrong: true))
         store.pause()
     }
 

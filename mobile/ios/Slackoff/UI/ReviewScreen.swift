@@ -77,8 +77,8 @@ struct ReviewScreen: View {
                     VStack(alignment: .leading, spacing: 8) { DraftView(review: id, box: box) }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.lineStrong))
                 }
             }
         }

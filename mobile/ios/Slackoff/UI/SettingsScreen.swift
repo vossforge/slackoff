@@ -8,24 +8,17 @@ import SwiftUI
 
 struct SettingsScreen: View {
     @Environment(Store.self) private var store
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let page = store.settings
         SubPage(title: SettingsPage.title) {
-            if let empty = page.empty {
-                (Text(empty) + Text(page.emptyLead).foregroundStyle(Palette.accent)).font(Type.body)
-                    .onTapGesture { dismiss() } // Settings lies on top of System
-                    .accessibilityAddTraits(.isLink)
-            } else {
-                Text(page.lead).font(Type.body).foregroundStyle(Palette.soft)
-                SectionTitle(SettingsPage.trackerSection)
-                TrackerPart(page: page)
-                SectionTitle(SettingsPage.errorsSection)
-                ErrorsPart(page: page)
-                SectionTitle(SettingsPage.nightSection)
-                NightPart(page: page)
-            }
+            Text(page.lead).font(Type.body).foregroundStyle(Palette.soft)
+            SectionTitle(SettingsPage.trackerSection).padding(.top, 8) // 24 between the parts of Settings
+            TrackerPart(page: page)
+            SectionTitle(SettingsPage.errorsSection).padding(.top, 8) // 24 between the parts of Settings
+            ErrorsPart(page: page)
+            SectionTitle(SettingsPage.nightSection).padding(.top, 8) // 24 between the parts of Settings
+            NightPart(page: page)
         }
     }
 }
@@ -50,8 +43,8 @@ struct ChoiceMenu: View {
                 Image(systemName: "chevron.up.chevron.down").font(.caption).accessibilityHidden(true)
             }
             .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.lineStrong))
         }
         .tint(Palette.ink)
         .accessibilityLabel(label)
@@ -192,7 +185,7 @@ private struct ErrorsPart: View {
     var body: some View {
         Text(SettingsPage.errorsLead).font(Type.small).foregroundStyle(Palette.soft)
         if page.sources.isEmpty {
-            Text(SettingsPage.noSource).font(Type.body).foregroundStyle(Palette.soft)
+            EmptyLine(SettingsPage.noSource)
         }
         ForEach(page.sources) { src in
             RowCard {
@@ -286,7 +279,7 @@ private struct NightPart: View {
                     Text(text).font(Type.small).foregroundStyle(Palette.soft)
                 }
             }
-            .tint(Palette.good)
+            .tint(Palette.clay)
         }
     }
 

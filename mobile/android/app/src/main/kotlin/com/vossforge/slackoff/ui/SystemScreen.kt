@@ -27,7 +27,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -44,6 +43,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -55,8 +55,10 @@ import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Answers
 import com.vossforge.slackoff.model.CodeHost
 import com.vossforge.slackoff.model.Deed
-import com.vossforge.slackoff.model.KnowledgePart
+import com.vossforge.slackoff.model.CapRow
 import com.vossforge.slackoff.model.LearnedPart
+import com.vossforge.slackoff.model.Own
+import com.vossforge.slackoff.model.Works
 import com.vossforge.slackoff.model.SystemPage
 import kotlinx.coroutines.delay
 
@@ -108,10 +110,13 @@ fun SystemScreen(part: String? = null) {
                     }
                 }
             }
-            if (page.own) Own(page, ::send) { Modifier.part(it) } else Test(page, ::send) { Modifier.part(it) }
+            if (page.own) OwnParts(page, ::send) { Modifier.part(it) } else Test(page, ::send) { Modifier.part(it) }
 
             SectionTitle("Theme")
             Segments("Theme", SystemPage.THEMES, page.theme) { send(Action("settings.update", settings = Action.Change(theme = it))) }
+
+            Box(Modifier.part(TEAM)) { SectionTitle(TEAM) }
+            TeamSetting()
 
             Box(Modifier.part("phone")) { SectionTitle("This phone") }
             RowCard {
@@ -162,15 +167,19 @@ private fun Test(page: SystemPage, send: (Action, String?) -> Unit, part: (Strin
     page.answerStyle?.let { Box(part("Answers")) { AnswersRow(it) } }
     Knowing(page, part)
 
-    SectionTitle("Your own data")
+    Box(part(OWN_DATA)) { SectionTitle(OWN_DATA) }
     OwnDataRow(page.ownData)
 }
 
 // with the owner's own data
 @Composable
-private fun Own(page: SystemPage, send: (Action, String?) -> Unit, part: (String) -> Modifier) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { SectionTitle("Agent") }
+private fun OwnParts(page: SystemPage, send: (Action, String?) -> Unit, part: (String) -> Modifier) {
+    page.works?.let { works ->
+        Box(part(Own.WORKS)) { SectionTitle(Own.WORKS) }
+        WorksView(works)
+    }
+    Row(part(Own.AGENT), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { SectionTitle(Own.AGENT) }
         Text(
             "Check again",
             Modifier.padding(top = 10.dp).clickable(role = Role.Button) { send(Action("integration.check"), "Checked") },
@@ -193,7 +202,7 @@ private fun Own(page: SystemPage, send: (Action, String?) -> Unit, part: (String
     Box(part(CodeHost.TITLE)) { SectionTitle(CodeHost.TITLE) }
     for (host in page.codeHosts) CodeHostRow(host)
 
-    SectionTitle(page.insideTitle)
+    Box(part(Own.CONNECTORS)) { SectionTitle(page.insideTitle) }
     Text(page.inside, style = Type.body)
 
     page.answerStyle?.let { style ->
@@ -225,6 +234,44 @@ private fun Own(page: SystemPage, send: (Action, String?) -> Unit, part: (String
 
     SectionTitle("Server")
     Facts(page.server)
+}
+
+/** The part of the System page with the way from the test data to one's own. */
+const val OWN_DATA = "Your own data"
+
+/** Every part of the app in one line each; what is not set up waits folded. */
+@Composable
+private fun WorksView(works: Works) {
+    for (row in works.rows) CapRowView(row)
+    if (works.unset.isNotEmpty()) Fold(works.unsetLine) { for (row in works.unset) CapRowView(row) }
+}
+
+/** One part: its name, its state in a few words, why behind a toggle, and the one way to mend it. */
+@Composable
+private fun CapRowView(row: CapRow) {
+    val ways = LocalWays.current
+    val busy = rememberBusy()
+    val asking = rememberAsking()
+    RowCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(row.name, Modifier.weight(1f), style = Type.title)
+            val colour = when (row.look) {
+                "ready" -> palette.good
+                "needs" -> palette.waiting
+                else -> palette.soft
+            }
+            // what works shows only its mark; the word is there for those who do not see it
+            Text(
+                if (row.shout) "${row.mark} ${row.word}" else row.mark,
+                Modifier.semantics { contentDescription = row.word },
+                style = Type.small, color = colour,
+            )
+        }
+        if (row.text.isNotEmpty()) Text(row.text, style = Type.small, color = palette.soft)
+        if (row.detail.isNotEmpty()) Fold("Details") { Text(row.detail, style = Type.small, color = palette.soft) }
+        row.button?.let { Flow(Modifier.padding(top = 4.dp)) { SendButton(it, busy, asking, primary = false) } }
+        row.fix?.let { (label, fix) -> LeadLink(label) { ways.fix(fix) } }
+    }
 }
 
 @Composable
@@ -299,8 +346,9 @@ private fun NotifyRow() {
                         else -> turnOn()
                     }
                 },
+                Modifier.semantics { contentDescription = "Tell me when something new waits for me" },
                 enabled = !busy,
-                colors = SwitchDefaults.colors(checkedTrackColor = palette.good, checkedThumbColor = Color.White),
+                colors = switchColours(),
             )
         }
         shown.notifyProblem?.let { Text(it, style = Type.small, color = palette.warn) }
@@ -319,7 +367,8 @@ private fun SwitchRow(row: SystemPage.Switch) {
             Spacer(Modifier.width(12.dp))
             Switch(
                 row.on, { phone.launch { act(row.press) } },
-                colors = SwitchDefaults.colors(checkedTrackColor = palette.good, checkedThumbColor = Color.White),
+                Modifier.semantics { contentDescription = row.title },
+                colors = switchColours(),
             )
         }
     }
@@ -329,8 +378,8 @@ private fun SwitchRow(row: SystemPage.Switch) {
 @Composable
 private fun Knowing(page: SystemPage, part: (String) -> Modifier) {
     page.knowledge?.let {
-        Box(part("Knowledge")) { SectionTitle(KnowledgePart.TITLE) }
-        KnowledgeView(it)
+        // one line that opens, a part apart from what stands above it
+        Box(part("Knowledge").padding(top = 10.dp)) { KnowledgeView(it) }
     }
     page.learned?.let {
         SectionTitle(LearnedPart.TITLE)

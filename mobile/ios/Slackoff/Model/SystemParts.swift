@@ -110,8 +110,8 @@ struct CodeHost: Equatable, Identifiable, Sendable {
 
 /// What the owner gave the assistant to know: archives of their own notes, kept as files on the server's machine.
 struct KnowledgeBox: Equatable, Sendable {
-    var lead = "Give the assistant a .zip of your notes or exports, or a single text file. It is unpacked on this machine, and the assistant searches it when it answers."
-    var note: String
+    /// "1 file", "3 files" or "no files yet", after "Knowledge" on the closed fold.
+    var files: String
     var archives: [Row]
     /// "Choose a file", filled when nothing was given yet.
     var chooseFirst: Bool
@@ -120,7 +120,6 @@ struct KnowledgeBox: Equatable, Sendable {
     var read: CardButton?
     var readPrimary = false
     var problem: String?
-    var hint: String?
     var summary: String?
     var summaryNote = ""
     var stale: String?
@@ -134,8 +133,10 @@ struct KnowledgeBox: Equatable, Sendable {
         var remove: CardButton
     }
 
-    static let title = "What the assistant knows about your work"
-    static let choose = "Choose a file"
+    static let title = "Knowledge"
+    static let choose = "Add file"
+    /// Where this phone remembers whether the fold was left open.
+    static let key = "knowledgeOpen"
     static let unpacking = "Unpacking…"
     static let stop = "Stop"
     static let summaryTitle = "What the assistant took from it"
@@ -153,8 +154,7 @@ struct KnowledgeBox: Equatable, Sendable {
         pretend = k.pretend
         maxUpload = k.maxUpload
         let has = !k.archives.isEmpty
-        note = k.pretend ? "With the test data the file is not uploaded: it stays on your disk, and what the assistant takes from it is invented."
-            : "Only text is kept, up to \(Self.size(k.maxUpload)) per upload. What the assistant reads there goes to its provider, like anything else you ask it."
+        files = has ? Self.count(k.archives.count, "file", "files") : "no files yet"
         archives = k.archives.map { a in
             Row(id: a.id, name: a.name,
                 text: (k.pretend ? "" : Self.count(a.files, "file", "files") + " · ") + Self.size(a.bytes) + " · added " + Words.ago(a.added, now: now)
@@ -174,15 +174,15 @@ struct KnowledgeBox: Equatable, Sendable {
             }
         }
         if !k.problem.isEmpty { problem = "▲ " + k.problem }
-        if has, k.summary.isEmpty, !k.reading {
-            hint = "Reading it once gives a short summary that goes along with every question. Without it the assistant still searches the files."
-        }
         if !k.summary.isEmpty {
             summary = k.summary
             summaryNote = "written " + Words.ago(k.summaryAt, now: now)
             if k.stale { stale = "The files changed since this was written." }
         }
     }
+
+    /// A problem to read opens the fold whatever was remembered.
+    var opensByItself: Bool { problem != nil }
 
     /// With the test data only the name and size of a file are told.
     static func trying(name: String, bytes: Int) -> Action {
@@ -276,4 +276,48 @@ struct AnswersBox: Equatable, Sendable {
 
 private extension String {
     var nonEmpty: String? { isEmpty ? nil : self }
+}
+
+/// One line above the input of the chat that changes the app, when the assistant changed the app's code: the owner applies it there.
+/// After a press it says how it went. With one's own data only.
+struct ApplyLine: Equatable, Sendable {
+    var text: String
+    /// The one button and what it asks, "apply" or "dismiss"; nil while it is applied, and after.
+    var button: Press?
+
+    struct Press: Equatable, Sendable {
+        var label: String
+        var does: String
+    }
+
+    private static let failed = ["build": "it did not build", "vet": "the checks failed", "tests": "the tests failed"]
+
+    init(text: String, button: Press? = nil) {
+        (self.text, self.button) = (text, button)
+    }
+
+    /// `turns`: how many turns the chat has; `pressed`: how many it had when the owner pressed Apply here, if the owner did.
+    /// Nil when there is nothing to say: the test data, or no change and nothing pressed.
+    init?(_ s: Snapshot, turns: Int, pressed: Int?) {
+        let a = s.isOwn ? s.app.apply : nil
+        // "Applied" shows until the chat goes on, or the code changes again
+        let applied = pressed == turns && a?.state != "changed" && a?.state != "rolledBack"
+        guard let a, !a.state.isEmpty else {
+            if !applied { return nil }
+            text = "Applied"
+            return
+        }
+        switch a.state {
+        case "applying": text = "Applying…"
+        case "failed":
+            text = "Not applied: " + (Self.failed[a.step] ?? "it failed")
+            button = Press(label: "OK", does: "dismiss")
+        case "rolledBack":
+            text = "The new code did not start · rolled back"
+            button = Press(label: "OK", does: "dismiss")
+        default:
+            text = "The app's code changed"
+            button = Press(label: "Apply", does: "apply")
+        }
+    }
 }

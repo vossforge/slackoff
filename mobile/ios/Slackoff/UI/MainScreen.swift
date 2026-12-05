@@ -12,6 +12,10 @@ import UIKit
 struct Ways: Sendable {
     var go: @MainActor (Place) -> Void = { _ in }
     var home: @MainActor () -> Void = {}
+    /// To the System page, at one of its parts.
+    var system: @MainActor (String) -> Void = { _ in }
+    /// To the team lead's view, when it is on.
+    var team: @MainActor () -> Void = {}
 }
 
 extension EnvironmentValues {
@@ -32,6 +36,7 @@ struct MainScreen: View {
     } ?? Self.asked("review").map { [.review($0)] } ?? []
     @State private var openedFromAssistant: [Place] = []
     @State private var openedFromSystem: [Place] = Self.asked("page") == "settings" ? [.settings] : []
+    @State private var openedFromTeam: [Place] = []
 
     private static func asked(_ name: String) -> String? { UserDefaults.standard.string(forKey: name) }
 
@@ -45,14 +50,17 @@ struct MainScreen: View {
                 shown("pulls") { pages($openedFromPulls) { PullsScreen() } }
                 shown("projects") { pages($openedFromProjects) { ProjectsScreen() } }
                 if canAsk { shown("assistant") { pages($openedFromAssistant) { AssistantScreen() } } }
+                if teamOn { shown("team") { pages($openedFromTeam) { TeamScreen(visible: page == "team") } } }
                 shown("system") { pages($openedFromSystem) { SystemScreen() } }
             }
             if !typing {
                 HStack(spacing: 0) {
                     tab("home", "Home", "house")
-                    if store.snapshot?.can("pulls") ?? false { tab("pulls", "Pull requests", "arrow.triangle.branch") }
+                    // a short name: six of them fit side by side on the smallest phone
+                    if store.snapshot?.can("pulls") ?? false { tab("pulls", "Pulls", "arrow.triangle.branch") }
                     tab("projects", "Projects", "square.grid.2x2")
                     if canAsk { tab("assistant", "Assistant", "sparkles") }
+                    if teamOn { tab("team", "Team", "person.2") }
                     tab("system", "System", "slider.horizontal.3", mark: store.snapshot?.endedSignIn != nil)
                 }
                 .background(alignment: .top) { Palette.line.frame(height: 1) }
@@ -67,12 +75,17 @@ struct MainScreen: View {
             opened = asked.place.map { [$0] } ?? []
             store.opened()
         }
+        // turned off, the team view leaves the bar; whoever was on it is back at Home
+        .onChange(of: teamOn) { _, on in if !on && page == "team" { page = "home"; openedFromTeam = [] } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
     }
 
     /// The assistant has a page when there is one to talk to: always in the demo, by what is connected otherwise.
     private var canAsk: Bool { store.snapshot?.can("assistant") ?? false }
+
+    /// The team lead's view has a page only while it is turned on.
+    private var teamOn: Bool { store.snapshot?.teamOn ?? false }
 
     private func shown(_ id: String, @ViewBuilder content: () -> some View) -> some View {
         content().opacity(page == id ? 1 : 0).allowsHitTesting(page == id).accessibilityHidden(page != id)
@@ -87,20 +100,21 @@ struct MainScreen: View {
                     .overlay(alignment: .topTrailing) { // a sign-in has ended
                         if mark { Circle().fill(Palette.warn).frame(width: 8, height: 8).offset(x: 6, y: -2) }
                     }
-                Text(name).font(.caption2.weight(.medium))
+                Text(name).font(.caption2.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(page == id ? Palette.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.card)) // the page one is on
             .frame(maxWidth: .infinity, minHeight: 54)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(page == id ? Palette.ink : Palette.soft)
-        .overlay(alignment: .top) { (page == id ? Palette.clay : .clear).frame(height: 2) }
         .accessibilityAddTraits(page == id ? .isSelected : [])
         .accessibilityValue(mark ? "sign-in needed" : "")
     }
 
     private func path(_ id: String) -> Binding<[Place]> {
-        id == "home" ? $opened : id == "pulls" ? $openedFromPulls : id == "assistant" ? $openedFromAssistant : id == "system" ? $openedFromSystem : $openedFromProjects
+        id == "home" ? $opened : id == "pulls" ? $openedFromPulls : id == "assistant" ? $openedFromAssistant : id == "system" ? $openedFromSystem : id == "team" ? $openedFromTeam : $openedFromProjects
     }
 
     /// A section's pages, one on top of another.
@@ -127,7 +141,9 @@ struct MainScreen: View {
         }
         // what scrolls up goes under a strip of the page's colour, not under the clock
         .overlay(alignment: .top) { Color.clear.frame(height: 0).background(Palette.paper.ignoresSafeArea(edges: .top)) }
-        .environment(\.ways, Ways(go: { path.wrappedValue.append($0) }, home: { page = "home"; opened = [] }))
+        .environment(\.ways, Ways(go: { path.wrappedValue.append($0) }, home: { page = "home"; opened = [] },
+                                   system: { part in page = "system"; openedFromSystem = []; store.systemAt = part },
+                                   team: { page = "team"; openedFromTeam = [] }))
         .safeAreaInset(edge: .bottom, spacing: 0) { NoticeBar() }
     }
 }
@@ -156,27 +172,44 @@ private struct NoticeBar: View {
     }
 }
 
-/// A line that opens to show what is under it.
+/// A line that opens to show what is under it. Its chevron wears the clay.
 struct Fold<Content: View>: View {
     var title: String
+    /// Said after the title in a quieter colour: "Knowledge · 2 files".
+    var detail = ""
     var wrong = false
-    @State private var open: Bool
+    /// Where it is kept open or closed beyond this view, if anywhere.
+    private var kept: Binding<Bool>?
+    @State private var own: Bool
     private let content: Content
 
     init(_ title: String, open: Bool = false, wrong: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
         self.wrong = wrong
-        _open = State(initialValue: open)
+        _own = State(initialValue: open)
         self.content = content()
     }
 
+    /// A fold whose state is kept elsewhere: on the device, for one.
+    init(_ title: String, detail: String, open: Binding<Bool>, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.detail = detail
+        kept = open
+        _own = State(initialValue: false)
+        self.content = content()
+    }
+
+    private var open: Bool { kept?.wrappedValue ?? own }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button { open.toggle() } label: {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { if let kept { kept.wrappedValue.toggle() } else { own.toggle() } } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.clay)
                         .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
-                    Text(title).font(Type.body).multilineTextAlignment(.leading)
+                    (Text(title).fontWeight(detail.isEmpty ? .regular : .semibold)
+                        + Text(detail.isEmpty ? "" : " · " + detail).foregroundStyle(Palette.soft))
+                        .font(Type.body).multilineTextAlignment(.leading)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())

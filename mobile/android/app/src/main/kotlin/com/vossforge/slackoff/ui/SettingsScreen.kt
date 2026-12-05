@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +29,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -234,8 +235,8 @@ private fun NightView(row: NightRow) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Switch(
-                    row.on, { phone.send(busy, press, SettingsPage.SAVED) }, enabled = !busy.on,
-                    colors = SwitchDefaults.colors(checkedTrackColor = palette.good, checkedThumbColor = Color.White),
+                    row.on, { phone.send(busy, press, SettingsPage.SAVED) }, Modifier.semantics { contentDescription = row.title }, enabled = !busy.on,
+                    colors = switchColours(),
                 )
             }
         }

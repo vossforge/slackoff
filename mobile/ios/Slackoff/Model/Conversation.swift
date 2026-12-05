@@ -205,11 +205,14 @@ struct ChatPage: Equatable, Sendable {
     /// The last turns of a conversation, with the owner's messages that are still on their way after them.
     /// The fold that holds what a short answer leaves out.
     static let restOfAnswer = "The rest of the answer"
+    /// How the line began that said a chat was made shorter.
+    static let grownLong = "This chat had grown long"
 
     /// `full` is false when the owner chose short answers: only the first paragraph is shown at once.
     init(_ c: Conversation?, pending: [Pending] = [], now: Date, zone: TimeZone = .current, last: Int = 30, full: Bool = true) {
         var shownDay = ""
-        for turn in (c?.turns ?? []).suffix(last) {
+        // that a chat was made shorter is no longer said in it; the line older chats kept is left out
+        for turn in (c?.turns ?? []).filter({ !($0.role == "event" && $0.text.hasPrefix(Self.grownLong)) }).suffix(last) {
             let day = Words.dayName(turn.time, now: now, zone: zone)
             if !day.isEmpty, day != shownDay {
                 shownDay = day

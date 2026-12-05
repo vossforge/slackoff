@@ -16,6 +16,7 @@ import com.vossforge.slackoff.model.Conversation
 import com.vossforge.slackoff.model.DiffFile
 import com.vossforge.slackoff.model.NoteText
 import com.vossforge.slackoff.model.Snapshot
+import com.vossforge.slackoff.model.Team
 import com.vossforge.slackoff.model.diffFiles
 import com.vossforge.slackoff.model.flag
 import com.vossforge.slackoff.model.jsonObject
@@ -91,6 +92,9 @@ interface Backend {
     /** Sends one thing the owner did; the answer is everything as it stands after it. */
     suspend fun act(action: Action): Snapshot
 
+    /** Applies the assistant's change to the app's own code ("apply"), or forgets a failed try ("dismiss"). */
+    suspend fun applyCode(what: String): Snapshot = throw ServerProblem.Refused("This app has no code of its own to apply")
+
     /** The changes of a pull request, read when its page is opened. */
     suspend fun diff(id: String): List<DiffFile>
 
@@ -99,6 +103,9 @@ interface Backend {
 
     /** Something written down about a project, read when its page is opened. */
     suspend fun note(project: String, note: String): NoteText
+
+    /** The team lead's view, read when its page is opened; while it is off the server refuses it. */
+    suspend fun team(): Team = throw ServerProblem.Refused("The team view is off")
 
     /** One file of a pull request as the pull request leaves it. */
     suspend fun code(id: String, file: String): CodeAnswer
@@ -167,6 +174,12 @@ class Server(private val address: ServerAddress) : Backend {
         return Snapshot.of(after)
     }
 
+    override suspend fun applyCode(what: String): Snapshot {
+        val body = buildJsonObject { put("do", what) }.toString()
+        val after = read(request("api/apply", post = body))["snapshot"] as? JsonObject ?: throw ServerProblem.NotSlackoff()
+        return Snapshot.of(after)
+    }
+
     override suspend fun diff(id: String): List<DiffFile> = read(request("api/diff", query = "id" to id)).diffFiles() ?: throw ServerProblem.NotSlackoff()
 
     override suspend fun conversation(scope: String): Conversation {
@@ -181,6 +194,8 @@ class Server(private val address: ServerAddress) : Backend {
 
     override suspend fun note(project: String, note: String): NoteText =
         NoteText.of(read(request("api/note", query = "note" to note, and = "project" to project))) ?: throw ServerProblem.NotSlackoff()
+
+    override suspend fun team(): Team = Team.of(read(request("api/team"))) ?: throw ServerProblem.NotSlackoff()
 
     override suspend fun code(id: String, file: String) = CodeAnswer.of(read(request("api/code", query = "id" to id, and = "file" to file)))
 

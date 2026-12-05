@@ -26,7 +26,7 @@ class AskPanelTest {
         assertNull(home.action("general", "  "))
         assertEquals(Action("ask", scope = "general", page = "Home", text = "What is this?"), home.action("general", " What is this? "))
         assertEquals("My pull requests", AskPanel(Fixture.snapshot, "pulls").action("general", "x")?.page)
-        assertEquals(listOf("Home", "My pull requests", "Projects", "Errors", "System"), AskPanel.NAMES.values.toList())
+        assertEquals(listOf("Home", "My pull requests", "Projects", "Errors", "Team", "System"), AskPanel.NAMES.values.toList())
         assertFalse("the assistant's own page has its chat", AskPanel(Fixture.snapshot, "assistant").shown)
         assertFalse(AskPanel(Fixture.snapshot, "task").shown)
     }

@@ -40,6 +40,8 @@ data class SystemPage(
     val learned: LearnedPart? = null,
     /** "Open Settings", where the tracker and the sources of errors are chosen; own data only. */
     val settings: Lead? = null,
+    /** What works and what does not; own data only. Home says one line at most. */
+    val works: Works? = null,
 ) {
     /** The line about how the assistant answers; null where there is no assistant to talk to. */
     fun answers(full: Boolean): String? = answerStyle?.let { Answers.line(full, it) }
@@ -177,6 +179,7 @@ fun systemPage(s: Snapshot, session: SessionInfo?, offline: Boolean, now: Instan
         knowledge = knowledgePart(s, now),
         learned = learnedPart(s, now),
         settings = Lead("Open Settings", Place.Settings),
+        works = Own.works(s),
         insideTitle = "Connect your tools inside $agent",
         inside = "The app reads your tracker, team chat, mail, calendar and documents through $agent's own connectors. " +
             "They are connected in $agent, not here: what is not connected there is not read.",

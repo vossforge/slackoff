@@ -8,6 +8,16 @@
 package com.vossforge.slackoff.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -202,14 +212,13 @@ fun Field(state: TextFieldState, hint: String, label: String, keyboard: Keyboard
     val style = Type.field.copy(color = palette.ink)
     val options = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = keyboard, imeAction = ImeAction.Go)
     val surface = palette.surface
-    val line = palette.lineStrong
     val soft = palette.soft
+    val typing = remember { MutableInteractionSource() }
+    val frame = typingFrame(typing, shape)
     val decorator = TextFieldDecorator { typed ->
         Box(
-            Modifier
-                .clip(shape)
+            frame
                 .background(surface)
-                .border(1.dp, line, shape)
                 .padding(horizontal = 12.dp, vertical = 13.dp),
         ) {
             if (state.text.isEmpty()) Text(hint, style = Type.field, color = soft)
@@ -217,11 +226,32 @@ fun Field(state: TextFieldState, hint: String, label: String, keyboard: Keyboard
         }
     }
     if (secret) {
-        BasicSecureTextField(state, modifier, textStyle = style, keyboardOptions = options, onKeyboardAction = { onGo() }, cursorBrush = SolidColor(palette.accent), decorator = decorator)
+        BasicSecureTextField(state, modifier, textStyle = style, keyboardOptions = options, onKeyboardAction = { onGo() }, cursorBrush = SolidColor(palette.accent), interactionSource = typing, decorator = decorator)
     } else {
         BasicTextField(
             state, modifier, textStyle = style, lineLimits = TextFieldLineLimits.SingleLine, keyboardOptions = options, onKeyboardAction = { onGo() },
-            cursorBrush = SolidColor(palette.accent), decorator = decorator,
+            cursorBrush = SolidColor(palette.accent), interactionSource = typing, decorator = decorator,
         )
     }
 }
+
+/** The frame of a text box: a quiet line, and the accent with a faint clay ring while it is typed in. */
+@Composable
+fun typingFrame(typing: MutableInteractionSource, shape: RoundedCornerShape, radius: Int = 10): Modifier {
+    val focused by typing.collectIsFocusedAsState()
+    val ring = palette.clay.copy(alpha = 0.25f)
+    val line = if (focused) palette.accent else palette.lineStrong
+    return Modifier
+        .then(
+            if (focused) Modifier.drawBehind {
+                val out = 3.dp.toPx()
+                drawRoundRect(ring, Offset(-out, -out), Size(size.width + 2 * out, size.height + 2 * out), CornerRadius((radius + 3).dp.toPx()))
+            } else Modifier,
+        )
+        .clip(shape)
+        .border(1.dp, line, shape)
+}
+
+/** A switch in the brand's colour: clay when it is on. */
+@Composable
+fun switchColours(): SwitchColors = SwitchDefaults.colors(checkedTrackColor = palette.clay, checkedThumbColor = Color.White, checkedBorderColor = palette.clay)

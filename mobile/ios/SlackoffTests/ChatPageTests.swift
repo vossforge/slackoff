@@ -70,6 +70,22 @@ final class ChatPageTests: XCTestCase {
         XCTAssertEqual(Picker.efforts.map(\.name), ["Automatic", "Low", "Medium", "High", "Extra high", "Max"])
     }
 
+    func testThePickerShowsTheWebsMarkOfTheModel() {
+        XCTAssertEqual(["", "opus", "haiku", "codex", "gemini"].map { Picker(model: $0).mark }, ["spark", "claude", "claude", "codex", "gemini"])
+        for mark in ["spark", "claude", "codex", "gemini"] { XCTAssertNotNil(IconPath.drawings[mark], mark) }
+        let spark = IconPath.parts(IconPath.drawings["spark"]![0])
+        XCTAssertEqual(spark.count, 1)
+        XCTAssertTrue(spark[0].closed)
+        XCTAssertEqual(spark[0].points.count, 8)
+        XCTAssertEqual(spark[0].points[2], CGPoint(x: 14.2, y: 8))
+        // relative lines, numbers run together, and H and V
+        let stars = IconPath.parts(IconPath.drawings["gemini"]![1])
+        XCTAssertEqual(stars[0].points[1].x, 12.75, accuracy: 0.001)
+        XCTAssertEqual(stars[0].points[1].y, 4.05, accuracy: 0.001)
+        XCTAssertEqual(IconPath.parts("M8.5 9h2v-3H4V2"), [IconPath.Part(points: [CGPoint(x: 8.5, y: 9), CGPoint(x: 10.5, y: 9), CGPoint(x: 10.5, y: 6), CGPoint(x: 4, y: 6), CGPoint(x: 4, y: 2)], closed: false)])
+        XCTAssertEqual(IconPath.parts("M8 .4l.71 5.41")[0].points[1].x, 8.71, accuracy: 0.001)
+    }
+
     func testWhatWasQuotedIsSetApartAndTheCostIsSaid() {
         var talk = Conversation()
         talk.state = "working"
@@ -247,5 +263,17 @@ final class AssistantPageTests: XCTestCase {
         let unlimited = AssistantPage(Fixture.changed { $0["usage"] = ["today": 900, "limits": [[String: Any]]()] }, now: Fixture.now)
         XCTAssertEqual(unlimited.usedToday, "900 tokens used today")
         XCTAssertTrue(unlimited.noLimits)
+    }
+
+    func testASpreadsheetIsAttachedAndShownByItsName() {
+        XCTAssertEqual(Attaching.kind(of: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", name: "Plan.XLSX"), "table")
+        XCTAssertEqual(Attaching.kind(of: "text/csv", name: "hours.csv"), "table")
+        XCTAssertEqual(Attaching.kind(of: "image/png", name: "screen.png"), "picture")
+        XCTAssertEqual(Attaching.kind(of: "audio/m4a"), "voice")
+        XCTAssertFalse(Attaching.isTable("plan.txt"))
+        XCTAssertEqual(Attaching(kind: "table", name: "Plan.xlsx").chip(voiceReady: true).busy, "Reading the spreadsheet…")
+        XCTAssertEqual(Attaching.words(Attached(id: "f1", kind: "table", name: "Plan.xlsx"), voiceReady: true), Attaching.Chip(title: "Plan.xlsx"))
+        XCTAssertEqual(Attaching.words(Attached(id: "f2", kind: "table"), voiceReady: true).title, "Spreadsheet")
+        XCTAssertEqual(Attaching.attach, "Attach a picture, a sound file, a video or a spreadsheet")
     }
 }

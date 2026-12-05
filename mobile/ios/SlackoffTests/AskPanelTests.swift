@@ -12,7 +12,7 @@ final class AskPanelTests: XCTestCase {
         let home = try XCTUnwrap(AskPanel(Fixture.snapshot, page: "home"))
         XCTAssertEqual(home.title, "Ask the assistant")
         XCTAssertEqual(home.scopes, ["general"])
-        XCTAssertEqual(home.placeholder("general"), "Ask about your work or about this app")
+        XCTAssertEqual(home.placeholder("general"), "Ask about your work")
         XCTAssertEqual(home.action(scope: "general", text: "What is this?"), Action(type: "ask", text: "What is this?", scope: "general", page: "Home"))
         XCTAssertEqual(AskPanel(Fixture.snapshot, page: "pulls")?.action(scope: "general", text: "x").page, "My pull requests")
         XCTAssertEqual(["home", "pulls", "projects", "errors", "system"].map { AskPanel.pageNames[$0] }, ["Home", "My pull requests", "Projects", "Errors", "System"])
