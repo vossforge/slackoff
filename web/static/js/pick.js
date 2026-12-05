@@ -29,6 +29,19 @@ function row(scope, item) {
     h("div", { class: "actions pair" }, buttons));
 }
 
+// What the owner's own activity points at: one line each, its reason after
+// the name, and one button that picks it. Nothing is picked without it.
+function proposals(scope, list) {
+  const items = list.proposals || [];
+  if (!items.length) return null;
+  return [
+    h("h3", {}, "Suggested", h("span", { class: "muted" }, String(items.length))),
+    items.map((p) => h("article", { class: "row-item small-card proposal" },
+      h("p", { class: "grow title" }, p.name, h("span", { class: "muted small" }, " · " + p.why)),
+      h("div", { class: "actions" }, h("button", { onclick: () => set(scope, p, "working", p.name + " is worked on"), "aria-label": "Work on " + p.name }, "Work on it")))),
+  ];
+}
+
 function rows(scope, items) {
   const out = items.slice(0, SHOWN).map((i) => row(scope, i));
   if (items.length > SHOWN) out.push(h("p", { class: "muted small" }, `${items.length - SHOWN} more. Search to find them.`));
@@ -99,6 +112,7 @@ function pickList(scope, list, { unit, empty }) {
     h("div", { class: "row search-row" },
       input(key, { type: "search", placeholder: `Search ${unit} by name or owner`, "aria-label": `Search ${unit}`, oninput: () => { changed(true); if (scope === "repo") askGitHub(); } }, "input"),
       refresh),
+    query ? null : proposals(scope, list),
     h("h3", {}, "Working on", h("span", { class: "muted" }, String(g.working.length))),
     g.working.length ? rows(scope, g.working) : h("p", { class: "empty" }, query ? "None that you work on matches." : empty),
     // while searching the others open by themselves, so a match is seen at once

@@ -271,10 +271,16 @@ func (l *Live) listYouTrackProjects() {
 	if !ok {
 		return
 	}
+	since := l.o.Now().Add(-ActivityFor)
 	l.readDirect(feedProjects, func(ctx context.Context) (json.RawMessage, error) {
 		list, _, err := c.Projects(ctx, token)
 		if err != nil {
 			return nil, err
+		}
+		// what the owner has in each proposes it; a failed reading proposes nothing
+		mine, err := c.Involvement(ctx, token, since)
+		if err != nil {
+			mine = nil
 		}
 		out := listedProjects{System: youtrackID, Projects: []listedProject{}}
 		seen := map[string]bool{}
@@ -288,7 +294,8 @@ func (l *Live) listYouTrackProjects() {
 			if name == "" {
 				name = id
 			}
-			out.Projects = append(out.Projects, listedProject{ID: id, Name: name})
+			in := mine[p.ShortName]
+			out.Projects = append(out.Projects, listedProject{ID: id, Name: name, Mine: in.Tasks, Commented: in.Commented})
 			if len(out.Projects) == MaxProjects {
 				break
 			}

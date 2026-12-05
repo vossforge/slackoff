@@ -530,6 +530,10 @@ type PickList struct {
 	Why     string `json:"why,omitempty"`
 	// Fix is the problem's numbered steps, shown in place of Why when set.
 	Fix []HowStep `json:"fix,omitempty"`
+	// Proposals are the few the owner's own activity points at, busiest
+	// first, each with its reason in one line. Nothing is picked until the
+	// owner confirms one.
+	Proposals []Proposal `json:"proposals,omitempty"`
 	// Access says in one short line each what hides more of them, such as
 	// an organisation's single sign-on; the steps are its Detail or Steps,
 	// shown only on a click of its Label.
@@ -554,6 +558,14 @@ type HowStep struct {
 
 // PickItem is one repository or project. ID is what its state is kept
 // under; Name is how it is shown.
+// Proposal is one repository or project to work on, and why in one line:
+// "12 of your PRs in 30 days".
+type Proposal struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Why  string `json:"why"`
+}
+
 type PickItem struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`

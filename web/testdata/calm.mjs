@@ -157,6 +157,26 @@ await settle();
 check(posted.length === 1, "a whole list was searched on GitHub");
 check(!text(draw()[0]).includes("2000") && !text(draw()[0]).includes("first"), "the cap is said");
 
+// proposals from the owner's activity: one line each, its reason after the
+// name, and one press that picks it; none is picked by being drawn
+state.drafts["pick:repo"] = "";
+capped.items = [{ id: "example-org/big", name: "example-org/big", owner: "example-org", state: "other" }];
+capped.proposals = [{ id: "example-org/shop", name: "example-org/shop", why: "12 of your PRs in 30 days" }];
+posted.length = 0;
+const withProposals = draw()[0];
+const lines = all(withProposals).filter((e) => e.className.includes("proposal"));
+check(lines.length === 1 && text(lines[0]) === "example-org/shop · 12 of your PRs in 30 days" + "Work on it", "a proposal is not one line: " + lines.map(text));
+check(lines.length === 1 && all(lines[0]).filter((e) => e.tag === "p").length === 1, "a proposal has more than one line");
+check(posted.length === 0, "drawing a proposal picked it: " + JSON.stringify(posted));
+const press = lines.length && all(lines[0]).find((e) => e.tag === "button");
+press?.on.click?.[0]?.();
+await settle();
+check(posted.length === 1 && posted[0].type === "pick.set" && posted[0].id === "example-org/shop" && posted[0].mode === "working", "the press did not pick it: " + JSON.stringify(posted));
+state.drafts["pick:repo"] = "shop";
+check(!all(draw()[0]).some((e) => e.className.includes("proposal")), "proposals are shown while searching");
+state.drafts["pick:repo"] = "";
+delete capped.proposals;
+
 // what the assistant knows, under the chat: one closed line with the count,
 // no help text; opened, the files and a way to add one; the choice is kept
 const { knowledgeFold } = await import("../static/js/knowing.js");

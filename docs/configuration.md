@@ -51,8 +51,13 @@ kept.
   it. Everything starts as Other, so **nothing is read until you pick**: only the
   repositories you work on show their pull requests and the reviews asked in them, and
   only the projects you work on are read from the tracker. Other ones stay in a folded
-  list; hidden ones show only with **Show hidden**, where they can be un-hidden. The
-  choice is kept in the app's data. An organisation whose single sign-on has not
+  list; hidden ones show only with **Show hidden**, where they can be un-hidden. Above
+  the list, **Suggested** proposes up to five of each, from what you did in the last 30
+  days: repositories with your pull requests, your reviews, reviews asked of you and
+  your commits; tracker projects with tasks assigned to you, your comments, or keys your
+  pull requests name (such as `SHOP-12`). Each is one line with its reason; none is
+  picked until you press **Work on it**. That a repository or a project exists proposes
+  nothing. The choice is kept in the app's data. An organisation whose single sign-on has not
   authorised the token, or that has not approved it yet, is named as needing access, with
   what to do. The list of repositories is read again after an hour, or when you ask. A
   git folder the app was started with (`-repos`) is used as well.
@@ -144,8 +149,9 @@ kept.
   profile under Account security. The token is checked with YouTrack, saved encrypted
   like a GitHub token, never shown again, and sent to that address only: over https
   (plain http only to this machine), and never after a redirect. The app reads
-  `/api/admin/projects` for the picker and `/api/issues` with the search
-  `project: … for: me #Unresolved`, only in the projects you work on, at most 10 pages of
+  `/api/admin/projects` for the picker, two pages of `/api/issues` (`for: me` and
+  `commenter: me`) only to count what to suggest, and `/api/issues` with the search
+  `project: … for: me #Unresolved` only in the projects you work on, at most 10 pages of
   100. A token YouTrack refuses or a wrong address shows as one short line, such as
   "YouTrack: token refused · Fix", with the reason under Details. For the other
   trackers the app asks the agent which connectors it has (`claude mcp list`,

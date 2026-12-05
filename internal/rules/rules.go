@@ -10,6 +10,7 @@ package rules
 
 import (
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/vossforge/slackoff/internal/model"
@@ -577,10 +578,16 @@ func Derive(f *model.Facts, now time.Time) Derived {
 			h.Chat = append(h.Chat, c.ID)
 		}
 	}
-	for _, r := range f.ReviewRequests {
-		if r.Verdict == nil {
-			h.Reviews = append(h.Reviews, r.ID)
+	// the review asked longest ago waits longest, and comes first
+	asked := make([]*model.ReviewRequest, 0, len(f.ReviewRequests))
+	for i := range f.ReviewRequests {
+		if f.ReviewRequests[i].Verdict == nil {
+			asked = append(asked, &f.ReviewRequests[i])
 		}
+	}
+	sort.SliceStable(asked, func(i, j int) bool { return asked[i].Time.Before(asked[j].Time) })
+	for _, r := range asked {
+		h.Reviews = append(h.Reviews, r.ID)
 	}
 	h.Count = len(h.Approvals) + len(h.Replies) + len(h.Questions) + len(h.Merges) + len(h.Messages) + len(h.Reviews) + len(h.Problems) + len(h.Pulls) + len(h.Plans)
 	d.Home = h

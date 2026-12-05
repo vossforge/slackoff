@@ -50,8 +50,10 @@ type fakeGitHub struct {
 	repos     github.RepoList // the repositories the sign-in sees
 	reposErr  error
 	reposRead int
-	found     []github.Repo // what a search by name finds
-	searched  []string      // every search asked, with its owners
+	found     []github.Repo         // what a search by name finds
+	searched  []string              // every search asked, with its owners
+	acts      []github.RepoActivity // what the owner did lately
+	actsAsked []string              // the logins whose activity was asked
 }
 
 // changed remembers one change and answers as told.

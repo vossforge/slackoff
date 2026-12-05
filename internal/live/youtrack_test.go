@@ -103,12 +103,21 @@ func TestYouTrackIsReadWithItsTokenAndNoAgent(t *testing.T) {
 	if got.Setup.Engine != "" {
 		t.Fatal("an agent was chosen; the test must show none is needed")
 	}
-	// nothing is read before a project is picked
-	if _, queries, _ := y.asked(); len(queries) != 0 {
-		t.Fatalf("issues were read before a project was picked: %v", queries)
+	// before a project is picked only what the owner has in each is counted,
+	// to propose them (a comment older than 30 days counts for nothing): no
+	// project's tasks are read, and none is picked
+	_, before, _ := y.asked()
+	for _, q := range before {
+		if q != "for: me #Unresolved sort by: updated desc" && q != "commenter: me sort by: updated desc" {
+			t.Errorf("read before a project was picked: %q", q)
+		}
+	}
+	if p := got.Setup.Picks.Projects; len(p.Proposals) != 2 || p.Proposals[0].ID != "APP" || p.Proposals[0].Why != "2 of your tasks" ||
+		p.Proposals[1].ID != "WEB" || p.Proposals[1].Why != "1 of your tasks" || p.Items[0].State != model.PickOther || len(got.Tasks) != 0 {
+		t.Errorf("proposed %+v; items %+v; tasks %d", p.Proposals, p.Items, len(got.Tasks))
 	}
 	pick(t, f, "project", "APP", model.PickWorking)
-	until(t, "the issues are read", func() bool { _, q, _ := y.asked(); return len(q) > 0 && !f.feeding(feedTracker) })
+	until(t, "the issues are read", func() bool { _, q, _ := y.asked(); return len(q) > len(before) && !f.feeding(feedTracker) })
 	got = f.Facts()
 	auth, queries, _ := y.asked()
 	for _, a := range auth {
@@ -116,7 +125,7 @@ func TestYouTrackIsReadWithItsTokenAndNoAgent(t *testing.T) {
 			t.Errorf("Authorization = %q", a)
 		}
 	}
-	if q := queries[0]; !strings.HasPrefix(q, "project: APP for: me #Unresolved") {
+	if q := queries[len(before)]; !strings.HasPrefix(q, "project: APP for: me #Unresolved") {
 		t.Errorf("the search was %q", q)
 	}
 	one, two := task(got, "APP-1"), task(got, "APP-2")

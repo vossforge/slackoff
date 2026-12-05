@@ -283,3 +283,44 @@ func (c Client) Issues(ctx context.Context, token string, projects []string) ([]
 	}
 	return out, more, nil
 }
+
+// --- what the owner does, by project ---
+
+// Involved is what the owner has in one project: open issues assigned to
+// the owner, and issues the owner commented on lately.
+type Involved struct {
+	Tasks     int
+	Commented int
+}
+
+// Involvement reads, by project short name, the owner's open issues and the
+// issues the owner commented on since a day: one page of each, which is
+// enough to tell the projects apart.
+func (c Client) Involvement(ctx context.Context, token string, since time.Time) (map[string]Involved, error) {
+	out := map[string]Involved{}
+	// lately: only what changed since the day counts
+	read := func(query string, lately bool, add func(*Involved)) error {
+		q := url.Values{"query": {query}, "fields": {"updated,project(shortName)"}, "$top": {strconv.Itoa(perPage)}}
+		var some []rawIssue
+		if err := c.get(ctx, "/api/issues", q, token, &some); err != nil {
+			return err
+		}
+		for _, r := range some {
+			p := r.Project.ShortName
+			if !shortName(p) || lately && time.UnixMilli(r.Updated).Before(since) {
+				continue
+			}
+			i := out[p]
+			add(&i)
+			out[p] = i
+		}
+		return nil
+	}
+	if err := read("for: me #Unresolved sort by: updated desc", false, func(i *Involved) { i.Tasks++ }); err != nil {
+		return nil, err
+	}
+	if err := read("commenter: me sort by: updated desc", true, func(i *Involved) { i.Commented++ }); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

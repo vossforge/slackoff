@@ -24,7 +24,8 @@ import (
 // connector can see is listed; each is either worked on, left among the
 // others, or hidden. Only the ones worked on are read: their pull requests,
 // the reviews asked in them, the tracker's tasks in them. Every one starts
-// among the others, so nothing is read before the owner picks.
+// among the others, so none of that is read before the owner picks; only
+// what the owner did lately is counted, to propose some (proposals.go).
 
 const (
 	metaPicks    = "picks"
@@ -226,6 +227,9 @@ type repoLook struct {
 	// early; asked are the searches asked since the list was read, each once.
 	found []github.Repo
 	asked map[string]bool
+	// acts is what the owner did lately, read with the list; it proposes
+	// what to work on and picks nothing.
+	acts []github.RepoActivity
 }
 
 // repoLister is a code host that can list the repositories a sign-in sees.
@@ -309,12 +313,19 @@ func (l *Live) lookRepos(fresh bool) {
 	go func() {
 		defer l.changed()
 		list, err := l.listRepos(lister)
+		var acts []github.RepoActivity
+		if err == nil {
+			acts = l.readActivity(now)
+		}
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		l.rlook.loading = false
 		if err != nil {
 			l.rlook.problem = err
 			return
+		}
+		if acts != nil { // a reading that failed leaves the last one
+			l.rlook.acts = acts
 		}
 		// the list is as GitHub gave it when the read began: the clock is not
 		// read again from the background
@@ -401,14 +412,24 @@ func (l *Live) pickFacts(f *model.Facts, setup *model.Setup, in *Inputs) {
 		}
 		out.Repos = repoPicks(look, p.Repos)
 	}
+	kind := ""
+	if k, ok := trackerKindOf(f.Settings.Tracker); ok {
+		kind = k.id
+	}
+	listed := l.listedProjectIDs(kind)
+	if out.Repos != nil {
+		out.Repos.Proposals = repoProposals(look.acts, p.Repos, kind, listed, f.FetchedAt)
+	}
 	if k, ok := trackerKindOf(f.Settings.Tracker); ok {
 		in.TrackerUnit = projectsUnit(k.id)
 		in.ProjectsPicked = len(workingIDs(p.Projects[k.id]))
 		if k.id == "github" && gh {
 			out.Projects = repoPicks(look, p.Projects[k.id])
 			out.Projects.Access = nil
+			out.Projects.Proposals = repoProposals(look.acts, p.Projects[k.id], "", nil, f.FetchedAt)
 		} else {
 			out.Projects = l.projectPicks(k, p.Projects[k.id], in.Engine)
+			out.Projects.Proposals = projectProposals(l.listed(k.id), p.Projects[k.id], namedProjects(k.id, look.acts))
 		}
 		out.Projects.What = k.name
 		out.Projects.Unit = projectsUnit(k.id)
@@ -493,6 +514,29 @@ type listedProjects struct {
 type listedProject struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Mine is how many of its tasks are the owner's, open or changed in
+	// the last 30 days; Commented on how many the owner commented lately.
+	Mine      int `json:"mine,omitempty"`
+	Commented int `json:"commented,omitempty"`
+}
+
+// listed is the tracker's projects as last listed; none when the list is
+// of another tracker.
+func (l *Live) listed(kind string) []listedProject {
+	var got listedProjects
+	if s := l.fed(feedProjects); kind == "" || len(s.Data) == 0 || json.Unmarshal(s.Data, &got) != nil || got.System != kind {
+		return nil
+	}
+	return got.Projects
+}
+
+// listedProjectIDs are the ids of the tracker's projects as last listed.
+func (l *Live) listedProjectIDs(kind string) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range l.listed(kind) {
+		out[p.ID] = true
+	}
+	return out
 }
 
 // projectPicks lists the tracker's projects, as its connector last listed them.
@@ -571,7 +615,9 @@ func projectsPrompt(kind string) func([]string) string {
 
 Answer with one JSON object of this shape:
 {"connected": true,
- "projects": [{"id": "%s", "name": "its name, as %s shows it"}]}`, words[0], where, strings.Join(use, ", "), MaxProjects, words[1], where)
+ "projects": [{"id": "%s", "name": "its name, as %s shows it",
+   "mine": how many of its tasks are assigned to the owner and open or changed in the last 30 days,
+   "commented": on how many of its tasks the owner commented in the last 30 days}]}`, words[0], where, strings.Join(use, ", "), MaxProjects, words[1], where)
 	}
 }
 
@@ -580,8 +626,10 @@ func keepProjects(kind string) func([]byte, json.RawMessage) (json.RawMessage, e
 	return func(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 		var got struct {
 			Projects []struct {
-				ID   string `json:"id"`
-				Name string `json:"name"`
+				ID        string `json:"id"`
+				Name      string `json:"name"`
+				Mine      int    `json:"mine"`
+				Commented int    `json:"commented"`
 			} `json:"projects"`
 		}
 		if err := json.Unmarshal(answer, &got); err != nil || got.Projects == nil {
@@ -607,7 +655,7 @@ func keepProjects(kind string) func([]byte, json.RawMessage) (json.RawMessage, e
 			if name == "" {
 				name = id
 			}
-			out.Projects = append(out.Projects, listedProject{ID: id, Name: name})
+			out.Projects = append(out.Projects, listedProject{ID: id, Name: name, Mine: tally(p.Mine), Commented: tally(p.Commented)})
 			if len(out.Projects) == MaxProjects {
 				break
 			}
@@ -618,6 +666,9 @@ func keepProjects(kind string) func([]byte, json.RawMessage) (json.RawMessage, e
 		return json.Marshal(out)
 	}
 }
+
+// tally keeps a count an answer gave within reason.
+func tally(n int) int { return min(max(n, 0), 999) }
 
 // workingProjects names the projects of the chosen tracker the owner works
 // on, with their names where the list has them, for the request that reads
