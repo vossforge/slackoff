@@ -639,6 +639,21 @@ func (m *Mock) do(a action.Action) error {
 	now := m.now().UTC()
 	switch a.Type {
 
+	case "task.night":
+		t := m.task(a.Task)
+		if t == nil {
+			return errNotFound
+		}
+		if t.Started {
+			return refuse("This task is already started")
+		}
+		for _, q := range m.st.Queue {
+			if q.Task == t.Key && q.When == "overnight" {
+				return nil
+			}
+		}
+		m.st.Queue = append(m.st.Queue, model.QueueItem{Text: t.Title, When: "overnight", Task: t.Key})
+
 	case "task.start":
 		t := m.task(a.Task)
 		if t == nil {

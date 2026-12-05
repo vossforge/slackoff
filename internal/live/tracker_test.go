@@ -213,9 +213,9 @@ func TestWithoutATrackerConnectorTheAgentIsNotAsked(t *testing.T) {
 	}
 
 	// No tracker chosen: nothing is read.
-	f3, agent3, p3 := withConnectors(t, "Linear")
-	f3.Facts()
-	if f3.feeding(feedTracker) || len(agent3.requests()) != 0 || p3.count() != 0 {
+	f3, agent3, _ := withConnectors(t, "Linear")
+	settledFeed(t, f3, feedChat) // the chat's look runs too, and lists the connectors
+	if f3.feeding(feedTracker) || f3.fed(feedTracker).Tried != nil || len(agent3.requests()) != 0 {
 		t.Error("a tracker was read though none was chosen")
 	}
 }

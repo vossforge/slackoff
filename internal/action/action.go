@@ -130,6 +130,8 @@ var specs = map[string]spec{
 	// a task the owner writes in the app: the project it belongs to and what should be done
 	"task.add":   {need: []string{"scope", "text"}, cut: CutMessage, max: MaxBody},
 	"task.start": {need: []string{"task"}, picker: true},
+	// the plan is written overnight, in the quiet hours, instead of now
+	"task.night": {need: []string{"task"}},
 	// the owner agrees with the plan: the assistant may write code now
 	"task.build": {need: []string{"task"}, picker: true},
 	// the owner rewrites the plan with their own hands, before agreeing with it

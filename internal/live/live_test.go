@@ -457,6 +457,9 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 		{"alerts named, no chat connector", Inputs{ErrorsFrom: "#alerts", Engine: "Codex", EngineOK: true, AlertsNote: "Codex has no team chat connected."}, "errors", model.CapNeeds, "Codex has no team chat"},
 		{"chat needs an agent", Inputs{}, "chat", model.CapNeeds, "team chat"},
 		{"overnight needs an agent", Inputs{Hosts: []string{"GitHub"}}, "overnight", model.CapNeeds, "Choose"},
+		{"overnight work is off", Inputs{Engine: "Codex", EngineOK: true}, "overnight", model.CapNeeds, "Switch on Overnight work"},
+		{"overnight work is on", Inputs{Engine: "Codex", EngineOK: true, Overnight: true, QuietFrom: "23:00", QuietTo: "07:00"}, "overnight", model.CapReady, "between 23:00 and 07:00"},
+		{"the tracker overnight", Inputs{Engine: "Codex", EngineOK: true, Overnight: true, TrackerSync: true, Tracker: "agent"}, "overnight", model.CapReady, "The tracker is read then too"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

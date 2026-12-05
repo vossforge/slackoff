@@ -11,7 +11,8 @@
 // hostdo.go). It reads the tracker, the messages that wait for the owner
 // and the alerts through the connectors set up in the chosen agent (files
 // feed.go, tracker.go, chat.go and alerts.go), and it shows nothing it has
-// not read.
+// not read. Overnight, in the owner's quiet hours, it starts the tasks the
+// owner queued for the night and reads the tracker (file overnight.go).
 package live
 
 import (
@@ -109,11 +110,12 @@ type Live struct {
 	feeds   map[string]bool    // the reads through a connector that run right now
 	plugs   map[string]plugged // the last list of each agent's connectors
 
-	tmu sync.Mutex // one change to a task at a time
-	nmu sync.Mutex // one change to what was learned at a time
-	emu sync.Mutex // one change at a time to the list of work in the background that is kept
-	hmu sync.Mutex // one change to a saved connection to a code host at a time
-	wmu sync.Mutex // one change on a code host at a time
+	tmu     sync.Mutex // one change to a task at a time
+	nmu     sync.Mutex // one change to what was learned at a time
+	nightMu sync.Mutex // one night's run at a time
+	emu     sync.Mutex // one change at a time to the list of work in the background that is kept
+	hmu     sync.Mutex // one change to a saved connection to a code host at a time
+	wmu     sync.Mutex // one change on a code host at a time
 }
 
 var _ source.Source = (*Live)(nil)
@@ -303,6 +305,7 @@ func (l *Live) Facts() model.Facts {
 	l.trackerFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.chatFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.alertsFacts(&f, &in, in.Engine != "" && in.EngineOK)
+	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
@@ -366,6 +369,10 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.addTask(a)
 	case "task.start":
 		err = l.startTask(a)
+	case "task.night":
+		err = l.markNight(a.Task)
+	case "queue.remove":
+		err = l.offTheNight(a.Task)
 	case "task.plan":
 		err = l.changePlan(a)
 	case "task.build":

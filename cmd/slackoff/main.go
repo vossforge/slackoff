@@ -155,6 +155,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		go real.Night(make(chan struct{})) // the overnight work, in the quiet hours
 		sw, err := mode.New(demo, real, st)
 		if err != nil {
 			return err

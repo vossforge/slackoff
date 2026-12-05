@@ -131,7 +131,9 @@ export function taskPage(key) {
     return h("div", { class: "task-layout no-chat" }, list, h("div", { class: "task-main" }, head, ticketCard(t, x),
       t.closed ? h("div", { class: "banner" }, "You closed this task before it was started.") : section("Start", h("p", { class: "muted" }, "The assistant begins with a plan. You see the plan before any code is written."),
         h("div", { class: "row" }, withPicker("start:" + key,
-          h("button", { class: "primary", onclick: () => act({ type: "task.start", task: key, ...picked("start:" + key) }) }, "Start with a plan"))))));
+          h("button", { class: "primary", onclick: () => act({ type: "task.start", task: key, ...picked("start:" + key) }) }, "Start with a plan")),
+        s.queue.some((q) => q.task === key && q.when === "overnight") ? h("span", { class: "muted" }, "Queued for the night") :
+          h("button", { class: "quiet", title: "The plan is written in the quiet hours, while Overnight work is on", onclick: () => act({ type: "task.night", task: key }) }, "Plan overnight")))));
   }
 
   const merged = prs.filter((p) => p.state === "merged").length;

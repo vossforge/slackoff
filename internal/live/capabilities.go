@@ -27,17 +27,22 @@ type Inputs struct {
 	ChatNote string
 	ChatRead bool
 	// AlertsNote says why the alerts are not read; AlertsRead: a read went well.
-	AlertsNote  string
-	AlertsRead  bool
-	ErrorsFrom  string // where alerts are read from, or empty
-	Source      bool   // the folder of the app's own code is known
-	ReposNamed  bool   // a folder with the owner's repositories was named
-	Repos       int    // how many repositories were found there
-	Knowledge   bool   // the app can keep what the owner gives the assistant to know
-	Archives    int    // how many archives the owner gave
-	Attachments bool   // the app can keep what the owner attaches to a message
-	NoVoice     string // what is missing to turn speech into text; empty when nothing is
-	NoVideo     string // what is missing to take pictures out of a video; empty when nothing is
+	AlertsNote string
+	AlertsRead bool
+	// Overnight work is on; TrackerSync: the tracker is read overnight too.
+	// QuietFrom and QuietTo are the quiet hours it runs in.
+	Overnight          bool
+	TrackerSync        bool
+	QuietFrom, QuietTo string
+	ErrorsFrom         string // where alerts are read from, or empty
+	Source             bool   // the folder of the app's own code is known
+	ReposNamed         bool   // a folder with the owner's repositories was named
+	Repos              int    // how many repositories were found there
+	Knowledge          bool   // the app can keep what the owner gives the assistant to know
+	Archives           int    // how many archives the owner gave
+	Attachments        bool   // the app can keep what the owner attaches to a message
+	NoVoice            string // what is missing to turn speech into text; empty when nothing is
+	NoVideo            string // what is missing to take pictures out of a video; empty when nothing is
 }
 
 // Capabilities says, for each thing the app can do, what it still needs.
@@ -52,15 +57,11 @@ func Capabilities(in Inputs) []model.Capability {
 	needs := func(id, name, text string) model.Capability {
 		return model.Capability{ID: id, Name: name, State: model.CapNeeds, Text: text}
 	}
-	later := func(id, name, text string) model.Capability {
-		return model.Capability{ID: id, Name: name, State: model.CapLater, Text: text}
-	}
 	noEngine := "Choose Claude Code or Codex first."
 	if in.Engine != "" && !in.EngineOK {
 		noEngine = in.Engine + " was not found on this machine."
 	}
 	engineReady := in.Engine != "" && in.EngineOK
-	const soon = " Reading it arrives in a later version."
 
 	var out []model.Capability
 
@@ -171,10 +172,21 @@ func Capabilities(in Inputs) []model.Capability {
 		out = append(out, ready("errors", "Errors", text))
 	}
 
-	if engineReady {
-		out = append(out, later("overnight", "Overnight and repeating work", "Runs on "+agent+". Arrives in a later version."))
-	} else {
+	quiet := "between " + in.QuietFrom + " and " + in.QuietTo
+	if in.QuietFrom == "" || in.QuietTo == "" {
+		quiet = "in your quiet hours"
+	}
+	switch {
+	case !engineReady:
 		out = append(out, needs("overnight", "Overnight and repeating work", noEngine))
+	case !in.Overnight:
+		out = append(out, needs("overnight", "Overnight and repeating work", "Switch on Overnight work on the System page. Then the tasks you queue for the night are started "+quiet+"."))
+	default:
+		text := "Once a night, " + quiet + ", " + in.Engine + " starts the tasks you queued for the night: it writes their plans, and nothing is built before your yes."
+		if in.TrackerSync && (in.Tracker == "github" || in.Tracker == "agent") {
+			text += " The tracker is read then too."
+		}
+		out = append(out, ready("overnight", "Overnight and repeating work", text+" The System page shows the last night's run."))
 	}
 	return out
 }

@@ -133,9 +133,16 @@ kept.
   with ids, numbers and times taken out, and keeps only a fingerprint of it. A read that
   stopped early keeps the last one; a read cut at the page limit says so.
 
-Not built yet: overnight work. With your
-own data the app shows nothing it has not read. The test data shows all of these, with an
-invented project and a pretend assistant.
+- **Overnight work.** On a task that is not started yet, **Plan overnight** queues it for
+  the night instead of now. While **Overnight work** is on (System page), once a night in
+  your quiet hours (22:30 to 08:00 unless you set others) the app starts each queued task:
+  the agent writes its plan, read-only, and nothing is built before your yes. With the
+  tracker sync on, the tracker is read then too. The app has to be running at night. The
+  System page shows the last night's run, and the Assistant page what waits in the queue,
+  where a task can be taken off it. Your own repeating jobs are not built yet.
+
+With your own data the app shows nothing it has not read. The test data shows all of
+these, with an invented project and a pretend assistant.
 
 ## From a phone
 

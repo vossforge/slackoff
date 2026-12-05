@@ -57,6 +57,9 @@ type TaskState struct {
 	Closed   *time.Time `json:"closed,omitempty"`
 	ClosedAs string     `json:"closedAs,omitempty"`
 	Asks     bool       `json:"asks,omitempty"` // … which ends with a question
+	// Night: the owner asked for the plan to be written overnight, in the
+	// quiet hours, instead of now.
+	Night bool `json:"night,omitempty"`
 }
 
 // TaskStep is one thing done for a task.
