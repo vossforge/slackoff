@@ -36,7 +36,7 @@ const (
 )
 
 // ConnectorsEvery is how long the list of an agent's connectors is reused.
-const ConnectorsEvery = 10 * time.Minute
+const ConnectorsEvery = time.Hour
 
 // feed is one kind of read through a connector.
 type feed struct {
@@ -44,6 +44,13 @@ type feed struct {
 	what    string   // in words, for the owner: "team chat"
 	words   []string // a connector whose name holds one of these fits
 	timeout time.Duration
+	plug    connector // how its connector is added, for the owner
+	// connector is the connector the owner named; about, the owner's words
+	// on what is read, where no words of the app's fit ("other").
+	connector, about string
+	// command is the one command the read may run instead of a connector,
+	// where the agent can be held to it and the program is found.
+	command string
 }
 
 // fed is what is kept about one feed.
@@ -99,7 +106,11 @@ func (l *Live) readFeeds() {
 // feedsAnew forgets how the last reads went, but not what they read, when
 // another agent is chosen: it may have other connectors.
 func (l *Live) feedsAnew() {
-	for _, id := range []string{feedTracker, feedChat, feedAlerts} {
+	ids := []string{feedTracker, feedChat}
+	for _, src := range l.settings().AlertSources {
+		ids = append(ids, sourceFeed(src).id)
+	}
+	for _, id := range ids {
 		if s := l.fed(id); s.Tried != nil {
 			s.Tried, s.Failed, s.Problem, s.Missing = nil, false, "", false
 			l.saveFed(id, s)
@@ -204,8 +215,21 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 		fail(engine.Name + " could not list its connectors: " + err.Error() + ".")
 		return
 	}
-	use := fitting(names, k.words)
-	if len(use) == 0 {
+	var use, commands []string
+	switch {
+	case k.connector != "":
+		use = named(names, k.connector, "")
+	case len(k.words) > 0:
+		use = fitting(names, k.words)
+	default:
+		use = named(names, "", k.about)
+	}
+	if len(use) == 0 && k.command != "" && engine.ID == "claude-code" {
+		if _, ok := l.o.Look(strings.Fields(k.command)[0]); ok {
+			commands = []string{k.command}
+		}
+	}
+	if len(use) == 0 && len(commands) == 0 {
 		s.Missing, s.Failed, s.Problem = true, false, ""
 		l.saveFed(k.id, s)
 		return
@@ -217,19 +241,19 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	}
 	choice := playbook.For(engine.ID, playbook.Bulk)
 	res, err := l.o.Run(context.Background(), runner.Request{Engine: engine.ID, Program: program, Dir: l.o.WorkDir, Prompt: r.prompt(use),
-		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Timeout: k.timeout}, func(string) {})
+		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Commands: commands, Timeout: k.timeout}, func(string) {})
 	_ = l.o.Store.AddSpent(l.today(), engine.ID, res.Tokens)
 	switch {
 	case errors.Is(err, runner.ErrSignIn):
 		fail(engine.Name + " is not signed in on this machine. Sign in once in a terminal there, then check again.")
 		return
 	case err != nil:
-		fail("The " + k.what + " could not be read: " + err.Error() + ".")
+		fail(the(k.what) + " could not be read: " + err.Error() + ".")
 		return
 	}
 	answer, err := jsonObject(res.Answer)
 	if err != nil {
-		fail("The " + k.what + " could not be read: " + engine.Name + " did not answer in the agreed shape.")
+		fail(the(k.what) + " could not be read: " + engine.Name + " did not answer in the agreed shape.")
 		return
 	}
 	var said struct {
@@ -243,7 +267,7 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	}
 	data, err := r.keep(answer, s.Data)
 	if err != nil {
-		fail("The " + k.what + " could not be read: " + err.Error() + ".")
+		fail(the(k.what) + " could not be read: " + err.Error() + ".")
 		return
 	}
 	s.At, s.Data, s.Failed, s.Problem, s.Missing = &now, data, false, "", false
@@ -264,12 +288,26 @@ func jsonObject(answer string) ([]byte, error) {
 	return text, nil
 }
 
+// the puts "the" before a common noun: the team chat, but Sentry.
+func the(what string) string {
+	if what != "" && what[0] >= 'A' && what[0] <= 'Z' {
+		return what
+	}
+	return "The " + what
+}
+
 // feedNote says to the owner what a feed's state means, or nothing when
 // the last read went well.
 func feedNote(s fed, k feed, agent string) string {
 	switch {
+	case s.Missing && k.connector != "":
+		return agent + " has no connector named " + k.connector + ". Its name is as " + agent + " lists its connectors; change it in Settings, or add the connector. Then check again on the System page."
+	case s.Missing && k.command != "" && s.Engine == "codex":
+		return "Codex has no " + k.what + " connected, and cannot use gcloud: it reads in a sandbox that does not reach the network. " + missingNote("Codex", "codex", k.what, k.plug)[len("Codex has no "+k.what+" connected. "):]
+	case s.Missing && k.command != "":
+		return missingNote(agent, s.Engine, k.what, k.plug) + " Or install the Google Cloud CLI and sign in once with gcloud auth login: then " + agent + " reads the logs with " + gcloudRead + " and nothing else."
 	case s.Missing:
-		return agent + " has no " + k.what + " connected. Connect it in " + agent + ", then check again."
+		return missingNote(agent, s.Engine, k.what, k.plug)
 	case s.Failed:
 		return s.Problem
 	}

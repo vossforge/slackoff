@@ -133,10 +133,10 @@ func TestATaskThatCannotStartIsReportedInTheMorning(t *testing.T) {
 func TestTheTrackerIsReadOvernight(t *testing.T) {
 	f, agent, _ := withConnectors(t, "Linear")
 	agent.answers = []answer{said(linearAnswer), said(linearAnswer)}
-	choose(t, f, action.SettingsPatch{Tracker: ptr("agent"), Overnight: ptr(true), TrackerSync: ptr(true)})
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear"), Overnight: ptr(true), TrackerSync: ptr(true)})
 	settledFeed(t, f, feedTracker)
 
-	f.clock = f.clock.Add(time.Minute) // within the two minutes: only the night reads
+	f.clock = f.clock.Add(time.Minute) // within the quarter hour: only the night reads
 	f.nightTick(march(1, 23, 0))
 	until(t, "the night's read", func() bool { return !f.feeding(feedTracker) && len(agent.requests()) == 2 })
 	facts := f.Facts()

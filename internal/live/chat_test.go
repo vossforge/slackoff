@@ -112,7 +112,7 @@ func TestWithoutAChatConnectorTheOwnerIsToldHowToConnectOne(t *testing.T) {
 	if !strings.Contains(facts.Chat.Error, "Claude Code has no team chat connected") || len(facts.Chat.Items) != 0 {
 		t.Errorf("chat = %+v", facts.Chat)
 	}
-	if c := capability(facts, "chat"); c.State != model.CapNeeds || !strings.Contains(c.Text, "Connect it in Claude Code") {
+	if c := capability(facts, "chat"); c.State != model.CapNeeds || !strings.Contains(c.Text, "claude mcp add --transport http --scope user slack https://mcp.slack.com/mcp") {
 		t.Errorf("chat capability = %+v", c)
 	}
 

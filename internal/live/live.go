@@ -196,7 +196,7 @@ func (l *Live) settings() model.Settings {
 	if s.TaskOrder == nil {
 		s.TaskOrder = []string{}
 	}
-	return s
+	return readsSettings(s)
 }
 
 func (l *Live) engine() string {
@@ -244,7 +244,7 @@ func (l *Live) Facts() model.Facts {
 		f.Server.FreeDiskGB = l.o.DiskFree()
 	}
 
-	in := Inputs{Tracker: set.Tracker, ErrorsFrom: set.ErrorsFrom, Source: l.o.SourceDir != ""}
+	in := Inputs{Tracker: set.Tracker, Source: l.o.SourceDir != ""}
 	if l.o.Media != nil {
 		in.Attachments = true
 		_, in.NoVoice = l.o.Media.Hears()
@@ -309,6 +309,7 @@ func (l *Live) Facts() model.Facts {
 	l.codeHost(&f, &in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
+	setupKinds(setup, chosen)
 	f.Setup = setup
 	f.Capabilities = Capabilities(in)
 	return f
@@ -454,8 +455,24 @@ func (l *Live) updateSettings(p *action.SettingsPatch) error {
 	put(&s.Favourites, p.Favourites)
 	put(&s.TaskOrder, p.TaskOrder)
 	put(&s.Tracker, p.Tracker)
-	put(&s.ErrorsFrom, p.ErrorsFrom)
+	put(&s.TrackerAbout, p.TrackerAbout)
+	put(&s.TrackerConnector, p.TrackerConnector)
+	put(&s.TrackerEvery, p.TrackerEvery)
+	put(&s.AlertSources, p.AlertSources)
+	if sp := p.TrackerStages; sp != nil {
+		stages := map[string][]model.StageRule{}
+		for k, v := range s.TrackerStages {
+			stages[k] = v
+		}
+		if len(sp.Rules) == 0 {
+			delete(stages, sp.Kind)
+		} else {
+			stages[sp.Kind] = sp.Rules
+		}
+		s.TrackerStages = stages
+	}
 	put(&s.AnswerStyle, p.AnswerStyle)
+	s = readsSettings(s)
 	text, err := json.Marshal(s)
 	if err != nil {
 		return refuse("the settings could not be saved")
@@ -464,12 +481,10 @@ func (l *Live) updateSettings(p *action.SettingsPatch) error {
 		return refuse("the settings could not be saved")
 	}
 	// What was read from another place is not shown as read from the new one.
-	if s.Tracker != before.Tracker {
+	if s.Tracker != before.Tracker || s.TrackerConnector != before.TrackerConnector || s.TrackerAbout != before.TrackerAbout {
 		l.forgetFeed(feedTracker)
 	}
-	if s.ErrorsFrom != before.ErrorsFrom {
-		l.forgetFeed(feedAlerts)
-	}
+	l.forgetSources(before.AlertSources, s.AlertSources)
 	return nil
 }
 

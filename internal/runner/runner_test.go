@@ -250,3 +250,24 @@ func TestAReadMayUseOnlyTheNamedConnectors(t *testing.T) {
 		t.Errorf("a run without connectors may use one:\n%s", args)
 	}
 }
+
+func TestAReadMayRunOnlyTheNamedCommand(t *testing.T) {
+	f := newFake(t, "claude", claudeAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Which errors?", Commands: []string{"gcloud logging read"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	args := f.read(t, ".args")
+	if !strings.Contains(args, "--tools\nRead,Grep,Glob,Bash\n") || !strings.Contains(args, "--allowedTools\nRead Grep Glob Bash(gcloud logging read:*)\n") || !strings.Contains(args, "dontAsk") {
+		t.Errorf("the command was not allowed, or more was:\n%s", args)
+	}
+	plain := newFake(t, "claude", claudeAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: plain.path, Dir: t.TempDir(), Prompt: "Which errors?"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if args := plain.read(t, ".args"); strings.Contains(args, "Bash") && !strings.Contains(args, "--disallowedTools\nBash(git push") {
+		t.Errorf("a read without commands may run one:\n%s", args)
+	}
+	if args := plain.read(t, ".args"); !strings.Contains(args, "--tools\nRead,Grep,Glob\n") {
+		t.Errorf("a read without commands has more tools:\n%s", args)
+	}
+}

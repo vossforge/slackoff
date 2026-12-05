@@ -325,7 +325,7 @@ func (s *slowFirst) Facts() model.Facts {
 		<-s.release
 	}
 	f := s.Mock.Facts()
-	f.Settings.ErrorsFrom = fmt.Sprintf("reading %d", n)
+	f.Settings.TrackerAbout = fmt.Sprintf("reading %d", n)
 	return f
 }
 
@@ -347,7 +347,7 @@ func TestAnOlderSnapshotNeverFollowsANewerOne(t *testing.T) {
 	close(src.release)
 	<-done
 	<-done
-	if last := string(<-c); !strings.Contains(last, `"errorsFrom":"reading 2"`) {
+	if last := string(<-c); !strings.Contains(last, `"trackerAbout":"reading 2"`) {
 		t.Fatal("the client was left with the older snapshot")
 	}
 }

@@ -43,7 +43,12 @@ func (claudeCode) args(req Request) []string {
 		for _, name := range req.Connectors { // the named connections, and no other
 			allowed = append(allowed, agents.ToolPrefix(name))
 		}
-		a = append(a, "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob", "--allowedTools", strings.Join(allowed, " "))
+		tools := "Read,Grep,Glob"
+		for _, c := range req.Commands { // these commands, and no other
+			allowed = append(allowed, "Bash("+c+":*)")
+			tools = "Read,Grep,Glob,Bash"
+		}
+		a = append(a, "--permission-mode", "dontAsk", "--tools", tools, "--allowedTools", strings.Join(allowed, " "))
 	}
 	if len(req.Also) > 0 {
 		a = append(append(a, "--add-dir"), req.Also...)

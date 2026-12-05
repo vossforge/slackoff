@@ -16,14 +16,15 @@ import (
 )
 
 // This file reads the owner's tasks from the tracker connected inside the
-// chosen agent (Jira, Linear, or GitHub issues) and shows them in the same
-// list as the tasks written in the app. A tracker's task is only read: it
-// is changed in the tracker itself.
+// chosen agent (Jira, Linear, GitHub or GitLab issues, YouTrack, Asana,
+// ClickUp, Trello, or another the owner describes) and shows them in the
+// same list as the tasks written in the app. A tracker's task is only read:
+// it is changed in the tracker itself.
 
 const (
-	// TrackerEvery is how old a read of the tracker may be before it is
-	// read again, while the app is looked at.
-	TrackerEvery = 2 * time.Minute
+	// TrackerDefault is how old a read of the tracker may be before it is
+	// read again, while the app is looked at, when the owner chose nothing else.
+	TrackerDefault = 15 * time.Minute
 	// MaxTrackerTasks is how many of the tracker's tasks are kept.
 	MaxTrackerTasks = 500
 	// ResolvedFor is how long a resolved task is still shown.
@@ -32,23 +33,55 @@ const (
 	trackerTimeout = 300 * time.Second
 )
 
-// trackerFeed is the read of the tracker for a setting, or false when the
-// owner chose none.
-func trackerFeed(setting string) (feed, bool) {
-	switch setting {
-	case "agent":
-		return feed{id: feedTracker, what: "tracker", timeout: trackerTimeout,
-			words: []string{"jira", "atlassian", "linear", "youtrack", "tracker"}}, true
-	case "github":
-		return feed{id: feedTracker, what: "GitHub issues connector", timeout: trackerTimeout, words: []string{"github"}}, true
+// trackerEvery is how often the tracker is read by itself; false when it is
+// read only when the owner presses refresh.
+func trackerEvery(set model.Settings) (time.Duration, bool) {
+	switch set.TrackerEvery {
+	case -1:
+		return 0, false
+	case 2, 5, 15, 30, 60:
+		return time.Duration(set.TrackerEvery) * time.Minute, true
 	}
-	return feed{}, false
+	return TrackerDefault, true
+}
+
+// everyWords is the interval in words, for the owner.
+func everyWords(set model.Settings) string {
+	d, ok := trackerEvery(set)
+	switch {
+	case !ok:
+		return "when you press refresh"
+	case d == time.Hour:
+		return "every hour"
+	}
+	return fmt.Sprintf("every %d minutes", int(d.Minutes()))
+}
+
+// trackerFeed is the read of the tracker the owner chose, or false when
+// none is chosen.
+func trackerFeed(set model.Settings) (feed, bool) {
+	k, ok := trackerKindOf(set.Tracker)
+	if !ok {
+		return feed{}, false
+	}
+	f := feed{id: feedTracker, what: k.name, timeout: trackerTimeout, words: k.words, plug: k.plug,
+		connector: strings.TrimSpace(set.TrackerConnector), about: set.TrackerAbout}
+	if k.id == "other" {
+		f.what = "tracker"
+		if strings.TrimSpace(set.TrackerAbout) == "" {
+			f.words = []string{"tracker"}
+			for _, o := range trackerKinds {
+				f.words = append(f.words, o.words...)
+			}
+		}
+	}
+	return f, true
 }
 
 // tracked is what is kept of one read of the tracker.
 type tracked struct {
-	System string         `json:"system"` // jira, linear, github
-	Site   string         `json:"site"`   // the Jira address or the Linear workspace
+	System string         `json:"system"` // the kind of tracker
+	Site   string         `json:"site"`   // the tracker's address, where its links need it
 	Issues []trackedIssue `json:"issues"`
 }
 
@@ -60,56 +93,90 @@ type trackedIssue struct {
 	Resolved    *time.Time `json:"resolved,omitempty"`
 	Parent      string     `json:"parent,omitempty"`
 	ParentTitle string     `json:"parentTitle,omitempty"`
+	Project     string     `json:"project,omitempty"` // where the key does not say it
 }
 
 var (
-	jiraKey   = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,19}-[0-9]{1,9}$`)
-	githubKey = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}#[0-9]{1,9}$`)
-	jiraSite  = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
-	slug      = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62})$`)
+	jiraKey     = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,19}-[0-9]{1,9}$`)
+	youtrackKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,19}-[0-9]{1,9}$`)
+	githubKey   = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}#[0-9]{1,9}$`)
+	gitlabKey   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,100}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,100}){1,5}#[0-9]{1,9}$`)
+	asanaKey    = regexp.MustCompile(`^[0-9]{6,20}$`)
+	clickupKey  = regexp.MustCompile(`^[a-z0-9]{6,12}$`)
+	trelloKey   = regexp.MustCompile(`^[A-Za-z0-9]{8}$`)
+	otherKey    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._#/-]{0,59}$`)
+	jiraSite    = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
+	slug        = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62})$`)
 )
 
-func trackerPrompt(setting string) func([]string) string {
+// trackerKeys are what a key looks like in each tracker.
+var trackerKeys = map[string]*regexp.Regexp{"jira": jiraKey, "linear": jiraKey, "youtrack": youtrackKey, "github": githubKey,
+	"gitlab": gitlabKey, "asana": asanaKey, "clickup": clickupKey, "trello": trelloKey, "other": otherKey}
+
+// trackerSays is, for each tracker, what its key and its site are.
+var trackerSays = map[string][2]string{
+	"jira":     {"the issue's key exactly as Jira shows it, such as PAY-12", `the address of the Jira site without https, such as "example.atlassian.net"`},
+	"linear":   {"the issue's identifier exactly as Linear shows it, such as ENG-12", `the workspace's short name as in its links ("acme" for linear.app/acme)`},
+	"github":   {"owner/repo#12, with the repository's owner and name and the issue's number", `""`},
+	"gitlab":   {"group/project#12, with the project's full path and the issue's number", `the GitLab host without https, such as "gitlab.com"`},
+	"youtrack": {"the issue's id exactly as YouTrack shows it, such as APP-12", `the address of the YouTrack site without https, such as "example.youtrack.cloud"`},
+	"asana":    {"the task's numeric gid", `""`},
+	"clickup":  {"the task's id exactly as ClickUp gives it, such as 86a1b2c3d", `""`},
+	"trello":   {"the card's short link: the 8 letters and digits after trello.com/c/", `""`},
+	"other":    {"the task's id or key exactly as the tracker shows it", `""`},
+}
+
+func trackerPrompt(set model.Settings) func([]string) string {
+	k, _ := trackerKindOf(set.Tracker)
 	return func(use []string) string {
-		where := "the tracker"
-		if setting == "github" {
-			where = "GitHub issues"
+		where := k.name
+		if k.id == "other" {
+			where = "the tracker"
+			if about := strings.TrimSpace(set.TrackerAbout); about != "" {
+				where = fmt.Sprintf("the tracker the owner describes so: %q", about)
+			}
+		}
+		says := trackerSays[k.id]
+		project := ""
+		if k.id == "asana" || k.id == "clickup" || k.id == "trello" || k.id == "other" {
+			project = "\n   \"project\": \"the name of its project, list or board\","
 		}
 		return fmt.Sprintf(`Read the owner's tasks from %s through the connector %s.
 
-Take the issues assigned to the owner that are open, and those resolved in the last 14 days; at most %d, the most recently changed first.
+Take the tasks assigned to the owner that are open, and those resolved in the last 14 days; at most %d, the most recently changed first.
 
 Answer with one JSON object of this shape:
 {"connected": true,
- "system": "jira" or "linear" or "github",
- "site": for Jira the address of the site without https (such as "example.atlassian.net"), for Linear the workspace's short name as in its links, for GitHub "",
- "issues": [{"key": "the issue's key exactly as the tracker shows it (PAY-12, or owner/repo#12 on GitHub)",
+ "site": %s,
+ "issues": [{"key": "%s",
    "title": "its title, shortened to 12 words at most",
-   "state": "the name of its state in the tracker",
+   "state": "the name of its state, status or column in the tracker",
    "category": "todo" or "started" or "review" or "testing" or "done",
-   "resolved": "when it was resolved, as 2026-03-01T12:00:00Z, or empty",
-   "parent": "the key of its epic or parent issue, or empty",
-   "parentTitle": "the title of that parent, shortened, or empty"}]}`, where, strings.Join(use, ", "), MaxTrackerTasks)
+   "resolved": "when it was resolved, as 2026-03-01T12:00:00Z, or empty",%s
+   "parent": "the key of its epic or parent task, or empty",
+   "parentTitle": "the title of that parent, shortened, or empty"}]}`, where, strings.Join(use, ", "), MaxTrackerTasks, says[1], says[0], project)
 	}
 }
 
 // keepTracked checks the tracker's answer and keeps what may be kept.
-func keepTracked(now time.Time) func([]byte, json.RawMessage) (json.RawMessage, error) {
+func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json.RawMessage, error) {
 	return func(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 		var got struct {
-			System string `json:"system"`
 			Site   string `json:"site"`
 			Issues []struct {
-				Key, Title, State, Category, Resolved, Parent, ParentTitle string
+				Key, Title, State, Category, Resolved, Parent, ParentTitle, Project string
 			} `json:"issues"`
 		}
-		if err := json.Unmarshal(answer, &got); err != nil {
+		if err := json.Unmarshal(answer, &got); err != nil || got.Issues == nil {
 			return nil, errors.New("the answer is not in the agreed shape")
 		}
-		t := tracked{System: strings.ToLower(strings.TrimSpace(got.System)), Site: strings.ToLower(strings.TrimSpace(got.Site)), Issues: []trackedIssue{}}
-		key := jiraKey
+		k, ok := trackerKindOf(kind)
+		if !ok {
+			return nil, errors.New("no tracker is chosen")
+		}
+		t := tracked{System: k.id, Site: strings.ToLower(strings.TrimSpace(got.Site)), Issues: []trackedIssue{}}
 		switch t.System {
-		case "jira":
+		case "jira", "youtrack", "gitlab":
 			if !jiraSite.MatchString(t.Site) || len(t.Site) > 120 {
 				t.Site = "" // no link then, but the tasks are still shown
 			}
@@ -117,18 +184,18 @@ func keepTracked(now time.Time) func([]byte, json.RawMessage) (json.RawMessage, 
 			if !slug.MatchString(t.Site) {
 				t.Site = ""
 			}
-		case "github":
-			key, t.Site = githubKey, ""
 		default:
-			return nil, errors.New("the agent did not say which tracker it read")
+			t.Site = ""
 		}
+		key := trackerKeys[t.System]
 		seen := map[string]bool{}
 		for _, i := range got.Issues {
 			k := strings.TrimSpace(i.Key)
 			if !key.MatchString(k) || seen[k] {
 				continue
 			}
-			it := trackedIssue{Key: k, Title: oneLine(i.Title, 160), State: oneLine(i.State, 40), Category: strings.ToLower(strings.TrimSpace(i.Category))}
+			it := trackedIssue{Key: k, Title: oneLine(i.Title, 160), State: oneLine(i.State, 40),
+				Category: strings.ToLower(strings.TrimSpace(i.Category)), Project: oneLine(i.Project, 40)}
 			switch it.Category {
 			case "todo", "started", "review", "testing":
 			case "done":
@@ -157,7 +224,8 @@ func keepTracked(now time.Time) func([]byte, json.RawMessage) (json.RawMessage, 
 	}
 }
 
-// issueLink builds the address of an issue from its key; empty when the
+// issueLink builds the address of an issue from its key and the site the
+// tracker named; never from a link the model wrote. Empty when the
 // tracker's address is not known.
 func issueLink(t tracked, key string) string {
 	switch t.System {
@@ -165,22 +233,81 @@ func issueLink(t tracked, key string) string {
 		if t.Site != "" {
 			return "https://" + t.Site + "/browse/" + key
 		}
+	case "youtrack":
+		if t.Site != "" {
+			return "https://" + t.Site + "/issue/" + key
+		}
 	case "linear":
 		if t.Site != "" {
 			return "https://linear.app/" + t.Site + "/issue/" + key
 		}
 	case "github":
-		repo, n, ok := strings.Cut(key, "#")
-		if ok {
+		if repo, n, ok := strings.Cut(key, "#"); ok {
 			return "https://github.com/" + repo + "/issues/" + n
 		}
+	case "gitlab":
+		host := t.Site
+		if host == "" {
+			host = "gitlab.com"
+		}
+		if path, n, ok := strings.Cut(key, "#"); ok {
+			return "https://" + host + "/" + path + "/-/issues/" + n
+		}
+	case "asana":
+		return "https://app.asana.com/0/0/" + key
+	case "clickup":
+		return "https://app.clickup.com/t/" + key
+	case "trello":
+		return "https://trello.com/c/" + key
 	}
 	return ""
 }
 
-// stageOf turns the tracker's state into the stages of a task (SPEC 5.2):
-// in progress 1, in review 3, testing and done 5.
-func trackerStage(category string) int {
+// issueProject is the project an issue belongs to: from its key where the
+// key says it, otherwise as the tracker named it.
+func issueProject(t tracked, i trackedIssue, name string) (id, label string) {
+	switch t.System {
+	case "jira", "linear", "youtrack":
+		p, _, _ := strings.Cut(i.Key, "-")
+		return p, p
+	case "github", "gitlab":
+		path, _, _ := strings.Cut(i.Key, "#")
+		p := path[strings.LastIndex(path, "/")+1:]
+		return p, p
+	}
+	label = i.Project
+	if projectID(label) == "" {
+		label = name
+	}
+	return projectID(label), label
+}
+
+// projectID makes a name fit to stand in an address.
+func projectID(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.TrimSuffix(b.String(), "-")
+}
+
+// trackerStage turns the tracker's state into the stages of a task (SPEC
+// 5.2): by the owner's rules for this tracker (or its usual ones) where one
+// names the state, otherwise by its category: in progress 1, in review 3,
+// testing and done 5.
+func trackerStage(rules []model.StageRule, state, category string) int {
+	for _, r := range rules {
+		if strings.EqualFold(strings.TrimSpace(r.State), strings.TrimSpace(state)) {
+			return r.Stage
+		}
+	}
 	switch category {
 	case "started":
 		return 1
@@ -192,24 +319,37 @@ func trackerStage(category string) int {
 	return 0
 }
 
+// stageRulesOf are the owner's rules for a tracker, or its usual ones.
+func stageRulesOf(set model.Settings, k trackerKind) []model.StageRule {
+	if r, ok := set.TrackerStages[k.id]; ok {
+		return r
+	}
+	return k.stages
+}
+
 // trackerFacts adds the tracker's tasks to what the pages are shown, and
-// starts a new read when the last one is old.
+// starts a new read when the last one is old. Read only on refresh, the
+// tracker is still read once when it is chosen.
 func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
-	k, ok := trackerFeed(f.Settings.Tracker)
+	k, ok := trackerFeed(f.Settings)
 	if !ok {
 		return
 	}
+	kind, _ := trackerKindOf(f.Settings.Tracker)
+	in.TrackerName, in.TrackerEvery = kind.name, everyWords(f.Settings)
 	now := l.o.Now().UTC()
 	s := l.fed(k.id)
-	if engineReady && !l.feeding(k.id) && olderThan(s.Tried, now, TrackerEvery) {
+	every, auto := trackerEvery(f.Settings)
+	if engineReady && !l.feeding(k.id) && (s.Tried == nil || auto && olderThan(s.Tried, now, every)) {
 		l.readTracker(false)
 	}
 	in.TrackerNote = feedNote(s, k, in.Engine)
 	in.TrackerRead = s.At != nil
 	var t tracked
-	if len(s.Data) == 0 || json.Unmarshal(s.Data, &t) != nil {
+	if len(s.Data) == 0 || json.Unmarshal(s.Data, &t) != nil || t.System != kind.id {
 		return
 	}
+	rules := stageRulesOf(f.Settings, kind)
 	own := map[string]bool{}
 	for _, mt := range f.Tasks {
 		own[mt.Key] = true
@@ -218,42 +358,40 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	for _, p := range f.Projects {
 		projects[p.ID] = true
 	}
-	var added []string
+	added := map[string]string{}
 	for _, i := range t.Issues {
 		if own[i.Key] {
 			continue // a task written in the app has this key already
 		}
-		project := i.Key
-		if t.System == "github" {
-			repo, _, _ := strings.Cut(i.Key, "#")
-			_, project, _ = strings.Cut(repo, "/")
-		} else {
-			project, _, _ = strings.Cut(i.Key, "-")
-		}
+		project, label := issueProject(t, i, kind.name)
 		if !projects[project] {
 			projects[project] = true
-			added = append(added, project)
+			added[project] = label
 		}
 		mt := model.Task{Key: i.Key, Project: project, Parent: i.Parent, ParentTitle: i.ParentTitle, Title: i.Title, Summary: i.Title,
-			TrackerState: i.State, Stage: trackerStage(i.Category), Closed: i.Category == "done", Steps: []model.Step{},
+			TrackerState: i.State, Stage: trackerStage(rules, i.State, i.Category), Closed: i.Category == "done", Steps: []model.Step{},
 			Checks: model.Checks{Notes: []string{}}, Updated: *s.At, Link: issueLink(t, i.Key)}
 		if i.Resolved != nil {
 			mt.StageDates[5] = i.Resolved
 		}
 		f.Tasks = append(f.Tasks, mt)
 	}
-	sort.Strings(added)
-	for _, p := range added {
-		f.Projects = append(f.Projects, model.Project{ID: p, Name: p, DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})
+	ids := make([]string, 0, len(added))
+	for id := range added {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, p := range ids {
+		f.Projects = append(f.Projects, model.Project{ID: p, Name: added[p], DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})
 	}
 }
 
 // readTracker reads the tracker in the background.
 func (l *Live) readTracker(fresh bool) {
 	set := l.settings()
-	k, ok := trackerFeed(set.Tracker)
+	k, ok := trackerFeed(set)
 	if !ok {
 		return
 	}
-	l.readFeed(k, feedRead{prompt: trackerPrompt(set.Tracker), keep: keepTracked(l.o.Now().UTC())}, fresh)
+	l.readFeed(k, feedRead{prompt: trackerPrompt(set), keep: keepTracked(set.Tracker, l.o.Now().UTC())}, fresh)
 }

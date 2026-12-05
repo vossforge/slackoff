@@ -466,6 +466,37 @@ type Setup struct {
 	Models []ModelUse `json:"models"`
 	// Skills are what the assistant does on request by rules of its own.
 	Skills []Skill `json:"skills,omitempty"`
+	// Trackers and AlertKinds are what can be read, and how each one's
+	// connector is added to the chosen agent.
+	Trackers   []TrackerKind `json:"trackers,omitempty"`
+	AlertKinds []AlertKind   `json:"alertKinds,omitempty"`
+}
+
+// TrackerKind is one tracker tasks can be read from.
+type TrackerKind struct {
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Stages []StageRule `json:"stages"` // its usual rules
+	Help   []HelpStep  `json:"help"`   // how its connector is added to the chosen agent
+}
+
+// AlertKind is one kind of place errors can be read from.
+type AlertKind struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Place names the place field, such as "Channel"; empty when there is
+	// none. PlaceHint says what goes in it.
+	Place     string     `json:"place,omitempty"`
+	PlaceHint string     `json:"placeHint,omitempty"`
+	Filter    bool       `json:"filter,omitempty"` // it takes a filter
+	Help      []HelpStep `json:"help"`
+}
+
+// HelpStep is one step of connecting something: words, and a command to
+// type when there is one.
+type HelpStep struct {
+	Text    string `json:"text"`
+	Command string `json:"command,omitempty"`
 }
 
 // Skill is one such thing, in the words the owner sees.
@@ -665,15 +696,56 @@ type Settings struct {
 	Schedule      Schedule   `json:"schedule"`
 	Favourites    []string   `json:"favourites"`
 	TaskOrder     []string   `json:"taskOrder"`
-	// Tracker says where tasks are read from: none, github (issues of the
-	// connected account) or agent (a tracker connected inside the agent).
+	// Tracker says which tracker tasks are read from, through the agent's
+	// connector: none, jira, linear, github, gitlab, youtrack, asana,
+	// clickup, trello, or other (described in TrackerAbout).
 	Tracker string `json:"tracker"`
-	// ErrorsFrom names the place alerts are read from, such as a chat
-	// channel; empty means errors are not read.
-	ErrorsFrom string `json:"errorsFrom"`
+	// TrackerAbout is the tracker in the owner's own words, for "other".
+	TrackerAbout string `json:"trackerAbout"`
+	// TrackerConnector is the connector's name as the agent lists it; empty
+	// means the connector is found by the tracker's name.
+	TrackerConnector string `json:"trackerConnector"`
+	// TrackerEvery is how often the tracker is read, in minutes: 0 is the
+	// usual 15, -1 only when the owner presses refresh.
+	TrackerEvery int `json:"trackerEvery"`
+	// TrackerStages are the owner's own rules from a tracker's states to the
+	// stages of a task, by kind of tracker; a kind without any keeps its
+	// usual rules (SPEC 5.2).
+	TrackerStages map[string][]StageRule `json:"trackerStages"`
+	// AlertSources are where errors are read from; none means errors are
+	// not read.
+	AlertSources []AlertSource `json:"alertSources"`
+	// ErrorsFrom is how older settings named the one chat channel alerts
+	// were read from. It is read as an alert source and not kept.
+	ErrorsFrom string `json:"errorsFrom,omitempty"`
 	// AnswerStyle is the owner's own words on how the assistant should talk
 	// to them. It goes along with every request to an agent.
 	AnswerStyle string `json:"answerStyle"`
+}
+
+// StageRule says which stage of a task a state of the tracker is.
+type StageRule struct {
+	State string `json:"state"` // the state's name, as the tracker shows it
+	Stage int    `json:"stage"` // 0 (not started) to 5
+}
+
+// AlertSource is one place errors are read from, through the agent.
+type AlertSource struct {
+	// ID is given by the app from what the source is; another place is
+	// another source.
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // chat, sentry, pagerduty, datadog, grafana, gcp, other
+	// Place is, by kind: the chat channel; the Sentry organization, or
+	// organization/project; the PagerDuty service; the Datadog monitors'
+	// tag or name; the Grafana address; the Google Cloud project.
+	Place string `json:"place,omitempty"`
+	// Filter narrows what is read: a Cloud Logging filter for gcp.
+	Filter string `json:"filter,omitempty"`
+	// Connector is the connector's name as the agent lists it; empty means
+	// it is found by the kind's name.
+	Connector string `json:"connector,omitempty"`
+	// About is the source in the owner's own words, for "other".
+	About string `json:"about,omitempty"`
 }
 
 // Facts is everything a data source knows at one moment.

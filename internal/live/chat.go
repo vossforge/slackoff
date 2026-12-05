@@ -38,7 +38,7 @@ const (
 	chatTimeout = 420 * time.Second
 )
 
-var chatFeed = feed{id: feedChat, what: "team chat", timeout: chatTimeout, words: []string{"slack", "chat", "teams", "mattermost"}}
+var chatFeed = feed{id: feedChat, what: "team chat", timeout: chatTimeout, words: []string{"slack", "chat", "teams", "mattermost"}, plug: plugSlack}
 
 // heard is what is kept of one look at the chat.
 type heard struct {

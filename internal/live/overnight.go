@@ -128,7 +128,7 @@ func (l *Live) nightTick(now time.Time) {
 		run.Lines = append(run.Lines, fmt.Sprintf("%s (%s) was started; its plan waits for your yes.", t.Key, cut(t.Title, 80)))
 	}
 	if set.Schedule.TrackerSync {
-		if _, ok := trackerFeed(set.Tracker); ok {
+		if _, ok := trackerFeed(set); ok {
 			l.readTracker(true)
 			run.Lines = append(run.Lines, "The tracker was read again.")
 		}
