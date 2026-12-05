@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +33,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -114,8 +116,8 @@ fun PickerButton(picker: Picker, startOpen: Boolean = false, choose: (Picker) ->
         color = if (picker.chosen) palette.clay else palette.ink,
     )
     if (open) {
-        ModalBottomSheet(onDismissRequest = { open = false }, containerColor = palette.paper) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(8.dp)) {
+        ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = { open = false }, containerColor = palette.paper) {
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(8.dp)) {
                 Text(picker.label, style = Type.small, color = palette.soft)
                 Text(Picker.WHO, Modifier.semantics { heading() }, style = Type.section)
                 Radios("Model", Picker.models, picker.model) { choose(picker.copy(model = it)) }
@@ -386,7 +388,7 @@ fun AskButton(page: String) {
         Text(AskPanel.BUTTON, style = Type.small.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium))
     }
     if (open) {
-        ModalBottomSheet(onDismissRequest = { open = false }, containerColor = palette.paper) { AskSheet(panel) { open = false } }
+        ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = { open = false }, containerColor = palette.paper) { AskSheet(panel) { open = false } }
     }
 }
 
@@ -397,7 +399,11 @@ private fun AskSheet(panel: AskPanel, close: () -> Unit) {
     var scope by rememberSaveable { mutableStateOf("general") }
     val where = if (scope == "app" && panel.scopes.isNotEmpty()) "app" else "general"
     LaunchedEffect(where) { phone.store.followConversation(where) }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 20.dp), Arrangement.spacedBy(12.dp)) {
+    val scroll = rememberScrollState()
+    // the newest turn in sight, also as answers come in
+    LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    // the conversation scrolls; the box stays at the bottom, its send button above the keyboard
+    Column(Modifier.fillMaxWidth().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 20.dp), Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 if (panel.scopes.isEmpty()) {
@@ -408,8 +414,10 @@ private fun AskSheet(panel: AskPanel, close: () -> Unit) {
             }
             PlainButton(AskPanel.CLOSE, onClick = close)
         }
-        ChatTurns(shown.chat(where).last(AskPanel.LAST))
-        AttachedRow(where)
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll), Arrangement.spacedBy(12.dp)) {
+            ChatTurns(shown.chat(where).last(AskPanel.LAST))
+            AttachedRow(where)
+        }
         Composer(where, panel.placeholder(where)) { panel.action(where, it) ?: com.vossforge.slackoff.model.Action("ask", scope = where, page = AskPanel.NAMES[panel.page] ?: "Home", text = it) }
     }
 }
@@ -452,8 +460,8 @@ private fun SkillSheet(skill: SkillRow, close: () -> Unit) {
         }
     }
     val record = skill.needs == "file"
-    ModalBottomSheet(onDismissRequest = close, containerColor = palette.paper) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(12.dp)) {
+    ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = close, containerColor = palette.paper) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(12.dp)) {
             Text(skill.name, Modifier.semantics { heading() }, style = Type.heading)
             if (skill.about.isNotEmpty()) Text(skill.about, style = Type.body)
             if (record) {
