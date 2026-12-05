@@ -112,7 +112,6 @@ export function taskPage(key) {
   const writing = s.projects.find((p) => p.id === t.project)?.notes.find((n) => n.writing && n.task === key); // a document asked for from this page
   const siblings = s.tasks.filter((o) => o.project === t.project && !o.closed).sort(byTurn((o) => taskView(o.key).turn)); // what needs the owner comes first
   const projectName = byId(s.projects, t.project)?.name || "Project", chatOpen = prefs.get("chatOpen", true);
-  const documents = !isOwn(); // with one's own data nothing writes documents yet
   const list = h("nav", { class: "task-list", "aria-label": "Tasks of this project" },
     h("p", { class: "list-title" }, "Tasks of ", h("a", { href: "#/project/" + t.project }, projectName)),
     siblings.map((o) => h("a", { href: "#/task/" + o.key, "aria-current": o.key === key ? "page" : null, title: taskView(o.key).text },
@@ -122,10 +121,10 @@ export function taskPage(key) {
     h("p", { class: "muted" }, h("a", { href: "#/project/" + t.project }, projectName), " › ", t.key, t.parentTitle && t.parentTitle !== projectName ? " · " + t.parentTitle : ""),
     h("div", { class: "head-line" }, h("h1", {}, t.title), h("span", { class: "row head-actions" },
       t.closing ? h("button", { class: "quiet", onclick: () => closeTask(t) }, "Close the task") : null,
-      t.started && documents && !writing && !documentOpen(t.project, key) ? writeDocument(t.project, key) : null, // a page action; its form opens under the head
+      t.started && !writing && !documentOpen(t.project, key) ? writeDocument(t.project, key) : null, // a page action; its form opens under the head
       t.started && !chatOpen ? h("button", { class: "icon-button round desktop-only", title: "Show the chat", "aria-label": "Show the chat", onclick: () => prefs.set("chatOpen", true) }, icon("chat")) : null)),
     writing ? h("p", { class: "working", role: "status" }, h("span", { class: "dot working" }), `The assistant is writing “${writing.title}”…`)
-      : t.started && documents && documentOpen(t.project, key) ? writeDocument(t.project, key) : null);
+      : t.started && documentOpen(t.project, key) ? writeDocument(t.project, key) : null);
 
   if (!t.started) {
     return h("div", { class: "task-layout no-chat" }, list, h("div", { class: "task-main" }, head, ticketCard(t, x),

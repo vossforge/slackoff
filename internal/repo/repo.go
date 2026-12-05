@@ -323,3 +323,17 @@ func (r Repo) Sent(branch string) string {
 	}
 	return strings.TrimSpace(sent)
 }
+
+// Active is when the newest commit of any branch the folder knows was made,
+// its own or one fetched from the code host; zero when it has none.
+func (r Repo) Active() time.Time {
+	out, err := git(r.Dir, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(committerdate:unix)", "refs/heads", "refs/remotes")
+	if err != nil {
+		return time.Time{}
+	}
+	sec, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if err != nil || sec <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(sec, 0).UTC()
+}

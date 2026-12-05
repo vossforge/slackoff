@@ -604,5 +604,14 @@ func TestHomeIsInTheOrderToDoThings(t *testing.T) {
 	f.ReviewerThreads = []model.ReviewerThread{{ID: "t1", PR: "red", Person: "rosa", Status: model.ThreadOpen, DraftReply: "Sure.", Time: ago(3 * time.Hour)}}
 	if got, want := order(), "problem:red chat:c1 review:r1 pull:ready question:q1"; got != want {
 		t.Fatalf("order = %s, want %s", got, want)
+	} // the chat keeps the app's order, a question before work asked, however
+	// old each is: one block, as old as its oldest message
+	f.Chat.Items = []model.ChatItem{
+		{ID: "c1", Kind: "wants_reply", Time: ago(2 * time.Hour)},
+		{ID: "w1", Kind: "wants_work", Time: ago(5 * time.Hour)},
+		{ID: "c2", Kind: "answered_me", Time: ago(30 * time.Minute)},
+	}
+	if got, want := order(), "chat:c1 work:w1 chat:c2 problem:red review:r1 pull:ready question:q1"; got != want {
+		t.Fatalf("order = %s, want %s", got, want)
 	}
 }

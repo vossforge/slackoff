@@ -601,7 +601,7 @@ func Derive(f *model.Facts, now time.Time) Derived {
 			continue
 		}
 		if c.Kind == "wants_work" {
-			if c.Task == "" { // once a task covers it, nothing is asked of the owner
+			if c.Task == "" && c.PR == "" { // once a task or a pull request covers it, nothing is asked of the owner
 				h.Work = append(h.Work, c.ID)
 			}
 		} else if !answered(c.RepliedAt, c.Time) && !answered(c.ReactedAt, c.Time) { // a reply or a reaction from the app: nothing waits
@@ -674,15 +674,26 @@ func rank(f *model.Facts, ix *Index, d Derived, h Home, now time.Time) []Ranked 
 		}
 		return time.Time{}
 	}
-	chat := map[string]time.Time{}
-	for _, c := range f.Chat.Items {
-		chat[c.ID] = c.Time
-	}
+	// The chat keeps the order the app read it in (a question to the owner,
+	// then work asked, then an answer; the longest waiting first): it is
+	// ranked as one block, at the time of its oldest message.
+	kind := map[string]string{}
 	for _, id := range h.Chat {
-		add("chat", id, blocksOthers, chat[id])
+		kind[id] = "chat"
 	}
 	for _, id := range h.Work {
-		add("work", id, blocksOthers, chat[id])
+		kind[id] = "work"
+	}
+	var block time.Time
+	for _, c := range f.Chat.Items {
+		if kind[c.ID] != "" && !c.Time.IsZero() && (block.IsZero() || c.Time.Before(block)) {
+			block = c.Time
+		}
+	}
+	for _, c := range f.Chat.Items {
+		if k := kind[c.ID]; k != "" {
+			add(k, c.ID, blocksOthers, block)
+		}
 	}
 	for _, id := range h.Reviews {
 		for _, r := range f.ReviewRequests {

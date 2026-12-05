@@ -123,6 +123,30 @@ func TestACodexReadSwitchesOffTheConnectorToolsThatChange(t *testing.T) {
 	}
 }
 
+func TestASendRunMayUseOnlyTheOneToolItNames(t *testing.T) {
+	slack := []string{"mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Slack__slack_send_message", "mcp__claude_ai_Slack__slack_delete_message"}
+	f := newFake(t, "claude", claudeAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Send it", Connectors: []string{"claude.ai Slack"},
+		Tools: slack, Send: []string{"mcp__claude_ai_Slack__slack_send_message", "mcp__other__send_mail"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	args := f.read(t, ".args")
+	if !strings.Contains(args, "--allowedTools\nRead Grep Glob ToolSearch mcp__claude_ai_Slack__slack_read_channel mcp__claude_ai_Slack__slack_send_message\n") {
+		t.Errorf("the named tool was not allowed:\n%s", args)
+	}
+	if refused := between(args, "--disallowedTools\n", "\n"); strings.Contains(refused, "slack_send_message") || !strings.Contains(refused, "slack_delete_message") || strings.Contains(args, "send_mail") {
+		t.Errorf("refused %q", refused)
+	}
+	c := newFake(t, "codex", codexAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "codex", Program: c.path, Dir: t.TempDir(), Prompt: "Send it", Tools: []string{"mcp__slack__send_message", "mcp__slack__delete_message"},
+		Send: []string{"mcp__slack__send_message"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if args := c.read(t, ".args"); !strings.Contains(args, "\nmcp_servers.slack.disabled_tools=[\"delete_message\"]\n") {
+		t.Errorf("args:\n%s", args)
+	}
+}
+
 func between(s, from, to string) string {
 	_, rest, ok := strings.Cut(s, from)
 	if !ok {

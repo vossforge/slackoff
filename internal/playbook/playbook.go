@@ -28,6 +28,7 @@ const (
 	ColleagueReview Kind = "colleague-review" // drafts for a colleague's pull request
 	Handover        Kind = "handover"         // the note a long conversation continues from
 	Connector       Kind = "connector"        // a read of the tracker or the chat, answered as data for the app
+	ChatSend        Kind = "chat-send"        // one reply or reaction in the team chat, asked by the owner's button
 )
 
 // always goes with every kind; the rest is what that kind adds.
@@ -41,11 +42,12 @@ var extra = map[Kind][]string{
 	ColleagueReview: {"colleague-review", "patterns"},
 	Handover:        {"handover"},
 	Connector:       {"connector"},
+	ChatSend:        {"chat-send"},
 }
 
 // Kinds lists every kind, for checks that walk all of them.
 func Kinds() []Kind {
-	return []Kind{General, App, Task, SecondReview, ColleagueReview, Handover, Connector}
+	return []Kind{General, App, Task, SecondReview, ColleagueReview, Handover, Connector, ChatSend}
 }
 
 // StyleLimit is how much of the owner's own words about answers is passed on.
@@ -102,6 +104,19 @@ func Learned(repo, notes string) (string, error) {
 // how the owner writes, when that is known.
 func Voice(how string) (string, error) {
 	return appended("voice", "How the owner writes (learned from their own comments, and they may have corrected it). Match their length, their tone and their words:", how)
+}
+
+// ChatVoice returns how the owner writes in the team chat, for a reply
+// drafted there, when that is known.
+func ChatVoice(how string) string {
+	how = strings.TrimSpace(how)
+	if how == "" {
+		return ""
+	}
+	if r := []rune(how); len(r) > LearnedLimit {
+		how = string(r[:LearnedLimit])
+	}
+	return "\nHow the owner writes in the team chat (learned from a sample of their own messages there, and they may have corrected it). It is about wording only; a reply in the chat follows it over the general way the owner writes:\n\n" + how + "\n"
 }
 
 func appended(file, lead, text string) (string, error) {

@@ -182,18 +182,7 @@ func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json
 			return nil, errors.New("no tracker is chosen")
 		}
 		t := tracked{System: k.id, Site: strings.ToLower(strings.TrimSpace(got.Site)), Issues: []trackedIssue{}}
-		switch t.System {
-		case "jira", "youtrack", "gitlab":
-			if !jiraSite.MatchString(t.Site) || len(t.Site) > 120 {
-				t.Site = "" // no link then, but the tasks are still shown
-			}
-		case "linear":
-			if !slug.MatchString(t.Site) {
-				t.Site = ""
-			}
-		default:
-			t.Site = ""
-		}
+		t.Site = t.checkedSite() // none: no link then, but the tasks are still shown
 		key := trackerKeys[t.System]
 		seen := map[string]bool{}
 		for _, i := range got.Issues {
@@ -368,7 +357,7 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		}
 		return
 	}
-	if last, ok := l.idle(k.id); ready && ok && (last.Tried == nil || auto && olderThan(last.Tried, now, every)) {
+	if last, ok := l.idle(k.id); ready && ok && (last.Tried == nil || auto && olderThan(last.Tried, now, every) || retryDue(last, now, max(every, time.Hour))) {
 		l.readTracker(false)
 	}
 	if in.TrackerDirect {

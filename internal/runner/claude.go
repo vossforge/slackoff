@@ -81,8 +81,13 @@ func (claudeCode) args(req Request) []string {
 		// run lists them at its start, and Run asks again with the ones that
 		// only read when the agent was refused one of them.
 		reads, changes, _ := toolsFor(req.Tools)
-		allowed = append(allowed, reads...)
-		refused = append(append([]string{}, refused...), changes...)
+		send := sendable(req)
+		allowed = append(append(allowed, reads...), send...)
+		for _, t := range changes {
+			if !slices.Contains(send, t) {
+				refused = append(refused, t)
+			}
+		}
 		// ToolSearch must be among the tools: without it Claude Code puts the
 		// whole description of every connector tool into each request
 		// (some 150k tokens with a few connectors), and with it only their

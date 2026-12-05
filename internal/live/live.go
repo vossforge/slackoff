@@ -110,23 +110,24 @@ type Options struct {
 type Live struct {
 	o Options
 
-	mu      sync.Mutex
-	engines []agents.Found
-	subs    []func()
-	talks   map[string]*talk // the conversations an agent is answering in right now, and the work in the background
-	waiting map[string][]job // the owner's messages that arrived while an answer was being written
-	queued  []errand         // work for the background that waits for a free place
-	seq     int              // numbers the work in the background
-	repos   []repo.Repo      // the owner's repositories, as last found
-	reposAt time.Time
-	looks   map[string]looked   // what was last seen in each task's folder
-	hubs    map[string]hub      // what was last read from each code host
-	feeds   map[string]bool     // the reads through a connector that run right now
-	plugs   map[string]plugged  // the last list of each agent's connectors
-	signs   map[string]signLook // how each agent was last seen signed in
-	login   signInState         // the sign-in of an agent started from the page
-	rlook   repoLook            // the last list of repositories on GitHub
-	copies  copyState           // the copies of picked repositories being made
+	mu       sync.Mutex
+	engines  []agents.Found
+	subs     []func()
+	talks    map[string]*talk // the conversations an agent is answering in right now, and the work in the background
+	waiting  map[string][]job // the owner's messages that arrived while an answer was being written
+	queued   []errand         // work for the background that waits for a free place
+	seq      int              // numbers the work in the background
+	repos    []repo.Repo      // the owner's repositories, as last found
+	reposAt  time.Time
+	looks    map[string]looked   // what was last seen in each task's folder
+	hubs     map[string]hub      // what was last read from each code host
+	feeds    map[string]bool     // the reads through a connector that run right now
+	plugs    map[string]plugged  // the last list of each agent's connectors
+	signs    map[string]signLook // how each agent was last seen signed in
+	login    signInState         // the sign-in of an agent started from the page
+	rlook    repoLook            // the last list of repositories on GitHub
+	copies   copyState           // the copies of picked repositories being made
+	drafting map[string]bool     // the chat messages the assistant writes a reply to right now
 
 	tmu     sync.Mutex // one change to a task at a time
 	nmu     sync.Mutex // one change to what was learned at a time
@@ -137,6 +138,8 @@ type Live struct {
 	pmu     sync.Mutex // one change to the picked repositories and projects at a time
 	teamMu  sync.Mutex // one read for the team lead's view at a time
 	team    teamRead   // what was last read for it
+	cmu     sync.Mutex // one change to what the owner did with chat messages at a time
+	smu     sync.Mutex // one reply or reaction in the team chat at a time
 }
 
 var _ source.Source = (*Live)(nil)
@@ -206,7 +209,6 @@ func (l *Live) changed() {
 }
 
 // Project notes are not read yet.
-func (l *Live) Note(string, string) (model.KnowledgeNote, bool) { return model.KnowledgeNote{}, false }
 
 func defaultSettings() model.Settings {
 	return model.Settings{Theme: "system", PingAfterDays: 2, DoNotPing: []string{}, Favourites: []string{}, TaskOrder: []string{}, Tracker: "none"}
@@ -356,10 +358,12 @@ func (l *Live) Facts() model.Facts {
 	l.alertsFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
+	linkByKey(&f, in.ChatKeys)
 	l.pickFacts(&f, setup, &in)
 	l.copyFacts(&in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
+	l.documentFacts(&f)
 	setupKinds(setup, chosen)
 	setupNotes(setup, in)
 	if in.TrackerDirect {
@@ -470,6 +474,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.approveTask(a)
 	case "task.close":
 		err = l.closeTask(a)
+	case "document.write":
+		err = l.writeDocument(a)
 	case "note.add":
 		err = l.addNote(a, model.NoteNew)
 	case "line.comment":
@@ -512,8 +518,29 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.editLearned(a.ID, a.Text)
 	case "assistant.stop":
 		l.stop(a.ID)
-	default:
-		return source.Result{}, refuse("this is not possible with your own data yet")
+	case "assistant.resume": // the assistant is never paused here
+	case "chat.hide", "chat.unhide":
+		err = l.hideChat(a.ID, a.Type == "chat.hide")
+	case "chat.reply":
+		err = l.replyChat(a)
+	case "chat.react":
+		err = l.reactChat(a)
+	case "chat.draft":
+		err = l.draftChat(a)
+	case "chat.task":
+		err = l.taskFromChat(a)
+	case "error.mark":
+		err = l.markError(a, l.errorGroups())
+	case "task.fixConflicts":
+		err = l.fixConflicts(a)
+	case "question.answer", "question.snooze":
+		return source.Result{}, refuse("this question is not there anymore")
+	case "remind", "message.sent":
+		return source.Result{}, refuse("this message is not there anymore")
+	case "ticket.comment":
+		return source.Result{}, refuse("this ticket is not there anymore")
+	default: // what only the test data has: its pages offer it nowhere else
+		return source.Result{}, refuse("this is only in the test data")
 	}
 	if err != nil {
 		return source.Result{}, err

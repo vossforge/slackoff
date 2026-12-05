@@ -282,8 +282,11 @@ type Reviewer struct {
 }
 
 type PullRequest struct {
-	ID        string     `json:"id"`
-	Task      string     `json:"task"`
+	ID   string `json:"id"`
+	Task string `json:"task"`
+	// Key is the tracker key its branch or title names, when a task has
+	// it and does not hold the pull request: the two are one piece of work.
+	Key       string     `json:"key,omitempty"`
 	Number    int        `json:"number"` // 0 for a local branch
 	Kind      string     `json:"kind"`
 	Title     string     `json:"title"`
@@ -744,6 +747,9 @@ type Chat struct {
 	Note        *Note        `json:"note,omitempty"`
 	Items       []ChatItem   `json:"items"`
 	Discussions []Discussion `json:"discussions"`
+	// Cannot names what the app cannot do with these messages, so its
+	// button is not shown: "reply", "react", "task".
+	Cannot []string `json:"cannot,omitempty"`
 }
 
 type Agent struct {
@@ -786,6 +792,7 @@ type Alert struct {
 	Link string    `json:"link"`
 }
 
+// ErrorGroup is one error, whenever it came: its alerts share a fingerprint.
 type ErrorGroup struct {
 	ID      string  `json:"id"`
 	Title   string  `json:"title"`
@@ -794,6 +801,30 @@ type ErrorGroup struct {
 	Reacted bool    `json:"reacted"`
 	Mark    string  `json:"mark"` // on_it, checked, fine, or empty
 	Alerts  []Alert `json:"alerts"`
+	// Days says how many alerts came on each day, the newest day first.
+	Days []ErrorDay `json:"days"`
+	// Source names where the alerts were read; Detail is what it said of
+	// the error, nil when it said nothing more than the title.
+	Source string       `json:"source"`
+	Detail *ErrorDetail `json:"detail,omitempty"`
+}
+
+// ErrorDay is how many alerts of one error came on one day.
+type ErrorDay struct {
+	Day   string `json:"day"` // as 2026-03-01
+	Count int    `json:"count"`
+}
+
+// ErrorDetail is what an alert source gave of an error, shown on a tap.
+type ErrorDetail struct {
+	Message     string     `json:"message,omitempty"`
+	Stack       string     `json:"stack,omitempty"`
+	Where       string     `json:"where,omitempty"` // file:line or a function
+	Service     string     `json:"service,omitempty"`
+	Environment string     `json:"environment,omitempty"`
+	FirstSeen   *time.Time `json:"firstSeen,omitempty"`
+	LastSeen    *time.Time `json:"lastSeen,omitempty"`
+	Count       int        `json:"count,omitempty"` // as the source counted it
 }
 
 type Errors struct {
@@ -1203,12 +1234,13 @@ type Knowledge struct {
 type Learned struct {
 	Studying string        `json:"studying,omitempty"` // what is being studied right now, in words
 	Voice    LearnedNote   `json:"voice"`
+	Chat     *LearnedNote  `json:"chat,omitempty"` // how the owner writes in the team chat; there once the chat was read
 	Repos    []LearnedNote `json:"repos"`
 }
 
 // LearnedNote is one note: about a repository, or about how the owner writes.
 type LearnedNote struct {
-	ID      string     `json:"id"` // "voice", or "repo:" and the repository's name
+	ID      string     `json:"id"` // "voice", "chat", or "repo:" and the repository's name
 	Name    string     `json:"name"`
 	Text    string     `json:"text"`
 	At      *time.Time `json:"at"`

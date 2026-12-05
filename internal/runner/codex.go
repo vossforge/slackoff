@@ -34,8 +34,12 @@ func (codex) args(req Request) []string {
 		// say, are switched off server by server; Codex names no tools
 		// before it uses them, so only the ones seen before are known.
 		_, changes, unclear := toolsFor(req.Tools)
+		send := sendable(req)
 		off := map[string][]string{}
 		for _, t := range append(changes, unclear...) {
+			if slices.Contains(send, t) {
+				continue
+			}
 			server, tool := splitTool(t)
 			off[server] = append(off[server], strconv.Quote(tool))
 		}

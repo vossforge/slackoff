@@ -32,6 +32,8 @@ type Inputs struct {
 	// ChatNote says why the team chat is not read; ChatRead: a look went well.
 	ChatNote model.Note
 	ChatRead bool
+	// ChatKeys holds the tracker keys each message names, by its id.
+	ChatKeys map[string][]string
 	// Alerts are the alert sources the owner named, and how their reads go.
 	Alerts []sourceState
 	// Overnight work is on; TrackerSync: the tracker is read overnight too.
@@ -273,7 +275,7 @@ func Capabilities(in Inputs) []model.Capability {
 		if first {
 			text = "First read…"
 		}
-		out = append(out, ready("errors", "Errors", text, "Errors are read from "+from+" through "+agent+"'s connectors, each at most once an hour, and grouped into one row per error per day."))
+		out = append(out, ready("errors", "Errors", text, "Errors are read from "+from+" through "+agent+"'s connectors, each at most once an hour, and grouped into one row per error, with its days inside."))
 	}
 
 	quiet := "between " + in.QuietFrom + " and " + in.QuietTo

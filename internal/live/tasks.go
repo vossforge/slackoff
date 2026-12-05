@@ -203,7 +203,8 @@ func (l *Live) work(f *model.Facts, in *Inputs) {
 			t, _ = l.update(t.Key, func(t *store.Task) { t.Dates[3] = &now })
 		}
 		mt := model.Task{Key: t.Key, Project: t.Repo, Title: t.Title, Summary: firstLine(t.Text, 200), Started: t.Phase != phaseNew,
-			Steps: []model.Step{}, Checks: model.Checks{Tests: t.Tests, Notes: append([]string{}, t.Checks...)}, Plan: t.Plan, Problem: t.Problem, Updated: t.Updated}
+			Steps: []model.Step{}, Checks: model.Checks{Tests: t.Tests, Notes: append([]string{}, t.Checks...)}, Plan: t.Plan, Problem: t.Problem, Updated: t.Updated,
+			ConflictAskedAt: t.ConflictAsked}
 		copy(mt.StageDates[:], t.Dates[:])
 		for _, st := range t.Steps {
 			mt.Steps = append(mt.Steps, model.Step{Text: st.Text, State: st.State, Time: st.Time})
@@ -551,7 +552,11 @@ func (l *Live) buildTask(a action.Action) error {
 
 // tellTask is the owner writing in the task's chat: about the plan while
 // planning, about the code after that.
-func (l *Live) tellTask(a action.Action) error {
+func (l *Live) tellTask(a action.Action) error { return l.tellTaskAs(a, "owner", a.Text) }
+
+// tellTaskAs sends a.Text to the task's assistant and shows it in the
+// task's chat as shown, said by who: the owner, or an event of the app.
+func (l *Live) tellTaskAs(a action.Action, who, shown string) error {
 	t, ok, _ := l.o.Store.Task(a.Task)
 	switch {
 	case !ok:
@@ -571,7 +576,7 @@ func (l *Live) tellTask(a action.Action) error {
 	if err != nil {
 		return err
 	}
-	if err := l.heard(taskScope(t.Key), "owner", a.Text, files...); err != nil {
+	if err := l.heard(taskScope(t.Key), who, shown, files...); err != nil {
 		l.done(taskScope(t.Key), tk)
 		return err
 	}
