@@ -279,11 +279,20 @@ func TestABadAnswerKeepsTheLastRead(t *testing.T) {
 	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
 	settledFeed(t, f, feedTracker)
 
-	for _, want := range []string{"did not answer in the agreed shape", "is not in the agreed shape", "timed out"} {
+	for i, want := range []string{"did not answer in the agreed shape", "is not in the agreed shape", "timed out"} {
 		f.clock = f.clock.Add(TrackerDefault)
 		facts := settledFeed(t, f, feedTracker)
 		if task(facts, "ENG-7") == nil {
 			t.Fatalf("the last read was lost after %q", want)
+		}
+		if s := f.fed(feedTracker); !s.Failed || !strings.Contains(s.Problem, want) {
+			t.Errorf("the read = %+v, want %q", s, want)
+		}
+		if i < warnAfter-1 { // one failure that passes is not the owner's business yet
+			if c := capability(facts, "tracker"); c.State != model.CapReady || trackerNote(facts).Text != "" {
+				t.Errorf("failure %d was told: %+v", i+1, c)
+			}
+			continue
 		}
 		if c := capability(facts, "tracker"); c.State != model.CapNeeds || c.Text != "Linear: not read" || !strings.Contains(c.Detail, want) {
 			t.Errorf("tracker capability = %+v, want %q", c, want)

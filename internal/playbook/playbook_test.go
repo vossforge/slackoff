@@ -31,6 +31,7 @@ func TestEachKindAddsItsOwnRules(t *testing.T) {
 		ColleagueReview: "Publish nothing",
 		Handover:        "At most 300 words",
 		Connector:       "Never write a link",
+		ChatSend:        "exactly as given",
 	} {
 		text, _ := Rules(kind, "")
 		if !strings.Contains(text, must) {

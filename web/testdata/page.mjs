@@ -9,7 +9,7 @@
 
 class Text { constructor(t) { this.nodeType = 3; this.data = t; this.parentNode = null; } get textContent() { return this.data; } }
 class El {
-  constructor(tag) { this.tagName = tag.toUpperCase(); this.nodeType = 1; this.parentNode = null; this.attrs = new Map(); this.children = []; this.on = {}; this.dataset = {}; this.className = ""; this.style = {}; this.hidden = false; this.value = ""; }
+  constructor(tag) { this.tagName = tag.toUpperCase(); this.nodeType = 1; this.parentNode = null; this.attrs = new Map(); this.children = []; this.on = {}; this.dataset = {}; this.className = ""; this.style = { setProperty() {} }; this.hidden = false; this.value = ""; }
   setAttribute(k, v) { this.attrs.set(k, String(v)); }
   removeAttribute(k) { this.attrs.delete(k); }
   getAttribute(k) { return this.attrs.get(k) ?? null; }

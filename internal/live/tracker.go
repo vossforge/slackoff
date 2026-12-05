@@ -355,7 +355,7 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		}
 		return
 	}
-	if last, ok := l.idle(k.id); ready && ok && (last.Tried == nil || auto && olderThan(last.Tried, now, every)) {
+	if last, ok := l.idle(k.id); ready && ok && (last.Tried == nil || auto && olderThan(last.Tried, now, every) || retryDue(last, now, max(every, time.Hour))) {
 		l.readTracker(false)
 	}
 	if in.TrackerDirect {

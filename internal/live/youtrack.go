@@ -143,12 +143,14 @@ func (l *Live) readDirect(id string, read func(ctx context.Context) (json.RawMes
 		defer cancel()
 		data, err := read(ctx)
 		if err != nil {
-			s.Failed, s.Problem = true, youtrackProblem(err)
+			problem := youtrackProblem(err)
+			s.Fails, s.Act, s.Tell = s.Fails+1, problem != ytUnreachable, s.At == nil
+			s.Failed, s.Problem = true, problem
 			if errors.Is(err, host.ErrRejected) {
 				l.youtrackRefused()
 			}
 		} else {
-			s.At, s.Data, s.Failed, s.Problem = &now, data, false, ""
+			s.At, s.Data, s.Failed, s.Problem, s.Fails, s.Act, s.Tell = &now, data, false, "", 0, false, false
 		}
 		s.Missing, s.Said, s.Waits, s.WaitState, s.Signed = false, false, "", "", ""
 		l.saveFed(id, s)
@@ -197,7 +199,7 @@ func (l *Live) youtrackNote(s fed) model.Note {
 	} else if rec.Status == model.AccessExpired && !s.Failed {
 		s.Failed, s.Problem = true, ytRefused
 	}
-	if !s.Failed {
+	if !s.Failed || s.Problem == ytUnreachable && !s.warns() { // a passing failure is tried again first
 		return model.Note{}
 	}
 	switch s.Problem {

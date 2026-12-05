@@ -4,6 +4,7 @@
 package runner
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -79,6 +80,25 @@ func nameWords(tool string) []string {
 		prev = r
 	}
 	flush()
+	return out
+}
+
+// ToolWords are the words of a connector tool's own name, in lower case:
+// "slack_send_message" is slack, send, message.
+func ToolWords(name string) []string {
+	_, tool := splitTool(name)
+	return nameWords(tool)
+}
+
+// sendable are the tools of req.Send a read-only run may use: plain names
+// that are also among the tools it knows of.
+func sendable(req Request) []string {
+	var out []string
+	for _, t := range req.Send {
+		if plainTool(t) && slices.Contains(req.Tools, t) && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
 	return out
 }
 
