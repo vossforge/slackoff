@@ -40,7 +40,7 @@ struct DiffList<Under: View>: View {
                 HStack(alignment: .center, spacing: 8) {
                     Button { open[file.name] = !unfolded } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(unfolded ? 90 : 0)).accessibilityHidden(true)
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.clay).rotationEffect(.degrees(unfolded ? 90 : 0)).accessibilityHidden(true)
                             Text(file.name).font(.system(.footnote, design: .monospaced).weight(.semibold)).multilineTextAlignment(.leading)
                             Spacer(minLength: 8)
                             (Text("+\(file.added)").foregroundStyle(Palette.good) + Text(" −\(file.removed)").foregroundStyle(Palette.warn))
@@ -110,8 +110,8 @@ struct UnderLine<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.lineStrong))
             .shadow(color: .black.opacity(0.10), radius: 6, y: 3) // it lies on top of the code, not in it
             .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 6)
     }

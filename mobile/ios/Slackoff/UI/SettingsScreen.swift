@@ -19,11 +19,11 @@ struct SettingsScreen: View {
                     .accessibilityAddTraits(.isLink)
             } else {
                 Text(page.lead).font(Type.body).foregroundStyle(Palette.soft)
-                SectionTitle(SettingsPage.trackerSection)
+                SectionTitle(SettingsPage.trackerSection).padding(.top, 8) // 24 between the parts of Settings
                 TrackerPart(page: page)
-                SectionTitle(SettingsPage.errorsSection)
+                SectionTitle(SettingsPage.errorsSection).padding(.top, 8) // 24 between the parts of Settings
                 ErrorsPart(page: page)
-                SectionTitle(SettingsPage.nightSection)
+                SectionTitle(SettingsPage.nightSection).padding(.top, 8) // 24 between the parts of Settings
                 NightPart(page: page)
             }
         }
@@ -50,8 +50,8 @@ struct ChoiceMenu: View {
                 Image(systemName: "chevron.up.chevron.down").font(.caption).accessibilityHidden(true)
             }
             .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.lineStrong))
         }
         .tint(Palette.ink)
         .accessibilityLabel(label)
@@ -192,7 +192,7 @@ private struct ErrorsPart: View {
     var body: some View {
         Text(SettingsPage.errorsLead).font(Type.small).foregroundStyle(Palette.soft)
         if page.sources.isEmpty {
-            Text(SettingsPage.noSource).font(Type.body).foregroundStyle(Palette.soft)
+            EmptyLine(SettingsPage.noSource)
         }
         ForEach(page.sources) { src in
             RowCard {
@@ -286,7 +286,7 @@ private struct NightPart: View {
                     Text(text).font(Type.small).foregroundStyle(Palette.soft)
                 }
             }
-            .tint(Palette.good)
+            .tint(Palette.clay)
         }
     }
 

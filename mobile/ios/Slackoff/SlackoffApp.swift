@@ -82,6 +82,7 @@ struct RootScreen: View {
         .background(Palette.paper.ignoresSafeArea())
         .foregroundStyle(Palette.ink)
         .tint(Palette.accent)
+        .scrollIndicators(.hidden) // no scrollbars anywhere, as on the web
         .preferredColorScheme(scheme)
     }
 

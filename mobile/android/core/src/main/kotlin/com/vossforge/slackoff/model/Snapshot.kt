@@ -152,7 +152,7 @@ data class Snapshot(
                     },
                 )
             },
-            capabilities = o.list("capabilities") { Capability(it.text("id"), it.text("state"), it.text("name"), it.text("text")) },
+            capabilities = o.list("capabilities") { Capability(it.text("id"), it.text("state"), it.text("name"), it.text("text"), it.text("detail"), it.text("waits"), it.text("link"), it.text("act")) },
             derived = o.part("derived").let { d ->
                 val home = d.part("home")
                 val live = d.part("live")
@@ -160,7 +160,7 @@ data class Snapshot(
                     home = HomeLists(
                         chat = home.texts("chat"), work = home.texts("work"), reviews = home.texts("reviews"), questions = home.texts("questions"),
                         approvals = home.texts("approvals"), messages = home.texts("messages"), replies = home.texts("replies"),
-                        merges = home.texts("merges"), problems = home.texts("problems"), plans = home.texts("plans"),
+                        merges = home.texts("merges"), problems = home.texts("problems"), plans = home.texts("plans"), pulls = home.texts("pulls"),
                     ),
                     live = Live(live.text("state", "free"), live.text("text"), live.text("since"), live.number("count")),
                     prs = d.part("prs").views(),
@@ -172,7 +172,12 @@ data class Snapshot(
                     }.toMap(),
                 )
             },
-            app = o.part("app").let { AppInfo(it.text("name", "Slackoff"), it.text("version"), it.text("mode")) },
+            app = o.part("app").let { a ->
+                AppInfo(
+                    a.text("name", "Slackoff"), a.text("version"), a.text("mode"),
+                    (a["apply"] as? JsonObject)?.let { ApplyState(it.text("state"), it.text("step")) },
+                )
+            },
             stages = o.texts("stages"),
             projects = o.list("projects", JsonObject::project),
             lineNotes = o.list("lineNotes") { n ->
@@ -247,7 +252,16 @@ data class Snapshot(
     }
 }
 
-data class AppInfo(val name: String = "Slackoff", val version: String = "", val mode: String = "")
+/** @property apply set when the app's own code changed, or the last apply of it failed or was taken back; own data only. */
+data class AppInfo(val name: String = "Slackoff", val version: String = "", val mode: String = "", val apply: ApplyState? = null)
+
+/**
+ * Where applying the app's own code stands.
+ *
+ * @property state "changed", "applying", "failed" or "rolledBack".
+ * @property step what failed: "build", "vet" or "tests"; empty otherwise.
+ */
+data class ApplyState(val state: String, val step: String = "")
 
 /**
  * @property favourites the projects the owner starred: "My projects".
@@ -413,8 +427,26 @@ data class Setup(
 
 data class Person(val id: String, val name: String)
 
-/** One thing the app can do with the owner's own data, and whether it has what it needs: needs, later, ready. */
-data class Capability(val id: String, val state: String, val name: String = "", val text: String = "")
+/**
+ * One thing the app can do with the owner's own data, and whether it has what it needs: needs, waits, ready, later, optional.
+ *
+ * @property waits what a part the owner chose waits for ("assistant"); empty when it waits for nothing.
+ * @property link the browser client's address of where it is set up ("#/settings/connections?at=hosts").
+ * @property act an action that does the step in one press ("repos.get"); empty for none.
+ */
+data class Capability(
+    val id: String,
+    val state: String,
+    val name: String = "",
+    val text: String = "",
+    val detail: String = "",
+    val waits: String = "",
+    val link: String = "",
+    val act: String = "",
+) {
+    /** How it is shown: a part that needs only the agent waits. */
+    val look get() = if (state == "needs" && waits.isNotEmpty()) "waits" else state
+}
 
 /**
  * @property focus what the project is about right now, in one line.
@@ -720,6 +752,8 @@ data class HomeLists(
     val merges: List<String> = emptyList(),
     val problems: List<String> = emptyList(),
     val plans: List<String> = emptyList(),
+    /** Pull requests no task holds that wait for the owner. */
+    val pulls: List<String> = emptyList(),
 )
 
 /** The one line about the assistant: paused, free or working. */

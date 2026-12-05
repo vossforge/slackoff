@@ -131,8 +131,8 @@ struct ChangesScreen: View {
                             }
                             .font(Type.small)
                             .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(other.current ? Palette.raised : Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(other.current ? Palette.lineStrong : Palette.line))
+                            .background(other.current ? Palette.accentSoft : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+                            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(other.current ? .clear : Palette.line))
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(other.current ? .isSelected : [])

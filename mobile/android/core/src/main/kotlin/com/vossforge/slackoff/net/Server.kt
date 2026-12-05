@@ -91,6 +91,9 @@ interface Backend {
     /** Sends one thing the owner did; the answer is everything as it stands after it. */
     suspend fun act(action: Action): Snapshot
 
+    /** Applies the assistant's change to the app's own code ("apply"), or forgets a failed try ("dismiss"). */
+    suspend fun applyCode(what: String): Snapshot = throw ServerProblem.Refused("This app has no code of its own to apply")
+
     /** The changes of a pull request, read when its page is opened. */
     suspend fun diff(id: String): List<DiffFile>
 
@@ -164,6 +167,12 @@ class Server(private val address: ServerAddress) : Backend {
 
     override suspend fun act(action: Action): Snapshot {
         val after = read(request("api/action", post = action.json()))["snapshot"] as? JsonObject ?: throw ServerProblem.NotSlackoff()
+        return Snapshot.of(after)
+    }
+
+    override suspend fun applyCode(what: String): Snapshot {
+        val body = buildJsonObject { put("do", what) }.toString()
+        val after = read(request("api/apply", post = body))["snapshot"] as? JsonObject ?: throw ServerProblem.NotSlackoff()
         return Snapshot.of(after)
     }
 

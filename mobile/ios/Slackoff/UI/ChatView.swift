@@ -105,8 +105,8 @@ struct FileChip: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.line))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.line))
     }
 }
 
@@ -139,6 +139,8 @@ struct PickerSheet: View {
                 if on { Image(systemName: "checkmark").foregroundStyle(Palette.accent).accessibilityHidden(true) }
             }
             .frame(minHeight: 44)
+            .padding(.horizontal, 12)
+            .background(on ? Palette.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.card)) // the chosen one is plain to see
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -215,6 +217,7 @@ struct AttachTools: View {
     @State private var photos: [PhotosPickerItem] = []
     @State private var choosing = false
     @State private var sound = false
+    @State private var sheets = false
     @State private var recorder = VoiceRecorder()
 
     var body: some View {
@@ -233,13 +236,16 @@ struct AttachTools: View {
             Menu {
                 Button("Pictures and videos", systemImage: "photo") { choosing = true }
                 Button("Sound files", systemImage: "waveform") { sound = true }
+                Button("Spreadsheets", systemImage: "tablecells") { sheets = true }
             } label: {
                 Image(systemName: "paperclip").font(.system(size: 16)).frame(width: 40, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel(Attaching.attach)
             .foregroundStyle(Palette.soft)
             .photosPicker(isPresented: $choosing, selection: $photos, matching: .any(of: [.images, .videos]))
-            .fileImporter(isPresented: $sound, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+            // one chooser for files, for sound or for spreadsheets
+            .fileImporter(isPresented: Binding(get: { sound || sheets }, set: { if !$0 { (sound, sheets) = (false, false) } }),
+                          allowedContentTypes: sheets ? Attaching.sheetTypes : [.audio], allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result else { return }
                 for url in urls { attachFile(url) }
             }
@@ -272,8 +278,40 @@ struct AttachTools: View {
         let open = url.startAccessingSecurityScopedResource()
         defer { if open { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { store.say(Attaching.notTaken); return }
-        Task { await store.attach(data, name: url.lastPathComponent, kind: "voice", to: scope) }
+        let name = url.lastPathComponent
+        Task { await store.attach(data, name: name, kind: Attaching.isTable(name) ? "table" : "voice", to: scope) }
     }
+}
+
+/// One line above the input of the chat that changes the app: the app's code changed, and how applying it went.
+private struct ApplyLineView: View {
+    @Environment(Store.self) private var store
+    /// How many turns the chat had when the owner pressed Apply here.
+    @State private var pressed: Int?
+
+    var body: some View {
+        let turns = store.talks["app"]?.turns.count ?? 0
+        if let snapshot = store.snapshot, let line = ApplyLine(snapshot, turns: turns, pressed: pressed) {
+            HStack(spacing: 8) {
+                Text(line.text).font(Type.small).foregroundStyle(Palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+                if let button = line.button {
+                    Button(button.label) {
+                        Task { if await store.applyCode(button.does), button.does == "apply" { pressed = turns } }
+                    }
+                    .buttonStyle(PlainButton())
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Palette.raised, in: RoundedRectangle(cornerRadius: Radius.card))
+            .accessibilityElement(children: .contain)
+        }
+    }
+}
+
+extension Attaching {
+    /// The types the file chooser offers for spreadsheets.
+    static let sheetTypes: [UTType] = [.spreadsheet, .commaSeparatedText, .tabSeparatedText]
+        + tables.compactMap { UTType(filenameExtension: $0) }
 }
 
 extension Snapshot {
@@ -387,10 +425,13 @@ struct ChatScroll<Head: View>: View {
         }
         .background(Palette.paper)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Composer(placeholder: placeholder, scope: scope, picker: $picker, pickerOpen: Binding { picking ?? pickerOpen } set: { picking = $0 }) {
-                let taken = await store.send(scope, make($0), picker: picker)
-                if taken { picker = Picker() } // the choice is for one request
-                return taken
+            VStack(spacing: 8) {
+                if scope == "app" { ApplyLineView() } // the app's new code is applied from the chat that changes it
+                Composer(placeholder: placeholder, scope: scope, picker: $picker, pickerOpen: Binding { picking ?? pickerOpen } set: { picking = $0 }) {
+                    let taken = await store.send(scope, make($0), picker: picker)
+                    if taken { picker = Picker() } // the choice is for one request
+                    return taken
+                }
             }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .frame(maxWidth: 720)
@@ -435,7 +476,7 @@ struct AssistantScreen: View {
             Text("Assistant").font(Type.heading).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 6) {
                 Fold("Working now" + (page.working.isEmpty ? "" : " · \(page.working.count)")) {
-                    if page.working.isEmpty { Text("Nothing. The assistant is free.").font(Type.body).foregroundStyle(Palette.soft) }
+                    if page.working.isEmpty { EmptyLine("Nothing. The assistant is free.") }
                     ForEach(page.working) { row($0, "Stop") }
                 }
                 if !page.queue.isEmpty {
@@ -566,8 +607,7 @@ struct SkillSheet: View {
                     (Text(SkillRow.whoLabel) + Text(SkillRow.whoNote).foregroundStyle(Palette.soft)).font(Type.small)
                     TextField(SkillRow.whoPlaceholder, text: $who)
                         .font(.system(.body)).padding(.horizontal, 12).frame(minHeight: 44)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+                        .fieldFrame()
                     Text(SkillRow.recordNote).font(Type.small).foregroundStyle(Palette.soft)
                 }
                 Flow {

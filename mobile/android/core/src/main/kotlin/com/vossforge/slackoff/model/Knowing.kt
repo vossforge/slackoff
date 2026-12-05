@@ -72,18 +72,19 @@ data class CodeHost(
 
 /**
  * What the owner gave the assistant to know: the archives, the way to add one, and what the assistant took from them.
+ * No help text: the limits are said only when an upload is refused.
  *
+ * @property files "3 files", or "no files yet": what the folded line says after [FOLD].
  * @property reading what the assistant says while it reads, with [stop]; null otherwise.
  * @property read "Let the assistant read it" or "Read it again"; null while nothing was given or it reads.
  */
 data class KnowledgePart(
-    val note: String,
+    val files: String,
     val archives: List<ArchiveRow>,
     val reading: String? = null,
     val stop: Action? = null,
     val read: CardButton? = null,
     val problem: String? = null,
-    val hint: String? = null,
     val summary: String? = null,
     val summaryNote: String = "",
     val stale: String? = null,
@@ -92,10 +93,15 @@ data class KnowledgePart(
 ) {
     data class ArchiveRow(val id: String, val name: String, val text: String, val remove: CardButton)
 
+    /** The folded line: "Knowledge · 3 files". */
+    val line get() = "$FOLD · $files"
+
+    /** Whether the fold is open: as the owner left it on this device, and always while there is a problem to read. */
+    fun open(remembered: Boolean) = remembered || problem != null
+
     companion object {
-        const val TITLE = "What the assistant knows about your work"
-        const val LEAD = "Give the assistant a .zip of your notes or exports, or a single text file. It is unpacked on this machine, and the assistant searches it when it answers."
-        const val CHOOSE = "Choose a file"
+        const val FOLD = "Knowledge"
+        const val CHOOSE = "Add file"
         const val UNPACKING = "Unpacking…"
         const val SUMMARY = "What the assistant took from it"
         const val STOP = "Stop"
@@ -107,11 +113,7 @@ fun knowledgePart(s: Snapshot, now: Instant): KnowledgePart? {
     val has = k.archives.isNotEmpty()
     val reader = s.agents.firstOrNull { it.id == "knowledge" }
     return KnowledgePart(
-        note = if (k.pretend) {
-            "With the test data the file is not uploaded: it stays on your disk, and what the assistant takes from it is invented."
-        } else {
-            "Only text is kept, up to ${size(k.maxUpload)} per upload. What the assistant reads there goes to its provider, like anything else you ask it."
-        },
+        files = if (has) count(k.archives.size, "file", "files") else "no files yet",
         archives = k.archives.map { a ->
             KnowledgePart.ArchiveRow(
                 a.id, a.name,
@@ -132,11 +134,6 @@ fun knowledgePart(s: Snapshot, now: Instant): KnowledgePart? {
             null
         },
         problem = k.problem.ifEmpty { null }?.let { "▲ $it" },
-        hint = if (has && k.summary.isEmpty() && !k.reading) {
-            "Reading it once gives a short summary that goes along with every question. Without it the assistant still searches the files."
-        } else {
-            null
-        },
         summary = k.summary.ifEmpty { null },
         summaryNote = if (k.summary.isEmpty()) "" else "written " + Words.ago(k.summaryAt, now),
         stale = if (k.summary.isNotEmpty() && k.stale) "The files changed since this was written." else null,

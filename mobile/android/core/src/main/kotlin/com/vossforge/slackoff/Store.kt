@@ -80,6 +80,11 @@ interface Remembered {
     var notify: Boolean
         get() = false
         set(_) {}
+
+    /** What the assistant knows is shown open on the System page; closed until the owner opens it. */
+    var knowledgeOpen: Boolean
+        get() = false
+        set(_) {}
 }
 
 /** A file going along with the next message of a conversation; [file] is null while the server prepares it. */
@@ -126,6 +131,8 @@ data class Shown(
     val keepPassphrase: Boolean = true,
     /** Notifications are on for this phone. */
     val notify: Boolean = false,
+    /** What the assistant knows is shown open; kept on this device. */
+    val knowledgeOpen: Boolean = false,
     /** Why notifications could not be turned on, or why they went off; null when nothing went wrong. */
     val notifyProblem: String? = null,
 ) {
@@ -176,6 +183,7 @@ data class Shown(
 
     /** The System page in words, as of now. */
     val system: SystemPage get() = snapshot?.let { systemPage(it, session, offline, now) } ?: SystemPage()
+
 
     /** "12 min ago": when the data on screen was read. */
     val updated get() = Words.ago(snapshot?.fetchedAt.orEmpty(), now)
@@ -259,7 +267,7 @@ class Store(
         dropKept()
     }
 
-    private fun fresh() = Shown(now = clock(), fullAnswers = remembered.fullAnswers, keepPassphrase = remembered.keepPassphrase, notify = remembered.notify)
+    private fun fresh() = Shown(now = clock(), fullAnswers = remembered.fullAnswers, keepPassphrase = remembered.keepPassphrase, notify = remembered.notify, knowledgeOpen = remembered.knowledgeOpen)
 
     // notifications
 
@@ -299,6 +307,12 @@ class Store(
     fun showFullAnswers(full: Boolean) {
         remembered.fullAnswers = full
         change { copy(fullAnswers = full) }
+    }
+
+    /** Opens or closes what the assistant knows, and keeps that on this device. */
+    fun openKnowledge(open: Boolean) {
+        remembered.knowledgeOpen = open
+        change { copy(knowledgeOpen = open) }
     }
 
     /** What was read for single pages belongs to the server and the login it was read with. */
@@ -403,7 +417,7 @@ class Store(
     suspend fun attach(scope: String, data: ByteArray, name: String, type: String) {
         val backend = backend ?: return
         if (data.size > Files.MAX) return say(Files.TOO_LARGE, wrong = true)
-        val item = Attaching(name, Files.kind(type))
+        val item = Attaching(name, Files.kind(type, name))
         change { copy(attached = attached + (scope to attached(scope) + item)) }
         val file = try {
             backend.attach(data, name, scope)
@@ -515,10 +529,16 @@ class Store(
     // acting
 
     /** Sends one thing the owner did. Says whether the server took it; a refusal is always put into words. */
-    suspend fun act(action: Action, done: String? = null, undo: Action? = null): Boolean {
+    suspend fun act(action: Action, done: String? = null, undo: Action? = null): Boolean = sent(done, undo) { act(action) }
+
+    /** Applies the assistant's change to the app's own code ("apply"), or forgets a failed try ("dismiss"). */
+    suspend fun applyCode(what: String): Boolean = sent(null, null) { applyCode(what) }
+
+    /** Sends something whose answer is everything as it stands after it. */
+    private suspend fun sent(done: String?, undo: Action?, send: suspend Backend.() -> Snapshot): Boolean {
         val backend = backend ?: return false
         val wrong = try {
-            take(backend.act(action))
+            take(backend.send())
             change { copy(notice = done?.let { Notice(it, undo = undo) }) }
             return true
         } catch (e: ServerProblem.LoginNeeded) {

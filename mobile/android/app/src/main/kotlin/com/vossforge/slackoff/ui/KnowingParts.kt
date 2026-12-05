@@ -91,10 +91,11 @@ fun CodeHostRow(host: CodeHost) {
     }
 }
 
-/** The archives, the way to add one, and what the assistant took from them. */
+/** One line that opens on the archives, the way to add one, and what the assistant took from them. */
 @Composable
 fun KnowledgeView(part: KnowledgePart) {
     val phone = LocalPhone.current
+    val shown = LocalShown.current
     val context = LocalContext.current
     val busy = rememberBusy()
     val asking = rememberAsking()
@@ -112,30 +113,29 @@ fun KnowledgeView(part: KnowledgePart) {
             unpacking = false
         }
     }
-    Text(KnowledgePart.LEAD, style = Type.body)
-    Text(part.note, style = Type.small, color = palette.soft)
-    for (a in part.archives) {
-        RowCard {
-            Text(a.name, style = Type.title)
-            Text(a.text, style = Type.small, color = palette.soft)
-            Flow(Modifier.padding(top = 4.dp)) { SendButton(a.remove, busy, asking) }
+    Fold(part.line, open = part.open(shown.knowledgeOpen), wrong = part.problem != null, toggle = { phone.store.openKnowledge(it) }) {
+        for (a in part.archives) {
+            RowCard {
+                Text(a.name, style = Type.title)
+                Text(a.text, style = Type.small, color = palette.soft)
+                Flow(Modifier.padding(top = 4.dp)) { SendButton(a.remove, busy, asking) }
+            }
         }
-    }
-    Flow {
-        val label = if (unpacking) KnowledgePart.UNPACKING else KnowledgePart.CHOOSE
-        if (part.choosePrimary) PrimaryButton(label, !unpacking) { choose.launch("*/*") } else PlainButton(label, !unpacking) { choose.launch("*/*") }
-        part.reading?.let { reading ->
-            Text(reading, style = Type.small, color = palette.soft)
-            part.stop?.let { stop -> PlainButton(KnowledgePart.STOP) { phone.send(busy, stop) } }
+        Flow {
+            val label = if (unpacking) KnowledgePart.UNPACKING else KnowledgePart.CHOOSE
+            if (part.choosePrimary) PrimaryButton(label, !unpacking) { choose.launch("*/*") } else PlainButton(label, !unpacking) { choose.launch("*/*") }
+            part.reading?.let { reading ->
+                Text(reading, style = Type.small, color = palette.soft)
+                part.stop?.let { stop -> PlainButton(KnowledgePart.STOP) { phone.send(busy, stop) } }
+            }
+            part.read?.let { SendButton(it, busy, asking) }
         }
-        part.read?.let { SendButton(it, busy, asking) }
-    }
-    part.problem?.let { Text(it, style = Type.small, color = palette.warn) }
-    part.hint?.let { Text(it, style = Type.small, color = palette.soft) }
-    part.summary?.let { summary ->
-        Fold(KnowledgePart.SUMMARY + " · " + part.summaryNote, open = true) {
-            part.stale?.let { Text(it, style = Type.small, color = palette.warn) }
-            MarkdownText(summary)
+        part.problem?.let { Text(it, style = Type.small, color = palette.warn) }
+        part.summary?.let { summary ->
+            Fold(KnowledgePart.SUMMARY + " · " + part.summaryNote, open = true) {
+                part.stale?.let { Text(it, style = Type.small, color = palette.warn) }
+                MarkdownText(summary)
+            }
         }
     }
 }

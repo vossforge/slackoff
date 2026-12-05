@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -190,7 +189,7 @@ fun KeepSwitch(phone: Phone, way: String, on: Boolean) {
         Spacer(Modifier.width(12.dp))
         Switch(
             on, { phone.store.keepPassphrase(it) },
-            colors = SwitchDefaults.colors(checkedTrackColor = palette.good, checkedThumbColor = Color.White),
+            colors = switchColours(),
         )
     }
 }

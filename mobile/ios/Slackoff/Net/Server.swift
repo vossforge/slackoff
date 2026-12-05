@@ -54,6 +54,8 @@ protocol Backend: Sendable {
     func signOut() async throws
     /// Sends one thing the owner did; the answer is everything as it stands after it.
     func act(_ action: Action) async throws -> Snapshot
+    /// Applies the app's own code after a change, or puts the line about it away: "apply" or "dismiss".
+    func applyCode(_ what: String) async throws -> Snapshot
     /// The changes of a pull request, read when its page is opened.
     func diff(_ id: String) async throws -> [DiffFile]
     /// A conversation with the assistant by its name: "general", "review:<id>", "task:<key>".
@@ -143,6 +145,10 @@ struct Server: Backend {
 
     func act(_ action: Action) async throws -> Snapshot {
         try await read(Done.self, request("api/action", post: try JSONEncoder().encode(action))).snapshot
+    }
+
+    func applyCode(_ what: String) async throws -> Snapshot {
+        try await read(Done.self, request("api/apply", post: try JSONEncoder().encode(["do": what]))).snapshot
     }
 
     func diff(_ id: String) async throws -> [DiffFile] {

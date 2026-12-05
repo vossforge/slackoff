@@ -7,6 +7,7 @@
 package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.ActLine
 import com.vossforge.slackoff.model.CardButton
 import com.vossforge.slackoff.model.CardPiece.More
 import com.vossforge.slackoff.model.CardPiece.Muted
@@ -16,12 +17,15 @@ import com.vossforge.slackoff.model.CardPiece.Title
 import com.vossforge.slackoff.model.CardSource
 import com.vossforge.slackoff.model.CardSource.Assistant
 import com.vossforge.slackoff.model.CardSource.CodeHost
+import com.vossforge.slackoff.model.CodeHost as HostPart
 import com.vossforge.slackoff.model.Confirm
 import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.Deed.Send
+import com.vossforge.slackoff.model.Fix
 import com.vossforge.slackoff.model.HomeCard
 import com.vossforge.slackoff.model.HomeSection
 import com.vossforge.slackoff.model.Lead
+import com.vossforge.slackoff.model.Own
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.Talk
@@ -300,52 +304,64 @@ class HomePageTest {
     }
 
     @Test
-    fun `with own data home is one list of what waits`() {
-        fun own(vararg ready: String) = homePage(
+    fun `with own data home is the same dashboard once something is read`() {
+        fun own(caps: String, accesses: String? = null) = homePage(
             Fixture.changed { tree ->
-                val pulls = (tree.getValue("pullRequests") as JsonArray).map { it as JsonObject }
-                    // a pull request no task holds
-                    .map { if (it.text("id") == "lantern/api#398") it.with("task", "").with("host", "GitLab") else it }
-                tree.with("app", json("""{"name":"Slackoff","mode":"real"}"""))
-                    .with("capabilities", JsonArray(ready.map { json("""{"id":"$it","state":"ready"}""") } + json("""{"id":"errors","state":"later"}""")))
-                    .with("pullRequests", JsonArray(pulls))
+                var t = tree.asOwn().with("capabilities", json(caps))
+                if (accesses != null) t = t.with("accesses", json(accesses)).with("setup", json("""{"engines":[{"id":"codex","name":"Codex"}]}"""))
+                t
             },
             Fixture.now,
         )
+        val demo = homePage(Fixture.snapshot, Fixture.now)
+        assertNull("no line with the test data", demo.act)
+        assertFalse(demo.setup)
 
-        val all = own("tasks", "pulls")
-        assertEquals("the heading of the page is the only one", listOf(""), all.sections.map { it.title })
-        assertNull(all.nothing)
-        val cards = all.sections[0].cards
-        assertEquals(
-            HomeCard(
-                "task:LAN-204", Assistant, "Your turn",
-                pieces = listOf(Title("Pay without finding the wallet"), Muted("Review and approve “Pay without finding the wallet”")),
-                leads = Lead("Open the task", Place.Task("LAN-204")),
-            ),
-            cards.first(),
+        val reading = own("""[{"id":"tasks","state":"ready"},{"id":"errors","state":"later"}]""")
+        // the same Home as the test data's; only what is said after a reply differs
+        assertEquals(demo.sections.map { it.title to it.cards.map { c -> c.id } }, reading.sections.map { it.title to it.cards.map { c -> c.id } })
+        assertFalse(reading.setup)
+        assertNull("nothing to do: no line", reading.act)
+
+        // one part that needs the owner leads to its setting; several lead to where all are listed
+        val one = own("""[{"id":"tasks","state":"ready"},{"id":"pulls","state":"needs","name":"Pull requests","link":"#/settings/connections?at=hosts"}]""")
+        assertEquals(ActLine("1 thing needs you", "Fix", Fix(part = HostPart.TITLE)), one.act)
+        val waits = own("""[{"id":"tasks","state":"ready"},{"id":"pulls","state":"needs","waits":"agent"}]""")
+        assertNull("a part that waits for the agent is not the owner's step", waits.act)
+        val ended = own(
+            """[{"id":"tasks","state":"ready"},{"id":"assistant","state":"needs","name":"Assistant"}]""",
+            """[{"id":"codex","name":"Codex","status":"expired"},{"id":"github","name":"GitHub","status":"expired"}]""",
+        )
+        assertEquals("the part, and the agent whose sign-in ended", ActLine("2 things need you", "Fix", Fix(part = Own.WORKS)), ended.act)
+        val agent = own("""[{"id":"tasks","state":"ready"},{"id":"assistant","state":"needs","name":"Assistant"}]""")
+        assertEquals(ActLine("1 thing needs you", "Fix", Fix(part = Own.AGENT)), agent.act)
+
+        val pick = own("""[{"id":"tasks","state":"ready"},{"id":"pulls","state":"optional","link":"#/settings/scope"}]""")
+        assertEquals(ActLine("Pick the repos you work on", "Pick", Fix(part = Own.WORKS)), pick.act)
+    }
+
+    @Test
+    fun `with own data and nothing read home says what to set up first`() {
+        val fresh = homePage(Fixture.changed { it.asOwn().with("capabilities", json("""[{"id":"tasks","state":"optional"}]""")) }, Fixture.now)
+        assertTrue(fresh.setup)
+        assertEquals(nothing, fresh.sections)
+        assertEquals(ActLine("Connect your code host or tracker", "Connect", Fix(part = HostPart.TITLE)), fresh.act)
+    }
+
+    @Test
+    fun `a pull request no task holds gets a card of its own`() {
+        val page = homePage(
+            Fixture.changed { tree -> tree.inside("derived") { d -> d.inside("home") { it.with("pulls", json("""["lantern/api#398"]""")) } } },
+            Fixture.now,
         )
         assertEquals(
             HomeCard(
-                "pr:lantern/api#398", CodeHost("GitLab"), "Problem", wrong = true,
-                pieces = listOf(Title("Order confirmation, sent only once"), Muted("lantern/api !398 · Checks are failing")),
+                "pull:lantern/api#398", CodeHost(""), "Checks are failing", facts = listOf("lantern/api #398"),
+                pieces = listOf(Title("Order confirmation, sent only once")),
                 leads = Lead("Open the pull request", Place.Changes("lantern/api#398")),
             ),
-            cards.first { it.id == "pr:lantern/api#398" },
+            page.sections.first { it.title == "My pull requests" }.cards.first { it.id.startsWith("pull:") },
         )
-        assertEquals(
-            HomeCard(
-                "review:rr2", CodeHost(""), "Your turn",
-                pieces = listOf(Title("Skeleton loaders instead of the eternal spinner"), Muted("lantern/web #392 · Elif Kaya asks for your review")),
-                leads = Lead("Open the review", Place.Review("rr2")),
-            ),
-            cards.last(),
-        )
-        assertTrue("what the app does not read with own data is not shown", cards.none { it.id.startsWith("chat:") })
-
-        assertTrue("nothing from a code host that is not connected", own("tasks").sections[0].cards.all { it.id.startsWith("task:") })
-        assertEquals(nothing, own().sections)
-        assertEquals("Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.", own().nothing)
     }
 
     @Test

@@ -25,6 +25,10 @@ data class HomePage(
     val errors: Lead? = null,
     /** The look into the chat on demand: how fresh it is, and the button that looks again. */
     val chatLook: ChatLook? = null,
+    /** One's own data: the one short line above it all, only when the owner must act. */
+    val act: ActLine? = null,
+    /** One's own data and nothing read yet: only [act] and the way to the test data are shown. */
+    val setup: Boolean = false,
 )
 
 /**
@@ -150,13 +154,8 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
         else -> "The assistant is free."
     }
 
-    if (s.isOwn) { // one's own data: one list of what waits, and nothing the app has not read
-        val waiting = build.waiting()
-        return HomePage(
-            nothing = idle.takeIf { waiting.isEmpty() }, live = liveLine, sections = if (waiting.isEmpty()) emptyList() else listOf(HomeSection("", waiting)),
-            errors = s.errorsLead,
-        )
-    }
+    // one's own data, nothing read yet: one line to set up, and the test data to look around meanwhile
+    if (s.isOwn && !Own.reading(s)) return HomePage(live = liveLine, act = Own.line(s, fresh = true), setup = true)
 
     val assistant = lists.questions.mapNotNull(build::question) + lists.plans.mapNotNull(build::plan) +
         lists.approvals.mapNotNull(build::approval) + lists.messages.mapNotNull(build::message)
@@ -166,7 +165,7 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
     for (thread in lists.replies.mapNotNull { id -> s.reviewerThreads.firstOrNull { it.id == id } }) waiting.getOrPut(thread.pr) { mutableListOf() } += thread
     val mine = lists.problems.mapNotNull { build.problem(it, waiting.remove(it)) } +
         waiting.mapNotNull { (pr, threads) -> build.replies(pr, threads) } +
-        lists.merges.mapNotNull(build::merge)
+        lists.merges.mapNotNull(build::merge) + lists.pulls.mapNotNull(build::pull)
 
     val reviews = lists.reviews.mapNotNull(build::review)
     val colleagues = (lists.chat + lists.work).mapNotNull(build::chat)
@@ -202,6 +201,8 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
         ),
         live = liveLine,
         errors = s.errorsLead,
+        // something is read: the same Home as the test data's, and one line when the owner must act
+        act = if (s.isOwn) Own.line(s, fresh = false) else null,
         // By where it comes from: the assistant, the code host, the chat.
         sections = listOf(
             HomeSection("The assistant asks", assistant),
@@ -232,28 +233,13 @@ private class Builder(val s: Snapshot, val now: Instant) {
 
     fun toReview(id: String) = Lead("Open the review", Place.Review(id))
 
-    /** With one's own data: the tasks, the pull requests no task holds and the reviews that wait for the owner. */
-    fun waiting(): List<HomeCard> {
-        fun row(id: String, source: CardSource, title: String, text: String, turn: String, leads: Lead? = null) = HomeCard(
-            id, source, if (turn == "problem") "Problem" else "Your turn", wrong = turn == "problem",
-            pieces = listOf(CardPiece.Title(title), CardPiece.Muted(text)), leads = leads,
+    /** A pull request no task holds that waits for the owner: what it needs, and the way to it. */
+    fun pull(id: String): HomeCard? {
+        val p = pullRequest(id) ?: return null
+        return HomeCard(
+            "pull:$id", CardSource.CodeHost(p.host), s.derived.prs[id]?.text ?: "", facts = listOf(name(p)), pieces = listOf(CardPiece.Title(p.title)),
+            leads = toChanges(id),
         )
-
-        fun waits(view: TurnView?) = view?.turn == "mine" || view?.turn == "problem"
-        val rows = mutableListOf<HomeCard>()
-        if (s.can("tasks")) {
-            rows += s.tasks.mapNotNull { t -> s.derived.tasks[t.key]?.takeIf(::waits)?.let { row("task:" + t.key, CardSource.Assistant, t.title, it.text, it.turn, task(t.key)) } }
-        }
-        if (s.can("pulls")) { // both come from the code host
-            rows += s.pullRequests.filter { it.task.isEmpty() && it.state != "merged" }.mapNotNull { p ->
-                s.derived.prs[p.id]?.takeIf(::waits)?.let { row("pr:" + p.id, CardSource.CodeHost(p.host), p.title, "${name(p)} · ${it.text}", it.turn, toChanges(p.id)) }
-            }
-            rows += s.reviewRequests.filter { !it.judged }.map {
-                val text = "${name(it.repo, it.number, it.host)} · ${person(it.author)} asks for your review"
-                row("review:" + it.id, CardSource.CodeHost(it.host), it.title, text, "mine", toReview(it.id))
-            }
-        }
-        return rows
     }
 
     fun question(id: String): HomeCard? {

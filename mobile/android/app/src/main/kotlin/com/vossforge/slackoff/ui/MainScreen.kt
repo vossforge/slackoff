@@ -134,6 +134,8 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
     if ((page == "assistant" && !canAsk) || (page == "pulls" && !canPull)) page = "home"
     val stack = stacks.getValue(page)
     val saved = rememberSaveableStateHolder()
+    // the part of the System page a step on another page leads to
+    var systemAt by remember { mutableStateOf(launch.systemPart) }
 
     // back leads down the page's stack, then to Home
     BackHandler(enabled = stack.isNotEmpty() || page != "home") {
@@ -147,6 +149,11 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
             home = {
                 stacks.getValue("home").clear()
                 page = "home"
+            },
+            system = { part ->
+                stacks.getValue("system").clear()
+                systemAt = part
+                page = "system"
             },
         )
     }
@@ -162,7 +169,7 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
                             "pulls" -> PullsScreen()
                             "projects" -> ProjectsScreen()
                             "assistant" -> AssistantScreen()
-                            "system" -> SystemScreen(launch.systemPart)
+                            "system" -> SystemScreen(systemAt)
                             else -> HomeScreen(phone, shown, launch.card)
                         }
                     } else {

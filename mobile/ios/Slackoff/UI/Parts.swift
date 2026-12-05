@@ -62,8 +62,7 @@ struct InputBox: View {
             .lineLimit(2...8)
             .font(.system(.body))
             .padding(.horizontal, 12).padding(.vertical, 11)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .fieldFrame()
     }
 }
 
@@ -155,9 +154,9 @@ struct RowCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line))
+            .padding(16)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.line))
     }
 }
 
@@ -169,8 +168,8 @@ struct Plate<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(colour, in: RoundedRectangle(cornerRadius: 12))
+            .padding(16)
+            .background(colour, in: RoundedRectangle(cornerRadius: Radius.card))
     }
 }
 
@@ -220,7 +219,7 @@ struct MarkdownText: View {
     }
 }
 
-/// A choice between a few views of one page: the chosen one stands out of a quiet strip.
+/// A choice between a few views of one page: the chosen one stands out of a quiet strip, underlined in clay.
 struct Segments: View {
     var label: String
     var options: [(id: String, label: String)]
@@ -232,8 +231,9 @@ struct Segments: View {
                 Button { chosen = option.id } label: {
                     Text(option.label).font(.system(.subheadline, weight: chosen == option.id ? .semibold : .regular))
                         .padding(.horizontal, 12).frame(minHeight: 44)
-                        .background(chosen == option.id ? Palette.surface : .clear, in: RoundedRectangle(cornerRadius: 7))
-                        .shadow(color: .black.opacity(chosen == option.id ? 0.12 : 0), radius: 1, y: 1)
+                        .background(chosen == option.id ? Palette.surface : .clear)
+                        .overlay(alignment: .bottom) { (chosen == option.id ? Palette.clay : .clear).frame(height: 2) }
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -243,6 +243,7 @@ struct Segments: View {
         }
         .padding(2)
         .background(Palette.raised, in: RoundedRectangle(cornerRadius: 9))
+        .animation(.easeOut(duration: 0.15), value: chosen) // the mark moves with the choice
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
@@ -255,7 +256,7 @@ struct SectionTitle: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(Type.section).accessibilityAddTraits(.isHeader).padding(.top, 10)
+        Text(text).font(Type.section).accessibilityAddTraits(.isHeader).padding(.top, 8) // 16 above a heading, with the 8 between
     }
 }
 
@@ -266,7 +267,7 @@ struct SubPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) { content }
+            VStack(alignment: .leading, spacing: 8) { content } // 8 between cards and under a heading
                 .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 32)
                 .frame(maxWidth: 720, alignment: .leading)
                 .frame(maxWidth: .infinity)

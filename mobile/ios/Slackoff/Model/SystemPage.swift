@@ -31,6 +31,10 @@ struct SystemPage: Equatable, Sendable {
     /// "Open Settings": what the app reads is chosen there, with one's own data.
     var readsLead: Lead?
     var codeHosts: [CodeHost] = []
+    /// What works and what does not, with one's own data: what needs the owner first. Home says one line at most.
+    var works: [CapRow] = []
+    /// The parts not set up that need nothing from here: folded under "Not set up · N".
+    var notSetUp: [CapRow] = []
     var knowledge: KnowledgeBox?
     var learned: LearnedBox?
     /// How long the answers are shown, and the owner's words about them.
@@ -55,6 +59,50 @@ struct SystemPage: Equatable, Sendable {
         /// "In use", "Answers when picked", or nothing.
         var chip = ""
         var button: CardButton?
+    }
+
+    /// One part of the app in one line: its name, its state in a few words, why on request, and the way to mend it.
+    struct CapRow: Equatable, Identifiable, Sendable {
+        var id: String
+        var name: String
+        var text: String
+        var detail: String
+        /// needs, waits, ready, later or optional
+        var look: String
+        /// The words of its mark: "Your step", "Works"; a step shows them, what works only its mark.
+        var mark: String
+        /// A step done in one press: "Try again".
+        var button: CardButton?
+        /// Where it is mended or set up on the phone; nil where that is done on the computer.
+        var fix: Fix?
+    }
+
+    /// "Fix" or "Set up", and where it leads: a part of this page, or Settings.
+    struct Fix: Equatable, Sendable {
+        var label: String
+        var part: String?
+    }
+
+    /// The order of the parts: what needs the owner first, then what waits, what works, what comes later, what is not set up.
+    static let capOrder = ["needs", "waits", "ready", "later", "optional"]
+    private static let capMarks = ["needs": "Your step", "waits": "Waits for the agent", "ready": "Works", "later": "Not in this version yet", "optional": "Not set up"]
+    /// The actions a part can be done with in one press: its button, and what is said meanwhile.
+    private static let acts = ["repos.get": (label: "Try again", done: "Getting a copy…")]
+    /// Where the browser client's links lead on the phone: a part of this page; nil for Settings.
+    private static let places: [(link: String, part: String?)] = [
+        ("at=agents", "Agent"), ("at=hosts", CodeHost.title), ("at=connectors", "connectors"), ("at=knowledge", "Knowledge"),
+        ("at=tracker", nil), ("at=errors", nil), ("at=night", nil),
+    ]
+
+    static func capRow(_ c: Capability) -> CapRow {
+        let look = c.look
+        var row = CapRow(id: c.id, name: c.name, text: c.text, detail: c.detail, look: look, mark: capMarks[look] ?? capMarks["later"]!)
+        if let act = acts[c.act] {
+            row.button = CardButton(label: act.label, primary: look == "needs", does: .send(Action(type: c.act)), done: act.done)
+        } else if look != "ready", !c.link.isEmpty, let place = places.first(where: { c.link.contains($0.link) }) {
+            row.fix = Fix(label: look == "needs" ? "Fix" : "Set up", part: place.part)
+        }
+        return row
     }
 
     struct Fact: Equatable, Identifiable, Sendable {
@@ -185,6 +233,12 @@ struct SystemPage: Equatable, Sendable {
         reads = Reads(tracker: s.settings.tracker.isEmpty ? "none" : s.settings.tracker, errorsFrom: s.settings.errorsFrom)
         readsLead = Lead(label: "Open Settings", to: .settings)
         codeHosts = s.accesses.filter { CodeHost.ids.contains($0.id) }.map { CodeHost($0, now: now) }
+        let caps = s.capabilities.enumerated().sorted { a, b in
+            let (x, y) = (Self.capOrder.firstIndex(of: a.element.look) ?? 3, Self.capOrder.firstIndex(of: b.element.look) ?? 3)
+            return x == y ? a.offset < b.offset : x < y
+        }.map(\.element)
+        works = caps.filter { $0.state != "optional" || !$0.act.isEmpty }.map(Self.capRow)
+        notSetUp = caps.filter { $0.state == "optional" && $0.act.isEmpty }.map(Self.capRow)
         if let k = s.knowledge { knowledge = KnowledgeBox(k, s, now: now) }
         if let le = s.learned { learned = LearnedBox(le, now: now) }
         server = [Fact(title: offline ? "Not reachable" : "Running", text: "\(s.server.freeDiskGb) GB free", wrong: offline),

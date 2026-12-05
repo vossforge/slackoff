@@ -236,13 +236,17 @@ class SystemPageTest {
     fun `what the assistant knows and what it learned`() {
         val p = page(Fixture.ownData)
         val k = checkNotNull(p.knowledge)
-        assertEquals("Only text is kept, up to 256 MB per upload. What the assistant reads there goes to its provider, like anything else you ask it.", k.note)
+        // one closed line, as the owner left it, and open by itself while there is a problem
+        assertEquals("Knowledge · 1 file", k.line)
+        assertFalse(k.open(false))
+        assertTrue(k.open(true))
+        assertTrue(k.copy(problem = "▲ broken").open(false))
+        assertEquals("Add file", com.vossforge.slackoff.model.KnowledgePart.CHOOSE)
         assertEquals("team-notes.zip", k.archives[0].name)
         assertEquals("42 files · 2 MB · added ${com.vossforge.slackoff.model.Words.ago("2026-12-03T10:00:00Z", Fixture.now)} · 3 files were left out (not text, or too large)", k.archives[0].text)
         assertEquals("Remove “team-notes.zip”?", k.archives[0].remove.confirm?.title)
         assertEquals("Read it again", k.read?.label)
         assertFalse(checkNotNull(k.read).primary)
-        assertNull(k.hint)
         assertFalse(k.choosePrimary)
         assertTrue(k.summary.orEmpty().startsWith("The team ships the web shop"))
 

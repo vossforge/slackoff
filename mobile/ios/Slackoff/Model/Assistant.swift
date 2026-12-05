@@ -67,15 +67,24 @@ struct Attaching: Equatable, Identifiable, Sendable {
     static let stillPrepared = "A file is still being prepared; send when it is ready"
     static let notTaken = "The file was not taken"
     static let noConnection = "No connection to the server; the file was not sent"
-    static let attach = "Attach a picture, a sound file or a video"
+    static let attach = "Attach a picture, a sound file, a video or a spreadsheet"
     static let record = "Record a voice message"
     static let stop = "Stop and attach"
     static let remove = "Do not send this"
     static let notPossible = "This is not possible here"
 
-    /// What kind a file is by its type: picture, voice or video.
-    static func kind(of type: String) -> String {
-        type.hasPrefix("image/") ? "picture" : type.hasPrefix("audio/") ? "voice" : "video"
+    /// The endings of the spreadsheets the assistant reads.
+    static let tables = ["xlsx", "xlsm", "ods", "xls", "csv", "tsv"]
+
+    /// What kind a file is by its name and type: table for a spreadsheet, else picture, voice or video.
+    static func kind(of type: String, name: String = "") -> String {
+        if isTable(name) { return "table" }
+        return type.hasPrefix("image/") ? "picture" : type.hasPrefix("audio/") ? "voice" : "video"
+    }
+
+    /// "Plan.XLSX" is a spreadsheet, "plan.txt" is not.
+    static func isTable(_ name: String) -> Bool {
+        tables.contains((name as NSString).pathExtension.lowercased())
     }
 
     /// "1:05" for a length in seconds; empty for none.
@@ -99,7 +108,8 @@ struct Attaching: Equatable, Identifiable, Sendable {
     /// `voiceReady`: the app turns sound into text here.
     func chip(voiceReady: Bool) -> Chip {
         guard let f = file else {
-            return Chip(busy: kind == "picture" ? "Sending the picture…" : kind == "voice" ? "Turning the recording into text…" : "Preparing the video…")
+            return Chip(busy: kind == "picture" ? "Sending the picture…" : kind == "voice" ? "Turning the recording into text…"
+                            : kind == "table" ? "Reading the spreadsheet…" : "Preparing the video…")
         }
         return Self.words(f, voiceReady: voiceReady)
     }
@@ -109,6 +119,10 @@ struct Attaching: Equatable, Identifiable, Sendable {
         var c = Chip()
         if f.kind == "picture" {
             c.title = f.name
+            return c
+        }
+        if f.kind == "table" {
+            c.title = f.name.isEmpty ? "Spreadsheet" : f.name
             return c
         }
         c.title = f.kind == "voice" ? "Voice message" : f.name.isEmpty ? "Video" : f.name

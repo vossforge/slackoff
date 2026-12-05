@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -235,7 +234,7 @@ private fun NightView(row: NightRow) {
                 Spacer(Modifier.width(12.dp))
                 Switch(
                     row.on, { phone.send(busy, press, SettingsPage.SAVED) }, enabled = !busy.on,
-                    colors = SwitchDefaults.colors(checkedTrackColor = palette.good, checkedThumbColor = Color.White),
+                    colors = switchColours(),
                 )
             }
         }

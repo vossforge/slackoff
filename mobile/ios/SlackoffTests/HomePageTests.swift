@@ -230,36 +230,58 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(page.chatLook?.wrong, true)
     }
 
-    func testOnesOwnDataIsOneListOfWhatWaits() {
-        func own(_ ready: [String]) -> HomePage {
+    func testOnesOwnDataIsTheSameHomeOnceSomethingIsRead() {
+        func own(_ caps: [[String: Any]], change: (inout [String: Any]) -> Void = { _ in }) -> HomePage {
             HomePage(Fixture.changed { tree in
                 tree["app"] = ["name": "Slackoff", "mode": "real"]
-                tree["capabilities"] = ready.map { ["id": $0, "state": "ready"] } + [["id": "errors", "state": "later"]]
-                var prs = tree["pullRequests"] as! [[String: Any]]
-                let loose = prs.firstIndex { $0["id"] as? String == "lantern/api#398" }!
-                prs[loose]["task"] = "" // a pull request no task holds
-                prs[loose]["host"] = "GitLab"
-                tree["pullRequests"] = prs
+                tree["capabilities"] = caps
+                change(&tree)
             }, now: Fixture.now)
         }
-        let all = own(["tasks", "pulls"])
-        XCTAssertEqual(all.sections.map(\.title), [""], "the heading of the page is the only one")
-        XCTAssertNil(all.nothing)
-        let cards = all.sections[0].cards
-        XCTAssertEqual(cards.first, HomeCard(id: "task:LAN-204", source: .assistant, what: "Your turn", pieces: [
-            .title("Pay without finding the wallet"), .muted("Review and approve “Pay without finding the wallet”"),
-        ], leads: Lead(label: "Open the task", to: .task("LAN-204"))))
-        XCTAssertEqual(cards.first { $0.id == "pr:lantern/api#398" }, HomeCard(id: "pr:lantern/api#398", source: .codeHost("GitLab"), what: "Problem", wrong: true, pieces: [
-            .title("Order confirmation, sent only once"), .muted("lantern/api !398 · Checks are failing"),
-        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398"))))
-        XCTAssertEqual(cards.last, HomeCard(id: "review:rr2", source: .codeHost(""), what: "Your turn", pieces: [
-            .title("Skeleton loaders instead of the eternal spinner"), .muted("lantern/web #392 · Elif Kaya asks for your review"),
-        ], leads: Lead(label: "Open the review", to: .review("rr2"))))
-        XCTAssertTrue(cards.allSatisfy { !$0.id.hasPrefix("chat:") }, "what the app does not read with one's own data is not shown")
+        let demo = HomePage(Fixture.snapshot, now: Fixture.now)
+        let reading = own([["id": "assistant", "state": "ready"], ["id": "pulls", "state": "ready"]])
+        XCTAssertFalse(reading.first)
+        XCTAssertEqual(reading.sections.map { $0.cards.map(\.id) }, demo.sections.map { $0.cards.map(\.id) }, "the same Home as the test data's, filled from what was read")
+        XCTAssertEqual(reading.sections.map(\.title), demo.sections.map(\.title))
+        XCTAssertEqual(reading.summary, demo.summary)
+        XCTAssertNil(reading.act, "nothing needs the owner: no line")
 
-        XCTAssertTrue(own(["tasks"]).sections[0].cards.allSatisfy { $0.id.hasPrefix("task:") }, "nothing from a code host that is not connected")
-        XCTAssertEqual(own([]).sections, [])
-        XCTAssertEqual(own([]).nothing, "Nothing needs you right now. The assistant is busy: Testing the guest form with emoji in every field.")
+        let first = own([["id": "assistant", "state": "ready"], ["id": "errors", "state": "later"]])
+        XCTAssertTrue(first.first, "nothing is read yet")
+        XCTAssertEqual(first.sections, [])
+        XCTAssertEqual(first.act, ActLine(text: "Connect your code host or tracker", label: "Connect", hint: "Connect a code host or a tracker", at: "Code hosts"))
+
+        let pick = own([["id": "pulls", "state": "optional", "link": "#/settings/scope?at=repos"]])
+        XCTAssertEqual(pick.act, ActLine(text: "Pick the repos you work on", label: "Pick", hint: "Pick the repositories you work on", at: "What works"))
+
+        let one = own([["id": "pulls", "state": "ready"], ["id": "tracker", "name": "Jira", "state": "needs"], ["id": "chat", "state": "needs", "waits": "assistant"]])
+        XCTAssertEqual(one.act, ActLine(text: "1 thing needs you", label: "Fix", hint: "Fix: Jira", at: "What works"), "a part that waits for another is no step of its own")
+        let agent = own([["id": "assistant", "name": "Questions", "state": "needs"]])
+        XCTAssertEqual(agent.act?.at, "Agent")
+        let ended = own([["id": "pulls", "state": "ready"], ["id": "tracker", "name": "Jira", "state": "needs"]]) { tree in
+            tree["setup"] = ["engines": [["id": "codex", "name": "Codex"]]]
+            tree["accesses"] = [["id": "codex", "name": "Codex", "status": "expired"], ["id": "github", "name": "GitHub", "status": "expired"]]
+        }
+        XCTAssertEqual(ended.act, ActLine(text: "2 things need you", label: "Fix", hint: "Fix in System", at: "What works"), "an agent's sign-in that ended is a step; a code host's is not")
+    }
+
+    func testAPullRequestNoTaskHoldsIsACard() {
+        let id = "lantern/api#398"
+        let s = Fixture.changed { tree in
+            tree["app"] = ["name": "Slackoff", "mode": "real"]
+            tree["capabilities"] = [["id": "pulls", "state": "ready"]]
+            var derived = tree["derived"] as! [String: Any]
+            var home = derived["home"] as! [String: Any]
+            home["pulls"] = [id]
+            derived["home"] = home
+            tree["derived"] = derived
+        }
+        let page = HomePage(s, now: Fixture.now)
+        let p = s.pullRequests.first { $0.id == id }!
+        let card = page.sections.flatMap(\.cards).first { $0.id == "pull:" + id }
+        XCTAssertEqual(card, HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: "Checks are failing", facts: [Names.pullRequest(p)],
+                                      pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id))))
+        XCTAssertNil(HomePage(Fixture.snapshot, now: Fixture.now).sections.flatMap(\.cards).first { $0.id.hasPrefix("pull:") }, "none when the server lists none")
     }
 
     func testANewerServerDoesNotBreakTheApp() throws {

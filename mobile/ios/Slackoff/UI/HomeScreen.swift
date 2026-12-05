@@ -7,6 +7,7 @@ import SwiftUI
 
 struct HomeScreen: View {
     @Environment(Store.self) private var store
+    @Environment(\.ways) private var ways
 
     var body: some View {
         let page = store.home ?? HomePage()
@@ -17,6 +18,14 @@ struct HomeScreen: View {
                     Brand(name: store.snapshot?.app.name ?? "Slackoff")
                     Spacer()
                     if store.snapshot?.isDemo == true {
+                        // one's own data is set up: the way back, always in sight
+                        if let said = store.session, said.canConnect, said.passphraseSet {
+                            Button("Back to my data") {
+                                if said.signedIn { Task { if let problem = await store.switchData(to: "real") { store.say(problem) } } }
+                                else { ways.system("Your own data") }
+                            }
+                            .buttonStyle(PlainButton())
+                        }
                         Text("Test data")
                             .font(Type.small).foregroundStyle(Palette.soft)
                             .padding(.horizontal, 10).padding(.vertical, 4)
@@ -26,7 +35,7 @@ struct HomeScreen: View {
                 }
                 if let live = page.live, !store.offline { LiveLine(text: live) }
                 if store.offline { Banner(text: "The server cannot be reached. You are looking at the last saved data.") }
-                if let ended = store.snapshot?.endedSignIn { Banner(text: ended + " System shows which, and how to mend it.") }
+                if store.snapshot?.isDemo == true, let ended = store.snapshot?.endedSignIn { Banner(text: ended + " System shows which, and how to mend it.") }
                 if store.isStale {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("This data is old: updated \(store.updated)").font(Type.small).foregroundStyle(Palette.warn)
@@ -34,6 +43,12 @@ struct HomeScreen: View {
                     }
                 }
 
+                // one's own data: at most one short line, only when the owner must act
+                if let act = page.act { ActLineView(line: act) }
+                if page.first {
+                    PageHeading("Home", ask: "home")
+                    Button("Test data") { Task { _ = await store.switchData(to: "demo") } }.buttonStyle(PlainButton())
+                } else {
                 VStack(alignment: .leading, spacing: 6) {
                     PageHeading("Waiting for you", ask: "home")
                     if !page.summary.isEmpty { Text(page.summary).font(Type.body).foregroundStyle(Palette.soft) }
@@ -59,7 +74,7 @@ struct HomeScreen: View {
                 }
                 .padding(.top, 6)
 
-                if let nothing = page.nothing { Text(nothing).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 18) }
+                if let nothing = page.nothing { EmptyLine(nothing) }
 
                 ForEach(page.sections) { section in
                     VStack(alignment: .leading, spacing: 8) {
@@ -67,6 +82,7 @@ struct HomeScreen: View {
                         ForEach(section.cards) { CardView(card: $0).id($0.id) }
                     }
                     .padding(.top, 10)
+                }
                 }
 
             }
@@ -82,6 +98,23 @@ struct HomeScreen: View {
             proxy.scrollTo(card, anchor: .top)
         }
         }
+    }
+}
+
+/// "1 thing needs you · Fix": the one line above Home with one's own data, and its way to the System page.
+private struct ActLineView: View {
+    @Environment(\.ways) private var ways
+    var line: ActLine
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(line.text + " ·").font(Type.body).foregroundStyle(Palette.soft)
+            Button(line.label) { ways.system(line.at) }
+                .font(Type.body).foregroundStyle(Palette.accent)
+                .frame(minHeight: 44).contentShape(Rectangle())
+                .accessibilityLabel(line.hint)
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -101,7 +134,7 @@ private struct LiveLine: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.line))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.line))
     }
 }

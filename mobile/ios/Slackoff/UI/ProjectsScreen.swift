@@ -36,7 +36,7 @@ struct ProjectsScreen: View {
                             HStack {
                                 Text("All projects").font(Type.title)
                                 Spacer()
-                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.soft).accessibilityHidden(true)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.clay).accessibilityHidden(true)
                             }
                         }
                     }
@@ -194,7 +194,7 @@ struct ProjectScreen: View {
     // the stages one under the other, as the browser client stacks them on a narrow screen; a stage with no task is left out
     @ViewBuilder
     private func board(_ page: ProjectPage) -> some View {
-        if let none = page.noTasks { Text(none).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12) }
+        if let none = page.noTasks { EmptyLine(none) }
         ForEach(page.board) { column in
             VStack(alignment: .leading, spacing: 8) {
                 (Text(column.name).fontWeight(.semibold) + Text("  \(column.cards.count)").foregroundStyle(Palette.soft)).font(Type.small)
@@ -223,7 +223,7 @@ struct ProjectScreen: View {
 
     @ViewBuilder
     private func list(_ page: ProjectPage) -> some View {
-        if let none = page.noTasks { Text(none).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12) }
+        if let none = page.noTasks { EmptyLine(none) }
         ForEach(page.list) { group in
             VStack(alignment: .leading, spacing: 8) {
                 TurnLine(turn: group.turn, text: String(group.rows.count)).accessibilityAddTraits(.isHeader)
@@ -327,7 +327,7 @@ private struct NeedRow: View {
                     if !need.who.isEmpty { Text(need.who).font(Type.small).foregroundStyle(Palette.soft) }
                 }
                 Spacer(minLength: 8)
-                if need.to != nil { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.soft).accessibilityHidden(true) }
+                if need.to != nil { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.clay).accessibilityHidden(true) }
             }
         }
     }

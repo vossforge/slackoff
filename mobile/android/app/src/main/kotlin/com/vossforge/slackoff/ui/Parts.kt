@@ -97,7 +97,10 @@ val LocalPhone = staticCompositionLocalOf<Phone> { error("No phone") }
 val LocalShown = compositionLocalOf { Shown(now = java.time.Instant.now()) }
 
 /** The ways a page can send the owner on: to another page on top of it, back, or to Home. */
-class Ways(val go: (Place) -> Unit = {}, val back: () -> Unit = {}, val home: () -> Unit = {})
+class Ways(val go: (Place) -> Unit = {}, val back: () -> Unit = {}, val home: () -> Unit = {}, val system: (String) -> Unit = {}) {
+    /** Where a step is mended: its page, or a part of the System page. */
+    fun fix(fix: com.vossforge.slackoff.model.Fix) = fix.to?.let(go) ?: system(fix.part)
+}
 
 val LocalWays = staticCompositionLocalOf { Ways() }
 
@@ -146,20 +149,20 @@ fun Flow(modifier: Modifier = Modifier, spacing: Int = 8, content: @Composable F
 fun InputBox(state: TextFieldState, placeholder: String, modifier: Modifier = Modifier, label: String = placeholder) {
     val shape = RoundedCornerShape(10.dp)
     val surface = palette.surface
-    val line = palette.lineStrong
     val soft = palette.soft
+    val typing = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val frame = typingFrame(typing, shape)
     BasicTextField(
         state,
         modifier.fillMaxWidth().semantics { contentDescription = label },
         textStyle = Type.body.copy(fontSize = 17.sp, color = palette.ink),
         lineLimits = TextFieldLineLimits.MultiLine(2, 8),
         cursorBrush = SolidColor(palette.accent),
+        interactionSource = typing,
         decorator = TextFieldDecorator { typed ->
             Box(
-                Modifier
-                    .clip(shape)
+                frame
                     .background(surface)
-                    .border(1.dp, line, shape)
                     .padding(horizontal = 12.dp, vertical = 11.dp),
             ) {
                 if (state.text.isEmpty()) Text(placeholder, style = Type.body.copy(fontSize = 17.sp), color = soft)
@@ -248,7 +251,7 @@ fun ConfirmSheet(asked: Asked, close: () -> Unit) {
 /** A row of a list that leads somewhere: a quiet card. */
 @Composable
 fun RowCard(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier
             .fillMaxWidth()
@@ -256,7 +259,7 @@ fun RowCard(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -
             .background(palette.surface)
             .border(1.dp, palette.line, shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(16.dp),
         Arrangement.spacedBy(4.dp),
         content = content,
     )
@@ -269,7 +272,7 @@ fun Plate(colour: Color = palette.raised, content: @Composable ColumnScope.() ->
         Modifier
             .fillMaxWidth()
             .background(colour, RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(16.dp),
         Arrangement.spacedBy(6.dp),
         content = content,
     )
@@ -352,10 +355,13 @@ fun Segments(label: String, options: List<Pair<String, String>>, chosen: String,
     ) {
         for ((id, name) in options) {
             val on = chosen == id
+            val clay = palette.clay
             Box(
                 Modifier
                     .clip(RoundedCornerShape(7.dp))
                     .background(if (on) palette.surface else Color.Transparent)
+                    // the chosen one wears the brand: a clay line along its bottom
+                    .drawBehind { if (on) drawRect(clay, androidx.compose.ui.geometry.Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
                     .clickable(role = Role.Tab) { choose(id) }
                     .semantics { stateDescription = if (on) "selected" else "" }
                     .heightIn(min = 48.dp)
@@ -447,21 +453,27 @@ fun Page(modifier: Modifier = Modifier, scroll: androidx.compose.foundation.Scro
     }
 }
 
-/** A line that opens to show what is under it. */
+/**
+ * A line that opens to show what is under it.
+ *
+ * @param toggle when given, the fold is opened and closed by its owner: [open] is where it stands.
+ */
 @Composable
-fun Fold(title: String, open: Boolean = false, wrong: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    var opened by remember(title) { mutableStateOf(open) }
+fun Fold(title: String, open: Boolean = false, wrong: Boolean = false, toggle: ((Boolean) -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    var own by remember(title) { mutableStateOf(open) }
+    val opened = if (toggle != null) open else own
     val colour = if (wrong) palette.warn else palette.ink
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val mark = if (wrong) palette.warn else palette.clay
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier
-                .clickable(role = Role.Button) { opened = !opened }
+                .clickable(role = Role.Button) { if (toggle != null) toggle(!opened) else own = !own }
                 .semantics { stateDescription = if (opened) "open" else "closed" }
                 .heightIn(min = 48.dp),
             Arrangement.spacedBy(6.dp),
             Alignment.CenterVertically,
         ) {
-            Chevron(opened, colour)
+            Chevron(opened, mark)
             Text(title, style = Type.body, color = colour)
         }
         if (opened) content()

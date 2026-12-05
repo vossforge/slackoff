@@ -35,6 +35,9 @@ final class Store {
     /// The notes of projects whose pages were opened, by project and note.
     private(set) var notes: [String: NoteRead] = [:]
 
+    /// A part of the System page to show next, asked from another page: "What works", "Agent". Taken once shown.
+    var systemAt: String?
+
     /// The files to go with the next message, by conversation.
     private(set) var attaching: [String: [Attaching]] = [:]
     /// The code of pull requests as far as it was read, by pull request and view.
@@ -443,8 +446,20 @@ final class Store {
     @discardableResult
     func act(_ action: Action, done: String? = nil, undo: Action? = nil) async -> Bool {
         guard let backend else { return false }
+        return await sent({ try await backend.act(action) }, done: done, undo: undo)
+    }
+
+    /// Applies the app's own code after a change, or puts the line about it away: "apply" or "dismiss".
+    @discardableResult
+    func applyCode(_ what: String) async -> Bool {
+        guard let backend else { return false }
+        return await sent({ try await backend.applyCode(what) })
+    }
+
+    /// Takes the snapshot the server answers with; a refusal is always put into words.
+    private func sent(_ call: () async throws -> Snapshot, done: String? = nil, undo: Action? = nil) async -> Bool {
         do {
-            take(try await backend.act(action))
+            take(try await call())
             notice = done.map { Notice(text: $0, undo: undo) }
             return true
         } catch ServerError.loginNeeded {

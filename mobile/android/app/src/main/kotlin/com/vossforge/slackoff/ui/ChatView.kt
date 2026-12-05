@@ -50,7 +50,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.ApplyLine
 import com.vossforge.slackoff.model.Picker
 import com.vossforge.slackoff.model.AssistantPage
 import com.vossforge.slackoff.model.ChatLine
@@ -244,8 +247,36 @@ fun ChatScroll(
             contentAlignment = Alignment.Center,
         ) {
             Column(Modifier.widthIn(max = 720.dp), Arrangement.spacedBy(6.dp)) {
+                if (scope == "app") ApplyRow()
                 AttachedRow(scope)
                 Composer(scope, placeholder, startPicker, make)
+            }
+        }
+    }
+}
+
+/** One line above the input of the chat that changes the app: the new code is applied here, and it says how it went. */
+@Composable
+private fun ApplyRow() {
+    val phone = LocalPhone.current
+    val shown = LocalShown.current
+    val snapshot = shown.snapshot ?: return
+    val busy = rememberBusy()
+    val turns = shown.talks["app"]?.turns?.size ?: 0
+    // how many turns the chat had when Apply was pressed here: "Applied" shows until it goes on
+    var pressed by remember { mutableStateOf<Int?>(null) }
+    val kept = ApplyLine.kept(snapshot, pressed, turns)
+    LaunchedEffect(kept) { if (kept == null) pressed = null }
+    val line = ApplyLine.of(snapshot, kept != null) ?: return
+    Row(
+        Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) {
+        Text(line.text, Modifier.weight(1f), style = Type.small, color = palette.soft)
+        for (press in line.buttons) {
+            PlainButton(press.label, !busy.on) {
+                phone.run(busy, { applyCode(press.does) }) { if (it && press.does == "apply") pressed = turns }
             }
         }
     }

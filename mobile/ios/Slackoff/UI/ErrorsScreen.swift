@@ -18,15 +18,14 @@ struct ErrorsScreen: View {
                 if !page.note.isEmpty { Text(page.note).font(Type.body).foregroundStyle(page.failed ? Palette.warn : Palette.soft) }
             }
             if let nothing = page.nothing {
-                Text(nothing).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 18)
+                EmptyLine(nothing)
             } else {
                 Segments(label: "Which errors to show", options: page.filters.map { ($0.id, $0.label) }, chosen: $filter)
                 TextField("Filter by words", text: $words)
                     .font(.system(.body)).autocorrectionDisabled().textInputAutocapitalization(.never)
                     .padding(.horizontal, 12).frame(minHeight: 44)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
-                if let none = page.noFit { Text(none).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12) }
+                    .fieldFrame()
+                if let none = page.noFit { EmptyLine(none) }
                 ForEach(page.rows) { ErrorRowView(row: $0) }
             }
         }
@@ -59,9 +58,10 @@ private struct ErrorRowView: View {
                     Button { send(mark.action) } label: {
                         Text(mark.label).font(.system(.subheadline, weight: mark.on ? .semibold : .regular))
                             .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(mark.on ? Palette.raised : Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(mark.on ? Palette.ink : Palette.lineStrong))
+                            .background(mark.on ? Palette.accentSoft : Palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(mark.on ? .clear : Palette.lineStrong))
                     }
+                    .foregroundStyle(mark.on ? Palette.accent : Palette.ink)
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(mark.on ? .isSelected : [])
                 }

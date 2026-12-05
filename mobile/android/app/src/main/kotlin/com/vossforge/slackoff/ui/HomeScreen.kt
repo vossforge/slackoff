@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// Home: "Waiting for you". The words come from HomePage; this draws them.
+// Home: "Waiting for you", with at most one line above it when the owner must
+// act on their own data. The words come from HomePage; this draws them.
 
 package com.vossforge.slackoff.ui
 
@@ -45,8 +46,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.Phone
 import com.vossforge.slackoff.Shown
+import com.vossforge.slackoff.model.ActLine
 import com.vossforge.slackoff.model.ChatLook
 import com.vossforge.slackoff.model.HomePage
+import com.vossforge.slackoff.model.Own.HOME
+import com.vossforge.slackoff.model.Own.TEST_DATA
 import com.vossforge.slackoff.model.endedSignIn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -76,6 +80,13 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                     Brand(Modifier.weight(1f), shown.snapshot?.app?.name ?: "Slackoff")
                     AskButton("home")
                     if (shown.snapshot?.isDemo == true) {
+                        // the way back stays at hand where this phone can reach the owner's own data
+                        val session = shown.session
+                        if (session?.canConnect == true && session.passphraseSet) {
+                            PlainButton("Back to my data") {
+                                if (session.signedIn) phone.launch { switchData("real") } else ways.system(OWN_DATA)
+                            }
+                        }
                         Text(
                             "Test data",
                             Modifier
@@ -86,7 +97,8 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                         )
                     }
                 }
-                shown.snapshot?.endedSignIn?.let { Banner("$it System shows which, and how to mend it.") }
+                // with one's own data an ended sign-in is part of the line below
+                shown.snapshot?.takeIf { it.isDemo }?.endedSignIn?.let { Banner("$it System shows which, and how to mend it.") }
                 page.live?.takeIf { !shown.offline }?.let { LiveLine(it) }
                 if (shown.offline) Banner("The server cannot be reached. You are looking at the last saved data.")
                 if (shown.isStale) {
@@ -95,6 +107,16 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                         PlainButton("Refresh now") { phone.launch { refresh() } }
                     }
                 }
+
+                if (page.setup) {
+                    // nothing of the owner's is read yet: what to do first, and the way to the test data
+                    Text(HOME, Modifier.semantics { heading() }, style = Type.heading)
+                    page.act?.let { ActRow(it) }
+                    Flow { PlainButton(TEST_DATA) { phone.launch { switchData("demo") } } }
+                    Box(Modifier.padding(top = 16.dp)) { ServerLine(phone, shown) }
+                    return@Column
+                }
+                page.act?.let { ActRow(it) }
 
                 Column(Modifier.padding(top = 6.dp), Arrangement.spacedBy(6.dp)) {
                     Text("Waiting for you", Modifier.semantics { heading() }, style = Type.heading)
@@ -129,6 +151,16 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
         if (card == null || page.sections.isEmpty()) return@LaunchedEffect
         delay(400)
         places[card]?.let { scroll.scrollTo(it.toInt()) }
+    }
+}
+
+/** The one thing the owner must do with their own data, and the way to it. */
+@Composable
+private fun ActRow(act: ActLine) {
+    val ways = LocalWays.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(act.text + " · ", style = Type.small, color = palette.soft)
+        LeadLink(act.label, underline = true) { ways.fix(act.fix) }
     }
 }
 

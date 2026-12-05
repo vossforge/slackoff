@@ -127,7 +127,7 @@ struct KeepToggle: View {
         @Bindable var store = store
         Toggle("Unlock with \(way) next time", isOn: $store.keepPassphrase)
             .font(Type.body)
-            .tint(Palette.good)
+            .tint(Palette.clay)
     }
 }
 
@@ -141,7 +141,7 @@ struct NothingScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 Brand().padding(.bottom, 18)
                 Banner(text: "The server cannot be reached and nothing was saved on this device yet.")
-                Text("Nothing to show.").font(Type.body).foregroundStyle(Palette.soft)
+                EmptyLine("Nothing to show.")
                 Button(busy ? "One moment…" : "Try again") {
                     busy = true
                     Task { await store.open(); busy = false }
@@ -174,7 +174,6 @@ private extension View {
     func field() -> some View {
         font(.system(.body))
             .padding(.horizontal, 12).padding(.vertical, 11)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+            .fieldFrame()
     }
 }

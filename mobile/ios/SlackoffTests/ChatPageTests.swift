@@ -248,4 +248,16 @@ final class AssistantPageTests: XCTestCase {
         XCTAssertEqual(unlimited.usedToday, "900 tokens used today")
         XCTAssertTrue(unlimited.noLimits)
     }
+
+    func testASpreadsheetIsAttachedAndShownByItsName() {
+        XCTAssertEqual(Attaching.kind(of: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", name: "Plan.XLSX"), "table")
+        XCTAssertEqual(Attaching.kind(of: "text/csv", name: "hours.csv"), "table")
+        XCTAssertEqual(Attaching.kind(of: "image/png", name: "screen.png"), "picture")
+        XCTAssertEqual(Attaching.kind(of: "audio/m4a"), "voice")
+        XCTAssertFalse(Attaching.isTable("plan.txt"))
+        XCTAssertEqual(Attaching(kind: "table", name: "Plan.xlsx").chip(voiceReady: true).busy, "Reading the spreadsheet…")
+        XCTAssertEqual(Attaching.words(Attached(id: "f1", kind: "table", name: "Plan.xlsx"), voiceReady: true), Attaching.Chip(title: "Plan.xlsx"))
+        XCTAssertEqual(Attaching.words(Attached(id: "f2", kind: "table"), voiceReady: true).title, "Spreadsheet")
+        XCTAssertEqual(Attaching.attach, "Attach a picture, a sound file, a video or a spreadsheet")
+    }
 }

@@ -214,7 +214,8 @@ final class SystemPageTests: XCTestCase {
 
     func testWhatTheAssistantKnowsAndHowItIsGivenMore() throws {
         let box = try XCTUnwrap(SystemPage(Fixture.own, session: nil, offline: false, now: ownNow).knowledge)
-        XCTAssertEqual(box.note, "Only text is kept, up to 256 MB per upload. What the assistant reads there goes to its provider, like anything else you ask it.")
+        XCTAssertEqual(box.files, "1 file", "the closed fold says how many files there are")
+        XCTAssertFalse(box.opensByItself)
         XCTAssertEqual(box.archives.map(\.name), ["team-notes.zip"])
         XCTAssertTrue(box.archives[0].text.hasPrefix("42 files · 2 MB · added "))
         XCTAssertTrue(box.archives[0].text.hasSuffix(" · 3 files were left out (not text, or too large)"))
@@ -222,16 +223,83 @@ final class SystemPageTests: XCTestCase {
         XCTAssertEqual(box.archives[0].remove.confirm?.title, "Remove “team-notes.zip”?")
         XCTAssertFalse(box.chooseFirst)
         XCTAssertEqual(box.read?.label, "Read it again")
-        XCTAssertNil(box.hint)
         XCTAssertEqual(box.summary, "The team ships the web shop and its checkout. Releases go out on Tuesdays; payments changes need a second review.")
         XCTAssertNil(box.stale)
         XCTAssertEqual([KnowledgeBox.size(300), KnowledgeBox.size(12 * 1024), KnowledgeBox.size(1835008)], ["300 bytes", "12 KB", "2 MB"])
         XCTAssertEqual(box.tooLarge(268435457), "This file is larger than 256 MB")
         XCTAssertNil(box.tooLarge(1000))
-        XCTAssertEqual([KnowledgeBox.title, KnowledgeBox.choose, KnowledgeBox.summaryTitle], ["What the assistant knows about your work", "Choose a file", "What the assistant took from it"])
+        XCTAssertEqual([KnowledgeBox.title, KnowledgeBox.choose, KnowledgeBox.summaryTitle, KnowledgeBox.key], ["Knowledge", "Add file", "What the assistant took from it", "knowledgeOpen"])
         var tried = Action(type: "knowledge.try", text: "notes.zip")
         tried.bytes = 10
         XCTAssertEqual(KnowledgeBox.trying(name: "notes.zip", bytes: 10), tried)
+    }
+
+    func testTheKnowledgeFoldSaysHowManyFilesAndOpensForAProblem() throws {
+        func box(_ change: @escaping (inout [String: Any]) -> Void) throws -> KnowledgeBox {
+            try XCTUnwrap(SystemPage(Fixture.ownChanged { tree in
+                var k = tree["knowledge"] as! [String: Any]
+                change(&k)
+                tree["knowledge"] = k
+            }, session: nil, offline: false, now: ownNow).knowledge)
+        }
+        let none = try box { $0["archives"] = [[String: Any]](); $0["summary"] = "" }
+        XCTAssertEqual(none.files, "no files yet")
+        XCTAssertTrue(none.chooseFirst)
+        let two = try box { k in
+            let one = (k["archives"] as! [[String: Any]])[0]
+            var other = one
+            other["id"] = "k2"
+            k["archives"] = [one, other]
+        }
+        XCTAssertEqual(two.files, "2 files")
+        let wrong = try box { $0["problem"] = "The file could not be unpacked" }
+        XCTAssertEqual(wrong.problem, "▲ The file could not be unpacked")
+        XCTAssertTrue(wrong.opensByItself, "a problem to read opens the fold whatever was remembered")
+    }
+
+    func testWhatWorksIsListedWithWhatNeedsTheOwnerFirst() {
+        let page = SystemPage(Fixture.ownChanged { tree in
+            tree["capabilities"] = [
+                ["id": "assistant", "name": "Questions to the assistant", "state": "ready"],
+                ["id": "tasks", "name": "Tasks", "state": "optional", "text": "Tasks need a copy of the repo", "act": "repos.get"],
+                ["id": "chat", "name": "Messages", "state": "needs", "waits": "assistant"],
+                ["id": "pulls", "name": "Pull requests", "state": "needs", "text": "Sign in again", "link": "#/settings/connections?at=hosts"],
+                ["id": "errors", "name": "Errors", "state": "optional", "link": "#/settings/connections?at=errors"],
+                ["id": "overnight", "name": "Overnight", "state": "later"],
+                ["id": "copy", "name": "Copies", "state": "needs", "text": "The copy failed", "act": "repos.get"],
+            ]
+        }, session: nil, offline: false, now: ownNow)
+        XCTAssertEqual(page.works.map(\.id), ["pulls", "copy", "chat", "assistant", "overnight", "tasks"])
+        XCTAssertEqual(page.works.map(\.look), ["needs", "needs", "waits", "ready", "later", "optional"])
+        XCTAssertEqual(page.notSetUp.map(\.id), ["errors"], "what is not set up and has no button is folded")
+        XCTAssertEqual(page.works[0].fix, SystemPage.Fix(label: "Fix", part: "Code hosts"))
+        XCTAssertEqual(page.works[1].button, CardButton(label: "Try again", primary: true, does: .send(Action(type: "repos.get")), done: "Getting a copy…"))
+        XCTAssertEqual(page.works[5].button, CardButton(label: "Try again", primary: false, does: .send(Action(type: "repos.get")), done: "Getting a copy…"), "the same words when it is not set up")
+        XCTAssertNil(page.works[3].fix, "what works needs no way to mend it")
+        XCTAssertEqual(page.notSetUp[0].fix, SystemPage.Fix(label: "Set up", part: nil), "the sources of errors are chosen in Settings")
+        XCTAssertTrue(SystemPage(Fixture.snapshot, session: nil, offline: false, now: Fixture.now).works.isEmpty, "the test data lists none")
+    }
+
+    func testTheAppsNewCodeIsAppliedFromItsChat() {
+        func line(_ apply: [String: Any]?, own: Bool = true, turns: Int = 3, pressed: Int? = nil) -> ApplyLine? {
+            ApplyLine(Fixture.ownChanged { tree in
+                var app: [String: Any] = ["name": "Slackoff", "mode": own ? "real" : "demo"]
+                if let apply { app["apply"] = apply }
+                tree["app"] = app
+            }, turns: turns, pressed: pressed)
+        }
+        XCTAssertNil(line(nil))
+        XCTAssertNil(line(["state": "changed"], own: false), "the test data has no code to apply")
+        XCTAssertEqual(line(["state": "changed"]), ApplyLine(text: "The app's code changed", button: .init(label: "Apply", does: "apply")))
+        XCTAssertEqual(line(["state": "applying"]), ApplyLine(text: "Applying…"))
+        XCTAssertEqual(line(["state": "failed", "step": "tests"]), ApplyLine(text: "Not applied: the tests failed", button: .init(label: "OK", does: "dismiss")))
+        XCTAssertEqual(line(["state": "failed", "step": "vet"])?.text, "Not applied: the checks failed")
+        XCTAssertEqual(line(["state": "failed", "step": "build"])?.text, "Not applied: it did not build")
+        XCTAssertEqual(line(["state": "failed"])?.text, "Not applied: it failed")
+        XCTAssertEqual(line(["state": "rolledBack"]), ApplyLine(text: "The new code did not start · rolled back", button: .init(label: "OK", does: "dismiss")))
+        XCTAssertEqual(line(nil, pressed: 3), ApplyLine(text: "Applied"), "after the press the line says how it went")
+        XCTAssertNil(line(nil, turns: 4, pressed: 3), "until the chat goes on")
+        XCTAssertEqual(line(["state": "changed"], pressed: 3)?.text, "The app's code changed", "or the code changes again")
     }
 
     func testWhatTheAssistantLearnedCanBeCorrected() throws {

@@ -13,13 +13,61 @@ struct HomePage: Equatable, Sendable {
     var summary = ""
     /// What is said instead of the cards when nothing waits.
     var nothing: String?
-    /// How fresh the look into the chat is, with the button that looks again; with the test data only, as on the web.
+    /// How fresh the look into the chat is, with the button that looks again.
     var chatLook: ChatLook?
     /// The line about the assistant; nil while it has nothing to say.
     var live: String?
     /// "3 errors this week", and the way to them.
     var errors: Lead?
     var sections: [HomeSection] = []
+    /// With one's own data: the one short line when the owner must act; nil when all is fine.
+    var act: ActLine?
+    /// With one's own data, before anything is read: only the heading "Home", the line and the way to the test data.
+    var first = false
+}
+
+/// "1 thing needs you · Fix": one short line above Home with one's own data, and where its button leads.
+struct ActLine: Equatable, Sendable {
+    var text: String
+    var label: String
+    /// Said to a screen reader for the button: "Fix: GitHub".
+    var hint: String
+    /// The part of the System page it opens: "What works", "Agent", "Code hosts".
+    var at: String
+
+    /// What is read from outside: one of them working is enough for the dashboard.
+    static let sources = ["pulls", "tracker", "chat", "errors", "tasks"]
+    /// Where what works and what does not is listed on the phone.
+    static let status = "What works"
+
+    /// The parts set up that do not work, and an agent's sign-in that ended: their names, and where each is mended.
+    static func steps(_ s: Snapshot) -> [(name: String, at: String)] {
+        let engines = Set(s.setup.engines.map(\.id))
+        return s.capabilities.filter { $0.look == "needs" }.map { ($0.name, $0.id == "assistant" ? "Agent" : status) }
+            + s.accesses.filter { $0.status == "expired" && engines.contains($0.id) }.map { ($0.name, "Agent") }
+    }
+
+    /// `first`: nothing is read yet, so the line says where to begin when nothing else applies.
+    init?(_ s: Snapshot, first: Bool) {
+        let todo = Self.steps(s)
+        if !todo.isEmpty {
+            let one = todo.count == 1
+            self.init(text: one ? "1 thing needs you" : "\(todo.count) things need you", label: "Fix",
+                      hint: one ? "Fix: " + todo[0].name : "Fix in System", at: one ? todo[0].at : Self.status)
+            return
+        }
+        // the code host is connected and no repository is picked: nothing of it can be shown before
+        if let pick = s.capabilities.first(where: { $0.id == "pulls" }), pick.state == "optional", pick.link.hasPrefix("#/settings/scope") {
+            self.init(text: "Pick the repos you work on", label: "Pick", hint: "Pick the repositories you work on", at: Self.status)
+            return
+        }
+        guard first else { return nil }
+        self.init(text: "Connect your code host or tracker", label: "Connect", hint: "Connect a code host or a tracker", at: "Code hosts")
+    }
+
+    init(text: String, label: String, hint: String, at: String) {
+        (self.text, self.label, self.hint, self.at) = (text, label, hint, at)
+    }
 }
 
 /// The look into the chat, the code host and the tracker: how fresh it is, and the way to look again.
@@ -143,11 +191,15 @@ extension HomePage {
         let idle = "Nothing needs you right now. " + (live.state == "working" ? "The assistant is busy: \(live.text)."
             : live.state == "paused" ? "The assistant is paused." : "The assistant is free.")
 
-        if s.isOwn { // one's own data: one list of what waits, and nothing the app has not read
-            let waiting = build.waiting()
-            sections = waiting.isEmpty ? [] : [HomeSection(title: "", cards: waiting)]
-            nothing = waiting.isEmpty ? idle : nil
-            return
+        if s.isOwn { // one's own data: once something is read, the same Home as the test data's; before, one line to set up
+            let reading = ActLine.sources.contains { id in s.capabilities.contains { $0.id == id && $0.state == "ready" } }
+            first = !reading
+            act = ActLine(s, first: first)
+            if first {
+                errors = nil
+                self.live = nil
+                return
+            }
         }
 
         let assistant = lists.questions.compactMap(build.question)
@@ -168,6 +220,7 @@ extension HomePage {
         }
         mine += waiting.compactMap { build.replies($0.pr, $0.threads) }
         mine += lists.merges.compactMap(build.merge)
+        mine += lists.pulls.compactMap(build.pull)
 
         let reviews = lists.reviews.compactMap(build.review)
         let colleagues = (lists.chat + lists.work).compactMap(build.chat)
@@ -221,26 +274,11 @@ private struct Builder {
         key.isEmpty || !s.tasks.contains { $0.key == key } ? nil : Lead(label: label, to: .task(key))
     }
 
-    /// With one's own data: the tasks, the pull requests no task holds and the reviews that wait for the owner.
-    func waiting() -> [HomeCard] {
-        func row(_ id: String, _ source: CardSource, _ title: String, _ text: String, _ turn: String, leads: Lead? = nil) -> HomeCard {
-            HomeCard(id: id, source: source, what: turn == "problem" ? "Problem" : "Your turn", wrong: turn == "problem", pieces: [.title(title), .muted(text)], leads: leads)
-        }
-        func waits(_ view: TurnView?) -> Bool { view?.turn == "mine" || view?.turn == "problem" }
-        var rows: [HomeCard] = []
-        if s.can("tasks") {
-            rows += s.tasks.compactMap { t in s.derived.tasks[t.key].flatMap { waits($0) ? row("task:" + t.key, .assistant, t.title, $0.text, $0.turn, leads: task(t.key)) : nil } }
-        }
-        if s.can("pulls") { // both come from the code host
-            rows += s.pullRequests.filter { $0.task.isEmpty && $0.state != "merged" }.compactMap { p in
-                s.derived.prs[p.id].flatMap { waits($0) ? row("pr:" + p.id, .codeHost(p.host), p.title, "\(name(p)) · \($0.text)", $0.turn, leads: Lead(label: "Open the pull request", to: .changes(p.id))) : nil }
-            }
-            rows += s.reviewRequests.filter { !$0.judged }.map {
-                row("review:" + $0.id, .codeHost($0.host), $0.title, "\(name(repo: $0.repo, number: $0.number, host: $0.host)) · \(person($0.author)) asks for your review", "mine",
-                    leads: Lead(label: "Open the review", to: .review($0.id)))
-            }
-        }
-        return rows
+    /// A pull request no task holds that waits for the owner: what it needs, and the way to it.
+    func pull(_ id: String) -> HomeCard? {
+        guard let p = pullRequest(id) else { return nil }
+        return HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
+                        facts: [name(p)], pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)))
     }
 
     func question(_ id: String) -> HomeCard? {

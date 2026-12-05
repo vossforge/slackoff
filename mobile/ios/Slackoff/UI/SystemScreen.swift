@@ -9,12 +9,13 @@ import SwiftUI
 
 struct SystemScreen: View {
     @Environment(Store.self) private var store
+    @AppStorage(KnowledgeBox.key) private var knowledgeOpen = false
 
     var body: some View {
         let page = store.system
         ScrollViewReader { proxy in
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 PageHeading("System", ask: "system").padding(.bottom, 4)
                 if let change = page.change {
                     NavigationLink(value: change.to) {
@@ -25,7 +26,7 @@ struct SystemScreen: View {
                                     Text("Say what should look or work differently.").font(Type.small).foregroundStyle(Palette.soft).multilineTextAlignment(.leading)
                                 }
                                 Spacer(minLength: 8)
-                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.soft).accessibilityHidden(true)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.clay).accessibilityHidden(true)
                             }
                         }
                     }
@@ -69,6 +70,13 @@ struct SystemScreen: View {
             try? await Task.sleep(for: .milliseconds(300))
             proxy.scrollTo(part, anchor: .top)
         }
+        // another page sent the owner here, to one part
+        .task(id: store.systemAt) {
+            guard let part = store.systemAt else { return }
+            try? await Task.sleep(for: .milliseconds(150))
+            withAnimation { proxy.scrollTo(part, anchor: .top) }
+            store.systemAt = nil
+        }
         }
     }
 
@@ -101,7 +109,7 @@ struct SystemScreen: View {
         SectionTitle("Settings").id("Answers")
         if let answers = page.answers { AnswersView(box: answers, saved: page.answerStyle ?? "") }
 
-        SectionTitle("Your own data")
+        SectionTitle("Your own data").id("Your own data")
         OwnDataRow(data: page.ownData)
     }
 
@@ -109,12 +117,22 @@ struct SystemScreen: View {
 
     @ViewBuilder
     private func own(_ page: SystemPage) -> some View {
+        // what works and what does not; Home says one line at most
+        if !page.works.isEmpty || !page.notSetUp.isEmpty {
+            SectionTitle(ActLine.status).id(ActLine.status)
+            ForEach(page.works) { CapRowView(row: $0) }
+            if !page.notSetUp.isEmpty {
+                Fold("Not set up · \(page.notSetUp.count)") { ForEach(page.notSetUp) { CapRowView(row: $0) } }
+            }
+        }
+
         HStack(alignment: .firstTextBaseline) {
             SectionTitle("Agent")
             Spacer()
             Button("Check again") { send(Action(type: "integration.check"), done: "Checked") }.font(Type.small).tint(Palette.accent)
                 .frame(minHeight: 44)
         }
+        .id("Agent")
         ForEach(page.agents) { agent in
             RowCard {
                 HStack(alignment: .firstTextBaseline) {
@@ -132,7 +150,7 @@ struct SystemScreen: View {
         SectionTitle(CodeHost.title).id("Code hosts")
         ForEach(page.codeHosts) { CodeHostView(host: $0) }
 
-        SectionTitle(page.insideTitle)
+        SectionTitle(page.insideTitle).id("connectors")
         Text(page.inside).font(Type.body)
 
         parts(page)
@@ -167,8 +185,13 @@ struct SystemScreen: View {
     @ViewBuilder
     private func parts(_ page: SystemPage) -> some View {
         if let knowledge = page.knowledge {
-            SectionTitle(KnowledgeBox.title).id("Knowledge")
-            KnowledgeView(box: knowledge)
+            // one closed line until opened; this phone remembers it, and a problem or a link to it opens it
+            let named = UserDefaults.standard.string(forKey: "systemPart") == "Knowledge"
+            Fold(KnowledgeBox.title, detail: knowledge.files,
+                 open: Binding(get: { knowledgeOpen || knowledge.opensByItself || named }, set: { knowledgeOpen = $0 })) {
+                KnowledgeView(box: knowledge)
+            }
+            .id("Knowledge").padding(.top, 16)
         }
         if let learned = page.learned {
             SectionTitle(LearnedBox.title).id("Learned")
@@ -187,6 +210,38 @@ struct SystemScreen: View {
 
     private func send(_ action: Action, done: String? = nil) {
         Task { await store.act(action, done: done) }
+    }
+}
+
+/// One part of the app: its name and state, why on request, and the press or the way that mends it.
+private struct CapRowView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.ways) private var ways
+    var row: SystemPage.CapRow
+
+    var body: some View {
+        RowCard {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(row.name).font(Type.title).frame(maxWidth: .infinity, alignment: .leading)
+                switch row.look {
+                case "ready": Text("✓").font(Type.small).foregroundStyle(Palette.good).accessibilityLabel(row.mark)
+                case "needs": (Text("● ").foregroundStyle(Palette.waiting) + Text(row.mark).fontWeight(.semibold)).font(Type.small)
+                default: EmptyView()
+                }
+            }
+            if !row.text.isEmpty { Text(row.text).font(Type.small).foregroundStyle(Palette.soft) }
+            if row.look != "ready" && row.look != "needs" { Text(row.mark).font(Type.small).foregroundStyle(Palette.soft).accessibilityLabel(row.mark) }
+            if !row.detail.isEmpty { Fold("Why") { Text(row.detail).font(Type.small).foregroundStyle(Palette.soft) } }
+            if let button = row.button {
+                ActButton(button: button).padding(.top, 4).accessibilityLabel(button.label + ": " + row.name)
+            } else if let fix = row.fix {
+                Button(fix.label) {
+                    if let part = fix.part { ways.system(part) } else { ways.go(.settings) }
+                }
+                .buttonStyle(PlainButton()).padding(.top, 4)
+                .accessibilityLabel(fix.label + ": " + row.name)
+            }
+        }
     }
 }
 
@@ -228,7 +283,7 @@ private struct SwitchRow: View {
                     Text(row.text).font(Type.small).foregroundStyle(Palette.soft)
                 }
             }
-            .tint(Palette.good)
+            .tint(Palette.clay)
         }
     }
 }
@@ -249,7 +304,7 @@ private struct NotifyRow: View {
                     Text(NotifyWords.note).font(Type.small).foregroundStyle(Palette.soft)
                 }
             }
-            .tint(Palette.good)
+            .tint(Palette.clay)
             .disabled(busy)
             if let problem = store.notifyProblem { Text(problem).font(Type.small).foregroundStyle(Palette.warn) }
         }
@@ -272,8 +327,7 @@ private struct OwnDataRow: View {
                     SecureField("Passphrase", text: $passphrase)
                         .textContentType(.password)
                         .font(.system(.body)).padding(.horizontal, 12).frame(minHeight: 44)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+                        .fieldFrame()
                         .padding(.top, 4)
                 }
                 if data.needsPassphrase, let way = store.keepWith { KeepToggle(way: way) }

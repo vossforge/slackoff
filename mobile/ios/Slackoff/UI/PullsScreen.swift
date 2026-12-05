@@ -17,7 +17,7 @@ struct PullsScreen: View {
                     PageHeading("My pull requests", ask: "pulls")
                     if !page.summary.isEmpty { Text(page.summary).font(Type.body).foregroundStyle(Palette.soft) }
                 }
-                if let nothing = page.nothing { Text(nothing).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 18) }
+                if let nothing = page.nothing { EmptyLine(nothing) }
                 ForEach(page.groups) { group in
                     Fold(group.title + " (\(group.rows.count))" + (group.note.isEmpty ? "" : " · " + group.note), open: group.open, wrong: group.wrong) {
                         ForEach(group.rows) { row in

@@ -61,10 +61,9 @@ struct CardView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.line))
-        .shadow(color: .black.opacity(0.04), radius: 8, y: 4)
+        .padding(16)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.line))
         .accessibilityElement(children: .contain)
         .sheet(item: $asked) { ConfirmSheet(asked: $0) }
     }
@@ -110,8 +109,7 @@ struct CardView: View {
             TextField("Your answer", text: $answer, axis: .vertical)
                 .font(.system(.body))
                 .padding(.horizontal, 12).padding(.vertical, 11)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.lineStrong))
+                .fieldFrame()
             HStack(spacing: 8) {
                 Button("Send") { send(Action(type: "question.answer", id: question, answer: answer.trimmed)) }
                     .buttonStyle(PrimaryButton())

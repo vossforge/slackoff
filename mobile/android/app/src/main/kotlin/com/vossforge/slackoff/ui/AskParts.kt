@@ -79,6 +79,8 @@ fun Radios(label: String, options: List<Pair<String, String>>, chosen: String, c
             Row(
                 Modifier
                     .fillMaxWidth()
+                    // the chosen row stands on the brand's soft colour, plain to see
+                    .background(if (on) palette.accentSoft else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(8.dp))
                     .clickable(role = Role.RadioButton) { choose(id) }
                     .semantics { stateDescription = if (on) "selected" else "" }
                     .heightIn(min = 48.dp)
@@ -153,7 +155,7 @@ fun Context.chosenFile(uri: Uri): Triple<ByteArray, String, String>? = bytes(uri
     Triple(data, name, type)
 }
 
-/** The buttons beside the message box: attach a picture, a sound file or a video; record a voice message. */
+/** The buttons beside the message box: attach a picture, a sound file, a video or a spreadsheet; record a voice message. */
 @Composable
 fun AttachTools(scope: String) {
     val phone = LocalPhone.current
@@ -168,7 +170,7 @@ fun AttachTools(scope: String) {
         }
         phone.launch { attach(scope, file.first, file.second, file.third) }
     }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> uris.forEach(::take) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> uris.forEach(::take) }
     var recorder by remember { mutableStateOf<Recording?>(null) }
     val voice = shown.snapshot?.capabilities?.firstOrNull { it.id == "voice" }
     val start = {
@@ -187,7 +189,7 @@ fun AttachTools(scope: String) {
         }
         return
     }
-    IconText("📎", Files.ATTACH) { pick.launch("*/*") }
+    IconText("📎", Files.ATTACH) { pick.launch(Files.TYPES) }
     IconText("🎙", Files.RECORD) {
         when {
             voice?.state != "ready" -> phone.store.say(voice?.text?.ifEmpty { null } ?: Files.NOT_HERE, wrong = true)

@@ -112,10 +112,22 @@ struct Snapshot: Decodable, Equatable, Sendable {
 /// One thing the app can do with the owner's own data, and whether it has what it needs.
 struct Capability: Decodable, Equatable, Sendable {
     var id = ""
-    var state = "" // needs, later, ready
+    var state = "" // needs, later, ready, optional
     var name = ""
     /// What it needs, or what it does, in words.
     var text = ""
+    /// Why, said only when asked.
+    var detail = ""
+    /// The part it waits for, when only that part's step is missing: "assistant".
+    var waits = ""
+    /// Where it is set up, as a link of the browser client.
+    var link = ""
+    /// An action that does the step in one press: "repos.get".
+    var act = ""
+
+    init(id: String, state: String, name: String = "", text: String = "", link: String = "", act: String = "") {
+        (self.id, self.state, self.name, self.text, self.link, self.act) = (id, state, name, text, link, act)
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -123,13 +135,22 @@ struct Capability: Decodable, Equatable, Sendable {
         state = c.read("state", or: "")
         name = c.read("name", or: "")
         text = c.read("text", or: "")
+        detail = c.read("detail", or: "")
+        waits = c.read("waits", or: "")
+        link = c.read("link", or: "")
+        act = c.read("act", or: "")
     }
+
+    /// How it is shown: a part that needs only another part's step waits.
+    var look: String { state == "needs" && !waits.isEmpty ? "waits" : state }
 }
 
 struct AppInfo: Decodable, Equatable, Sendable {
     var name = "Slackoff"
     var version = ""
     var mode = ""
+    /// Whether the app's own code changed and how putting it in place went; with one's own data only.
+    var apply: Applying?
 
     init() {}
 
@@ -138,6 +159,24 @@ struct AppInfo: Decodable, Equatable, Sendable {
         name = c.read("name", or: "Slackoff")
         version = c.read("version", or: "")
         mode = c.read("mode", or: "")
+        apply = c.read("apply", or: nil)
+    }
+}
+
+/// The app's own code after a change: changed, applying, failed or rolledBack, and for a failure the step that failed.
+struct Applying: Decodable, Equatable, Sendable {
+    var state = ""
+    /// build, vet or tests
+    var step = ""
+
+    init(state: String, step: String = "") {
+        (self.state, self.step) = (state, step)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        state = c.read("state", or: "")
+        step = c.read("step", or: "")
     }
 }
 
@@ -1218,6 +1257,8 @@ struct HomeLists: Decodable, Equatable, Sendable {
     var merges: [String] = []
     var problems: [String] = []
     var plans: [String] = []
+    /// Pull requests no task holds that wait for the owner.
+    var pulls: [String] = []
 
     init() {}
 
@@ -1233,6 +1274,7 @@ struct HomeLists: Decodable, Equatable, Sendable {
         merges = c.read("merges", or: [])
         problems = c.read("problems", or: [])
         plans = c.read("plans", or: [])
+        pulls = c.read("pulls", or: [])
     }
 }
 
