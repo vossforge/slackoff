@@ -308,8 +308,8 @@ function gitlabTokens(typed) {
 // What each code host asks for, and how its token is made.
 const CODE_HOSTS = {
   github: {
-    how: () => small("On GitHub open Settings, Developer settings, Personal access tokens and make a fine-grained token for the repositories you work in, with these permissions: Pull requests, read and write; Contents, read and write; Commit statuses, read. ",
-      link("https://github.com/settings/personal-access-tokens", "Open that page"), "." + KEPT),
+    how: () => small(link("https://github.com/settings/personal-access-tokens", "Create a token on GitHub"),
+      " for the repositories you work in, with these permissions: Pull requests, read and write; Contents, read and write; Commit statuses, read." + KEPT),
     more: () => [
       fold("token-writes:github", "What the app does with it", () => small(withIt("a reply, a comment, a review, a request for reviewers (these need Pull requests, read and write) or a merge (this needs Contents, read and write).",
         "With a token that may only read, everything is still shown, and each button says what the token lacks."))),
@@ -317,8 +317,8 @@ const CODE_HOSTS = {
         "GitHub does not let a fine-grained token read the single checks of a private repository. Such a pull request shows “checks not readable” here, or only the overall result. A classic token with the repo scope reads them and can do everything above as well."))],
   },
   gitlab: {
-    how: (typed) => { const page = gitlabTokens(typed); return small("On GitLab open your picture, Edit profile, Personal access tokens, and add a token with the api scope. ",
-      page ? [link(page, "Open that page"), "."] : null, KEPT); },
+    how: (typed) => { const page = gitlabTokens(typed); return small(page ? link(page, "Create a token on GitLab") : "Create a token on GitLab, under Edit profile, Personal access tokens,",
+      " with the api scope." + KEPT); },
     more: () => [
       fold("token-writes:gitlab", "What the app does with it", () => small(withIt("a reply, a comment, a review, a request for reviewers or a merge. All of these need the api scope.",
         "With the read_api scope alone everything is still shown, and each button says what the token lacks. Merge requests are shown here as pull requests."))),
