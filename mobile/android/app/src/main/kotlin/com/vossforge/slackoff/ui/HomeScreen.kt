@@ -46,10 +46,19 @@ import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.Phone
 import com.vossforge.slackoff.Shown
 import com.vossforge.slackoff.model.HomePage
+import com.vossforge.slackoff.model.endedSignIn
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(phone: Phone, shown: Shown) {
+fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
+    val ways = LocalWays.current
+    val scroll = rememberScrollState()
+    val places = remember { mutableMapOf<String, Float>() }
+    var top by remember { mutableStateOf(0f) }
     val page = remember(shown.snapshot, shown.now) { shown.home } ?: HomePage()
     var refreshing by remember { mutableStateOf(false) }
     val refresh = {
@@ -60,7 +69,7 @@ fun HomeScreen(phone: Phone, shown: Shown) {
         }
     }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = refresh, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).onGloballyPositioned { top = it.positionInRoot().y }, horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 32.dp), Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Brand(Modifier.weight(1f), shown.snapshot?.app?.name ?: "Slackoff")
@@ -75,6 +84,7 @@ fun HomeScreen(phone: Phone, shown: Shown) {
                         )
                     }
                 }
+                shown.snapshot?.endedSignIn?.let { Banner("$it System shows which, and how to mend it.") }
                 page.live?.takeIf { !shown.offline }?.let { LiveLine(it) }
                 if (shown.offline) Banner("The server cannot be reached. You are looking at the last saved data.")
                 if (shown.isStale) {
@@ -88,6 +98,7 @@ fun HomeScreen(phone: Phone, shown: Shown) {
                     Text("Waiting for you", Modifier.semantics { heading() }, style = Type.heading)
                     if (page.summary.isNotEmpty()) Text(page.summary, style = Type.body, color = palette.soft)
                     if (page.looked.isNotEmpty()) Text(page.looked, style = Type.small, color = if (page.lookFailed) palette.warn else palette.soft)
+                    page.errors?.let { errors -> LeadLink(errors.label, underline = true) { ways.go(errors.to) } }
                 }
 
                 page.nothing?.let { Text(it, Modifier.padding(vertical = 18.dp), style = Type.body, color = palette.soft) }
@@ -95,13 +106,21 @@ fun HomeScreen(phone: Phone, shown: Shown) {
                 for (section in page.sections) {
                     Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp)) {
                         if (section.title.isNotEmpty()) Text(section.title, Modifier.padding(bottom = 2.dp).semantics { heading() }, style = Type.section)
-                        for (card in section.cards) CardView(card)
+                        for (c in section.cards) {
+                            CardView(c, Modifier.onGloballyPositioned { places[c.id] = it.positionInRoot().y - top + scroll.value })
+                        }
                     }
                 }
 
                 Box(Modifier.padding(top = 16.dp)) { ServerLine(phone, shown) }
             }
         }
+    }
+    // a card can be named at the start (--es card chat:c4): the page opens at it, which is how the pictures of the cards are taken
+    LaunchedEffect(card, page.sections.isNotEmpty()) {
+        if (card == null || page.sections.isEmpty()) return@LaunchedEffect
+        delay(400)
+        places[card]?.let { scroll.scrollTo(it.toInt()) }
     }
 }
 

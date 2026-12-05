@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -39,7 +42,7 @@ import com.vossforge.slackoff.Shown
 
 /** Which screen there is to show: the address, the login, Home, or that nothing can be read. */
 @Composable
-fun Root(phone: Phone, shown: Shown) {
+fun Root(phone: Phone, shown: Shown, launch: Launch = Launch()) {
     // the page stays clear of the clock at the top, the bar at the bottom and the keyboard
     Box(Modifier.fillMaxSize().background(palette.paper).windowInsetsPadding(WindowInsets.safeDrawing)) {
         when {
@@ -47,7 +50,7 @@ fun Root(phone: Phone, shown: Shown) {
             !shown.loaded -> Opening()
             shown.needsLogin -> SignInScreen(phone, shown)
             shown.snapshot == null -> NothingScreen(phone, shown)
-            else -> HomeScreen(phone, shown)
+            else -> MainScreen(phone, shown, launch)
         }
     }
 }
@@ -78,14 +81,14 @@ private fun Heading(text: String) {
 
 @Composable
 private fun ConnectScreen(phone: Phone) {
-    var typed by rememberSaveable { mutableStateOf("") }
+    val typed = rememberTextFieldState()
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val connect = {
         if (!busy) {
             busy = true
             phone.launch {
-                problem = connect(typed)
+                problem = connect(typed.text.toString())
                 busy = false
             }
         }
@@ -93,7 +96,7 @@ private fun ConnectScreen(phone: Phone) {
     Page {
         Heading("Where is your Slackoff?")
         Text("Type the address of the computer it runs on, as this phone reaches it over your own private network.", style = Type.body)
-        Field(typed, { typed = it }, hint = "100.64.0.5:7878", label = "The server's address", keyboard = KeyboardType.Uri, onGo = connect)
+        Field(typed, hint = "100.64.0.5:7878", label = "The server's address", keyboard = KeyboardType.Uri, onGo = connect)
         problem?.let { Text(it, style = Type.body, color = palette.warn) }
         PrimaryButton(if (busy) "One moment…" else "Connect", enabled = !busy, onClick = connect)
         Text("Slackoff has no cloud and no account. The app talks to this address and to nothing else.", style = Type.small, color = palette.soft)
@@ -103,14 +106,14 @@ private fun ConnectScreen(phone: Phone) {
 @Composable
 private fun SignInScreen(phone: Phone, shown: Shown) {
     // not kept when the screen is turned or the app is put away: the phone does not keep the passphrase
-    var passphrase by remember { mutableStateOf("") }
+    val passphrase = remember { TextFieldState() }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val signIn = {
-        if (!busy && passphrase.isNotEmpty()) {
+        if (!busy && passphrase.text.isNotEmpty()) {
             busy = true
-            val typed = passphrase
-            passphrase = ""
+            val typed = passphrase.text.toString()
+            passphrase.clearText()
             phone.launch {
                 problem = signIn(typed)
                 busy = false
@@ -123,9 +126,9 @@ private fun SignInScreen(phone: Phone, shown: Shown) {
             Text("Your own data has no passphrase yet. Choose one on the computer first, in the app's own page.", style = Type.body)
         } else {
             Text("Your own data is behind your passphrase.", style = Type.body)
-            Field(passphrase, { passphrase = it }, hint = "Passphrase", label = "Passphrase", keyboard = KeyboardType.Password, secret = true, onGo = signIn)
+            Field(passphrase, hint = "Passphrase", label = "Passphrase", keyboard = KeyboardType.Password, secret = true, onGo = signIn)
             problem?.let { Text(it, style = Type.body, color = palette.warn) }
-            PrimaryButton(if (busy) "One moment…" else "Sign in", enabled = !busy && passphrase.isNotEmpty(), onClick = signIn)
+            PrimaryButton(if (busy) "One moment…" else "Sign in", enabled = !busy && passphrase.text.isNotEmpty(), onClick = signIn)
             Text(
                 "The phone does not keep the passphrase. Forgot it? Run the app once with -reset-login on the computer, then choose a new one.",
                 style = Type.small, color = palette.soft,

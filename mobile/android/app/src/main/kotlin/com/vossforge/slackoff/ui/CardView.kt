@@ -50,15 +50,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.CardPiece
+import com.vossforge.slackoff.model.Deed
+import com.vossforge.slackoff.model.Talk
 import com.vossforge.slackoff.model.CardSource
 import com.vossforge.slackoff.model.HomeCard
 
 @Composable
-fun CardView(card: HomeCard) {
+fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
+    val phone = LocalPhone.current
+    val ways = LocalWays.current
+    val clipboard = LocalClipboardManager.current
+    val busy = rememberBusy()
+    val asking = rememberAsking()
+    var answering by remember(card.id) { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.surface)
@@ -71,6 +86,121 @@ fun CardView(card: HomeCard) {
             Text(card.what, style = Type.what, color = if (card.wrong) palette.warn else palette.ink)
             if (card.facts.isNotEmpty()) Text(card.facts.joinToString(" · "), style = Type.small, color = palette.soft)
             for (piece in card.pieces) Piece(piece)
+            if (card.buttons.isNotEmpty()) {
+                Flow(Modifier.padding(top = 6.dp)) {
+                    for (button in card.buttons) {
+                        val press = {
+                            when (val does = button.does) {
+                                is Deed.Send -> {
+                                    val confirm = button.confirm
+                                    // it leaves the phone for good: asked once more
+                                    if (confirm != null) asking.ask(confirm) { act(does.action, button.done) } else phone.send(busy, does.action, button.done)
+                                }
+                                is Deed.OwnAnswer -> answering = !answering
+                                is Deed.Copy -> {
+                                    clipboard.setText(AnnotatedString(does.text))
+                                    phone.store.say("Copied")
+                                }
+                            }
+                        }
+                        if (button.primary) PrimaryButton(button.label, enabled = !busy.on, onClick = press) else PlainButton(button.label, enabled = !busy.on, onClick = press)
+                    }
+                }
+            }
+            val question = card.buttons.firstNotNullOfOrNull { (it.does as? Deed.OwnAnswer)?.question }
+            if (answering && question != null) OwnAnswer(question, busy)
+            card.talk?.let { TalkView(it) }
+            card.leads?.let { lead -> LeadLink(lead.label) { ways.go(lead.to) } }
+        }
+    }
+}
+
+/** The box for an answer in the owner's own words, and the way to be asked later. */
+@Composable
+private fun OwnAnswer(question: String, busy: Busy) {
+    val phone = LocalPhone.current
+    val answer = rememberTextFieldState()
+    Column(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
+        InputBox(answer, "Your answer")
+        Flow {
+            PrimaryButton("Send", enabled = !busy.on && answer.typed.isNotEmpty()) { phone.send(busy, Action("question.answer", id = question, answer = answer.typed)) }
+            PlainButton("Ask me tomorrow", enabled = !busy.on) { phone.send(busy, Action("question.snooze", id = question, days = 1)) }
+        }
+    }
+}
+
+private enum class Open { Nothing, Reply, Task, Reactions }
+
+/** Under a colleague's message: reply in one's own words or with the assistant's help, react, make a task of it, or put the card away. */
+@Composable
+private fun TalkView(talk: Talk) {
+    val phone = LocalPhone.current
+    val ways = LocalWays.current
+    val busy = rememberBusy()
+    var open by remember(talk.id) { mutableStateOf(Open.Nothing) }
+    val text = rememberTextFieldState()
+    // the assistant was asked for a reply: what it writes goes into the box when it arrives
+    var wanted by remember(talk.id) { mutableStateOf(false) }
+    val close = {
+        open = Open.Nothing
+        text.clearText()
+        wanted = false
+    }
+    LaunchedEffect(talk.draft, talk.drafting) {
+        if (wanted && talk.draft.isNotEmpty() && !talk.drafting) {
+            text.setTextAndPlaceCursorAtEnd(talk.draft)
+            wanted = false
+        }
+    }
+    val send = { action: Action, done: String, undo: Action? -> phone.send(busy, action, done, undo) { if (it) close() } }
+    val helper = @Composable {
+        PlainButton(if (talk.drafting) "Writing…" else "✦ Draft it", enabled = !busy.on && !talk.drafting) {
+            wanted = true
+            open = Open.Reply
+            phone.launch { act(Action("chat.draft", id = talk.id, text = text.typed)) }
+        }
+    }
+    Column(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
+        when (open) {
+            Open.Reply -> {
+                InputBox(text, talk.placeholder)
+                Flow {
+                    PrimaryButton("Send", enabled = !busy.on && text.typed.isNotEmpty()) { send(Action("chat.reply", id = talk.id, text = text.typed), talk.sent, null) }
+                    helper()
+                    PlainButton("Cancel", onClick = close)
+                }
+                Text(talk.note, style = Type.small, color = palette.soft)
+            }
+            Open.Task -> {
+                InputBox(text, "Title of the new task")
+                Flow {
+                    PrimaryButton("Create the task", enabled = !busy.on && text.typed.isNotEmpty()) { send(Action("chat.task", id = talk.id, text = text.typed), talk.taskDone, null) }
+                    PlainButton("Cancel", onClick = close)
+                }
+                Text("A new task in your tracker, with this message as its description.", style = Type.small, color = palette.soft)
+            }
+            Open.Reactions -> Flow {
+                for (reaction in Talk.reactions) {
+                    PlainButton(reaction, enabled = !busy.on) { send(Action("chat.react", id = talk.id, text = reaction), "$reaction is on ${talk.first}'s message", null) }
+                }
+                PlainButton("Cancel", onClick = close)
+            }
+            Open.Nothing -> Flow {
+                talk.task?.let { title ->
+                    PrimaryButton("Create a task") {
+                        text.setTextAndPlaceCursorAtEnd(title)
+                        open = Open.Task
+                    }
+                }
+                PlainButton(talk.reply) {
+                    text.clearText()
+                    open = Open.Reply
+                }
+                helper()
+                PlainButton(talk.reaction.ifEmpty { "React" }) { open = Open.Reactions }
+                talk.pull?.let { pull -> PlainButton("Open the pull request") { ways.go(pull) } }
+                PlainButton("Hide", enabled = !busy.on) { send(Action("chat.hide", id = talk.id), talk.hidden, Action("chat.unhide", id = talk.id)) }
+            }
         }
     }
 }
@@ -110,28 +240,7 @@ private fun Piece(piece: CardPiece) {
 /** A line that opens to say more. */
 @Composable
 private fun More(piece: CardPiece.More) {
-    var open by remember(piece) { mutableStateOf(false) }
-    val turn by animateFloatAsState(if (open) 90f else 0f, label = "chevron")
-    val ink = palette.ink
-    Row(
-        Modifier
-            .clickable(role = Role.Button) { open = !open }
-            .semantics { stateDescription = if (open) "open" else "closed" }
-            .heightIn(min = 40.dp),
-        Arrangement.spacedBy(6.dp),
-        Alignment.CenterVertically,
-    ) {
-        Canvas(Modifier.size(10.dp).rotate(turn)) {
-            val arrow = Path().apply {
-                moveTo(size.width * 0.3f, size.height * 0.1f)
-                lineTo(size.width * 0.72f, size.height * 0.5f)
-                lineTo(size.width * 0.3f, size.height * 0.9f)
-            }
-            drawPath(arrow, ink, style = line(1.6f))
-        }
-        Text(piece.summary, style = Type.body)
-    }
-    if (open) Text(piece.detail, style = Type.body, color = palette.soft)
+    Fold(piece.summary) { Text(piece.detail, style = Type.body, color = palette.soft) }
 }
 
 /** A small mark saying where a card came from. */
@@ -156,23 +265,6 @@ private fun SourceMark(source: CardSource) {
     }
 }
 
-private fun DrawScope.line(width: Float) = Stroke(width.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-
-/** A star with four points: the assistant. */
-private fun DrawScope.spark(colour: Color) {
-    val (w, h) = size
-    val star = Path().apply {
-        moveTo(w / 2, 0f)
-        quadraticTo(w / 2, h / 2, w, h / 2)
-        quadraticTo(w / 2, h / 2, w / 2, h)
-        quadraticTo(w / 2, h / 2, 0f, h / 2)
-        quadraticTo(w / 2, h / 2, w / 2, 0f)
-        close()
-    }
-    drawPath(star, colour)
-    drawPath(star, colour, style = line(1f))
-}
-
 /** A branch that leaves a line and comes back to it: the code host. */
 private fun DrawScope.branch(colour: Color) {
     val (w, h) = size
@@ -182,18 +274,18 @@ private fun DrawScope.branch(colour: Color) {
         moveTo(w * 0.73f, h * 0.36f)
         quadraticTo(w * 0.73f, h * 0.6f, w * 0.27f, h * 0.6f)
     }
-    drawPath(side, colour, style = line(1.4f))
-    for (at in listOf(Offset(w * 0.27f, h * 0.16f), Offset(w * 0.27f, h * 0.84f), Offset(w * 0.73f, h * 0.25f))) drawCircle(colour, dot, at, style = line(1.4f))
+    drawPath(side, colour, style = stroke(1.4f))
+    for (at in listOf(Offset(w * 0.27f, h * 0.16f), Offset(w * 0.27f, h * 0.84f), Offset(w * 0.73f, h * 0.25f))) drawCircle(colour, dot, at, style = stroke(1.4f))
 }
 
 /** A speech bubble: the chat. */
 private fun DrawScope.bubble(colour: Color) {
     val (w, h) = size
-    drawRoundRect(colour, Offset(w * 0.07f, h * 0.12f), Size(w * 0.86f, h * 0.6f), CornerRadius(w * 0.18f), style = line(1.4f))
+    drawRoundRect(colour, Offset(w * 0.07f, h * 0.12f), Size(w * 0.86f, h * 0.6f), CornerRadius(w * 0.18f), style = stroke(1.4f))
     val tail = Path().apply {
         moveTo(w * 0.3f, h * 0.72f)
         lineTo(w * 0.3f, h * 0.92f)
         lineTo(w * 0.52f, h * 0.72f)
     }
-    drawPath(tail, colour, style = line(1.4f))
+    drawPath(tail, colour, style = stroke(1.4f))
 }

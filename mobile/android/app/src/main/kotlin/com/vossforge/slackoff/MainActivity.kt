@@ -22,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.vossforge.slackoff.ui.Launch
 import com.vossforge.slackoff.ui.Look
 import com.vossforge.slackoff.ui.Root
 import kotlinx.coroutines.launch
@@ -52,6 +53,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // an address and a project's view handed over at the start, as on iOS, for the pictures of the pages
+        val settings = getSharedPreferences("slackoff", Context.MODE_PRIVATE).edit()
+        for (key in listOf("serverAddress", "projectView")) {
+            intent?.getStringExtra(key)?.takeIf { it.isNotEmpty() }?.let { settings.putString(key, it) }
+        }
+        settings.apply()
+        val launch = Launch.of(intent)
         enableEdgeToEdge()
         setContent {
             val shown by phone.store.state.collectAsState()
@@ -62,7 +70,7 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             LaunchedEffect(dark) { bars(dark) }
-            Look(dark) { Root(phone, shown) }
+            Look(dark) { Root(phone, shown, launch) }
         }
     }
 

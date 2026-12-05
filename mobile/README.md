@@ -93,23 +93,23 @@ The aim is everything the browser client does, one page after another. Where thi
 
 | In the browser client | On the phone |
 | --------------------- | ------------ |
-| Home, every card | iOS; Android draws Home and its cards to read, without their buttons and without the bar to the other pages; the words of every page below are built and tested in `core`, their screens are not in this folder yet |
-| Home: answer a question (**Yes**, **No**, **Another answer**, **Ask me tomorrow**), **Copy** and **I sent it** on a message to send, the way from a card into its task | iOS; Android as above |
-| Home: reply to a colleague in your own words or with a draft from the assistant, a reaction, a task made from a message, hiding a card (with **Undo**), merging and having a conflict fixed right on the card | iOS; Android as above |
+| Home, every card | iOS and Android |
+| Home: answer a question (**Yes**, **No**, **Another answer**, **Ask me tomorrow**), **Copy** and **I sent it** on a message to send, the way from a card into its task | iOS and Android |
+| Home: reply to a colleague in your own words or with a draft from the assistant, a reaction, a task made from a message, hiding a card (with **Undo**), merging and having a conflict fixed right on the card | iOS and Android |
 | Home: the link to the original message, the look into the chat on demand | not yet |
-| Projects: the starred ones with how far they are, all of them with their stars; a project as a board, a list or the assistant's overview; its deadline, who you wait for and a reminder to them in your own words, the decisions of the week, the documents and notes; a new task in your own words | iOS; Android as above |
+| Projects: the starred ones with how far they are, all of them with their stars; a project as a board, a list or the assistant's overview; its deadline, who you wait for and a reminder to them in your own words, the decisions of the week, the documents and notes; a new task in your own words | iOS and Android |
 | A project: having the assistant write a document, the order of the tasks changed by hand | not yet |
-| A task: whose turn it is, **Build this plan**, **Start with a plan**, the stages, the ticket in short, its code, the plan, decisions, what the assistant did | iOS; Android as above |
-| A task: the chat about it | iOS; Android as above |
+| A task: whose turn it is, **Build this plan**, **Start with a plan**, the stages, the ticket in short, its code, the plan, decisions, what the assistant did | iOS and Android |
+| A task: the chat about it | iOS and Android |
 | A task: the whole ticket with its comments, changing the plan, closing the task, documents | not yet |
-| My pull requests, in groups by what they wait for | iOS; Android as above |
-| The changes of a pull request: what it is, its checks, the code file by file, reviewers' comments and your own notes under their lines; publishing or dropping a drafted reply, replying yourself, asking the assistant to fix it; a comment or a note on a line; **Approve**, **Merge**, **Fix the conflict**, the command that publishes a local branch | iOS; Android as above |
+| My pull requests, in groups by what they wait for | iOS and Android |
+| The changes of a pull request: what it is, its checks, the code file by file, reviewers' comments and your own notes under their lines; publishing or dropping a drafted reply, replying yourself, asking the assistant to fix it; a comment or a note on a line; **Approve**, **Merge**, **Fix the conflict**, the command that publishes a local branch | iOS and Android |
 | The changes: the tests one by one, asking for a review, a whole file, the link to the code host | not yet |
-| A colleague's pull request to review: the assistant's review and the questions to it, comments on lines kept until the review is sent, editing or dropping a draft, **Approve**, **Request changes**, the comments alone | iOS; Android as above |
-| The assistant: the chat, a new chat, reading everything again, what runs and what waits (with **Stop** and **Remove**), tokens and limits, what was done in a day | iOS; Android as above |
+| A colleague's pull request to review: the assistant's review and the questions to it, comments on lines kept until the review is sent, editing or dropping a draft, **Approve**, **Request changes**, the comments alone | iOS and Android |
+| The assistant: the chat, a new chat, reading everything again, what runs and what waits (with **Stop** and **Remove**), tokens and limits, what was done in a day | iOS and Android |
 | The assistant: choosing who answers and how hard it thinks, pictures and recordings sent with a message, skills, the question about a page asked from that page | not yet |
-| Errors: each one once with how often and when it was raised, who reacted, your mark (**On it**, **Checked**, **Hide**, **Show again**), the filters, the search by words, the links to the logs and to the alert | iOS |
-| System: changing the app by talking to the assistant, what is connected and signing in again, the server, cleaning long conversations, the schedule, how the assistant answers in your own words, the theme, switching between the test data and your own, signing out; with your own data the agent in use, the code hosts and what the app reads | iOS |
+| Errors: each one once with how often and when it was raised, who reacted, your mark (**On it**, **Checked**, **Hide**, **Show again**), the filters, the search by words, the links to the logs and to the alert || iOS and Android |
+| System: changing the app by talking to the assistant, what is connected and signing in again, the server, cleaning long conversations, the schedule, how the assistant answers in your own words, the theme, switching between the test data and your own, signing out; with your own data the agent in use, the code hosts and what the app reads || iOS and Android |
 | System: a token for a code host and disconnecting one, what the assistant knows about your work, short or detailed answers | not yet |
 
 The first set-up of your own data (the passphrase, what to connect) stays on the computer.
@@ -193,12 +193,26 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 To try it in the emulator, start the demo on the computer (`./build/slackoff -memory`),
 hand the emulator the computer's port with `adb reverse tcp:7878 tcp:7878`, and type
-`127.0.0.1` in the app, as on the iOS simulator.
+`127.0.0.1` in the app, as on the iOS simulator. The address and a page can be handed
+over at the start as on iOS, as extras of the intent:
+
+```sh
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es serverAddress 127.0.0.1:7878
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page projects --es project checkout --es projectView list
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page projects --es project checkout --es note guest-checkout-rules
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es card chat:c4
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es task LAN-232
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page pulls --es changes 'lantern/web#388' --es thread t1
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page pulls --es review rr2
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es chat LAN-204
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es errors yes
+adb shell am start -S -n com.vossforge.slackoff/.MainActivity --es page system --es systemPart Schedule
+```
 
 | Folder | What lives there |
 | ------ | ---------------- |
-| `app/.../ui` | the screens: the address, sign in, Home and its cards |
-| `core/.../model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`, `ProjectsPage`, `PullsPage`, `ChangesPage`, `ReviewPage`, `ChatPage`), what a button does (`Action`) |
+| `app/.../ui` | the screens; they only draw |
+| `core/.../model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`, `ProjectsPage`, `PullsPage`, `ChangesPage`, `ReviewPage`, `ChatPage`, `ErrorsPage`, `SystemPage`), what a button does (`Action`) |
 | `core/.../net` | the address and its two rules, the stream of events, the server's addresses |
 | `core/.../Store.kt` | what the app knows and how it stays fresh |
 | `core/src/test` | the same tests as for iOS: each page's words against `../fixtures`, the store against a pretend server and a clock of its own, the client against a real connection |
