@@ -296,6 +296,13 @@ func (l *Live) ask(a action.Action) error {
 			shown = "\n\n" + l.digest()
 		}
 		rules, workRules, skillRules = rules+"\n"+how, workRules+"\n"+how, how
+	} else if kind == playbook.General {
+		// The owner asks in their own words and the agent picks the skill
+		// that fits (its rules are the talker's); the ones on the owner's
+		// work need what the app shows.
+		if playbook.AboutWork(a.Text) {
+			shown = "\n\n" + l.digest()
+		}
 	}
 	files, err := l.attached(a.Scope, a.Attachments)
 	if err != nil {

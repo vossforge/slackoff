@@ -3,7 +3,11 @@
 
 package playbook
 
-import "embed"
+import (
+	"embed"
+	"strings"
+	"unicode"
+)
 
 //go:embed skills/*.md
 var skillFiles embed.FS
@@ -65,4 +69,44 @@ func SkillOf(id string) (Skill, string, bool) {
 		}
 	}
 	return Skill{}, "", false
+}
+
+// SkillsGuide is every skill's rules for the one the owner talks to in the
+// general chat. The owner asks in their own words, and the agent picks the
+// skill that fits, or none.
+func SkillsGuide() string {
+	var b strings.Builder
+	b.WriteString("# Skills\n\nSome requests have rules of their own, below. When the owner asks for one of these in their own words, in any language (\"sum up my day\", \"what should I do first\", \"proofread this\"), follow that skill's rules for the answer. When a request fits none of them, answer as usual and ignore this section.\n")
+	for _, s := range skills {
+		text, err := skillFiles.ReadFile("skills/" + s.ID + ".md")
+		if err != nil {
+			continue
+		}
+		rules := strings.TrimSpace(string(text))
+		if title, rest, ok := strings.Cut(rules, "\n"); ok && strings.HasPrefix(title, "# ") {
+			rules = "## Skill: " + strings.TrimPrefix(title, "# ") + "\n" + rest
+		}
+		b.WriteString("\n" + rules + "\n")
+	}
+	return b.String()
+}
+
+// workWords are words a request about the owner's own work uses, in English
+// and Russian: what a skill on what the app shows is asked with.
+var workWords = []string{
+	"day", "today", "week", "tomorrow", "next", "first", "priorit", "pull", "pr", "prs", "merge", "review", "wait", "owe", "remind", "task", "todo", "work", "status", "plan",
+	"день", "дня", "сегодня", "недел", "завтра", "дальше", "сначала", "первым", "приоритет", "пулл", "пул", "мерж", "ревью", "ревьюв", "жду", "ждёт", "ждет", "должен", "должны", "напомн", "задач", "работ", "статус", "план",
+}
+
+// AboutWork says whether a request in the owner's words is about their own
+// work, so that what the app shows goes along for the skills on it.
+func AboutWork(text string) bool {
+	for _, w := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		for _, k := range workWords {
+			if w == k || (len([]rune(k)) >= 4 && strings.HasPrefix(w, k)) {
+				return true
+			}
+		}
+	}
+	return false
 }

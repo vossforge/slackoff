@@ -8,7 +8,6 @@ import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
 import { turnLine, turnMark, section, empty, fold, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
-import { skillBox } from "./skills.js";
 
 const go = (href, label, cls = "") => h("a", { class: "button " + cls, href }, label);
 /** The way into a thing, as an arrow: the card says in words what it is, the arrow says on hover where it leads. */
@@ -497,7 +496,6 @@ export function assistant() {
         h("div", { class: "row end" }, chatTools("general", true)),
         chat("general", (text) => ({ type: "ask", scope: "general", page: "Assistant", text }), { placeholder: "Ask about your work or about this app" })),
       h("aside", { class: "assistant-side" },
-        skillBox(),
         box("Working now", !a.agents.length ? h("p", { class: "fact muted pad" }, "Nothing. The assistant is free.")
           : a.agents.map((g) => h("div", { class: "pr-row" }, h("span", { class: "dot working" }),
             h("div", { class: "grow" }, g.task ? [h("a", { class: "key", href: "#/task/" + g.task }, g.task), " "] : null, g.about ? [h("strong", {}, g.about), " · "] : null, g.text, h("span", { class: "muted" }, " · " + span(g.since))),

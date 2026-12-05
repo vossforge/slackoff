@@ -101,9 +101,6 @@ input[type="checkbox"] { accent-color: var(--clay); width: 16px; height: 16px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .row.end { justify-content: flex-end; }
 .row.between { justify-content: space-between; }
-.skills { display: flex; flex-direction: column; padding: 4px; }
-.skills button { min-height: 34px; padding: 6px 10px; border: 0; background: none; justify-content: flex-start; text-align: left; border-radius: 8px; font-size: 14.5px; }
-.skills button:hover { background: var(--raised); }
 .grow { flex: 1; min-width: 0; }
 .phone-only { display: none; }
 ul.plain { list-style: none; padding: 0; }

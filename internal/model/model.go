@@ -474,8 +474,6 @@ type Setup struct {
 	Container bool `json:"container,omitempty"`
 	// Models says which model the chosen agent uses for which kind of work.
 	Models []ModelUse `json:"models"`
-	// Skills are what the assistant does on request by rules of its own.
-	Skills []Skill `json:"skills,omitempty"`
 	// Trackers and AlertKinds are what can be read, and how each one's
 	// connector is added to the chosen agent.
 	Trackers   []TrackerKind `json:"trackers,omitempty"`
@@ -555,18 +553,6 @@ type HelpStep struct {
 	Text    string `json:"text"`
 	Command string `json:"command,omitempty"`
 	Link    string `json:"link,omitempty"` // a page to open for this step
-}
-
-// Skill is one such thing, in the words the owner sees.
-type Skill struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	About string `json:"about"`
-	Takes string `json:"takes"` // the kinds of file it reads
-	Needs string `json:"needs"` // file, text, or work: what the app shows the owner
-	Asks  string `json:"asks,omitempty"`
-	// Writes: its result is words for other people.
-	Writes bool `json:"writes,omitempty"`
 }
 
 // ModelUse is one line of "which model does what".

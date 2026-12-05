@@ -271,11 +271,6 @@ func (l *Live) Facts() model.Facts {
 		for _, u := range playbook.Uses(chosen, installed(engines, "gemini")) {
 			setup.Models = append(setup.Models, model.ModelUse{What: u.What, Model: u.Model})
 		}
-		for _, s := range playbook.Skills() {
-			if s.Needs != playbook.NeedsFile || l.o.Knowledge != nil { // a file the owner gives needs the place such files are kept
-				setup.Skills = append(setup.Skills, model.Skill(s))
-			}
-		}
 	}
 	for _, e := range engines {
 		info := model.EngineInfo{ID: e.ID, Name: e.Name, Command: e.Command, Installed: e.Installed, Version: e.Version, ReadsOnly: e.ReadsOnly}
