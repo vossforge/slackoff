@@ -78,7 +78,6 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 32.dp), Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Brand(Modifier.weight(1f), shown.snapshot?.app?.name ?: "Slackoff")
-                    AskButton("home")
                     if (shown.snapshot?.isDemo == true) {
                         // the way back stays at hand where this phone can reach the owner's own data
                         val session = shown.session
@@ -119,14 +118,21 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                 page.act?.let { ActRow(it) }
 
                 Column(Modifier.padding(top = 6.dp), Arrangement.spacedBy(6.dp)) {
-                    Text("Waiting for you", Modifier.semantics { heading() }, style = Type.heading)
+                    // the question about this page beside its heading, so the line above keeps its room
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Waiting for you", Modifier.weight(1f).semantics { heading() }, style = Type.heading)
+                        AskButton("home")
+                    }
                     if (page.summary.isNotEmpty()) Text(page.summary, style = Type.body, color = palette.soft)
                     val look = page.chatLook
                     if (look == null) {
                         if (page.looked.isNotEmpty()) Text(page.looked, style = Type.small, color = if (page.lookFailed) palette.warn else palette.soft)
                     } else {
-                        if (look.text.isNotEmpty()) Text(look.text, style = Type.small, color = if (look.warn) palette.warn else palette.soft)
-                        Flow { PlainButton(look.button.label, !look.looking) { phone.launch { act(ChatLook.refresh) } } }
+                        // how fresh it is, and the one icon that reads it all again, as in the browser
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(look.text, Modifier.weight(1f), style = Type.small, color = if (look.warn) palette.warn else palette.soft)
+                            IconButton(LineIcons.refresh, look.button.label, !look.looking) { phone.launch { act(ChatLook.refresh) } }
+                        }
                     }
                     page.errors?.let { errors -> LeadLink(errors.label, underline = true) { ways.go(errors.to) } }
                 }

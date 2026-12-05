@@ -9,8 +9,8 @@
 package com.vossforge.slackoff.model
 
 /**
- * @property empty what the test data says instead: it reads nothing.
- * @property tracker the tracker part; [errors] and [night] the others. All null with the test data.
+ * @property empty what stands instead while nothing is read yet.
+ * @property tracker the tracker part; [errors] and [night] the others. All null while nothing is read.
  */
 data class SettingsPage(
     val lead: String = "",
@@ -172,8 +172,8 @@ data class NightRow(val title: String, val text: String, val on: Boolean = false
     }
 }
 
+/** The same page for the test data as for one's own: filled from what the snapshot sends, a part with nothing in it says so. */
 fun settingsPage(s: Snapshot): SettingsPage {
-    if (!s.setup.present) return SettingsPage()
     val st = s.settings
     val setup = s.setup
     val agent = setup.engines.firstOrNull { it.id == setup.engine }?.name ?: "your agent"

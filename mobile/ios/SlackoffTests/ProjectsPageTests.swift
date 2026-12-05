@@ -185,6 +185,22 @@ final class ProjectsPageTests: XCTestCase {
         XCTAssertEqual(docs[2].note, "LAN-204 · updated 3 Dec")
     }
 
+    func testADocumentThatIsAlsoANoteIsShownOnceAsTheNote() throws {
+        let changed = Fixture.changed { tree in
+            var projects = tree["projects"] as! [[String: Any]]
+            var brief = projects[0]["brief"] as! [String: Any]
+            brief["documents"] = [["label": "Scope", "link": "https://docs.example.test/d/scope"],
+                                  ["label": "Limits", "link": "#/note/checkout/n1"],
+                                  ["label": " guest rules ", "link": "https://docs.example.test/d/rules"]]
+            projects[0]["brief"] = brief
+            projects[0]["notes"] = [["id": "n1", "title": "Payment limits", "updated": "2026-12-03T10:00:00Z"],
+                                    ["id": "n2", "title": "Guest rules", "updated": "2026-12-03T10:00:00Z"]]
+            tree["projects"] = projects
+        }
+        let docs = try XCTUnwrap(project("checkout", in: changed)).documents
+        XCTAssertEqual(docs.map(\.id), ["doc:0", "note:n1", "note:n2"])
+    }
+
     func testAProjectWithoutAnOverviewSaysSo() throws {
         let other = try XCTUnwrap(project("other"))
         XCTAssertTrue(other.hasOverview, "with the test data the overview can always be asked for")

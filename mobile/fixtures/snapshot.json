@@ -328,13 +328,7 @@
       "outcome": "Not settled"
      }
     ],
-    "documents": [
-     {
-      "kind": "document",
-      "label": "How we know search is not lying",
-      "link": "https://docs.example.test/d/search-relevance"
-     }
-    ]
+    "documents": []
    }
   },
   {

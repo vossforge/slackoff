@@ -38,7 +38,9 @@ struct Flow: Layout {
         var rows = [Row()]
         for i in subviews.indices {
             let size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if !rows[rows.count - 1].items.isEmpty, rows[rows.count - 1].width + spacing + size.width > width {
+            // a hair of slack: the parent rounds the width it measured to whole pixels before placing,
+            // and a row that fit then must still fit
+            if !rows[rows.count - 1].items.isEmpty, rows[rows.count - 1].width + spacing + size.width > width + 0.5 {
                 let last = rows[rows.count - 1]
                 rows.append(Row(y: last.y + last.height + spacing))
             }
@@ -220,32 +222,45 @@ struct MarkdownText: View {
 }
 
 /// A choice between a few views of one page: the chosen one stands out of a quiet strip, underlined in clay.
+/// Where the choices are many, they stand in one row across the page that scrolls sideways.
 struct Segments: View {
     var label: String
     var options: [(id: String, label: String)]
     @Binding var chosen: String
+    var scrolls = false
 
     var body: some View {
-        Flow(spacing: 2) {
-            ForEach(options, id: \.id) { option in
-                Button { chosen = option.id } label: {
-                    Text(option.label).font(.system(.subheadline, weight: chosen == option.id ? .semibold : .regular))
-                        .padding(.horizontal, 12).frame(minHeight: 44)
-                        .background(chosen == option.id ? Palette.surface : .clear)
-                        .overlay(alignment: .bottom) { (chosen == option.id ? Palette.clay : .clear).frame(height: 2) }
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
-                        .contentShape(Rectangle())
+        Group {
+            if scrolls {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 2) { buttons }.padding(2)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(chosen == option.id ? Palette.ink : Palette.soft)
-                .accessibilityAddTraits(chosen == option.id ? .isSelected : [])
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Flow(spacing: 2) { buttons }.padding(2)
             }
         }
-        .padding(2)
         .background(Palette.raised, in: RoundedRectangle(cornerRadius: 9))
         .animation(.easeOut(duration: 0.15), value: chosen) // the mark moves with the choice
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
+    }
+
+    private var buttons: some View {
+        ForEach(options, id: \.id) { option in
+            Button { chosen = option.id } label: {
+                Text(option.label).font(.system(.subheadline, weight: chosen == option.id ? .semibold : .regular))
+                    .lineLimit(1).fixedSize()
+                    .padding(.horizontal, 12).frame(minHeight: 44)
+                    .background(chosen == option.id ? Palette.surface : .clear)
+                    .overlay(alignment: .bottom) { (chosen == option.id ? Palette.clay : .clear).frame(height: 2) }
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(chosen == option.id ? Palette.ink : Palette.soft)
+            .accessibilityAddTraits(chosen == option.id ? .isSelected : [])
+        }
     }
 }
 

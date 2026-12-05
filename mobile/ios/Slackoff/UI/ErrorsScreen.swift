@@ -20,7 +20,7 @@ struct ErrorsScreen: View {
             if let nothing = page.nothing {
                 EmptyLine(nothing)
             } else {
-                Segments(label: "Which errors to show", options: page.filters.map { ($0.id, $0.label) }, chosen: $filter)
+                Segments(label: "Which errors to show", options: page.filters.map { ($0.id, $0.label) }, chosen: $filter, scrolls: true)
                 TextField("Filter by words", text: $words)
                     .font(.system(.body)).autocorrectionDisabled().textInputAutocapitalization(.never)
                     .padding(.horizontal, 12).frame(minHeight: 44)
@@ -58,10 +58,13 @@ private struct ErrorRowView: View {
                     Button { send(mark.action) } label: {
                         Text(mark.label).font(.system(.subheadline, weight: mark.on ? .semibold : .regular))
                             .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(mark.on ? Palette.accentSoft : Palette.surface, in: RoundedRectangle(cornerRadius: 8))
+                            // chosen, it looks like a chosen tab: the soft accent, underlined in clay
+                            .background(mark.on ? Palette.accentSoft : Palette.surface)
+                            .overlay(alignment: .bottom) { if mark.on { Palette.clay.frame(height: 2) } }
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(mark.on ? .clear : Palette.lineStrong))
                     }
-                    .foregroundStyle(mark.on ? Palette.accent : Palette.ink)
+                    .foregroundStyle(Palette.ink)
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(mark.on ? .isSelected : [])
                 }
@@ -72,7 +75,7 @@ private struct ErrorRowView: View {
                     if let logs = row.logs.flatMap(URL.init(string:)) { Link("Logs ↗", destination: logs) }
                     if let alert = row.alert.flatMap(URL.init(string:)) { Link("Alert ↗", destination: alert) }
                 }
-                .font(Type.body).tint(Palette.accent).frame(minHeight: 44)
+                .font(Type.body).foregroundStyle(Palette.accent).tint(Palette.accent).frame(minHeight: 44)
             }
         }
     }

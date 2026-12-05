@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -292,7 +293,7 @@ private fun VerdictSheet(id: String, verdict: ReviewPage.Verdict, close: () -> U
             if (verdict.include.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(verdict.include, Modifier.weight(1f), style = Type.body)
-                    Switch(includes, { includes = it }, colors = switchColours())
+                    Switch(includes, { includes = it }, Modifier.semantics { contentDescription = verdict.include }, colors = switchColours())
                 }
             }
             Flow(Modifier.padding(top = 4.dp)) {

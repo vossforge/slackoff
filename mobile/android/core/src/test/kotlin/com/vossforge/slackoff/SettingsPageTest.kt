@@ -22,13 +22,15 @@ class SettingsPageTest {
     private val page = settingsPage(Fixture.ownData)
 
     @Test
-    fun `the test data reads nothing`() {
+    fun `the test data shows the same settings, filled from its snapshot`() {
         val demo = settingsPage(Fixture.snapshot)
-        assertEquals("The test data reads nothing. These settings are for your own data. ", demo.empty)
+        assertNull(demo.empty)
+        assertEquals("The test data reads nothing. These settings are for your own data. ", SettingsPage().empty)
         assertEquals("Open System.", SettingsPage.OPEN_SYSTEM)
-        assertNull(demo.tracker)
-        assertNull(demo.errors)
-        assertTrue(demo.night.isEmpty())
+        val t = checkNotNull(demo.tracker)
+        assertEquals("none" to "No tracker", t.choices.first())
+        assertTrue("a part with nothing in it says so", checkNotNull(demo.errors).empty != null || checkNotNull(demo.errors).sources.isNotEmpty())
+        assertEquals(listOf("Overnight work", "Read the tracker at night", "Quiet hours"), demo.night.map { it.title })
     }
 
     @Test

@@ -75,8 +75,7 @@ struct TaskScreen: View {
                 if page.button != nil || page.chat != nil || page.night != nil || page.queuedForNight != nil {
                     Flow { // what the page expects, and the way to talk about it, in the box that says whose turn it is
                         if let button = page.button {
-                            Button(busy ? "One moment…" : button.label) { press(button) }.buttonStyle(PrimaryButton()).disabled(busy)
-                            PickerButton(picker: $picker, open: $picking)
+                            WithPicker(label: busy ? "One moment…" : button.label, picker: $picker, open: $picking) { press(button) }.disabled(busy)
                         }
                         if let night = page.night {
                             Button(night.label) { press(night, picked: false) }.buttonStyle(PlainButton()).disabled(busy)
@@ -175,10 +174,9 @@ struct TaskScreen: View {
             } else {
                 MarkdownText(text: t.original)
             }
-            HStack(spacing: 0) {
-                Text(t.byline + (page.tracker == nil ? "" : " · ")).font(Type.small).foregroundStyle(Palette.soft)
-                if let link = page.tracker.flatMap(URL.init(string:)) { Link("open in the tracker", destination: link).font(Type.small).tint(Palette.accent) }
-            }
+            // who wrote it, and on the same line the way to the tracker, a link in the accent
+            (Text(t.byline).foregroundStyle(Palette.soft) + Text(page.tracker.flatMap(URL.init(string:)).map { AttributedString(" · ") + trackerLink($0) } ?? AttributedString()))
+                .font(Type.small).tint(Palette.accent)
             if !t.comments.isEmpty {
                 Fold(TaskPage.commentsTitle(t.comments.count), open: part == "ticket") {
                     ForEach(t.comments) { CommentView(comment: $0, key: page.key, ask: { asked = $0 }) }
@@ -186,8 +184,17 @@ struct TaskScreen: View {
             }
         } else {
             Text(page.summary).font(Type.body)
-            if let link = page.tracker.flatMap(URL.init(string:)) { Link("Open in the tracker", destination: link).font(Type.body).tint(Palette.accent) }
+            if let link = page.tracker.flatMap(URL.init(string:)) { Text(trackerLink(link, "Open in the tracker")).font(Type.body).tint(Palette.accent) }
         }
+    }
+
+    /// The way to the ticket in the tracker, underlined in the accent so that it reads as a link.
+    private func trackerLink(_ url: URL, _ words: String = "open in the tracker") -> AttributedString {
+        var link = AttributedString(words)
+        link.link = url
+        link.foregroundColor = Palette.accent
+        link.underlineStyle = .single
+        return link
     }
 
     /// The plan, and while it waits for the owner's yes a way to change it by hand.

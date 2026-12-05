@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.vossforge.slackoff.Phone
 import com.vossforge.slackoff.Shown
 import com.vossforge.slackoff.model.Place
+import com.vossforge.slackoff.model.Tabs
 import com.vossforge.slackoff.model.endedSignIn
 import kotlinx.coroutines.delay
 
@@ -113,7 +115,8 @@ val LocalLaunch = staticCompositionLocalOf { Launch() }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
-    var page by remember { mutableStateOf(if (launch.page == "settings") "system" else launch.page ?: "home") }
+    // the page stays when the phone turns or changes between light and dark
+    var page by rememberSaveable { mutableStateOf(if (launch.page == "settings") "system" else launch.page ?: "home") }
     val stacks = remember {
         mapOf(
             "home" to places(
@@ -133,11 +136,11 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
     val canAsk = snapshot?.can("assistant") ?: false
     val canPull = snapshot?.can("pulls") ?: false
     val teamOn = snapshot?.settings?.team?.on ?: false
-    if ((page == "assistant" && !canAsk) || (page == "pulls" && !canPull) || (page == "team" && !teamOn)) page = "home"
+    Tabs.kept(page, snapshot).let { if (it != page) page = it }
     val stack = stacks.getValue(page)
     val saved = rememberSaveableStateHolder()
     // the part of the System page a step on another page leads to
-    var systemAt by remember { mutableStateOf(launch.systemPart) }
+    var systemAt by rememberSaveable { mutableStateOf(launch.systemPart) }
 
     // back leads down the page's stack, then to Home
     BackHandler(enabled = stack.isNotEmpty() || page != "home") {

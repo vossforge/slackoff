@@ -20,6 +20,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -117,18 +124,65 @@ fun PickerButton(picker: Picker, startOpen: Boolean = false, choose: (Picker) ->
         style = Type.small.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
         color = if (picker.chosen) palette.clay else palette.ink,
     )
-    if (open) {
-        ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = { open = false }, containerColor = palette.paper) {
-            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(8.dp)) {
-                Text(picker.label, style = Type.small, color = palette.soft)
-                Text(Picker.WHO, Modifier.semantics { heading() }, style = Type.section)
-                Radios("Model", Picker.models, picker.model) { choose(picker.copy(model = it)) }
-                Text(Picker.HOW, Modifier.padding(top = 6.dp).semantics { heading() }, style = Type.section)
-                Radios(Picker.EFFORT, Picker.efforts, picker.effort) { choose(picker.copy(effort = it)) }
-                Flow(Modifier.padding(top = 4.dp)) { PrimaryButton("Done") { open = false } }
-            }
+    if (open) PickerSheet(picker, choose) { open = false }
+}
+
+/** The choice of who answers and how hard it thinks, on a sheet. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickerSheet(picker: Picker, choose: (Picker) -> Unit, close: () -> Unit) {
+    ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = close, containerColor = palette.paper) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp), Arrangement.spacedBy(8.dp)) {
+            Text(picker.label, style = Type.small, color = palette.soft)
+            Text(Picker.WHO, Modifier.semantics { heading() }, style = Type.section)
+            Radios("Model", Picker.models, picker.model) { choose(picker.copy(model = it)) }
+            Text(Picker.HOW, Modifier.padding(top = 6.dp).semantics { heading() }, style = Type.section)
+            Radios(Picker.EFFORT, Picker.efforts, picker.effort) { choose(picker.copy(effort = it)) }
+            Flow(Modifier.padding(top = 4.dp)) { PrimaryButton("Done", onClick = close) }
         }
     }
+}
+
+/**
+ * A button that starts the assistant and, joined to it as one control, the choice of who does it,
+ * as the browser client draws it: the model's mark, its name or "Auto", and ▾, behind a thin line.
+ */
+@Composable
+fun StartButton(text: String, picker: Picker, enabled: Boolean = true, startOpen: Boolean = false, choose: (Picker) -> Unit, start: () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(startOpen) }
+    val white = Color.White
+    Row(
+        Modifier
+            .height(IntrinsicSize.Min)
+            .heightIn(min = 48.dp)
+            .alpha(if (enabled) 1f else 0.5f)
+            .clip(RoundedCornerShape(8.dp))
+            .background(palette.clay),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.fillMaxHeight().clickable(enabled = enabled, role = Role.Button, onClick = start).padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text, style = Type.button, color = white)
+        }
+        // the thin line between the two halves
+        Box(Modifier.fillMaxHeight().width(1.dp).background(white.copy(alpha = 0.35f)))
+        Row(
+            Modifier
+                .fillMaxHeight()
+                .clickable(enabled = enabled, role = Role.Button) { open = true }
+                .semantics { contentDescription = picker.label }
+                .padding(start = 10.dp, end = 9.dp),
+            Arrangement.spacedBy(5.dp),
+            Alignment.CenterVertically,
+        ) {
+            LineIcon(LineIcons.spark, 15, white)
+            Text(picker.face, Modifier.clearAndSetSemantics {}, style = Type.small.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = white)
+            Text("▾", Modifier.clearAndSetSemantics {}, style = Type.small.copy(fontSize = 11.sp), color = white.copy(alpha = 0.8f))
+        }
+    }
+    if (open) PickerSheet(picker, choose) { open = false }
 }
 
 // --- files with a message ---
@@ -336,8 +390,8 @@ fun DocumentForm(ask: DocumentAsk, startOpen: Boolean = false) {
         Radios(DocumentAsk.KINDS, DocumentAsk.kinds, kind) { kind = it }
         InputBox(text, ask.placeholder(kind), label = "What should be in it")
         Flow(Modifier.padding(top = 2.dp)) {
-            PrimaryButton(if (busy.on) "One moment…" else DocumentAsk.WRITE, enabled = !busy.on) {
-                val action = ask.action(kind, text.typed, picker) ?: return@PrimaryButton
+            StartButton(if (busy.on) "One moment…" else DocumentAsk.WRITE, picker, enabled = !busy.on, choose = { picker = it }) {
+                val action = ask.action(kind, text.typed, picker) ?: return@StartButton
                 phone.send(busy, action, DocumentAsk.DONE) {
                     if (it) {
                         open = false
@@ -346,7 +400,6 @@ fun DocumentForm(ask: DocumentAsk, startOpen: Boolean = false) {
                     }
                 }
             }
-            PickerButton(picker) { picker = it }
             PlainButton(DocumentAsk.CANCEL) { open = false }
         }
         Text(DocumentAsk.NOTE, style = Type.small, color = palette.soft)

@@ -56,7 +56,8 @@ struct MainScreen: View {
             if !typing {
                 HStack(spacing: 0) {
                     tab("home", "Home", "house")
-                    if store.snapshot?.can("pulls") ?? false { tab("pulls", "Pull requests", "arrow.triangle.branch") }
+                    // a short name: six of them fit side by side on the smallest phone
+                    if store.snapshot?.can("pulls") ?? false { tab("pulls", "Pulls", "arrow.triangle.branch") }
                     tab("projects", "Projects", "square.grid.2x2")
                     if canAsk { tab("assistant", "Assistant", "sparkles") }
                     if teamOn { tab("team", "Team", "person.2") }

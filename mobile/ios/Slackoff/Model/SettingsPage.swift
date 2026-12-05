@@ -9,9 +9,6 @@ import Foundation
 
 struct SettingsPage: Equatable, Sendable {
     static let title = "Settings"
-    /// With the test data nothing is read: the page says so and leads to System.
-    var empty: String?
-    var emptyLead = "Open System."
     var lead = ""
     var agent = "your agent"
 
@@ -129,10 +126,7 @@ struct SettingsPage: Equatable, Sendable {
 
     init(_ s: Snapshot) {
         let st = s.settings, setup = s.setup
-        guard s.hasSetup else {
-            empty = "The test data reads nothing. These settings are for your own data. "
-            return
-        }
+        // the test data has the same page, filled from what its snapshot sends; a part with nothing yet says so
         agent = setup.engines.first { $0.id == setup.engine }?.name ?? "your agent"
         lead = "Your tracker and your sources of errors are read through \(agent)'s own connectors, and only read. A part whose connector is missing says what to add and how."
 
@@ -166,7 +160,7 @@ struct SettingsPage: Equatable, Sendable {
                              help: k?.help ?? [], remove: Self.update(.init(alertSources: st.alertSources.filter { $0.id != src.id })))
         }
         if let errors = s.capabilities.first(where: { $0.id == "errors" }), errors.state == "needs", !st.alertSources.isEmpty { errorsWarning = errors.text }
-        canAdd = st.alertSources.count < Self.mostSources
+        canAdd = st.alertSources.count < Self.mostSources && !kinds.isEmpty
         addOpen = st.alertSources.isEmpty
 
         overnight = st.overnight

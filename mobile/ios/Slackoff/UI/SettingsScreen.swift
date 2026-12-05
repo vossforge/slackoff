@@ -8,24 +8,17 @@ import SwiftUI
 
 struct SettingsScreen: View {
     @Environment(Store.self) private var store
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let page = store.settings
         SubPage(title: SettingsPage.title) {
-            if let empty = page.empty {
-                (Text(empty) + Text(page.emptyLead).foregroundStyle(Palette.accent)).font(Type.body)
-                    .onTapGesture { dismiss() } // Settings lies on top of System
-                    .accessibilityAddTraits(.isLink)
-            } else {
-                Text(page.lead).font(Type.body).foregroundStyle(Palette.soft)
-                SectionTitle(SettingsPage.trackerSection).padding(.top, 8) // 24 between the parts of Settings
-                TrackerPart(page: page)
-                SectionTitle(SettingsPage.errorsSection).padding(.top, 8) // 24 between the parts of Settings
-                ErrorsPart(page: page)
-                SectionTitle(SettingsPage.nightSection).padding(.top, 8) // 24 between the parts of Settings
-                NightPart(page: page)
-            }
+            Text(page.lead).font(Type.body).foregroundStyle(Palette.soft)
+            SectionTitle(SettingsPage.trackerSection).padding(.top, 8) // 24 between the parts of Settings
+            TrackerPart(page: page)
+            SectionTitle(SettingsPage.errorsSection).padding(.top, 8) // 24 between the parts of Settings
+            ErrorsPart(page: page)
+            SectionTitle(SettingsPage.nightSection).padding(.top, 8) // 24 between the parts of Settings
+            NightPart(page: page)
         }
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -189,6 +190,7 @@ fun KeepSwitch(phone: Phone, way: String, on: Boolean) {
         Spacer(Modifier.width(12.dp))
         Switch(
             on, { phone.store.keepPassphrase(it) },
+            Modifier.semantics { contentDescription = "Unlock with $way next time" },
             colors = switchColours(),
         )
     }

@@ -87,6 +87,9 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
             Text(card.what, style = Type.what, color = if (card.wrong) palette.warn else palette.ink)
             if (card.facts.isNotEmpty()) Text(card.facts.joinToString(" · "), style = Type.small, color = palette.soft)
             for (piece in card.pieces) Piece(piece)
+            // the message's original, opened outside the app: under a colleague's words, before the ways to answer
+            val original = @Composable { if (card.link.startsWith("https://")) LeadLink(card.linkLabel) { runCatching { uri.openUri(card.link) } } }
+            if (card.talk != null) original()
             if (card.buttons.isNotEmpty()) {
                 Flow(Modifier.padding(top = 6.dp)) {
                     for (button in card.buttons) {
@@ -112,8 +115,7 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
             if (answering && question != null) OwnAnswer(question, busy)
             card.talk?.let { TalkView(it) }
             card.leads?.let { lead -> LeadLink(lead.label) { ways.go(lead.to) } }
-            // the message's original, opened outside the app
-            if (card.link.startsWith("https://")) LeadLink(card.linkLabel) { runCatching { uri.openUri(card.link) } }
+            if (card.talk == null) original()
         }
     }
 }

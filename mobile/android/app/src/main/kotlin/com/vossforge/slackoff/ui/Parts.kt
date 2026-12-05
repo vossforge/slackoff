@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -527,14 +529,14 @@ fun Spark(size: Int = 14, colour: Color = palette.accent) {
 
 /** An accent link that leads to another page. */
 @Composable
-fun LeadLink(label: String, underline: Boolean = false, go: () -> Unit) {
+fun LeadLink(label: String, underline: Boolean = false, modifier: Modifier = Modifier, small: Boolean = false, go: () -> Unit) {
     Text(
         if (underline) label else "$label →",
-        Modifier
+        modifier
             .clickable(role = Role.Button, onClick = go)
             .heightIn(min = 48.dp)
             .padding(vertical = 8.dp),
-        style = if (underline) Type.body.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else Type.button,
+        style = if (underline) (if (small) Type.small else Type.body).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else Type.button,
         color = palette.accent,
     )
 }
@@ -554,4 +556,41 @@ internal fun DrawScope.spark(colour: Color) {
     }
     drawPath(star, colour)
     drawPath(star, colour, style = stroke(1f))
+}
+
+/** The browser client's line icons, drawn on a 16 by 16 grid. */
+internal object LineIcons {
+    val spark = listOf("M8 1.8 9.5 6.5 14.2 8 9.5 9.5 8 14.2 6.5 9.5 1.8 8 6.5 6.5Z")
+    val refresh = listOf("M13 8a5 5 0 0 1-8.6 3.5", "M3 8a5 5 0 0 1 8.6-3.5", "M11.7 1.9v2.7H9", "M4.3 14.1v-2.7H7")
+}
+
+/** One of the browser client's line icons, in thin round lines as there. */
+@Composable
+fun LineIcon(paths: List<String>, size: Int = 16, colour: Color = palette.ink, modifier: Modifier = Modifier) {
+    val drawn = remember(paths) { paths.map { androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath() } }
+    Canvas(modifier.size(size.dp)) {
+        val unit = this.size.width / 16f
+        scale(unit, unit, androidx.compose.ui.geometry.Offset.Zero) {
+            for (p in drawn) drawPath(p, colour, style = Stroke(1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+/** A square button with only an icon; [label] is what it says to a screen reader. */
+@Composable
+fun IconButton(paths: List<String>, label: String, enabled: Boolean = true, press: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier
+            .size(48.dp)
+            .alpha(if (enabled) 1f else 0.5f)
+            .clip(shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = press)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(36.dp).background(palette.surface, shape).border(1.dp, palette.lineStrong, shape), contentAlignment = Alignment.Center) {
+            LineIcon(paths, 18, palette.soft)
+        }
+    }
 }

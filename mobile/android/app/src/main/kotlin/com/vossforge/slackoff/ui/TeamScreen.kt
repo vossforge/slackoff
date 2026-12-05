@@ -25,6 +25,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -50,7 +52,7 @@ fun TeamScreen() {
     // read when the page opens, then every five minutes while it is on screen
     LaunchedEffect(on) { if (on) phone.store.followTeam() }
     TopPage {
-        Head(TeamPage.TITLE, page.top)
+        Head(TeamPage.TITLE, page.top, ask = "team")
         page.off?.let {
             Text(
                 buildAnnotatedString {
@@ -148,7 +150,7 @@ fun TeamSetting() {
                 Text(TeamPart.TEXT, style = Type.small, color = palette.soft)
             }
             Spacer(Modifier.width(12.dp))
-            Switch(part.on, { phone.launch { changeTeam(part.toggle, "Saved") } }, colors = switchColours())
+            Switch(part.on, { phone.launch { changeTeam(part.toggle, "Saved") } }, Modifier.semantics { contentDescription = TeamPart.SWITCH }, colors = switchColours())
         }
         if (part.on) {
             Text(TeamPart.STUCK, Modifier.padding(top = 8.dp), style = Type.small, color = palette.soft)

@@ -298,7 +298,10 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
         documents = if (!hasOverview) {
             emptyList()
         } else {
-            p.brief?.documents.orEmpty().mapIndexed { i, d -> ProjectPage.DocRow("doc:$i", d.label, link = d.link.takeIf { it.startsWith("https://") }) } +
+            // a document of the overview that is also a note is shown once, as the note
+            val isNote = { d: Brief.Document -> p.notes.any { n -> d.link.endsWith("/" + n.id) || d.label.trim().equals(n.title.trim(), ignoreCase = true) } }
+            p.brief?.documents.orEmpty().mapIndexed { i, d -> i to d }.filterNot { isNote(it.second) }
+                .map { (i, d) -> ProjectPage.DocRow("doc:$i", d.label, link = d.link.takeIf { it.startsWith("https://") }) } +
                 p.notes.map { n ->
                     if (n.writing) {
                         ProjectPage.DocRow("note:" + n.id, n.title, note = "the assistant is writing it…", writing = true)

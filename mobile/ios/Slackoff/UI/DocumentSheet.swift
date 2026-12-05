@@ -26,7 +26,7 @@ struct DocumentSheet: View {
                     .accessibilityLabel(DocumentAsk.textLabel)
                 Text(DocumentAsk.note).font(Type.small).foregroundStyle(Palette.soft)
                 HStack(spacing: 8) {
-                    Button(busy ? "One moment…" : DocumentAsk.yes) {
+                    WithPicker(label: busy ? "One moment…" : DocumentAsk.yes, picker: $picker, open: $picking) {
                         guard let action = ask.action(kind: kind, text: text, model: picker.model, effort: picker.effort) else { return }
                         busy = true
                         Task {
@@ -34,9 +34,7 @@ struct DocumentSheet: View {
                             busy = false
                         }
                     }
-                    .buttonStyle(PrimaryButton())
                     .disabled(busy || ask.action(kind: kind, text: text) == nil)
-                    PickerButton(picker: $picker, open: $picking)
                     Button(DocumentAsk.cancel) { dismiss() }.buttonStyle(PlainButton())
                 }
             }

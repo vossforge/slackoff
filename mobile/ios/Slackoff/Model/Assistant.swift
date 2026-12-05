@@ -6,7 +6,70 @@
 // the question asked from another page. In the browser client's words
 // (parts.js picker, attach.js, skills.js, app.js askPanel).
 
+import CoreGraphics
 import Foundation
+
+/// The small drawings the web draws (dom.js ICONS and MARKS), on a square of 16 points.
+enum IconPath {
+    static let drawings: [String: [String]] = [
+        "spark": ["M8 1.8 9.5 6.5 14.2 8 9.5 9.5 8 14.2 6.5 9.5 1.8 8 6.5 6.5Z"],
+        "codex": ["M8 1.6 13.5 4.8v6.4L8 14.4 2.5 11.2V4.8Z", "M6 6.4 7.7 8 6 9.6", "M8.9 9.9h1.4"],
+        "gemini": ["M6.4 3.4 7.5 6.9 11 8 7.5 9.1 6.4 12.6 5.3 9.1 1.8 8 5.3 6.9Z", "M12.2 2.4l.55 1.65 1.65.55-1.65.55-.55 1.65-.55-1.65L10 4.6l1.65-.55Z"],
+        "claude": ["M8 .4l.71 5.41 3.76-3.96-2.61 4.8 5.37-1-4.93 2.35 4.93 2.35-5.37-1 2.61 4.8-3.76-3.96L8 15.6l-.71-5.41-3.76 3.96 2.61-4.8-5.37 1L5.7 8 .77 5.65l5.37 1-2.61-4.8 3.76 3.96Z"],
+    ]
+    /// Filled rather than drawn as a line.
+    static let filled: Set<String> = ["claude"]
+
+    struct Part: Equatable {
+        var points: [CGPoint]
+        var closed: Bool
+    }
+
+    /// The straight lines of an SVG path that uses only M, L, H, V and Z, in either case.
+    static func parts(_ d: String) -> [Part] {
+        var tokens: [String] = [], number = ""
+        func end() { if !number.isEmpty { tokens.append(number); number = "" } }
+        for c in d {
+            if c.isLetter { end(); tokens.append(String(c)) }
+            else if c == " " || c == "," { end() }
+            else if c == "-" { end(); number = "-" }
+            else if c == ".", number.contains(".") { end(); number = "." }
+            else { number.append(c) }
+        }
+        end()
+        var parts: [Part] = [], here = CGPoint.zero, command = "M", i = 0
+        func value() -> CGFloat { defer { i += 1 }; return i < tokens.count ? CGFloat(Double(tokens[i]) ?? 0) : 0 }
+        while i < tokens.count {
+            if let first = tokens[i].first, first.isLetter { command = tokens[i]; i += 1 }
+            let relative = command == command.lowercased()
+            switch command.uppercased() {
+            case "Z":
+                if !parts.isEmpty { parts[parts.count - 1].closed = true; here = parts[parts.count - 1].points.first ?? here }
+                continue
+            case "M":
+                let (x, y) = (value(), value())
+                here = relative ? CGPoint(x: here.x + x, y: here.y + y) : CGPoint(x: x, y: y)
+                parts.append(Part(points: [here], closed: false))
+                command = relative ? "l" : "L" // the pairs after a move are lines
+                continue
+            case "L":
+                let (x, y) = (value(), value())
+                here = relative ? CGPoint(x: here.x + x, y: here.y + y) : CGPoint(x: x, y: y)
+            case "H":
+                let x = value()
+                here.x = relative ? here.x + x : x
+            case "V":
+                let y = value()
+                here.y = relative ? here.y + y : y
+            default:
+                return parts // a curve: not drawn here
+            }
+            if parts.isEmpty { parts.append(Part(points: [.zero], closed: false)) }
+            parts[parts.count - 1].points.append(here)
+        }
+        return parts
+    }
+}
 
 /// The choice of who answers and how hard it thinks. Sent with one action and then forgotten.
 struct Picker: Equatable, Sendable {
@@ -37,6 +100,15 @@ struct Picker: Equatable, Sendable {
 
     /// The short word beside a button: "Auto" or the model's name.
     var short: String { model.isEmpty ? "Auto" : Self.models.first { $0.value == model }?.name ?? "Auto" }
+
+    /// The mark shown for the choice, as on the web: a spark for the automatic one, else the agent's own.
+    var mark: String {
+        switch model {
+        case "": "spark"
+        case "codex", "gemini": model
+        default: "claude"
+        }
+    }
 
     /// Something other than the automatic choice was made.
     var chosen: Bool { !model.isEmpty || !effort.isEmpty }
@@ -231,8 +303,11 @@ struct AskPanel: Equatable, Sendable {
     /// The word of each choice.
     static func name(_ scope: String) -> String { scope == "app" ? "Change this app" : "Ask about work" }
 
+    /// Short, so that it fits next to the picker on a phone.
+    static let askPlaceholder = "Ask about your work"
+
     func placeholder(_ scope: String) -> String {
-        scope == "app" ? "What should be different in this app?" : "Ask about your work or about this app"
+        scope == "app" ? "What should be different in this app?" : Self.askPlaceholder
     }
 
     func action(scope: String, text: String) -> Action {

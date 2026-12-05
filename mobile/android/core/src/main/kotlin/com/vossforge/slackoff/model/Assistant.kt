@@ -39,7 +39,7 @@ class AskPanel(private val s: Snapshot, val page: String) {
 
         /** The turns of the conversation shown in the sheet. */
         const val LAST = 8
-        val NAMES = mapOf("home" to "Home", "pulls" to "My pull requests", "projects" to "Projects", "errors" to "Errors", "system" to "System")
+        val NAMES = mapOf("home" to "Home", "pulls" to "My pull requests", "projects" to "Projects", "errors" to "Errors", "team" to "Team", "system" to "System")
     }
 }
 

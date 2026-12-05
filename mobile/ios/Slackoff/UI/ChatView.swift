@@ -156,7 +156,7 @@ struct PickerButton: View {
     var body: some View {
         Button { open = true } label: {
             HStack(spacing: 3) {
-                Image(systemName: "cpu").font(.system(size: 13)).accessibilityHidden(true)
+                ModelMark(kind: picker.mark)
                 Text(picker.short).font(.system(.footnote, weight: picker.chosen ? .semibold : .regular))
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
             }
@@ -168,6 +168,73 @@ struct PickerButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(picker.chosen ? Palette.ink : Palette.soft)
         .accessibilityLabel(picker.label)
+        .sheet(isPresented: $open) { PickerSheet(picker: $picker) }
+    }
+}
+
+/// The mark of who answers, drawn as the web draws it.
+struct ModelMark: View {
+    var kind: String
+    var size: CGFloat = 14
+
+    var body: some View {
+        let shape = IconShape(paths: IconPath.drawings[kind] ?? [])
+        Group {
+            if IconPath.filled.contains(kind) { shape.fill() } else { shape.stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round)) }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A drawing of straight lines on a square of 16, sized to its frame.
+struct IconShape: Shape {
+    var paths: [String]
+
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / 16
+        var path = Path()
+        for d in paths {
+            for part in IconPath.parts(d) {
+                path.addLines(part.points.map { CGPoint(x: rect.minX + $0.x * scale, y: rect.minY + $0.y * scale) })
+                if part.closed { path.closeSubpath() }
+            }
+        }
+        return path
+    }
+}
+
+/// A button that starts the assistant and, joined to it as one control, the choice of who does it:
+/// the web's withPicker. The choice shows the model's mark, its short name and ▾, behind a thin line.
+struct WithPicker: View {
+    var label: String
+    @Binding var picker: Picker
+    @Binding var open: Bool
+    var press: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: press) {
+                Text(label).font(.system(.subheadline, weight: .medium))
+                    .padding(.leading, 14).padding(.trailing, 12).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            Color.white.opacity(0.35).frame(width: 1)
+            Button { open = true } label: {
+                HStack(spacing: 5) {
+                    ModelMark(kind: picker.mark, size: 13)
+                    Text(picker.short).font(.system(.footnote, weight: picker.chosen ? .semibold : .medium))
+                    Text("▾").font(.system(size: 11)).opacity(0.8).accessibilityHidden(true)
+                }
+                .padding(.leading, 8).padding(.trailing, 9).frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(picker.label)
+        }
+        .fixedSize()
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .background(Palette.clay, in: RoundedRectangle(cornerRadius: 8))
+        .opacity(enabled ? 1 : 0.5)
         .sheet(isPresented: $open) { PickerSheet(picker: $picker) }
     }
 }
@@ -471,7 +538,7 @@ struct AssistantScreen: View {
 
     var body: some View {
         let page = store.assistant, looking = store.snapshot?.chat.looking ?? false
-        ChatScroll(scope: "general", placeholder: "Ask about your work or about this app",
+        ChatScroll(scope: "general", placeholder: AskPanel.askPlaceholder,
                    make: { Action(type: "ask", text: $0, scope: "general", page: "Assistant") }, pickerOpen: UserDefaults.standard.string(forKey: "picker") == "yes") {
             Text("Assistant").font(Type.heading).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 6) {

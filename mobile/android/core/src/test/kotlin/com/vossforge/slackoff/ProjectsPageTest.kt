@@ -224,6 +224,18 @@ class ProjectsPageTest {
     }
 
     @Test
+    fun `a document that is also a note is shown once, as the note`() {
+        val changed = Fixture.changed { tree ->
+            tree.at("projects", 0) { p ->
+                p.inside("brief") {
+                    it.with("documents", json("""[{"label":"Scope","link":"https://docs.example.test/d/scope"},{"label":"Limits","link":"#/note/checkout/n1"},{"label":" guest rules ","link":"https://docs.example.test/d/rules"}]"""))
+                }.with("notes", json("""[{"id":"n1","title":"Payment limits","updated":"2026-12-03T10:00:00Z"},{"id":"n2","title":"Guest rules","updated":"2026-12-03T10:00:00Z"}]"""))
+            }
+        }
+        assertEquals(listOf("doc:0", "note:n1", "note:n2"), checkNotNull(project("checkout", changed)).documents.map { it.id })
+    }
+
+    @Test
     fun `a project without an overview says so`() {
         val other = checkNotNull(project("other"))
         assertTrue("with the test data the overview can always be asked for", other.hasOverview)

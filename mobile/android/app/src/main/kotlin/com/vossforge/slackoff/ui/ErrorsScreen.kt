@@ -28,6 +28,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -89,16 +95,21 @@ private fun ErrorRowView(row: ErrorRow) {
             row.again?.let { again -> PlainButton("Show again", enabled = !busy.on) { phone.send(busy, again) } }
             for (mark in row.marks) {
                 val shape = RoundedCornerShape(8.dp)
+                val clay = palette.clay
                 Box(
                     Modifier
-                        .background(if (mark.on) palette.raised else palette.surface, shape)
-                        .border(1.dp, if (mark.on) palette.ink else palette.lineStrong, shape)
+                        .clip(shape)
+                        .background(if (mark.on) palette.accentSoft else palette.surface)
+                        .border(1.dp, if (mark.on) palette.accentSoft else palette.lineStrong, shape)
+                        // the chosen mark looks like a chosen tab: a clay line along its bottom
+                        .drawBehind { if (mark.on) drawRect(clay, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx())) }
                         .clickable(role = Role.Button) { phone.send(busy, mark.action) }
+                        .semantics { stateDescription = if (mark.on) "selected" else "" }
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(mark.label, style = Type.small.copy(fontSize = 15.sp, fontWeight = if (mark.on) FontWeight.SemiBold else FontWeight.Normal))
+                    Text(mark.label, style = Type.small.copy(fontSize = 15.sp, fontWeight = if (mark.on) FontWeight.SemiBold else FontWeight.Normal), color = palette.ink)
                 }
             }
         }

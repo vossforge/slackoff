@@ -346,6 +346,7 @@ private fun NotifyRow() {
                         else -> turnOn()
                     }
                 },
+                Modifier.semantics { contentDescription = "Tell me when something new waits for me" },
                 enabled = !busy,
                 colors = switchColours(),
             )
@@ -366,6 +367,7 @@ private fun SwitchRow(row: SystemPage.Switch) {
             Spacer(Modifier.width(12.dp))
             Switch(
                 row.on, { phone.launch { act(row.press) } },
+                Modifier.semantics { contentDescription = row.title },
                 colors = switchColours(),
             )
         }

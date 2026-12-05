@@ -259,7 +259,11 @@ struct ProjectPage: Equatable, Sendable {
             noOverview = p.notes.isEmpty ? "No overview yet. With your agents connected, one can be written from this project's tasks." : "No overview has been written yet."
         }
         if hasOverview {
-            documents = (p.brief?.documents ?? []).enumerated().map { i, d in
+            // a document of the overview that is also a note is shown once, as the note
+            let same = { (a: String, b: String) in a.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(b.trimmingCharacters(in: .whitespaces)) == .orderedSame }
+            documents = (p.brief?.documents ?? []).enumerated().filter { _, d in
+                !p.notes.contains { n in d.link.hasSuffix("/" + n.id) || same(d.label, n.title) }
+            }.map { i, d in
                 DocRow(id: "doc:\(i)", title: d.label, link: d.link.hasPrefix("https://") ? d.link : nil)
             } + p.notes.map { n in
                 n.writing ? DocRow(id: "note:" + n.id, title: n.title, note: DocumentAsk.writing, writing: true)
