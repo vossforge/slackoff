@@ -490,6 +490,50 @@ type Setup struct {
 	// SignIn is the sign-in of an agent started from the page, while it
 	// runs or after it failed.
 	SignIn *AgentSignIn `json:"signIn,omitempty"`
+	// Picks are the repositories and the tracker's projects the owner
+	// chose to work on, among all the ones that can be read.
+	Picks *Picks `json:"picks,omitempty"`
+}
+
+// The states of a repository or a project in the picker. Other is where
+// every one starts: it is listed, and nothing of it is read.
+const (
+	PickWorking = "working"
+	PickOther   = "other"
+	PickHidden  = "hidden"
+)
+
+// Picks is what the picker page shows: the repositories on GitHub, when it
+// is connected, and the projects of the chosen tracker, when there is one.
+type Picks struct {
+	Repos    *PickList `json:"repos,omitempty"`
+	Projects *PickList `json:"projects,omitempty"`
+}
+
+// PickList is one list to pick from.
+type PickList struct {
+	What    string     `json:"what"` // where the list comes from, in words: GitHub, Linear
+	Items   []PickItem `json:"items"`
+	Listed  bool       `json:"listed,omitempty"`  // a list was read at least once
+	Loading bool       `json:"loading,omitempty"` // a list is being read right now
+	ReadAt  *time.Time `json:"readAt,omitempty"`
+	Problem string     `json:"problem,omitempty"` // why the last read failed
+	// Access says, in calm words, what may hide more of them: an
+	// organisation's single sign-on, or its approval of the token.
+	Access []string `json:"access,omitempty"`
+}
+
+// PickItem is one repository or project. ID is what its state is kept
+// under; Name is how it is shown.
+type PickItem struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Owner    string `json:"owner,omitempty"`
+	State    string `json:"state"` // PickWorking, PickOther or PickHidden
+	Private  bool   `json:"private,omitempty"`
+	Archived bool   `json:"archived,omitempty"`
+	// Gone says it was picked but the last list no longer has it.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // AgentSignIn is a sign-in started from the page. It never carries the
