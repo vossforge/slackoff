@@ -29,6 +29,8 @@ works as soon as it is saved, and **Change the token** replaces it.
 ./build/slackoff -web web/static  # serve the client from disk (for development)
 ./build/slackoff -addr 127.0.0.1:9000   # another port; this machine only
 ./build/slackoff -voice-model ggml-base.bin   # the speech model for voice messages
+./build/slackoff -backup-dir ~/backups   # where the nightly backups go
+./build/slackoff -restore slackoff-20260301-030000   # put a backup back, then exit
 ./build/slackoff -version         # print the version and exit
 ```
 
@@ -115,6 +117,39 @@ Not built yet: reading your tracker, your team chat and alerts; overnight work. 
 own data the app shows nothing it has not read. The test data shows all of these, with an
 invented project and a pretend assistant.
 
+## Backup
+
+Every night after 3 o'clock the app copies its own data to the folder `backups` in the
+data folder, or to the folder named with `-backup-dir`. It keeps the last 7. The System
+page shows how the last one went and has **Back up now**; the switch **Backup** under
+Schedule turns the nightly one off.
+
+A backup holds:
+
+- a copy of the database, taken while the app runs;
+- the other files of the data folder: what the assistant knows, attachments, the agent's
+  work folder;
+- for every repository in `-repos`, a git bundle of the branches no remote has, and a patch
+  of what is not committed;
+- for every task folder, its branch and a patch of what is not committed.
+
+**A backup holds no secrets**: no key, no saved token (not even encrypted), no passphrase,
+no session, and nothing of the agents' own sign-ins. Its folders are readable by your user
+only. After a restore you choose a passphrase again, connect GitHub and GitLab again with a
+new token (they show **Connect again**), and sign the agent in again where it asks.
+
+To restore, stop the app and start it once with `-restore`, naming a backup in the backup
+folder or a folder anywhere. It restores into a data folder that has no database yet, a new
+one or one you emptied, and never replaces a file:
+
+```sh
+./build/slackoff -data ./new-data -restore slackoff-20260301-030000 -repos ~/code
+```
+
+Branches that a repository lacks are put back into it; one it has already is left as it is.
+Task folders are made again with their uncommitted changes. What was not committed in
+your own checkouts is not applied: the app prints where the patch is, for `git apply`.
+
 ## From a phone
 
 The app listens on `127.0.0.1` and answers only requests addressed to this machine itself
@@ -122,7 +157,7 @@ The app listens on `127.0.0.1` and answers only requests addressed to this machi
 private network, for example with an SSH tunnel, so that the phone's browser also opens
 `http://127.0.0.1:7878`. The host machine has to stay running.
 
-## In a container (experimental)
+## In a container
 
 One image with the app, both agents, Chromium, Firefox, a virtual display and `ffmpeg`:
 the agent can open what it built, look at it and record a video (`record-screen`). It
@@ -135,9 +170,26 @@ docker compose up -d --build
 docker compose exec slackoff claude     # sign the agent in, once
 ```
 
-For Codex: `docker compose exec slackoff codex login`. Another port:
+Both agents sign in inside the container, never with a key copied from your machine. Claude
+Code shows an address to open in your browser and asks for the code it gives back. For Codex,
+take the sign-in with a code, since its usual one waits for the browser on a port inside the
+container: `docker compose exec slackoff codex login --device-auth`. The sign-ins are kept in
+the `agent` volume. Commits made inside are signed `Slackoff agent`; to use your own name, run
+`git config --global user.name ...` inside the container once. Another port:
 `SLACKOFF_PORT=9000 docker compose up -d`. To give the agents repositories to work in,
 uncomment the `./repos:/repos` line in `compose.yaml`.
+
+The nightly backups go to the folder `backups` next to `compose.yaml` on your machine
+(another one: `SLACKOFF_BACKUP_DIR=/path docker compose up -d`). Make it before the first
+start, readable by you only: `mkdir -m 700 backups`. To put one back into an empty data
+volume:
+
+```sh
+docker compose down
+docker volume rm <project>_data        # the data volume; `docker volume ls` names it
+docker compose run --rm slackoff -restore slackoff-20260301-030000
+docker compose up -d
+```
 
 Without the compose plugin:
 
@@ -146,7 +198,13 @@ docker build -f docker/Dockerfile -t slackoff .
 docker run -d --name slackoff -p 127.0.0.1:7878:7878 --shm-size 1g -v slackoff-data:/data -v slackoff-agent:/agent -v "$PWD/repos":/repos slackoff
 ```
 
-The image is about 5 GB, most of it browsers.
+The image is about 5 GB, most of it browsers. With Colima on a Mac, give it 8 GB of memory
+and about 40 GB of disk.
+
+`make container-check` builds the image and checks it on port 7879, leaving an app on 7878
+alone: the address answers on `127.0.0.1` only, both agents start, an agent can commit, the
+browsers open the app, a screen recording and a voice transcription work, and `/data`
+survives `docker compose down` and `up`. It signs nothing in.
 
 ## Make it yours
 

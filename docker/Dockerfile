@@ -72,9 +72,9 @@ RUN npm install -g @anthropic-ai/claude-code @openai/codex playwright \
 RUN useradd --create-home --home-dir /agent --shell /bin/bash --uid 1001 agent \
  && printf 'agent ALL=(root) NOPASSWD: /usr/bin/apt-get, /usr/bin/apt, /usr/bin/dpkg\n' > /etc/sudoers.d/agent \
  && chmod 0440 /etc/sudoers.d/agent \
- && mkdir -p /data /repos \
- && chown agent:agent /data /repos \
- && chmod 0700 /data
+ && mkdir -p /data /repos /backup \
+ && chown agent:agent /data /repos /backup \
+ && chmod 0700 /data /backup
 
 COPY --from=build /out/slackoff /usr/local/bin/slackoff
 COPY docker/record-screen /usr/local/bin/record-screen
@@ -84,6 +84,15 @@ COPY --from=voice /out/whisper-cli /usr/local/bin/whisper-cli
 COPY --from=voice /out/ggml-voice.bin /opt/voice/ggml-voice.bin
 COPY --from=voice /out/whisper.cpp-LICENSE /usr/share/doc/slackoff/whisper.cpp-LICENSE
 RUN chmod 0755 /usr/local/bin/record-screen /usr/local/bin/whisper-cli
+
+# Agents finish with local commits, and git refuses to commit without a name.
+# This one says the commit was made in the container; your own, set with
+# `git config --global` inside it, is kept in /agent and wins. The folders
+# mounted at /repos belong to your user on the host, not to this one.
+RUN git config --system user.name "Slackoff agent" \
+ && git config --system user.email "agent@slackoff.invalid" \
+ && git config --system init.defaultBranch main \
+ && git config --system safe.directory '*'
 
 LABEL org.opencontainers.image.title="Slackoff" \
       org.opencontainers.image.licenses="MIT" \
@@ -97,4 +106,4 @@ EXPOSE 7878
 
 # The app listens on the container's addresses; compose.yaml publishes the
 # port to 127.0.0.1 of the host only.
-ENTRYPOINT ["/usr/bin/tini", "--", "slackoff", "-in-container", "-addr", "0.0.0.0:7878", "-data", "/data", "-key-file", "-repos", "/repos", "-voice-model", "/opt/voice/ggml-voice.bin"]
+ENTRYPOINT ["/usr/bin/tini", "--", "slackoff", "-in-container", "-addr", "0.0.0.0:7878", "-data", "/data", "-key-file", "-repos", "/repos", "-backup-dir", "/backup", "-voice-model", "/opt/voice/ggml-voice.bin"]

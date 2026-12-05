@@ -655,6 +655,8 @@ type Schedule struct {
 	// NoCleanup switches the nightly conversation cleanup off. It is the
 	// "off" that is stored, so settings saved before the switch existed keep it on.
 	NoCleanup bool `json:"noCleanup"`
+	// NoBackup switches the nightly backup off (package backup).
+	NoBackup bool `json:"noBackup"`
 }
 
 type Settings struct {
@@ -713,6 +715,8 @@ type Facts struct {
 	// Setup and Capabilities are filled by the owner's own data source only.
 	Setup        *Setup       `json:"setup,omitempty"`
 	Capabilities []Capability `json:"capabilities,omitempty"`
+	// Backup is filled by the owner's own data source only (package backup).
+	Backup *Backup `json:"backup,omitempty"`
 }
 
 // Ticket is the tracker text of one task, read on demand.

@@ -72,6 +72,7 @@ type SettingsPatch struct {
 	TrackerSync   *bool     `json:"trackerSync"`
 	Overnight     *bool     `json:"overnight"`
 	Cleanup       *bool     `json:"cleanup"`
+	Backup        *bool     `json:"backup"`
 	AnswerStyle   *string   `json:"answerStyle"`
 	Favourites    *[]string `json:"favourites"`
 	TaskOrder     *[]string `json:"taskOrder"`
@@ -190,6 +191,7 @@ var specs = map[string]spec{
 	"settings.update":  {},
 	"context.refresh":  {},
 	"cleanup.run":      {},
+	"backup.run":       {},
 	"demo.reset":       {},
 
 	"mode.set":               {need: []string{"mode"}, special: checkMode},
