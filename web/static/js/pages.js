@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledge, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, empty, fold, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
+import { turnLine, turnMark, section, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 
 const go = (href, label, cls = "") => h("a", { class: "button " + cls, href }, label);
@@ -176,10 +176,11 @@ function mergeCard(p) {
 
 // What people talked about in the owner's channels: for reading, nothing to answer.
 function refresh(chat) {
-  const note = chat.note || (chat.error ? { text: chat.error, broken: true } : null);
-  const text = chat.looking ? "Looking, about a minute…" : note ? note.text : chat.lookedAt ? "Last checked " + ago(chat.lookedAt) : "";
-  const go = !chat.looking && note?.link ? [" ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
-  return h("div", { class: "head-side" }, h("span", { class: note?.broken && !chat.looking ? "small warn-text" : "small muted" }, text, go), refreshButton());
+  // only a chat that is set up and broken is named here; one not set up is the System page's business
+  const note = chat.note ? (chat.note.broken ? chat.note : null) : chat.error ? { text: chat.error, broken: true } : null;
+  const text = chat.looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) : "";
+  const go = !chat.looking && note?.link ? [" · ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
+  return h("div", { class: "head-side" }, h("span", { class: note && !chat.looking ? "small warn-text" : "small muted", title: note?.detail || null }, text, go), refreshButton());
 }
 
 export function home() {
@@ -212,9 +213,10 @@ export function home() {
   return h("div", {},
     h("header", { class: "page-head" },
       h("div", { class: "head-line" }, h("h1", {}, "Waiting for you"), refresh(s.chat)),
+      s.chat.note?.broken && !s.chat.looking ? why("chat", s.chat.note.detail) : null,
       summary ? h("p", { class: "muted" }, summary) : null),
     errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} errors this week`)) : null,
-    summary ? null : empty("Nothing needs you right now. " + (live.state === "working" ? "The assistant is busy: " + live.text + "." : live.state === "paused" ? "The assistant is paused." : "The assistant is free.")),
+    summary ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
     h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
       assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
       mine.length || reviews.length ? h("div", {},
@@ -541,7 +543,8 @@ export function errors() {
   };
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Errors"),
-      h("p", { class: "muted" }, e.error ? e.error : e.readAt ? "Alerts of the last 7 days, read " + ago(e.readAt) : "", e.partial ? " Only the newest alerts are shown." : "")),
+      h("p", { class: e.error ? "warn-text" : "muted" }, e.error ? e.error : e.readAt ? "Last 7 days · read " + ago(e.readAt) : "", e.partial ? " · newest only" : ""),
+      why("errors", e.detail)),
     !groups.length ? empty("No errors this week.") : [
       h("div", { class: "filters" },
         radios("Which errors to show", ERROR_FILTERS.map(([f, label]) => [f, `${label} ${groups.filter((g) => fits(g, f)).length}`]), filter, (f) => { state.open.errorFilter = f; changed(); }),

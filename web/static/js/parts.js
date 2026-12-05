@@ -61,11 +61,15 @@ export function section(title, ...children) {
   return h("section", { class: "block" }, title ? h("h2", {}, title) : null, children);
 }
 
+/** Why, and how: folded under a small "Details", one click away and never inline. */
+export function why(key, text) {
+  return text ? fold("why:" + key, "Details", () => h("p", {}, text), "why") : null;
+}
+
 /**
- * Why something the owner set up is not read, in one short line: calm when a
- * step is only not taken yet, red when something set up is broken. It holds
- * at most one link, and a button that checks again; how to connect by hand
- * stays in the fold below it.
+ * The state of something the owner set up, in a few words: calm when a step
+ * is only not taken yet, marked when something set up is broken. It holds at
+ * most one link and a button that checks again; why is under Details.
  */
 export function noteLine(note) {
   if (!note?.text) return null;
@@ -78,8 +82,9 @@ export function noteLine(note) {
     go = note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label);
   }
   return h("div", { class: "note-line" + (note.broken ? " broken" : ""), role: "status" },
-    h("p", {}, note.text, go ? [" ", go] : null),
-    h("button", { type: "button", disabled: checking, onclick: () => act({ type: "integration.check" }, "Checked") }, checking ? "Looking…" : "Check again"));
+    h("p", {}, note.text, go ? [" · ", go] : null),
+    h("button", { type: "button", disabled: checking, onclick: () => act({ type: "integration.check" }, "Checked") }, checking ? "Looking…" : "Check again"),
+    why("note:" + note.text, note.detail));
 }
 
 /** One choice out of a few, as a row of pills. */
