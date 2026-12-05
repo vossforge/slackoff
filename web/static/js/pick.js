@@ -5,7 +5,7 @@
 // tracker the owner works on. Each is worked on, among the others, or
 // hidden; only the ones worked on are read. The page is built from text
 // nodes only.
-import { h, ago } from "./dom.js";
+import { h, ago, link } from "./dom.js";
 import { state, act, changed } from "./store.js";
 import { part, fold, input } from "./parts.js";
 import { grouped } from "./search.js";
@@ -37,9 +37,17 @@ function rows(scope, items) {
 
 // One short line; its reason or steps open only on a click of its label.
 function oneLine(key, note, cls) {
+  const steps = note.steps && note.steps.length ? note.steps : null;
+  const body = steps ? () => howSteps(steps) : () => h("p", {}, note.detail);
   return h("div", { class: "one-line " + cls },
     h("span", {}, note.text),
-    note.detail ? [h("span", { "aria-hidden": "true" }, " · "), fold(key, note.label || "Details", () => h("p", {}, note.detail), "why")] : null);
+    steps || note.detail ? [h("span", { "aria-hidden": "true" }, " · "), fold(key, note.label || "Details", body, "why")] : null);
+}
+
+// Numbered steps, nothing around them; a step may hold one link.
+function howSteps(steps) {
+  return h("ol", { class: "how-steps" }, steps.map((s) =>
+    h("li", {}, s.text, s.link ? link(s.link, s.linkText || s.link) : null, s.after || null)));
 }
 
 // When and where from the list was read, and what else is read: one fold, closed until clicked.
@@ -61,7 +69,9 @@ function pickList(scope, list, { unit, empty }) {
   const others = g.other.length ? rows(scope, g.other) : [h("p", { class: "muted small" }, query ? "Nothing among the others matches." : `No other ${unit}.`)];
   return [
     status ? h("p", { class: "muted small" }, status) : null,
-    list.problem ? oneLine(`${key}:problem`, { text: list.problem, detail: list.why, label: "Details" }, "warn") : null,
+    list.problem ? oneLine(`${key}:problem`, list.fix && list.fix.length
+      ? { text: list.problem, steps: list.fix, label: "How" }
+      : { text: list.problem, detail: list.why, label: "Details" }, "warn") : null,
     (list.access || []).map((a) => oneLine(`${key}:access:${a.text}`, a, "muted small")),
     h("div", { class: "row" },
       input(key, { type: "search", placeholder: `Search ${unit} by name or owner`, "aria-label": `Search ${unit}`, oninput: () => changed(true) }, "input"),

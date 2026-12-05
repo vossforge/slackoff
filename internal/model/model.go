@@ -525,10 +525,28 @@ type PickList struct {
 	// reason and what to do, shown only on a click.
 	Problem string `json:"problem,omitempty"`
 	Why     string `json:"why,omitempty"`
+	// Fix is the problem's numbered steps, shown in place of Why when set.
+	Fix []HowStep `json:"fix,omitempty"`
 	// Access says in one short line each what hides more of them, such as
-	// an organisation's single sign-on; the steps are its Detail, shown
-	// only on a click of its Label.
-	Access []Note `json:"access,omitempty"`
+	// an organisation's single sign-on; the steps are its Detail or Steps,
+	// shown only on a click of its Label.
+	Access []AccessNote `json:"access,omitempty"`
+}
+
+// AccessNote is a Note that may have numbered steps, shown in place of its
+// Detail.
+type AccessNote struct {
+	Note
+	Steps []HowStep `json:"steps,omitempty"`
+}
+
+// HowStep is one numbered step of what to do: Text, then a link to Link
+// named LinkText when there is one, then After.
+type HowStep struct {
+	Text     string `json:"text"`
+	Link     string `json:"link,omitempty"`
+	LinkText string `json:"linkText,omitempty"`
+	After    string `json:"after,omitempty"`
 }
 
 // PickItem is one repository or project. ID is what its state is kept

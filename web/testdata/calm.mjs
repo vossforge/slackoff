@@ -54,7 +54,12 @@ state.snap = {
       repos: {
         what: "GitHub", unit: "repositories", listed: true, readAt: now,
         items: [{ id: "example-org/shop", name: "example-org/shop", owner: "example-org", state: "working" }],
-        access: [{ text: "1 organisation needs access", label: "How", detail: "Single sign-on hides their repositories from this token. On GitHub's token page, click Configure SSO, then Authorize next to this token." }],
+        access: [{ text: "1 organisation needs access", label: "How", steps: [
+          { text: "On GitHub open ", link: "https://github.com/settings/tokens", linkText: "Settings → Developer settings → Personal access tokens", after: "." },
+          { text: "Next to this token, click Configure SSO." },
+          { text: "Click Authorize next to example-org." },
+          { text: 'Come back and click "Read the list again".' },
+        ] }],
       },
       projects: { what: "Linear", unit: "teams", listed: true, readAt: now, items: [], problem: "Linear: not reachable", why: "Linear could not be reached. It is tried again later." },
     },
@@ -74,6 +79,23 @@ check(!said.includes("Configure SSO"), "the steps are shown before a click");
 check(!said.includes("approve"), "an approval is mentioned that GitHub did not report");
 const how = all(repos).find((e) => e.tag === "details" && text(e.children[0]) === "How");
 check(how && !how.open, "the steps are not behind a closed How");
+// opened, the toggle shows the four numbered steps and nothing around them
+state.open["pick:repo:access:1 organisation needs access"] = true;
+const [opened] = draw();
+const how2 = all(opened).find((e) => e.tag === "details" && text(e.children[0]) === "How");
+const body = how2 ? how2.children.slice(1) : [];
+const ol = body.find((e) => e.nodeType === 1 && e.tag === "ol");
+check(how2?.open && body.length === 1 && ol, "the steps are not one numbered list alone: " + body.map(text).join(" | "));
+const items = ol ? ol.children.filter((e) => e.tag === "li").map(text) : [];
+check(items.join("\n") === [
+  "On GitHub open Settings → Developer settings → Personal access tokens.",
+  "Next to this token, click Configure SSO.",
+  "Click Authorize next to example-org.",
+  'Come back and click "Read the list again".',
+].join("\n"), "the steps: " + JSON.stringify(items));
+const tokens = ol && all(ol).find((e) => e.tag === "a");
+check(tokens && tokens.getAttribute("href") === "https://github.com/settings/tokens" && text(tokens) === "Settings → Developer settings → Personal access tokens", "the first step does not link to the token page");
+delete state.open["pick:repo:access:1 organisation needs access"];
 
 // 3. no "Listed from" line and no heading sentence; they are in a fold
 check(!said.includes("Listed from"), "Listed from … is still shown");

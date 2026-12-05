@@ -300,6 +300,9 @@ func TestAnOrganisationsSingleSignOnAndApprovalAreNamed(t *testing.T) {
 	if !errors.As(err, &no) || no.Reason != SSONote || !strings.Contains(no.Reason, "Configure SSO") {
 		t.Errorf("a refusal by single sign-on: %v", err)
 	}
+	if sso := (SSORequired{}); !errors.As(err, &sso) || sso.Org != "example-org" {
+		t.Errorf("the organisation GitHub named: %+v", sso)
+	}
 	if err := (answer(403, "required; url=https://github.com/orgs/example-org/sso", `{}`)).Comment(ctx, testToken, prices(), host.Place{File: "price.go", Line: 1}, "Why?"); !errors.As(err, &no) || no.Reason != SSONote {
 		t.Errorf("a change refused by single sign-on: %v", err)
 	}

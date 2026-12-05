@@ -220,7 +220,7 @@ func TestTheRepositoriesOnGitHubAreListedToPick(t *testing.T) {
 		{Name: "example-org/shop", Private: true},
 		{Name: "example-user/notes"},
 		{Name: "example-org/old", Archived: true},
-	}, HiddenOrgs: 2}
+	}, HiddenOrgs: 2, HiddenOrgNames: []string{"example-org", "example-two"}}
 	if f.Facts().Setup.Picks != nil {
 		t.Error("something to pick before GitHub is connected")
 	}
@@ -246,8 +246,13 @@ func TestTheRepositoriesOnGitHubAreListedToPick(t *testing.T) {
 	}
 	// one short line; the steps are behind "How", and nothing about an approval GitHub did not report
 	if len(list.Access) != 1 || list.Access[0].Text != "2 organisations need access" || list.Access[0].Label != "How" ||
-		!strings.Contains(list.Access[0].Detail, "Configure SSO") {
+		list.Access[0].Detail != "" || len(list.Access[0].Steps) != 4 {
 		t.Errorf("the organisations that need access: %+v", list.Access)
+	} else if s := list.Access[0].Steps; s[0].Link != "https://github.com/settings/tokens" || s[0].Text+s[0].LinkText+s[0].After != "On GitHub open Settings → Developer settings → Personal access tokens." ||
+		s[1].Text != "Next to this token, click Configure SSO." ||
+		s[2].Text != "Click Authorize next to example-org and example-two." ||
+		s[3].Text != `Come back and click "Read the list again".` {
+		t.Errorf("the steps: %+v", s)
 	}
 	if capability(facts, "pulls").State != model.CapReady {
 		t.Errorf("one repository picked: %+v", capability(facts, "pulls"))
@@ -293,8 +298,37 @@ func TestAListThatFailsNeverShowsTheToken(t *testing.T) {
 	if err := f.do(t, action.Action{Type: "pick.list", Scope: "repo"}); err != nil {
 		t.Fatal(err)
 	}
-	if p := settledRepos(t, f).Setup.Picks.Repos; p.Problem != "GitHub: an organisation needs access" || p.Why != github.SSONote {
-		t.Errorf("the help for an organisation's single sign-on: %q, %q", p.Problem, p.Why)
+	if p := settledRepos(t, f).Setup.Picks.Repos; p.Problem != "GitHub: an organisation needs access" || p.Why != "" ||
+		len(p.Fix) != 4 || p.Fix[2].Text != "Click Authorize next to the organisation." {
+		t.Errorf("the help for an organisation's single sign-on: %q, %q, %+v", p.Problem, p.Why, p.Fix)
+	}
+	// when GitHub names the organisation, the step names it too
+	f.gh.reposErr = github.SSORequired{Org: "example-org"}
+	if err := f.do(t, action.Action{Type: "pick.list", Scope: "repo"}); err != nil {
+		t.Fatal(err)
+	}
+	if p := settledRepos(t, f).Setup.Picks.Repos; len(p.Fix) != 4 || p.Fix[2].Text != "Click Authorize next to example-org." {
+		t.Errorf("the organisation is not named: %+v", p.Fix)
+	}
+}
+
+// The third step names the organisations GitHub named, and only when it
+// named every one of them.
+func TestTheSingleSignOnStepsNameWhatGitHubNamed(t *testing.T) {
+	for _, c := range []struct {
+		names []string
+		n     int
+		want  string
+	}{
+		{nil, 1, "the organisation"},
+		{nil, 3, "each organisation"},
+		{[]string{"example-org"}, 1, "example-org"},
+		{[]string{"example-org"}, 2, "each organisation"},
+		{[]string{"a-org", "b-org", "c-org"}, 3, "a-org, b-org and c-org"},
+	} {
+		if got := ssoSteps(c.names, c.n)[2].Text; got != "Click Authorize next to "+c.want+"." {
+			t.Errorf("%v, %d: %q", c.names, c.n, got)
+		}
 	}
 }
 

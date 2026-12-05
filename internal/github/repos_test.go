@@ -19,6 +19,17 @@ func TestReposReadsEveryPage(t *testing.T) {
 	var ts *httptest.Server
 	pages := 0
 	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// the hidden organisations are asked their names: one answers, one
+		// names itself only in the address of its sign-on page
+		switch r.URL.Path {
+		case "/organizations/101":
+			w.Write([]byte(`{"login":"example-org"}`))
+			return
+		case "/organizations/202":
+			w.Header().Set("X-GitHub-SSO", "required; url=https://github.com/orgs/example-two/sso?authorization_request=x")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		if r.URL.Path != "/user/repos" || r.Header.Get("Authorization") != "Bearer "+testToken {
 			t.Errorf("unexpected request %s", r.URL)
 		}
@@ -56,7 +67,7 @@ func TestReposReadsEveryPage(t *testing.T) {
 	if !list.Repos[0].Private || list.Repos[0].Pushed.IsZero() || !list.Repos[1].Fork || !list.Repos[2].Archived {
 		t.Errorf("details = %+v", list.Repos)
 	}
-	if list.HiddenOrgs != 2 || list.More || list.FineGrained {
+	if list.HiddenOrgs != 2 || strings.Join(list.HiddenOrgNames, " ") != "example-org example-two" || list.More || list.FineGrained {
 		t.Errorf("list = %+v", list)
 	}
 }

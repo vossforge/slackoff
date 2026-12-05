@@ -13,6 +13,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -103,7 +104,7 @@ func (c Client) send(ctx context.Context, method, path, token, accept string, bo
 	case res.StatusCode == http.StatusUnauthorized:
 		err = ErrRejected
 	case ssoBlocked(res):
-		err = host.Refused{Reason: SSONote}
+		err = SSORequired{Org: ssoOrg(res.Header.Get("X-GitHub-SSO"))}
 	case res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusNotFound:
 		err = ErrRefused // GitHub also answers "not found" for what a token may not see
 	default:
@@ -125,6 +126,25 @@ const PendingNote = "If your repositories belong to an organisation, it may stil
 // authorised for an organisation's single sign-on.
 func ssoBlocked(res *http.Response) bool {
 	return res.StatusCode == http.StatusForbidden && strings.HasPrefix(res.Header.Get("X-GitHub-SSO"), "required")
+}
+
+// SSORequired is GitHub's no because the token is not authorised for an
+// organisation's single sign-on. It is a host.Refused with SSONote; Org is
+// the organisation when GitHub named it, empty otherwise.
+type SSORequired struct{ Org string }
+
+func (e SSORequired) Error() string { return host.Refused{Reason: SSONote}.Error() }
+func (e SSORequired) Unwrap() error { return host.Refused{Reason: SSONote} }
+
+var ssoURLOrg = regexp.MustCompile(`url=https://github\.com/orgs/([^/?\s;]+)/sso`)
+
+// ssoOrg reads the organisation from GitHub's
+// "required; url=https://github.com/orgs/example-org/sso?…", or nothing.
+func ssoOrg(header string) string {
+	if m := ssoURLOrg.FindStringSubmatch(header); m != nil && validLogin(m[1]) {
+		return m[1]
+	}
+	return ""
 }
 
 // fineGrained says whether a token is a fine-grained one, by the prefix

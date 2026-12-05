@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,9 @@ type RepoList struct {
 	// HiddenOrgs is how many organisations hide their repositories from
 	// the token until it is authorised for their single sign-on.
 	HiddenOrgs int
+	// HiddenOrgNames are the logins of those organisations GitHub named
+	// when asked; some or all may be missing.
+	HiddenOrgNames []string
 	// FineGrained says the token is a fine-grained one: an organisation may
 	// still have to approve it before its repositories are seen.
 	FineGrained bool
@@ -51,6 +55,7 @@ func (c Client) Repos(ctx context.Context, token string) (RepoList, error) {
 	out := RepoList{FineGrained: fineGrained(token)}
 	path := "/user/repos?per_page=" + strconv.Itoa(repoPage) + "&sort=full_name&affiliation=owner,collaborator,organization_member"
 	seen := map[string]bool{}
+	var hidden []string
 	for page := 0; path != ""; page++ {
 		if page == MaxRepoPages {
 			out.More = true
@@ -68,9 +73,7 @@ func (c Client) Repos(ctx context.Context, token string) (RepoList, error) {
 			Pushed   *time.Time `json:"pushed_at"`
 		}
 		err = json.NewDecoder(io.LimitReader(res.Body, maxAnswer)).Decode(&body)
-		if n := hiddenOrgs(res.Header.Get("X-GitHub-SSO")); n > out.HiddenOrgs {
-			out.HiddenOrgs = n
-		}
+		hidden = addNew(hidden, hiddenOrgs(res.Header.Get("X-GitHub-SSO")))
 		path = c.nextPage(res.Header.Get("Link"))
 		res.Body.Close()
 		if err != nil {
@@ -89,7 +92,53 @@ func (c Client) Repos(ctx context.Context, token string) (RepoList, error) {
 			out.Repos = append(out.Repos, repo)
 		}
 	}
+	out.HiddenOrgs = len(hidden)
+	for i, id := range hidden {
+		if i == maxOrgNames {
+			break
+		}
+		if name := c.orgName(ctx, id, token); name != "" {
+			out.HiddenOrgNames = append(out.HiddenOrgNames, name)
+		}
+	}
 	return out, nil
+}
+
+// maxOrgNames is how many hidden organisations are asked their name.
+const maxOrgNames = 5
+
+// orgName asks GitHub the login of the organisation with this number, or
+// says nothing when GitHub does not say. An organisation that hides itself
+// from the token still names itself in the address of its sign-on page.
+func (c Client) orgName(ctx context.Context, id, token string) string {
+	res, err := c.do(ctx, http.MethodGet, "/organizations/"+id, token, "application/vnd.github+json", nil)
+	if err != nil {
+		return ""
+	}
+	defer res.Body.Close()
+	if ssoBlocked(res) {
+		return ssoOrg(res.Header.Get("X-GitHub-SSO"))
+	}
+	if res.StatusCode != http.StatusOK {
+		return ""
+	}
+	var body struct {
+		Login string `json:"login"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&body) != nil || !validLogin(body.Login) {
+		return ""
+	}
+	return body.Login
+}
+
+// addNew adds the ones not in the list yet.
+func addNew(list, more []string) []string {
+	for _, m := range more {
+		if !slices.Contains(list, m) {
+			list = append(list, m)
+		}
+	}
+	return list
 }
 
 var nextLink = regexp.MustCompile(`<([^>]+)>\s*;\s*rel="next"`)
@@ -113,22 +162,23 @@ func (c Client) nextPage(link string) string {
 	return rest
 }
 
-// hiddenOrgs reads how many organisations GitHub left out of an answer
-// because the token is not authorised for their single sign-on:
+// hiddenOrgs reads the numbers of the organisations GitHub left out of an
+// answer because the token is not authorised for their single sign-on:
 // "partial-results; organizations=21955855,20582480".
-func hiddenOrgs(header string) int {
+func hiddenOrgs(header string) []string {
 	if !strings.HasPrefix(header, "partial-results") {
-		return 0
+		return nil
 	}
 	_, ids, ok := strings.Cut(header, "organizations=")
 	if !ok {
-		return 0
+		return nil
 	}
-	n := 0
+	var out []string
 	for _, id := range strings.Split(ids, ",") {
-		if strings.TrimSpace(id) != "" {
-			n++
+		id = strings.TrimSpace(id)
+		if _, err := strconv.ParseUint(id, 10, 64); err == nil {
+			out = append(out, id)
 		}
 	}
-	return n
+	return out
 }

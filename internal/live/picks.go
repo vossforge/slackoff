@@ -275,13 +275,40 @@ func reposProblem(err error) (text, why string) {
 	case errors.Is(err, host.ErrRejected):
 		return "GitHub: token refused", "GitHub no longer accepts the saved token. Connect again with a new one in Settings, under Connections."
 	case errors.As(err, &refused) && refused.Reason == github.SSONote:
-		return "GitHub: an organisation needs access", github.SSONote
+		return "GitHub: an organisation needs access", "" // its steps are the list's Fix
 	case errors.As(err, &refused):
 		return "GitHub: access refused", refused.Reason
 	case errors.Is(err, host.ErrRefused):
 		return "GitHub: the token may not list repositories", "Give the token read access to the repositories' metadata (or the repo scope), and connect again."
 	}
 	return "GitHub: not reachable", "GitHub could not be reached. Try again in a moment."
+}
+
+// ssoSteps are what to do on GitHub so that a token sees the repositories
+// of organisations with single sign-on: n of them, named when GitHub named
+// them.
+func ssoSteps(names []string, n int) []model.HowStep {
+	org := "the organisation"
+	switch {
+	case len(names) > 0 && len(names) == n:
+		org = joinAnd(names)
+	case n > 1:
+		org = "each organisation"
+	}
+	return []model.HowStep{
+		{Text: "On GitHub open ", Link: "https://github.com/settings/tokens", LinkText: "Settings → Developer settings → Personal access tokens", After: "."},
+		{Text: "Next to this token, click Configure SSO."},
+		{Text: "Click Authorize next to " + org + "."},
+		{Text: `Come back and click "Read the list again".`},
+	}
+}
+
+// joinAnd writes "a", "a and b", "a, b and c".
+func joinAnd(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // --- what the picker page is shown ---
@@ -329,6 +356,15 @@ func (l *Live) pickFacts(f *model.Facts, setup *model.Setup, in *Inputs) {
 func repoPicks(look repoLook, states map[string]string) *model.PickList {
 	out := &model.PickList{What: "GitHub", Unit: "repositories", Items: []model.PickItem{}, Listed: !look.at.IsZero(), Loading: look.loading}
 	out.Problem, out.Why = reposProblem(look.problem)
+	var refused host.Refused
+	if errors.As(look.problem, &refused) && refused.Reason == github.SSONote {
+		var sso github.SSORequired
+		var names []string
+		if errors.As(look.problem, &sso) && sso.Org != "" {
+			names = []string{sso.Org}
+		}
+		out.Fix = ssoSteps(names, 1)
+	}
 	if out.Listed {
 		at := look.at
 		out.ReadAt = &at
@@ -346,16 +382,15 @@ func repoPicks(look repoLook, states map[string]string) *model.PickList {
 		if n > 1 {
 			orgs = fmt.Sprintf("%d organisations need access", n)
 		}
-		out.Access = append(out.Access, model.Note{Text: orgs, Label: "How",
-			Detail: "Single sign-on hides their repositories from this token. On GitHub's token page, click Configure SSO, then Authorize next to this token."})
+		out.Access = append(out.Access, model.AccessNote{Note: model.Note{Text: orgs, Label: "How"}, Steps: ssoSteps(look.list.HiddenOrgNames, n)})
 	}
 	// GitHub does not tell a token that an organisation has yet to approve
 	// it; a fine-grained token that sees no repository at all is the sign.
 	if look.list.FineGrained && len(look.list.Repos) == 0 && out.Listed && look.problem == nil {
-		out.Access = append(out.Access, model.Note{Text: "No repositories visible to this token", Label: "Why", Detail: github.PendingNote})
+		out.Access = append(out.Access, model.AccessNote{Note: model.Note{Text: "No repositories visible to this token", Label: "Why", Detail: github.PendingNote}})
 	}
 	if look.list.More {
-		out.Access = append(out.Access, model.Note{Text: fmt.Sprintf("Only the first %d are listed", github.MaxRepoPages*100)})
+		out.Access = append(out.Access, model.AccessNote{Note: model.Note{Text: fmt.Sprintf("Only the first %d are listed", github.MaxRepoPages*100)}})
 	}
 	return out
 }
