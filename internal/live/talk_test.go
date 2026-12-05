@@ -329,8 +329,8 @@ func TestALongConversationContinuesFromANote(t *testing.T) {
 	if kept.Session != "s-2" || kept.Context != 500 || kept.Answers != 1 || kept.Handover != "" {
 		t.Errorf("kept for next time: %+v", kept)
 	}
-	// everything that was said stays on screen, with one line about the summary, and the note is paid for too
-	if len(got.Turns) != 5 || got.Turns[3].Role != "event" || !strings.Contains(got.Turns[3].Text, "short summary") {
+	// everything that was said stays on screen, with no line about it in the chat: only a step of the answer says so; the note is paid for too
+	if len(got.Turns) != 4 || got.Turns[3].Role != "assistant" || len(got.Turns[3].Steps) == 0 || got.Turns[3].Steps[0].Text != shortenedStep {
 		t.Errorf("what is shown: %+v", got.Turns)
 	}
 	if f.Facts().Usage.Today != 200 {
@@ -338,11 +338,33 @@ func TestALongConversationContinuesFromANote(t *testing.T) {
 	}
 }
 
+// The limit follows what the model can hold, where the agent says it; a
+// long chat of short answers is not made shorter for its length alone.
+func TestHowLongAConversationMayGrowFollowsTheModel(t *testing.T) {
+	if long(0) != LongContext || long(200_000) != 130_000 || long(1_000_000) != 650_000 {
+		t.Errorf("limits: %d %d %d", long(0), long(200_000), long(1_000_000))
+	}
+	f, agent := talking(t)
+	agent.answers = append(agent.answers, says(runner.Result{Answer: "Noted.", Session: "s-1", Context: 9_000, Window: 1_000_000}, nil))
+	ask(t, f, action.Action{Text: "Remember: the answer is 42."})
+	c, _, _ := f.store.Conversation("general")
+	if c.Window != 1_000_000 {
+		t.Fatalf("the window was not kept: %+v", c)
+	}
+	// past the old fixed limit, far from full, after many answers: it goes on as it is
+	c.Context, c.Answers = 200_000, 100
+	f.store.SaveConversation(c)
+	ask(t, f, action.Action{Text: "What was the number?"})
+	if reqs := agent.requests(); len(reqs) != 2 || reqs[1].Session != "s-1" {
+		t.Errorf("made shorter too soon: %+v", reqs)
+	}
+}
+
 func TestTheNoteIsWrittenByTheAppWhenTheAgentCannot(t *testing.T) {
 	f, agent := talking(t)
 	ask(t, f, action.Action{Text: "Remember: the answer is 42."})
 	c, _, _ := f.store.Conversation("general")
-	c.Answers = LongAnswers
+	c.Context = LongContext
 	f.store.SaveConversation(c)
 	agent.answers = append(agent.answers, says(runner.Result{}, errors.New("no")))
 	ask(t, f, action.Action{Text: "What was the number?"})
@@ -353,7 +375,7 @@ func TestTheNoteIsWrittenByTheAppWhenTheAgentCannot(t *testing.T) {
 	// with the cleanup switched off the conversation is left as long as it is
 	f.do(t, action.Action{Type: "settings.update", Settings: &action.SettingsPatch{Cleanup: ptr(false)}})
 	c, _, _ = f.store.Conversation("general")
-	c.Answers = LongAnswers
+	c.Context = LongContext
 	f.store.SaveConversation(c)
 	ask(t, f, action.Action{Text: "Again?"})
 	if reqs := agent.requests(); len(reqs) != 4 || reqs[3].Session != c.Session {

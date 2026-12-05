@@ -181,7 +181,7 @@ func TestARefusedReadIsAskedAgain(t *testing.T) {
 	}
 	second := readFile(t, path+".args2")
 	allowed := between(second, "--allowedTools\n", "\n")
-	if !strings.Contains(second, "--resume\ns-7\n") || allowed != "Read Grep Glob mcp__claude_ai_Microsoft_365__read_resource mcp__claude_ai_Microsoft_365__sharepoint_search" {
+	if !strings.Contains(second, "--resume\ns-7\n") || allowed != "Read Grep Glob ToolSearch mcp__claude_ai_Microsoft_365__read_resource mcp__claude_ai_Microsoft_365__sharepoint_search" {
 		t.Errorf("asked again with:\n%s", second)
 	}
 	if strings.Contains(allowed, "send_mail") || !strings.Contains(between(second, "--disallowedTools\n", "\n"), "send_mail") || strings.Contains(second, "WebFetch") {
@@ -229,6 +229,31 @@ func TestSpreadsheetToolsOfTheConnectorsThatOnlyRead(t *testing.T) {
 	for _, name := range []string{"mcp__sheets__open_sheet", "mcp__sheets__update_values", "mcp__excel__extract_and_upload", "mcp__claude_ai_Google_Drive__copy_file"} {
 		if got := ToolKind(name); got == ToolReads {
 			t.Errorf("%s may be used in a read", name)
+		}
+	}
+}
+
+// Every run keeps ToolSearch, and the agent may use it: without it Claude
+// Code sends the whole description of every connector tool with each
+// request, some 150k tokens with a few connectors, and the chat soon has to
+// be made shorter.
+func TestEveryRunCanLookUpTools(t *testing.T) {
+	for _, req := range []Request{
+		{},
+		{Commands: []string{"gcloud logging read"}},
+		{Tools: []string{"mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Slack__slack_send_message"}},
+		{Access: Write},
+	} {
+		a := claudeCode{}.args(req)
+		if i := slices.Index(a, "--tools"); i >= 0 && !slices.Contains(strings.Split(a[i+1], ","), "ToolSearch") {
+			t.Errorf("%+v: ToolSearch is not among the tools: %q", req, a[i+1])
+		}
+		i := slices.Index(a, "--allowedTools")
+		if i < 0 || !slices.Contains(strings.Fields(a[i+1]), "ToolSearch") {
+			t.Errorf("%+v: ToolSearch is not allowed: %q", req, a)
+		}
+		if strings.Contains(a[len(a)-1], "ToolSearch") {
+			t.Errorf("%+v: ToolSearch is refused", req)
 		}
 	}
 }

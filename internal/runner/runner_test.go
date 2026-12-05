@@ -242,7 +242,7 @@ func TestAReadMayUseOnlyTheNamedConnectors(t *testing.T) {
 	}
 	// Its tools are not known yet: none is allowed, not the whole connector,
 	// which could change things. The run lists them; see TestARefusedReadIsAskedAgain.
-	if args := f.read(t, ".args"); !strings.Contains(args, "--allowedTools\nRead Grep Glob\n") || !strings.Contains(args, "dontAsk") {
+	if args := f.read(t, ".args"); !strings.Contains(args, "--allowedTools\nRead Grep Glob ToolSearch\n") || !strings.Contains(args, "dontAsk") {
 		t.Errorf("more than reading was allowed:\n%s", args)
 	}
 	known := newFake(t, "claude", claudeAnswer, 0, false)
@@ -250,7 +250,7 @@ func TestAReadMayUseOnlyTheNamedConnectors(t *testing.T) {
 		Tools: []string{"mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Slack__slack_send_message"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if args := known.read(t, ".args"); !strings.Contains(args, "--allowedTools\nRead Grep Glob mcp__claude_ai_Slack__slack_read_channel\n") || !strings.Contains(args, "slack_send_message") {
+	if args := known.read(t, ".args"); !strings.Contains(args, "--allowedTools\nRead Grep Glob ToolSearch mcp__claude_ai_Slack__slack_read_channel\n") || !strings.Contains(args, "slack_send_message") {
 		t.Errorf("the reading tool was not allowed, or the sending one not refused:\n%s", args)
 	}
 	plain := newFake(t, "claude", claudeAnswer, 0, false)
@@ -268,7 +268,7 @@ func TestAReadMayRunOnlyTheNamedCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := f.read(t, ".args")
-	if !strings.Contains(args, "--tools\nRead,Grep,Glob,Bash\n") || !strings.Contains(args, "--allowedTools\nRead Grep Glob Bash(gcloud logging read:*)\n") || !strings.Contains(args, "dontAsk") {
+	if !strings.Contains(args, "--tools\nRead,Grep,Glob,ToolSearch,Bash\n") || !strings.Contains(args, "--allowedTools\nRead Grep Glob ToolSearch Bash(gcloud logging read:*)\n") || !strings.Contains(args, "dontAsk") {
 		t.Errorf("the command was not allowed, or more was:\n%s", args)
 	}
 	plain := newFake(t, "claude", claudeAnswer, 0, false)
@@ -278,7 +278,7 @@ func TestAReadMayRunOnlyTheNamedCommand(t *testing.T) {
 	if args := plain.read(t, ".args"); strings.Contains(args, "Bash") && !strings.Contains(args, "--disallowedTools\nBash(git push") {
 		t.Errorf("a read without commands may run one:\n%s", args)
 	}
-	if args := plain.read(t, ".args"); !strings.Contains(args, "--tools\nRead,Grep,Glob\n") {
+	if args := plain.read(t, ".args"); !strings.Contains(args, "--tools\nRead,Grep,Glob,ToolSearch\n") {
 		t.Errorf("a read without commands has more tools:\n%s", args)
 	}
 }

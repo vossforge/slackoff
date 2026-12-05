@@ -34,6 +34,9 @@ func TestClaudeCodeSaysWhatEachModelCostAndHowFullThePlanIs(t *testing.T) {
 	if fmt.Sprint(res.Models) != fmt.Sprint(want) {
 		t.Errorf("models %+v, want %+v", res.Models, want)
 	}
+	if res.Window != 200_000 { // the model that held the conversation, not the helper
+		t.Errorf("window %d", res.Window)
+	}
 	week := time.Unix(1796904000, 0).UTC()
 	wantLimits := []Limit{{300, "", 62, time.Unix(1796473200, 0).UTC()}, {10080, "", 30, week}, {10080, "Opus", 45.5, week}}
 	if fmt.Sprint(res.Limits) != fmt.Sprint(wantLimits) {
@@ -45,7 +48,7 @@ func TestClaudeCodeSaysWhatEachModelCostAndHowFullThePlanIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Limits) != 0 || len(res.Models) != 1 || res.Models[0].Model != "claude-sonnet-4-6" {
+	if len(res.Limits) != 0 || len(res.Models) != 1 || res.Models[0].Model != "claude-sonnet-4-6" || res.Window != 0 {
 		t.Errorf("with a key: models %+v, limits %+v", res.Models, res.Limits)
 	}
 }

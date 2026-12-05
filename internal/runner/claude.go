@@ -36,9 +36,11 @@ func (claudeCode) args(req Request) []string {
 	if req.Access == Write {
 		// Edits are accepted, commands run; nobody is there to be asked, so
 		// anything else is refused by the agent itself.
-		a = append(a, "--permission-mode", "acceptEdits", "--allowedTools", "Bash Read Edit Write Grep Glob")
+		// ToolSearch keeps the connectors' tools out of the request until
+		// one is wanted, as in a read-only run.
+		a = append(a, "--permission-mode", "acceptEdits", "--allowedTools", "Bash Read Edit Write Grep Glob ToolSearch")
 	} else {
-		allowed := []string{"Read", "Grep", "Glob"}
+		allowed := []string{"Read", "Grep", "Glob", "ToolSearch"}
 		// The connector tools whose names say they only read; the ones that
 		// change something are refused by name, the unclear ones by not
 		// being allowed.
@@ -48,10 +50,14 @@ func (claudeCode) args(req Request) []string {
 		reads, changes, _ := toolsFor(req.Tools)
 		allowed = append(allowed, reads...)
 		refused = append(append([]string{}, refused...), changes...)
-		tools := "Read,Grep,Glob"
+		// ToolSearch must be among the tools: without it Claude Code puts the
+		// whole description of every connector tool into each request
+		// (some 150k tokens with a few connectors), and with it only their
+		// names, loading a tool's description when the agent wants the tool.
+		tools := "Read,Grep,Glob,ToolSearch"
 		for _, c := range req.Commands { // these commands, and no other
 			allowed = append(allowed, "Bash("+c+":*)")
-			tools = "Read,Grep,Glob,Bash"
+			tools = "Read,Grep,Glob,ToolSearch,Bash"
 		}
 		a = append(a, "--permission-mode", "dontAsk", "--tools", tools, "--allowedTools", strings.Join(allowed, " "))
 	}

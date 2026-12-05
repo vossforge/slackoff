@@ -93,6 +93,7 @@ type Result struct {
 	Steps   []string   // what the agent said it was doing, in order
 	Tokens  int        // new tokens this answer cost, where the agent says so
 	Context int        // how full the agent's conversation is now, in tokens
+	Window  int        // how much the agent's conversation can hold, in tokens, where the agent says so
 	Models  []ModelUse // what each model cost, where the agent says so
 	Limits  []Limit    // how full the plan's limits are, where the agent says so
 	// Tools are the connector tools the agent said it has, for the next
@@ -296,6 +297,9 @@ func merged(first, second Result, allowed []string) Result {
 	}
 	if len(out.Limits) == 0 {
 		out.Limits = first.Limits
+	}
+	if out.Window == 0 {
+		out.Window = first.Window
 	}
 	out.Blocked = nil
 	for _, t := range append(slices.Clone(first.Blocked), second.Blocked...) {

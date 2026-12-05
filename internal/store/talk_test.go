@@ -13,7 +13,7 @@ import (
 func TestAConversationIsKeptWithItsTurns(t *testing.T) {
 	s, path := open(t)
 	at := time.Date(2026, 5, 4, 9, 30, 0, 0, time.UTC)
-	want := Conversation{Name: "general", Engine: "claude-code", Session: "s-1", State: "done", Handover: "We spoke about lunch.", Answers: 3, Context: 4200, Updated: at}
+	want := Conversation{Name: "general", Engine: "claude-code", Session: "s-1", State: "done", Handover: "We spoke about lunch.", Answers: 3, Context: 4200, Window: 200_000, Updated: at}
 	if err := s.SaveConversation(want); err != nil {
 		t.Fatal(err)
 	}

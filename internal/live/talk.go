@@ -22,11 +22,12 @@ import (
 
 const (
 	// A conversation the agent holds is made shorter before the next
-	// request once it is this full or this long: the agent writes itself a
-	// short note and continues from it in a fresh conversation. Answers stay
-	// quick and cost less; what the owner sees does not change.
-	LongContext = 120_000 // tokens
-	LongAnswers = 24
+	// request once it fills this share of what the model can hold, or
+	// LongContext tokens where the agent does not say: the agent writes
+	// itself a short note and continues from it in a fresh conversation.
+	// What the owner sees does not change.
+	LongShare   = 65 // percent
+	LongContext = 120_000
 
 	// MaxTalks is how many conversations may be answered at once.
 	MaxTalks = 4
@@ -41,7 +42,17 @@ const (
 	taskPrefix   = "task:" // the conversation of a task is named after its key
 
 	handoverRequest = "Write the hand-over note for this conversation now."
+	shortenedStep   = "Continued from a short summary of this chat"
 )
+
+// long is how full a conversation may grow before it is made shorter, for
+// a model that holds window tokens; 0 is not known.
+func long(window int) int {
+	if window <= 0 {
+		return LongContext
+	}
+	return window * LongShare / 100
+}
 
 // talk is one answer in the making.
 type talk struct {
@@ -480,16 +491,19 @@ func (l *Live) say(ctx context.Context, t *talk, j job) (runner.Result, bool) {
 	fresh := func(note string) {
 		conv.Handover, conv.Session, conv.Answers, conv.Context = note, "", 0, 0
 	}
+	shortened := false
 	switch {
 	case conv.Session != "" && conv.Engine != j.engine.ID:
 		// The other agent never saw this conversation: it gets a summary.
 		fresh(l.recap(j.scope))
 		l.event(j.scope, j.engine.Name+" answers from here on; it got a short summary of what was said.")
-	case conv.Session != "" && j.shorten && (conv.Context >= LongContext || conv.Answers >= LongAnswers):
+	case conv.Session != "" && j.shorten && conv.Context >= long(conv.Window):
 		l.doing(t, "Making the conversation shorter")
 		if note := l.handover(ctx, t, j, conv.Session); ctx.Err() == nil { // stopped meanwhile: the conversation stays as it was
 			fresh(note)
-			l.event(j.scope, "This chat had grown long, so the assistant continues from a short summary of it. What you see here stays.")
+			// Nothing the owner has to do: it is told only among the
+			// steps of the answer.
+			shortened = true
 		}
 	}
 
@@ -524,6 +538,9 @@ func (l *Live) say(ctx context.Context, t *talk, j job) (runner.Result, bool) {
 	}
 	if res.Session != "" {
 		conv.Engine, conv.Session, conv.Context = j.engine.ID, res.Session, res.Context
+		if res.Window > 0 {
+			conv.Window = res.Window
+		}
 		conv.Handover = "" // it is part of the agent's conversation now
 	}
 	var title, brief string
@@ -541,6 +558,9 @@ func (l *Live) say(ctx context.Context, t *talk, j job) (runner.Result, bool) {
 		conv.State = model.ConvDone
 		if j.waits || strings.HasSuffix(strings.TrimSpace(answer), "?") {
 			conv.State = model.ConvWaiting
+		}
+		if shortened {
+			res.Steps = append([]string{shortenedStep}, res.Steps...)
 		}
 		if !j.quiet {
 			_ = l.o.Store.AddTurn(j.scope, store.Turn{Role: "assistant", Text: answer, Steps: res.Steps, Tokens: res.Tokens, Time: l.o.Now().UTC()})

@@ -22,6 +22,7 @@ type Conversation struct {
 	Handover string // a note for the next new session about what was said before
 	Answers  int    // answers given in Session
 	Context  int    // how full Session is, in tokens
+	Window   int    // how much Session can hold, in tokens; 0: not known
 	Updated  time.Time
 }
 
@@ -35,12 +36,12 @@ type Turn struct {
 	Files  string // what was attached, as the app wrote it down
 }
 
-const conversationColumns = `name, engine, session, state, handover, answers, context, updated`
+const conversationColumns = `name, engine, session, state, handover, answers, context, window, updated`
 
 func scanConversation(row interface{ Scan(...any) error }) (Conversation, error) {
 	var c Conversation
 	var updated int64
-	err := row.Scan(&c.Name, &c.Engine, &c.Session, &c.State, &c.Handover, &c.Answers, &c.Context, &updated)
+	err := row.Scan(&c.Name, &c.Engine, &c.Session, &c.State, &c.Handover, &c.Answers, &c.Context, &c.Window, &updated)
 	c.Updated = time.Unix(updated, 0).UTC()
 	return c, err
 }
@@ -75,10 +76,10 @@ func (s *Store) Conversations() ([]Conversation, error) {
 // SaveConversation saves a conversation, replacing an earlier record. Its
 // turns are not touched.
 func (s *Store) SaveConversation(c Conversation) error {
-	_, err := s.db.Exec(`INSERT INTO conversations (`+conversationColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := s.db.Exec(`INSERT INTO conversations (`+conversationColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (name) DO UPDATE SET engine = excluded.engine, session = excluded.session, state = excluded.state,
-		handover = excluded.handover, answers = excluded.answers, context = excluded.context, updated = excluded.updated`,
-		c.Name, c.Engine, c.Session, c.State, c.Handover, c.Answers, c.Context, c.Updated.Unix())
+		handover = excluded.handover, answers = excluded.answers, context = excluded.context, window = excluded.window, updated = excluded.updated`,
+		c.Name, c.Engine, c.Session, c.State, c.Handover, c.Answers, c.Context, c.Window, c.Updated.Unix())
 	return err
 }
 
