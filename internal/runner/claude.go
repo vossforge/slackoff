@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-
-	"github.com/vossforge/slackoff/internal/agents"
 )
 
 // claudeCode speaks to Claude Code's print mode, which answers as a stream
@@ -77,15 +75,12 @@ func (claudeCode) args(req Request) []string {
 		// The connector tools whose names say they only read; the ones that
 		// change something are refused by name, the unclear ones by not
 		// being allowed.
+		// A connector whose tools are not known yet gets none of them: the
+		// run lists them at its start, and Run asks again with the ones that
+		// only read when the agent was refused one of them.
 		reads, changes, _ := toolsFor(req.Tools)
 		allowed = append(allowed, reads...)
 		refused = append(append([]string{}, refused...), changes...)
-		for _, name := range req.Connectors { // a named connection whose tools are not known yet: all of it, as before
-			prefix := agents.ToolPrefix(name)
-			if !slices.ContainsFunc(req.Tools, func(t string) bool { return ToolServer(t) == prefix }) {
-				allowed = append(allowed, prefix)
-			}
-		}
 		tools := "Read,Grep,Glob"
 		for _, c := range req.Commands { // these commands, and no other
 			allowed = append(allowed, "Bash("+c+":*)")
@@ -159,7 +154,7 @@ func (claudeCode) read(line []byte, r *reading) {
 				}
 			case "tool_use":
 				r.addStep(claudeStep(c.Name, c.Input))
-				if strings.HasPrefix(c.Name, "mcp__") && c.ID != "" {
+				if c.ID != "" && c.Name != "" && len(r.uses) < maxTools {
 					if r.uses == nil {
 						r.uses = map[string]string{}
 					}
@@ -182,7 +177,7 @@ func (claudeCode) read(line []byte, r *reading) {
 				}
 			}
 		}
-	case "user": // what the tools answered: a connector tool the app refused says so
+	case "user": // what the tools answered: a tool the app refused says so
 		if l.Message == nil {
 			return
 		}
@@ -247,7 +242,7 @@ func claudeStep(name string, input json.RawMessage) string {
 	}
 	if rest, ok := strings.CutPrefix(name, "mcp__"); ok { // a connection of the agent: say which one
 		server, _, _ := strings.Cut(rest, "__")
-		return "Used " + strings.ReplaceAll(server, "_", " ")
+		return "Used " + strings.ReplaceAll(strings.TrimPrefix(server, "claude_ai_"), "_", " ")
 	}
 	return "Used " + name
 }
@@ -258,7 +253,9 @@ const maxTools = 500
 // refusedByPermission recognises the answer Claude Code gives the agent
 // when a tool is not allowed: "Claude requested permissions to use …, but
 // you haven't granted it yet."
+// A tool left out of --tools is not there at all: "No such tool available".
 func refusedByPermission(content json.RawMessage) bool {
 	t := strings.ToLower(string(content))
-	return strings.Contains(t, "requested permissions") || strings.Contains(t, "haven't granted") || strings.Contains(t, "permission to use") && strings.Contains(t, "denied")
+	return strings.Contains(t, "requested permissions") || strings.Contains(t, "haven't granted") || strings.Contains(t, "permission to use") && strings.Contains(t, "denied") ||
+		strings.Contains(t, "no such tool available")
 }

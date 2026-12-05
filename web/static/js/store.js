@@ -249,6 +249,11 @@ export function act(action, done, limit = 0) {
   return sent("api/action", { "Content-Type": "application/json" }, JSON.stringify(action), done, limit);
 }
 
+/** Apply the assistant's change to the app's own code ("apply"), or forget a failed try ("dismiss"). */
+export function applyCode(what) {
+  return sent("api/apply", { "Content-Type": "application/json" }, JSON.stringify({ do: what }));
+}
+
 /** Give the assistant one file to know: a zip of notes, or a text file. Its name travels in a header, so it is in no address. */
 export function giveFile(file) {
   const max = state.snap?.knowledge?.maxUpload;

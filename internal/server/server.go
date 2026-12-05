@@ -24,6 +24,7 @@ import (
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/app"
+	"github.com/vossforge/slackoff/internal/apply"
 	"github.com/vossforge/slackoff/internal/attention"
 	"github.com/vossforge/slackoff/internal/auth"
 	"github.com/vossforge/slackoff/internal/media"
@@ -71,6 +72,17 @@ type appInfo struct {
 	Version string `json:"version"`
 	// Mode is "demo" (invented data) or "real" (the owner's own).
 	Mode string `json:"mode"`
+	// Apply is set when the app's own code changed, or the last apply of
+	// it failed or was taken back. Only with the owner's own data.
+	Apply *apply.Status `json:"apply,omitempty"`
+}
+
+// Applier applies the assistant's change to the app's own code; see
+// package apply.
+type Applier interface {
+	Status() *apply.Status
+	Apply() error
+	Dismiss()
 }
 
 // Server is the HTTP side of the app.
@@ -91,6 +103,8 @@ type Server struct {
 	box Box
 	// hosts are the names besides loopback the app answers to; see AllowHosts.
 	hosts []allowedHost
+	// applier builds the app anew from its own code; see Apply.
+	applier Applier
 
 	// pushing lets one snapshot at a time be read and sent, so that an older
 	// one never reaches a client after a newer one.
@@ -140,6 +154,9 @@ const MaxUploadName = 200
 
 // Knowledge lets the owner upload files of at most max bytes to the shelf.
 func (s *Server) Knowledge(shelf Shelf, max int64) { s.shelf, s.maxUpload = shelf, max }
+
+// Apply lets the owner apply a change to the app's own code.
+func (s *Server) Apply(a Applier) { s.applier = a }
 
 // Protect puts the owner's own data behind the login.
 func (s *Server) Protect(a *auth.Auth, g Gate) { s.auth, s.gate = a, g }
@@ -219,7 +236,11 @@ func (s *Server) Watch(stop <-chan struct{}) {
 
 func (s *Server) snapshot() Snapshot {
 	f := s.src.Facts()
-	return Snapshot{Facts: f, Derived: rules.Derive(&f, s.now()), Stages: model.Stages, App: appInfo{app.Name, app.Version, s.mode()}}
+	info := appInfo{Name: app.Name, Version: app.Version, Mode: s.mode()}
+	if s.applier != nil && info.Mode == modeReal {
+		info.Apply = s.applier.Status()
+	}
+	return Snapshot{Facts: f, Derived: rules.Derive(&f, s.now()), Stages: model.Stages, App: info}
 }
 
 // look tells the phones what is new among what waits. It runs aside, one at
@@ -308,6 +329,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/attention", s.attention)
 	mux.HandleFunc("/api/knowledge", s.upload)
 	mux.HandleFunc("/api/attachment", s.attachment)
+	mux.HandleFunc("/api/apply", s.applyCode)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "not_found", "There is no such address")
 	})
@@ -566,6 +588,47 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		out["open"] = res.Open
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// applyCode builds, tests and starts the app's own newest code
+// ({"do":"apply"}), or forgets that the last try failed ({"do":"dismiss"}).
+// Only the signed-in owner may.
+func (s *Server) applyCode(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.Method != http.MethodPost:
+		w.Header().Set("Allow", "POST")
+		fail(w, http.StatusMethodNotAllowed, "method", "This address only takes a post")
+		return
+	case s.applier == nil || s.gate == nil || s.mode() != modeReal:
+		fail(w, http.StatusConflict, "refused", "This app has no code of its own to apply")
+		return
+	case !s.signedIn(r):
+		loginNeeded(w)
+		return
+	case !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json"):
+		fail(w, http.StatusBadRequest, "not_json", "An action must be sent as JSON")
+		return
+	}
+	var body struct {
+		Do string `json:"do"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLoginBytes)).Decode(&body); err != nil {
+		fail(w, http.StatusBadRequest, "invalid", "The request could not be read")
+		return
+	}
+	switch body.Do {
+	case "apply":
+		if err := s.applier.Apply(); err != nil {
+			fail(w, http.StatusConflict, "refused", sentence(err))
+			return
+		}
+	case "dismiss":
+		s.applier.Dismiss()
+	default:
+		fail(w, http.StatusBadRequest, "invalid", "Unknown request")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"snapshot": s.snapshot()})
 }
 
 // upload takes one file for the assistant to know. It belongs to the

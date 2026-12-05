@@ -32,6 +32,7 @@ works as soon as it is saved, and **Change the token** replaces it.
 ./build/slackoff -voice-model ggml-base.bin   # the speech model for voice messages
 ./build/slackoff -backup-dir ~/backups   # where the nightly backups go
 ./build/slackoff -restore slackoff-20260301-030000   # put a backup back, then exit
+./build/slackoff -supervise -source .   # with Apply in the app; see "Changes to the app itself"
 ./build/slackoff -version         # print the version and exit
 ```
 
@@ -325,6 +326,22 @@ Without the compose plugin:
 docker build -f docker/Dockerfile -t slackoff .
 docker run -d --name slackoff -p 127.0.0.1:7878:7878 --shm-size 1g -v slackoff-data:/data -v slackoff-agent:/agent -v "$PWD/repos":/repos slackoff
 ```
+
+### Changes to the app itself
+
+With a clone of the app mounted at `/src` and `-source /src` (see `compose.yaml`), what the
+agent commits there takes effect without a new image:
+
+- **Pages** (`web/static`) are read from `/src` and show on the next reload.
+- **Everything else** shows one line in the app: *The app's code changed · Apply*. Apply
+  builds the newest commit, runs `go vet` and `go test ./...`, and restarts the app with the
+  new program. If the build or a test fails, nothing changes. If the new program does not
+  answer within a minute, the one before comes back by itself and the line says so.
+
+Only you, signed in, can press Apply, and nothing is pushed. The built programs, their
+state and the Go caches are in the data volume (`/data/bin`, `/data/cache`); a new image
+replaces them with its own program. To go back to the image's program by hand:
+`docker compose exec slackoff rm -rf /data/bin` and `docker compose restart`.
 
 The image is about 5 GB, most of it browsers. With Colima on a Mac, give it 8 GB of memory
 and about 40 GB of disk.

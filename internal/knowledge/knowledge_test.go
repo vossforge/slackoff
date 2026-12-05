@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -319,5 +320,65 @@ func TestAnArchiveWithoutTextSaysWhatItHad(t *testing.T) {
 	want := "no text files were found in the archive: a.bundle (not a text file), b.bundle (not a text file), c.png (not a text file), and 1 more"
 	if err == nil || err.Error() != want {
 		t.Errorf("error = %v", err)
+	}
+}
+
+// workbook is a small Excel file with the given sheets, each one cell.
+func workbook(t *testing.T, cells ...string) string {
+	t.Helper()
+	var sheets, rels strings.Builder
+	parts := []entry{}
+	for i, c := range cells {
+		id := fmt.Sprint(i + 1)
+		sheets.WriteString(`<sheet name="Tab ` + id + `" r:id="r` + id + `"/>`)
+		rels.WriteString(`<Relationship Id="r` + id + `" Target="worksheets/s` + id + `.xml"/>`)
+		parts = append(parts, entry{name: "xl/worksheets/s" + id + ".xml", data: `<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>` + c + `</t></is></c><c r="B1"><v>` + id + `</v></c></row></sheetData></worksheet>`})
+	}
+	parts = append([]entry{
+		{name: "xl/workbook.xml", data: `<workbook xmlns:r="rel"><sheets>` + sheets.String() + `</sheets></workbook>`},
+		{name: "xl/_rels/workbook.xml.rels", data: `<Relationships>` + rels.String() + `</Relationships>`},
+	}, parts...)
+	b, _ := io.ReadAll(archive(t, parts...))
+	return string(b)
+}
+
+func TestASpreadsheetIsKeptAsCSV(t *testing.T) {
+	s := shelf(t, DefaultLimits)
+	a, err := s.Add("Q1 budget.xlsx", strings.NewReader(workbook(t, "rent", "food")), day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tree(t, filepath.Join(s.Dir(), a.ID)); !reflect.DeepEqual(got, []string{"Q1 budget - Tab 1.csv", "Q1 budget - Tab 2.csv"}) || a.Files != 2 {
+		t.Fatalf("kept %v, %+v", got, a)
+	}
+	if data, _ := os.ReadFile(filepath.Join(s.Dir(), a.ID, "Q1 budget - Tab 2.csv")); string(data) != "food,2\n" {
+		t.Errorf("sheet: %q", data)
+	}
+
+	// Inside an archive, next to where it lay; an old .xls is named with what to do.
+	a, err = s.Add("export.zip", archive(t, entry{name: "finance/plan.xlsx", data: workbook(t, "one")}, entry{name: "finance/old.xls", data: "\xd0\xcf\x11\xe0"}, entry{name: "a.md", data: "a"}), day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tree(t, filepath.Join(s.Dir(), a.ID)); !reflect.DeepEqual(got, []string{"a.md", "finance/plan.csv"}) || a.Skipped != 1 || !strings.Contains(a.Left[0].Why, ".xlsx") {
+		t.Errorf("kept %v, %+v", got, a)
+	}
+
+	// An old Excel file on its own says what to do.
+	if _, err := s.Add("old.xls", strings.NewReader("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"+strings.Repeat("\x00", 100)), day); err == nil || !strings.Contains(err.Error(), ".xlsx") {
+		t.Errorf("an old Excel file: %v", err)
+	}
+
+	// The text is limited like any file.
+	small := shelf(t, Limits{Upload: 1 << 20, File: 6, Total: 1 << 20, Read: 1 << 20, Files: 10})
+	a, err = small.Add("big.xlsx", strings.NewReader(workbook(t, "abc", "defgh")), day)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range tree(t, filepath.Join(small.Dir(), a.ID)) {
+		data, _ := os.ReadFile(filepath.Join(small.Dir(), a.ID, f))
+		if strings.HasPrefix(string(data), "defgh") {
+			t.Errorf("%s holds more than the limit: %q", f, data)
+		}
 	}
 }

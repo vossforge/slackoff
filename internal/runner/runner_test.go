@@ -305,8 +305,18 @@ func TestAReadMayUseOnlyTheNamedConnectors(t *testing.T) {
 	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Who waits?", Connectors: []string{"claude.ai Slack"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if args := f.read(t, ".args"); !strings.Contains(args, "--allowedTools\nRead Grep Glob mcp__claude_ai_Slack\n") || !strings.Contains(args, "dontAsk") {
-		t.Errorf("the connector was not allowed, or more was:\n%s", args)
+	// Its tools are not known yet: none is allowed, not the whole connector,
+	// which could change things. The run lists them; see TestARefusedReadIsAskedAgain.
+	if args := f.read(t, ".args"); !strings.Contains(args, "--allowedTools\nRead Grep Glob\n") || !strings.Contains(args, "dontAsk") {
+		t.Errorf("more than reading was allowed:\n%s", args)
+	}
+	known := newFake(t, "claude", claudeAnswer, 0, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: known.path, Dir: t.TempDir(), Prompt: "Who waits?", Connectors: []string{"claude.ai Slack"},
+		Tools: []string{"mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Slack__slack_send_message"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if args := known.read(t, ".args"); !strings.Contains(args, "--allowedTools\nRead Grep Glob mcp__claude_ai_Slack__slack_read_channel\n") || !strings.Contains(args, "slack_send_message") {
+		t.Errorf("the reading tool was not allowed, or the sending one not refused:\n%s", args)
 	}
 	plain := newFake(t, "claude", claudeAnswer, 0, false)
 	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: plain.path, Dir: t.TempDir(), Prompt: "Who waits?"}, nil); err != nil {

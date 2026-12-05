@@ -104,6 +104,9 @@ func TestWhatAnAgentIsToldAboutAttachments(t *testing.T) {
 	if only := attachedNote([]media.Kept{{File: media.File{Kind: media.Voice, Text: "Hello."}}}); strings.Contains(only, "Look at every picture") {
 		t.Errorf("a voice message alone asks to look at pictures:\n%s", only)
 	}
+	if table := attachedNote([]media.Kept{{File: media.File{Kind: media.Table, Name: "budget.xlsx"}, Path: "/files/c.csv"}}); !strings.Contains(table, "A spreadsheet “budget.xlsx”, turned into CSV text (one part per sheet): /files/c.csv. Read it") {
+		t.Errorf("a spreadsheet:\n%s", table)
+	}
 	if attachedNote(nil) != "" {
 		t.Error("a message without attachments got a note")
 	}

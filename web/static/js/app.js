@@ -3,7 +3,7 @@
 
 // The application frame: navigation, the live line, banners, and the router.
 import { h, ago, span, icon, flash } from "./dom.js";
-import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, changed, needsLogin, notice, act, followConversation, isOwn } from "./store.js";
+import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, changed, needsLogin, notice, act, followConversation, isOwn, applyCode } from "./store.js";
 import { home, pulls, projects, project, note, assistant, assistantNotes, errors, accessButton } from "./pages.js";
 import { taskPage, taskChatPage, changesPage, reviewPage } from "./work.js";
 import { logo, themeSwitch, chat, chatTools, radios, newDrawing } from "./parts.js";
@@ -182,11 +182,24 @@ function banners(current) {
   const s = state.snap, out = [];
   if (state.offline) out.push(h("div", { class: "banner warn", role: "status" }, "Offline · last saved data"));
   const expired = s.accesses.filter((a) => a.status === "expired");
+  if (isOwn() && s.app.apply) out.push(applyLine(s.app.apply));
   // one's own data: Home's one line says what needs the owner, a sign-in that ended among it
   if (!isOwn() && expired.length && current === "home")
     out.push(h("div", { class: "banner warn" }, h("span", {}, expired.length === 1 ? `${expired[0].name}: sign-in ended` : "Sign-ins ended"), " ",
       expired.map((a) => (a.signIn === "app" ? accessButton(a) : h("a", { class: "button", href: fixOf(a), "aria-label": "Fix " + a.name }, "Fix " + a.name)))));
   return out;
+}
+
+// One line when the assistant changed the app's own code: the owner applies it.
+const FAILED = { build: "it did not build", vet: "the checks failed", tests: "the tests failed" };
+function applyLine(a) {
+  const press = (label, what) => h("button", { class: "button", onclick: () => applyCode(what) }, label);
+  const [text, ...buttons] =
+    a.state === "applying" ? ["Applying the app's code…"]
+      : a.state === "failed" ? [`Not applied: ${FAILED[a.step] || "it failed"}`, press("Apply", "apply"), press("Dismiss", "dismiss")]
+        : a.state === "rolledBack" ? ["The new code did not start · rolled back", press("OK", "dismiss")]
+          : ["The app's code changed", press("Apply", "apply")];
+  return h("div", { class: "banner with-action", role: "status" }, h("span", { class: "grow" }, text), ...buttons);
 }
 
 let lastHash = null;

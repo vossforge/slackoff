@@ -19,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/vossforge/slackoff/internal/agents"
 )
 
 // Access is how much an agent may do in one run.
@@ -164,12 +166,14 @@ type reading struct {
 	step   func(string)
 }
 
-// block notes a connector tool the agent was kept from, once.
+// block notes a tool the agent was kept from, once, and says so in one
+// step.
 func (r *reading) block(name string) {
 	if name == "" || slices.Contains(r.Blocked, name) || len(r.Blocked) >= 20 {
 		return
 	}
 	r.Blocked = append(r.Blocked, name)
+	r.addStep("Not allowed: " + ToolLabel(name))
 }
 
 func (r *reading) addStep(text string) {
@@ -223,6 +227,93 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	res, err := runOnce(ctx, d, req, timeout, onStep)
+	if late := lateReads(req, res); err == nil && len(late) > 0 && res.Session != "" {
+		// The agent was refused a tool that only reads, because the app did
+		// not know it before this run listed it: it is asked once more, in
+		// the same conversation, with those tools allowed.
+		labels := make([]string, 0, len(late))
+		for _, t := range late {
+			labels = append(labels, ToolLabel(t))
+		}
+		if onStep != nil {
+			onStep(oneLine("Asked again with "+strings.Join(labels, ", ")+" allowed", MaxStep))
+		}
+		// The run listed every tool of those connectors: the ones that only
+		// read are allowed now, the ones that change something refused by name.
+		again := req
+		again.Session, again.Tools = res.Session, slices.Clone(req.Tools)
+		for _, t := range res.Tools {
+			if !slices.Contains(again.Tools, t) && slices.ContainsFunc(late, func(l string) bool { return ToolServer(l) == ToolServer(t) }) {
+				again.Tools = append(again.Tools, t)
+			}
+		}
+		again.Prompt = "The app now allows " + strings.Join(late, ", ") + " and the other tools of the same connectors that only read: they were refused before only because the app did not know them yet. Carry on with the last request."
+		if more, err := runOnce(ctx, d, again, timeout, onStep); err == nil {
+			return merged(res, more, late), nil
+		}
+	}
+	return res, err
+}
+
+// lateReads are the connector tools a read-only Claude Code run was
+// refused although they only read: the app did not know them when the run
+// began. A run for named connectors only counts theirs.
+func lateReads(req Request, res Result) []string {
+	if req.Engine != "claude-code" || req.Access != ReadOnly {
+		return nil
+	}
+	known, _, _ := toolsFor(req.Tools)
+	var late []string
+	for _, t := range res.Blocked {
+		if ToolKind(t) != ToolReads || !plainTool(t) || slices.Contains(known, t) || !slices.Contains(res.Tools, t) {
+			continue
+		}
+		if len(req.Connectors) > 0 && !slices.ContainsFunc(req.Connectors, func(n string) bool { return agents.ToolPrefix(n) == ToolServer(t) }) {
+			continue
+		}
+		late = append(late, t)
+	}
+	return late
+}
+
+// merged is what two runs of one request produced together: the second
+// answers, both cost.
+func merged(first, second Result, allowed []string) Result {
+	out := second
+	out.Steps = append(slices.Clone(first.Steps), second.Steps...)
+	out.Steps = out.Steps[:min(len(out.Steps), MaxSteps)]
+	out.Tokens += first.Tokens
+	out.Models = slices.Clone(second.Models)
+	for _, u := range first.Models {
+		if i := slices.IndexFunc(out.Models, func(m ModelUse) bool { return m.Model == u.Model }); i >= 0 {
+			out.Models[i].Input += u.Input
+			out.Models[i].Output += u.Output
+			out.Models[i].Cache += u.Cache
+		} else {
+			out.Models = append(out.Models, u)
+		}
+	}
+	if len(out.Tools) == 0 {
+		out.Tools = first.Tools
+	}
+	if !out.Listed {
+		out.Servers, out.Listed = first.Servers, first.Listed
+	}
+	if len(out.Limits) == 0 {
+		out.Limits = first.Limits
+	}
+	out.Blocked = nil
+	for _, t := range append(slices.Clone(first.Blocked), second.Blocked...) {
+		if !slices.Contains(allowed, t) && !slices.Contains(out.Blocked, t) {
+			out.Blocked = append(out.Blocked, t)
+		}
+	}
+	return out
+}
+
+// runOnce starts the agent once and reads what it says.
+func runOnce(ctx context.Context, d dialect, req Request, timeout time.Duration, onStep func(string)) (Result, error) {
 	argv := append([]string{req.Program}, d.args(req)...)
 	if req.Wrap != nil {
 		argv = req.Wrap(req.Dir, argv)
@@ -248,10 +339,6 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 	}
 
 	r := &reading{step: onStep}
-	if req.Access == ReadOnly && req.Engine == "claude-code" {
-		_, _, unclear := toolsFor(req.Tools)
-		r.addStep(unclearNote(unclear))
-	}
 	sc := bufio.NewScanner(out)
 	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
 	for sc.Scan() {

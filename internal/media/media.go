@@ -11,6 +11,7 @@
 package media
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -29,17 +30,23 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vossforge/slackoff/internal/sheet"
 )
 
 const (
 	Picture = "picture"
 	Voice   = "voice"
 	Video   = "video"
+	Table   = "table" // a spreadsheet or a CSV file, kept as text
 
 	// How large one attachment may be, by kind.
 	MaxPicture = 20 << 20
 	MaxVoice   = 100 << 20
 	MaxVideo   = 500 << 20
+	MaxTable   = 50 << 20
+	// MaxTableText is how much of a table is kept as text for the agent.
+	MaxTableText = 8 << 20
 	// MaxName is how much of a file's name is kept.
 	MaxName = 120
 	// MaxStills is how many pictures are taken out of one video.
@@ -64,7 +71,7 @@ const (
 // File is one attachment as the pages and the agents hear of it.
 type File struct {
 	ID      string `json:"id"`
-	Kind    string `json:"kind"` // picture, voice, video
+	Kind    string `json:"kind"` // picture, voice, video, table
 	Name    string `json:"name"`
 	Type    string `json:"type"` // what it is served as
 	Size    int64  `json:"size"`
@@ -268,13 +275,18 @@ func (b *Box) Add(ctx context.Context, scope, name string, body io.Reader) (File
 	head := make([]byte, sniffed)
 	n, _ := tmp.ReadAt(head, 0)
 	family, container, ext := kind(head[:n])
+	if family == "" && size > 0 {
+		if f, ok, err := b.addTable(scope, folder, name, tmp, size, head[:n]); ok {
+			return f, err
+		}
+	}
 	switch {
 	case size == 0:
 		return File{}, refuse("the file is empty")
 	case family == "" && container != "":
 		return File{}, refuse("this picture format cannot be read here; send it as JPEG or PNG")
 	case family == "":
-		return File{}, refuse("only pictures (PNG, JPEG, GIF, WebP), voice recordings and videos can be attached")
+		return File{}, refuse("only pictures (PNG, JPEG, GIF, WebP), voice recordings, videos and spreadsheets (.xlsx, .ods, .csv) can be attached")
 	}
 	if err := tmp.Close(); err != nil {
 		return File{}, refuse("the file could not be kept")
@@ -352,6 +364,58 @@ func (b *Box) Add(ctx context.Context, scope, name string, body io.Reader) (File
 		return File{}, err
 	}
 	return f, nil
+}
+
+// addTable keeps a spreadsheet or a CSV file as text an agent reads with
+// its file tool. ok is false when the file is neither; err says why one
+// was refused.
+func (b *Box) addTable(scope, folder, name string, tmp *os.File, size int64, head []byte) (File, bool, error) {
+	var text []byte
+	csvName := strings.ToLower(filepath.Ext(name))
+	switch {
+	case sheet.Old(head):
+		return File{}, true, refuse("%s", sheet.ErrOld.Error())
+	case bytes.HasPrefix(head, []byte("PK\x03\x04")):
+		if size > MaxTable {
+			return File{}, true, refuse("a spreadsheet may be at most %d MB", MaxTable>>20)
+		}
+		zr, err := zip.NewReader(tmp, size)
+		if err != nil || !sheet.Is(zr) {
+			return File{}, false, nil
+		}
+		book, _, err := sheet.Read(zr, MaxTableText)
+		if err != nil {
+			return File{}, true, refuse("%s", err.Error())
+		}
+		text = book.Text()
+	case csvName == ".csv" || csvName == ".tsv":
+		if size > MaxTableText {
+			return File{}, true, refuse("a CSV file may be at most %d MB", MaxTableText>>20)
+		}
+		text = make([]byte, size)
+		if _, err := tmp.ReadAt(text, 0); err != nil && err != io.EOF {
+			return File{}, true, refuse("the file could not be kept")
+		}
+		if bytes.IndexByte(text, 0) >= 0 || !utf8.Valid(text) {
+			return File{}, true, refuse("this CSV file is not text; save it as UTF-8")
+		}
+	default:
+		return File{}, false, nil
+	}
+	own := make([]byte, 8)
+	if _, err := rand.Read(own); err != nil {
+		return File{}, true, refuse("the file could not be kept")
+	}
+	stored := hex.EncodeToString(own) + ".csv"
+	f := File{ID: group(scope) + "-" + hex.EncodeToString(own), Kind: Table, Name: cleanName(name), Type: "text/plain; charset=utf-8", Size: int64(len(text))}
+	if err := os.WriteFile(filepath.Join(folder, stored), text, 0o600); err != nil {
+		return File{}, true, refuse("the file could not be kept")
+	}
+	if err := b.note(f, stored); err != nil {
+		b.Remove(f.ID)
+		return File{}, true, err
+	}
+	return f, true, nil
 }
 
 func served(family, container string) string {

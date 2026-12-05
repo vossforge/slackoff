@@ -983,3 +983,32 @@ details.why > p { margin: 4px 0 0; }
   .search-row > .icon-button.round { width: 44px; }
   .settings-tab .setting { gap: calc(var(--gap) / 2); }
 }
+
+/* scrolling without a visible bar: the wheel, the trackpad, touch and the
+   keys still scroll. Where a list goes on past its edge, the edge fades a
+   little, and only on that side; a list that fits does not fade. */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
+@property --fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes fade-start { from { --fade-start: 0px; } to { --fade-start: 14px; } }
+@keyframes fade-end { from { --fade-end: 14px; } to { --fade-end: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .rail, .turns, .palette-list, .code-body, .cmd code, .settings-tabs, .board, .lines, .pr-tabs {
+    animation: fade-start linear both, fade-end linear both;
+    animation-range: 0 14px, calc(100% - 14px) 100%;
+  }
+  .rail, .turns, .palette-list, .code-body {
+    animation-timeline: scroll(self block), scroll(self block);
+    mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  }
+  .cmd code, .settings-tabs, .board, .lines, .pr-tabs {
+    animation-timeline: scroll(self inline), scroll(self inline);
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  }
+  /* these do not scroll, and a mask would clip what stands out of them */
+  .code-body .lines.whole { animation: none; mask-image: none; }
+}
+@media (max-width: 760px) {
+  .board { animation: none; mask-image: none; }
+}
