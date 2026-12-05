@@ -297,3 +297,24 @@ func TestAttachmentsGoWithMessagesOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSignInCodeIsKeptOnlyForItsOwnAction(t *testing.T) {
+	code := "example-code#example-state"
+	a, err := Parse([]byte(`{"type":"setup.signin.code","secret":"  ` + code + `\n"}`))
+	if err != nil || a.Secret != code {
+		t.Fatalf("code: %v, %q", err, a.Secret)
+	}
+	for _, body := range []string{`{"type":"setup.signin","id":"claude-code","secret":"` + code + `"}`, `{"type":"setup.signin.cancel","secret":"` + code + `"}`} {
+		if a, err := Parse([]byte(body)); err != nil || a.Secret != "" {
+			t.Errorf("%s: %v, the code was kept", body, err)
+		}
+	}
+	for _, body := range []string{`{"type":"setup.signin.code"}`, `{"type":"setup.signin.code","secret":"short"}`, `{"type":"setup.signin.code","secret":"has a space-in-it"}`, `{"type":"setup.signin"}`} {
+		_, err := Parse([]byte(body))
+		if err == nil {
+			t.Errorf("%s was accepted", body)
+		} else if strings.Contains(err.Error(), "space-in-it") {
+			t.Errorf("the error quotes the code: %v", err)
+		}
+	}
+}

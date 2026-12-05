@@ -479,6 +479,20 @@ type Setup struct {
 	AlertKinds []AlertKind   `json:"alertKinds,omitempty"`
 	// Plugs are the connectors the chosen agent has, as it lists them.
 	Plugs *AgentPlugs `json:"plugs,omitempty"`
+	// SignIn is the sign-in of an agent started from the page, while it
+	// runs or after it failed.
+	SignIn *AgentSignIn `json:"signIn,omitempty"`
+}
+
+// AgentSignIn is a sign-in started from the page. It never carries the
+// code the owner pasted.
+type AgentSignIn struct {
+	Engine  string `json:"engine"`
+	Running bool   `json:"running,omitempty"`
+	Link    string `json:"link,omitempty"`    // the sign-in page, once the agent printed it
+	Asks    bool   `json:"asks,omitempty"`    // the agent waits for the code that page shows
+	Sent    bool   `json:"sent,omitempty"`    // a code was given, the answer is awaited
+	Problem string `json:"problem,omitempty"` // why the last one ended without success
 }
 
 // AgentPlugs is what the chosen agent says about its connectors: how it

@@ -116,6 +116,7 @@ type Live struct {
 	feeds   map[string]bool     // the reads through a connector that run right now
 	plugs   map[string]plugged  // the last list of each agent's connectors
 	signs   map[string]signLook // how each agent was last seen signed in
+	login   signInState         // the sign-in of an agent started from the page
 
 	tmu     sync.Mutex // one change to a task at a time
 	nmu     sync.Mutex // one change to what was learned at a time
@@ -260,7 +261,7 @@ func (l *Live) Facts() model.Facts {
 		_, in.NoVoice = l.o.Media.Hears()
 		_, in.NoVideo = l.o.Media.Watches()
 	}
-	setup := &model.Setup{Engine: chosen, Engines: []model.EngineInfo{}, KeyPlace: l.o.KeyPlace, Models: []model.ModelUse{}, Container: l.o.Container}
+	setup := &model.Setup{Engine: chosen, Engines: []model.EngineInfo{}, KeyPlace: l.o.KeyPlace, Models: []model.ModelUse{}, Container: l.o.Container, SignIn: l.signInFacts()}
 	if chosen != "" {
 		setup.Plugs = l.setupPlugs(chosen)
 		for _, u := range playbook.Uses(chosen, installed(engines, "gemini")) {
@@ -373,6 +374,12 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.chooseEngine(a.ID)
 	case "setup.connectors":
 		l.lookPlugs(true)
+	case "setup.signin":
+		err = l.startSignIn(a.ID)
+	case "setup.signin.code":
+		err = l.sendSignInCode(a.Secret)
+	case "setup.signin.cancel":
+		l.cancelSignIn()
 	case "integration.connect":
 		err = l.connect(a.ID, a.Secret, a.Address)
 	case "integration.disconnect":

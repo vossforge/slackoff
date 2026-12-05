@@ -101,7 +101,47 @@ const SIGNED = {
   none: ["missing", "Not signed in, so it has no connectors yet."],
 };
 
-/** How to sign in, short: the command, and /login inside it for Claude Code. */
+const signing = {}; // which sign-in is being started or answered right now, so its button waits
+
+/** Sign Claude Code in from the page: the app starts its sign-in, shows the claude.ai page as a button and hands it the code that page shows. The terminal way stays folded away. */
+function signInBox(id) {
+  if (id !== "claude-code") return signInSteps(id);
+  const s = state.snap?.setup?.signIn?.engine === id ? state.snap.setup.signIn : null;
+  const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
+  const start = busy("start", () => act({ type: "setup.signin", id }, undefined, 30000));
+  const cancel = busy("cancel", () => act({ type: "setup.signin.cancel" }));
+  const send = (e) => {
+    e.preventDefault();
+    const code = (typed["signin-code"] || "").trim();
+    if (!code) return;
+    delete typed["signin-code"]; // sent once, then forgotten here whatever the answer is
+    busy("code", () => act({ type: "setup.signin.code", secret: code }, undefined, 30000))();
+  };
+  const terminal = forTerminal("signin-terminal:" + id, "For advanced users: sign in from a terminal", () => signInSteps(id));
+  if (!s?.running) {
+    return h("div", { class: "signin" },
+      s?.problem ? h("p", { class: "small warn" }, s.problem) : null,
+      h("div", { class: "row" }, h("button", { class: "primary", disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with claude.ai")),
+      terminal);
+  }
+  if (!s.link) {
+    return h("div", { class: "signin" }, h("p", { class: "small muted" }, "Starting the sign-in…"),
+      h("div", { class: "row" }, h("button", { class: "quiet", onclick: cancel }, "Cancel")));
+  }
+  if (s.sent) {
+    return h("div", { class: "signin" }, h("p", { class: "small muted", role: "status" }, "Checking the code…"));
+  }
+  return h("div", { class: "signin" },
+    h("p", { class: "small" }, "1. Open claude.ai and allow access with your Claude account."),
+    h("div", { class: "row" }, link(s.link, "Open claude.ai to sign in", { class: "button primary" })),
+    h("p", { class: "small" }, "2. Copy the code it shows and paste it here:"),
+    h("form", { class: "token", onsubmit: send },
+      h("div", { class: "row" }, h("div", { class: "grow" }, secret("signin-code", { placeholder: "Code from claude.ai", autocomplete: "off", "aria-label": "Code from claude.ai" })),
+        h("button", { class: "primary", disabled: !!signing[id] }, "Send"),
+        h("button", { type: "button", class: "quiet", onclick: cancel }, "Cancel"))));
+}
+
+/** How to sign in from a terminal: the command, and /login inside it for Claude Code. */
 function signInSteps(id) {
   const boxed = !!state.snap?.setup?.container;
   return h("div", {},
@@ -120,7 +160,7 @@ export function agentPlugs(id) {
   if (p.signed === "none") {
     return h("div", { class: "agent-plugs" },
       h("p", { class: "small" }, h("strong", { class: "state-missing" }, name + ": "), signed[1]),
-      signInSteps(p.engine), again);
+      signInBox(p.engine), again);
   }
   return h("div", { class: "agent-plugs" },
     h("p", { class: "small" }, h("strong", {}, "What " + name + " has now"), looking ? h("span", { class: "muted" }, " · looking…") : null),
@@ -133,7 +173,7 @@ export function agentPlugs(id) {
         " · ", h("strong", { class: tone ? "state-" + tone : "" }, word));
     })) : (looking ? null : h("p", { class: "small muted" }, "No connectors listed.")),
     p.note ? h("p", { class: "small" }, p.note) : null,
-    p.signed === "other" ? signInSteps(p.engine) : null,
+    p.signed === "other" ? signInBox(p.engine) : null,
     again);
 }
 
@@ -396,11 +436,11 @@ function agent(f) {
     body = [h("p", { class: "lead" }, a.name + " was not found on this machine."), agentHelp(f.agent)];
     buttons = again(true);
   } else if (signed === "none") {
-    body = [h("p", { class: "lead" }, h("span", { class: "state-missing" }, "! "), a.name + " is installed, but not signed in."), signInSteps(f.agent)];
-    buttons = h("div", { class: "row" }, useIt(false, "Continue anyway"), again(true));
+    body = [h("p", { class: "lead" }, h("span", { class: "state-missing" }, "! "), a.name + " is installed, but not signed in."), signInBox(f.agent)];
+    buttons = h("div", { class: "row" }, useIt(false, "Continue anyway"), again(false));
   } else if (signed === "other") {
     body = [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + where + "."),
-      h("p", { class: "muted" }, "It is signed in with an API key, so claude.ai connectors do not come along. To get them, sign in with your Claude account:"), signInSteps(f.agent)];
+      h("p", { class: "muted" }, "It is signed in with an API key, so claude.ai connectors do not come along. To get them, sign in with your Claude account:"), signInBox(f.agent)];
     buttons = h("div", { class: "row" }, again(false), useIt(true, "Use " + a.name));
   } else {
     const ready = signed === "claude.ai";

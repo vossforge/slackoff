@@ -39,6 +39,7 @@ const (
 	MaxListEntries    = 2_000
 	MinSecret         = 20 // a sign-in pasted by the owner, such as a token
 	MaxSecret         = 400
+	MinCode           = 8 // the code a sign-in page shows, pasted back
 )
 
 var models = set("", "auto", "opus", "fable", "sonnet", "haiku", "codex", "gemini")
@@ -245,6 +246,9 @@ var specs = map[string]spec{
 	"setup.engine":           {need: []string{"id"}},
 	"setup.finish":           {},
 	"setup.connectors":       {},
+	"setup.signin":           {need: []string{"id"}},
+	"setup.signin.code":      {need: []string{"secret"}, special: checkCode},
+	"setup.signin.cancel":    {},
 	"integration.connect":    {need: []string{"id", "secret"}, special: checkSecret},
 	"integration.disconnect": {need: []string{"id"}},
 	"integration.check":      {},
@@ -320,7 +324,7 @@ func Parse(body []byte) (Action, error) {
 	if a.Type != "ask" {
 		a.Skill = ""
 	}
-	if a.Type != "integration.connect" {
+	if a.Type != "integration.connect" && a.Type != "setup.signin.code" {
 		a.Secret = "" // a secret sent with anything else is dropped at once
 	}
 	if !models[a.Model] {
@@ -494,6 +498,21 @@ func checkClose(a *Action) error {
 func checkMode(a *Action) error {
 	if !modes[a.Mode] {
 		return errors.New("the mode is either demo or real")
+	}
+	return nil
+}
+
+// checkCode accepts what the code a sign-in page shows can be: plain
+// visible characters without spaces. Its errors never quote the value.
+func checkCode(a *Action) error {
+	a.Secret = strings.TrimSpace(a.Secret)
+	if n := len(a.Secret); n < MinCode || n > MaxSecret {
+		return errors.New("this does not look like the code from the sign-in page: copy it whole")
+	}
+	for _, r := range a.Secret {
+		if r <= ' ' || r > '~' {
+			return errors.New("this does not look like the code from the sign-in page: it has spaces or unusual characters")
+		}
 	}
 	return nil
 }

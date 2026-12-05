@@ -135,7 +135,11 @@ kept.
   agent has now: how it is signed in (`claude auth status`), and each connector it lists
   as connected, needing a sign-in, not answering or switched off. A connector that needs
   a sign-in is not used; connect it again on claude.ai, or start Claude Code, type
-  `/mcp` and sign in. The commands for a terminal are folded away (in the container,
+  `/mcp` and sign in. Claude Code can be signed in from the page itself: **Sign in with
+  claude.ai** starts its own sign-in (`claude auth login --claudeai`, the one with a Claude
+  account), shows the claude.ai page as a button and hands the code that page shows back
+  to it. The code is never kept, logged or shown; one sign-in runs at a time and stops
+  after ten minutes or on Cancel. The commands for a terminal are folded away (in the container,
   prefixed with `docker compose exec -it slackoff`), for Claude Code and for Codex:
 
   ```bash
@@ -232,8 +236,9 @@ docker compose exec -it slackoff claude     # sign the agent in, once (then /log
 
 Both agents sign in inside the container, never with a key copied from your machine. The
 agent in a fresh container is not signed in, and running `claude` in a terminal of your own
-machine does not change that; the first-start page says so and shows the command above. Claude
-Code shows an address to open in your browser and asks for the code it gives back. For Codex,
+machine does not change that; the first-start page says so and signs Claude Code in from the
+page with **Sign in with claude.ai**. In a terminal, Claude Code shows an address to open in
+your browser and asks for the code it gives back. For Codex,
 take the sign-in with a code, since its usual one waits for the browser on a port inside the
 container: `docker compose exec -it slackoff codex login --device-auth`. The sign-ins are kept in
 the `agent` volume. Commits made inside are signed `Slackoff agent`; to use your own name, run
