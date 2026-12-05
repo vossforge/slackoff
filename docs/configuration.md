@@ -94,7 +94,12 @@ kept.
   that would lose work that exists nowhere else, the app says so first and asks again.
 - **The one you talk to never hangs.** The agent that answers you only reads, so it
   answers at once; anything long goes to another agent in the background and comes back
-  as a message of its own. Write again while it works: you are answered.
+  as a message of its own. Write again while it works: you are answered. It may use
+  the tools of your agent's connectors whose names say they only read (search, fetch,
+  read, list, get…), such as a search in Google Drive. Tools that create, change, send
+  or delete are refused, and so are the ones whose names say neither; the answer says
+  in one line when the app refused one. The app learns the tool names from the agent's
+  own runs, so a connector added just now is usable from the next message on.
 - **Pictures, voice and video** go along with a message in every chat: attach, paste,
   record the microphone or the screen. A picture is shown to the agent as it is. Speech
   becomes text and a video becomes still pictures on your machine, with

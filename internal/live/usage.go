@@ -15,8 +15,10 @@ import (
 )
 
 // spend counts what a run cost: in all, by model, and how full the
-// agent's plan is now where it said so.
+// agent's plan is now where it said so. It also keeps the names of the
+// connector tools the run said the agent has.
 func (l *Live) spend(engine string, res runner.Result) {
+	l.learnTools(engine, res)
 	day := l.today()
 	_ = l.o.Store.AddSpent(day, engine, res.Tokens)
 	for _, m := range res.Models {

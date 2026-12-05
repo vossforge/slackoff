@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -65,6 +66,11 @@ type Request struct {
 	// names the agent lists them under) a read-only run may use, such as the
 	// team chat. Other runs use none of them.
 	Connectors []string
+	// Tools are the connector tools the agent is known to have, by their
+	// full names ("mcp__claude_ai_Google_Drive__search_files"), as an
+	// earlier run listed them. A read-only run may use the ones whose names
+	// say they only read; the rest are refused.
+	Tools []string
 	// Commands are the commands a read-only run may also run, by how they
 	// begin, such as "gcloud logging read". Only Claude Code can be held to
 	// them; other agents' read-only runs get none.
@@ -87,6 +93,10 @@ type Result struct {
 	Context int        // how full the agent's conversation is now, in tokens
 	Models  []ModelUse // what each model cost, where the agent says so
 	Limits  []Limit    // how full the plan's limits are, where the agent says so
+	// Tools are the connector tools the agent said it has, for the next
+	// runs; Blocked the ones it tried and the app did not let it use.
+	Tools   []string
+	Blocked []string
 }
 
 // dialect is how one engine is asked and how its output is read.
@@ -100,9 +110,18 @@ type dialect interface {
 // reading collects what a run's output says.
 type reading struct {
 	Result
-	failed string // the agent's own words about why it failed
+	failed string            // the agent's own words about why it failed
+	uses   map[string]string // the connector tools called, by the call's id
 	signIn bool
 	step   func(string)
+}
+
+// block notes a connector tool the agent was kept from, once.
+func (r *reading) block(name string) {
+	if name == "" || slices.Contains(r.Blocked, name) || len(r.Blocked) >= 20 {
+		return
+	}
+	r.Blocked = append(r.Blocked, name)
 }
 
 func (r *reading) addStep(text string) {
@@ -181,6 +200,10 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 	}
 
 	r := &reading{step: onStep}
+	if req.Access == ReadOnly && req.Engine == "claude-code" {
+		_, _, unclear := toolsFor(req.Tools)
+		r.addStep(unclearNote(unclear))
+	}
 	sc := bufio.NewScanner(out)
 	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
 	for sc.Scan() {

@@ -5,6 +5,7 @@ package runner
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/vossforge/slackoff/internal/agents"
@@ -21,6 +22,7 @@ type claudeCode struct{}
 var refused = []string{"Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh release:*)", "Bash(gh api:*)"}
 
 func (claudeCode) args(req Request) []string {
+	refused := refused
 	a := []string{"-p", "--output-format", "stream-json", "--verbose"}
 	if req.Session != "" {
 		a = append(a, "--resume", req.Session)
@@ -40,8 +42,17 @@ func (claudeCode) args(req Request) []string {
 		a = append(a, "--permission-mode", "acceptEdits", "--allowedTools", "Bash Read Edit Write Grep Glob")
 	} else {
 		allowed := []string{"Read", "Grep", "Glob"}
-		for _, name := range req.Connectors { // the named connections, and no other
-			allowed = append(allowed, agents.ToolPrefix(name))
+		// The connector tools whose names say they only read; the ones that
+		// change something are refused by name, the unclear ones by not
+		// being allowed.
+		reads, changes, _ := toolsFor(req.Tools)
+		allowed = append(allowed, reads...)
+		refused = append(append([]string{}, refused...), changes...)
+		for _, name := range req.Connectors { // a named connection whose tools are not known yet: all of it, as before
+			prefix := agents.ToolPrefix(name)
+			if !slices.ContainsFunc(req.Tools, func(t string) bool { return ToolServer(t) == prefix }) {
+				allowed = append(allowed, prefix)
+			}
 		}
 		tools := "Read,Grep,Glob"
 		for _, c := range req.Commands { // these commands, and no other
@@ -68,12 +79,17 @@ type claudeLine struct {
 	Usage     *claudeUsage
 	Models    map[string]claudeModelUse `json:"modelUsage"`
 	RateLimit *claudeRateLimit          `json:"rate_limit_info"`
+	Tools     []string                  `json:"tools"` // in the first line: every tool the agent has
 	Message   *struct {
 		Content []struct {
-			Type  string          `json:"type"`
-			Text  string          `json:"text"`
-			Name  string          `json:"name"`
-			Input json.RawMessage `json:"input"`
+			Type      string          `json:"type"`
+			Text      string          `json:"text"`
+			Name      string          `json:"name"`
+			Input     json.RawMessage `json:"input"`
+			ID        string          `json:"id"`
+			ToolUseID string          `json:"tool_use_id"`
+			IsError   bool            `json:"is_error"`
+			Content   json.RawMessage `json:"content"`
 		} `json:"content"`
 		Usage *claudeUsage `json:"usage"`
 	} `json:"message"`
@@ -110,6 +126,30 @@ func (claudeCode) read(line []byte, r *reading) {
 				}
 			case "tool_use":
 				r.addStep(claudeStep(c.Name, c.Input))
+				if strings.HasPrefix(c.Name, "mcp__") && c.ID != "" {
+					if r.uses == nil {
+						r.uses = map[string]string{}
+					}
+					r.uses[c.ID] = c.Name
+				}
+			}
+		}
+	case "system":
+		if l.Subtype == "init" {
+			r.Tools = r.Tools[:0]
+			for _, t := range l.Tools {
+				if strings.HasPrefix(t, "mcp__") && len(r.Tools) < maxTools {
+					r.Tools = append(r.Tools, t)
+				}
+			}
+		}
+	case "user": // what the tools answered: a connector tool the app refused says so
+		if l.Message == nil {
+			return
+		}
+		for _, c := range l.Message.Content {
+			if name := r.uses[c.ToolUseID]; c.Type == "tool_result" && c.IsError && name != "" && refusedByPermission(c.Content) {
+				r.block(name)
 			}
 		}
 	case "rate_limit_event":
@@ -171,4 +211,15 @@ func claudeStep(name string, input json.RawMessage) string {
 		return "Used " + strings.ReplaceAll(server, "_", " ")
 	}
 	return "Used " + name
+}
+
+// maxTools is how many connector tools of the agent are kept.
+const maxTools = 500
+
+// refusedByPermission recognises the answer Claude Code gives the agent
+// when a tool is not allowed: "Claude requested permissions to use …, but
+// you haven't granted it yet."
+func refusedByPermission(content json.RawMessage) bool {
+	t := strings.ToLower(string(content))
+	return strings.Contains(t, "requested permissions") || strings.Contains(t, "haven't granted") || strings.Contains(t, "permission to use") && strings.Contains(t, "denied")
 }
