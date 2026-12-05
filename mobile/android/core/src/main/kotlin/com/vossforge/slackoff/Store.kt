@@ -3,7 +3,8 @@
 
 // What the app knows and how it stays fresh: the address, the latest
 // snapshot, and whether the server can be reached. The screens only read
-// this. Of all of it the phone remembers one thing, the address.
+// this. The phone remembers the address and the length of the answers, and,
+// behind the fingerprint when the owner asks for it, the passphrase (Vault.kt).
 
 package com.vossforge.slackoff
 
@@ -69,6 +70,16 @@ interface Remembered {
     var fullAnswers: Boolean
         get() = true
         set(_) {}
+
+    /** The owner's answer to keeping a typed passphrase behind biometrics; asked again with each typing. */
+    var keepPassphrase: Boolean
+        get() = true
+        set(_) {}
+
+    /** The owner asked to be told when something new waits; off until then. */
+    var notify: Boolean
+        get() = false
+        set(_) {}
 }
 
 /** A file going along with the next message of a conversation; [file] is null while the server prepares it. */
@@ -108,6 +119,15 @@ data class Shown(
     val notes: Map<String, NoteRead> = emptyMap(),
     val attached: Map<String, List<Attaching>> = emptyMap(),
     val fullAnswers: Boolean = true,
+    /** How a kept passphrase is unlocked ("fingerprint"); null while none is kept or the phone cannot check the owner. */
+    val unlockWith: String? = null,
+    /** How a typed passphrase could be kept ("fingerprint"); null while one is kept already or the phone cannot check the owner. */
+    val keepWith: String? = null,
+    val keepPassphrase: Boolean = true,
+    /** Notifications are on for this phone. */
+    val notify: Boolean = false,
+    /** Why notifications could not be turned on, or why they went off; null when nothing went wrong. */
+    val notifyProblem: String? = null,
 ) {
     val needsLogin get() = session?.needsLogin ?: false
 
@@ -175,9 +195,14 @@ class Store(
     private val remembered: Remembered,
     private val scope: CoroutineScope,
     private val clock: () -> Instant = Instant::now,
+    private val vault: Vault = NoVault,
+    bell: Bell = NoBell,
     private val connectTo: (ServerAddress) -> Backend = ::Server,
 ) {
-    private val shown = MutableStateFlow(Shown(now = clock(), fullAnswers = remembered.fullAnswers))
+    /** Notifications, shared with the look in the background and the push. */
+    val notifications = Notifications(remembered, bell)
+
+    private val shown = MutableStateFlow(fresh())
     val state: StateFlow<Shown> = shown.asStateFlow()
 
     private var backend: Backend? = null
@@ -187,6 +212,7 @@ class Store(
     private val tips = mutableMapOf<String, String>() // the commit each pull request's changes were read at
 
     init {
+        checkVault()
         (remembered.address?.let { ServerAddress.parse(it) } as? ServerAddress)?.let { known ->
             change { copy(address = known) }
             backend = connectTo(known)
@@ -213,6 +239,8 @@ class Store(
         }
         pause() // whatever was followed before is another server
         forgetPages()
+        dropKept() // a passphrase kept before belongs to another server
+        stopNotifications() // and so does this phone's key for notifications
         remembered.address = found.shown
         backend = candidate
         change { copy(address = found, session = said) }
@@ -223,10 +251,48 @@ class Store(
     /** Forgets the server: the next screen asks for an address again. */
     fun forget() {
         pause()
+        stopNotifications()
         remembered.address = null
         backend = null
         tips.clear()
-        shown.value = Shown(now = clock(), fullAnswers = remembered.fullAnswers)
+        shown.value = fresh()
+        dropKept()
+    }
+
+    private fun fresh() = Shown(now = clock(), fullAnswers = remembered.fullAnswers, keepPassphrase = remembered.keepPassphrase, notify = remembered.notify)
+
+    // notifications
+
+    /**
+     * Turns notifications on or off for this phone. The app has asked the phone's permission first.
+     * Gives back what went wrong, in words, or null.
+     */
+    suspend fun notify(on: Boolean): String? {
+        if (!on) {
+            stopNotifications()
+            return null
+        }
+        val backend = backend ?: return NO_CONNECTION
+        val problem = notifications.turnOn(backend)
+        change { copy(notify = remembered.notify, notifyProblem = problem) }
+        return problem
+    }
+
+    /** Turns notifications off and asks the server, in the background, to forget this phone. */
+    private fun stopNotifications() {
+        val key = notifications.turnOff()
+        val backend = backend
+        if (key != null && backend != null) scope.launch { notifications.leave(backend, key) }
+        change { copy(notify = false, notifyProblem = null) }
+    }
+
+    /** After each opening the server hears the phone again, so it knows a login made since and the latest token. */
+    private suspend fun registerAgain(backend: Backend) {
+        if (!remembered.notify) return
+        if (notifications.register(backend) == Notifications.GONE) {
+            notifications.turnOff()
+            change { copy(notify = false, notifyProblem = Notifications.GONE) }
+        }
     }
 
     /** Detailed answers or short ones, on this device. */
@@ -481,11 +547,14 @@ class Store(
     suspend fun open() {
         val backend = backend ?: return
         change { copy(now = clock()) } // the app may have been out of sight for hours
+        checkVault() // biometrics may have been turned off meanwhile
         tick()
         ask(backend)
         if (shown.value.needsLogin) return signedOut()
         refresh()
-        if (!shown.value.needsLogin) follow()
+        if (shown.value.needsLogin) return
+        follow()
+        registerAgain(backend)
     }
 
     /** Stops listening: the app left the screen. */
@@ -507,22 +576,43 @@ class Store(
         }
     }
 
-    /** Signs in with the passphrase. Gives back what went wrong, in words, or null. */
+    /**
+     * Signs in with the passphrase. Gives back what went wrong, in words, or null.
+     * Where the owner asked for it, a passphrase the server took is kept behind biometrics for the next time.
+     */
     suspend fun signIn(passphrase: String): String? {
         val backend = backend ?: return NO_CONNECTION
-        try {
-            backend.signIn(passphrase)
-        } catch (e: ServerProblem.Refused) {
-            return e.words
-        } catch (e: ServerProblem) {
-            return NO_CONNECTION
+        when (val went = logIn(backend, passphrase)) {
+            LogIn.Done -> {}
+            LogIn.Cancelled -> return null
+            is LogIn.Problem -> return went.words
         }
         open()
         return null
     }
 
-    /** Ends the login of this phone; with the owner's own data on the server, the passphrase is asked for again. */
+    /**
+     * Signs in with the passphrase kept behind biometrics, once the owner touched.
+     * Gives back what went wrong, in words, or null; null also when the owner chose to type instead.
+     */
+    suspend fun unlock(): String? {
+        val backend = backend ?: return NO_CONNECTION
+        when (val went = logIn(backend, null)) {
+            LogIn.Done -> {}
+            LogIn.Cancelled -> return null
+            is LogIn.Problem -> return went.words
+        }
+        open()
+        return null
+    }
+
+    /**
+     * Ends the login of this phone; with the owner's own data on the server, the passphrase is asked for again.
+     * A passphrase kept behind biometrics is deleted with it.
+     */
     suspend fun signOut() {
+        dropKept()
+        stopNotifications() // a phone without the login hears nothing more of the owner's work
         val backend = backend ?: return
         try {
             backend.signOut()
@@ -533,24 +623,89 @@ class Store(
     }
 
     /**
-     * Switches between the test data and the owner's own; the passphrase first, where this phone has no login yet.
+     * Switches between the test data and the owner's own; the passphrase first, where this phone has no login yet:
+     * the one typed, or with [unlocking] the one kept behind biometrics.
      * Gives back what went wrong, in words, or null.
      */
-    suspend fun switchData(mode: String, passphrase: String? = null): String? {
+    suspend fun switchData(mode: String, passphrase: String? = null, unlocking: Boolean = false): String? {
         val backend = backend ?: return NO_CONNECTION
-        if (passphrase != null) {
-            try {
-                backend.signIn(passphrase)
-            } catch (e: ServerProblem.Refused) {
-                return e.words
-            } catch (e: ServerProblem) {
-                return NO_CONNECTION
+        if (passphrase != null || unlocking) {
+            when (val went = logIn(backend, passphrase)) {
+                LogIn.Done -> {}
+                LogIn.Cancelled -> return null
+                is LogIn.Problem -> return went.words
             }
         }
         if (!act(Action("mode.set", mode = mode))) return shown.value.notice?.text
         forgetPages() // what was read belongs to the other data
         open()
         return null
+    }
+
+    // the passphrase behind biometrics
+
+    /** The owner's answer to keeping a typed passphrase, on this device. */
+    fun keepPassphrase(keep: Boolean) {
+        remembered.keepPassphrase = keep
+        change { copy(keepPassphrase = keep) }
+    }
+
+    /** Deletes the passphrase kept behind biometrics; the login of this phone stays as it is. */
+    fun forgetPassphrase() {
+        dropKept()
+        say("The phone no longer keeps the passphrase")
+    }
+
+    private sealed interface LogIn {
+        data object Done : LogIn
+        data object Cancelled : LogIn
+        class Problem(val words: String) : LogIn
+    }
+
+    /** Hands the server the passphrase: the one typed, or else the kept one. */
+    private suspend fun logIn(backend: Backend, typed: String?): LogIn {
+        val passphrase = typed ?: run {
+            val way = shown.value.unlockWith ?: "fingerprint"
+            when (val opened = vault.open()) {
+                VaultOpening.Cancelled -> return LogIn.Cancelled
+                VaultOpening.Gone -> {
+                    checkVault()
+                    return LogIn.Problem("The $way could not unlock the passphrase, so the phone no longer keeps it. Type it, please.")
+                }
+                is VaultOpening.Passphrase -> opened.text
+            }
+        }
+        try {
+            backend.signIn(passphrase)
+        } catch (e: ServerProblem.Refused) {
+            if (typed != null) return LogIn.Problem(e.words)
+            dropKept() // the passphrase was changed on the computer
+            return LogIn.Problem("The kept passphrase is not taken any more, so the phone no longer keeps it. Type it, please.")
+        } catch (e: ServerProblem) {
+            return LogIn.Problem(NO_CONNECTION)
+        }
+        if (typed != null && shown.value.keepPassphrase && shown.value.keepWith != null) {
+            vault.keep(passphrase)
+            checkVault()
+        }
+        return LogIn.Done
+    }
+
+    /** Deletes the kept passphrase. */
+    private fun dropKept() {
+        vault.remove()
+        checkVault()
+    }
+
+    /** What the phone can do with biometrics now. A passphrase kept while biometrics are off is deleted. */
+    private fun checkVault() {
+        val way = vault.biometry()
+        var held = vault.holds()
+        if (held && way == null) {
+            vault.remove()
+            held = false
+        }
+        change { copy(unlockWith = if (held) way else null, keepWith = if (held) null else way) }
     }
 
     /** Asks the server about the login; a server that does not answer leaves what was known. */

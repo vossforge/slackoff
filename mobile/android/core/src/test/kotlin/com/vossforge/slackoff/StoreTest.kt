@@ -9,6 +9,9 @@ package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Attached
+import com.vossforge.slackoff.model.Attention
+import com.vossforge.slackoff.model.AttentionItem
+import com.vossforge.slackoff.model.Registered
 import com.vossforge.slackoff.model.CodeAnswer
 import com.vossforge.slackoff.model.Changes
 import com.vossforge.slackoff.model.CodeView
@@ -182,6 +185,36 @@ class PretendServer : Backend {
     fun asksForLogin() {
         sessionAnswer = Result.success(SessionInfo("real", passphraseSet = true))
         snapshotAnswer = Result.failure(ServerProblem.LoginNeeded())
+    }
+
+    /** The phones known for notifications, by key, with their push token; whether the server pushes; what waits. */
+    val devices = mutableMapOf<String, String>()
+    var pushes = false
+    var waiting = listOf<AttentionItem>()
+    var registrations = 0
+
+    override suspend fun registerDevice(platform: String, token: String, key: String?): Registered {
+        val said = sessionAnswer.getOrThrow()
+        registrations++
+        if (key == null) {
+            if (said.passphraseSet && !said.signedIn) throw ServerProblem.LoginNeeded()
+            val made = "k${registrations}"
+            devices[made] = token
+            return Registered("d-$made", made, pushes)
+        }
+        if (key !in devices) throw ServerProblem.DeviceUnknown()
+        devices[key] = token
+        return Registered("d-$key", null, pushes)
+    }
+
+    override suspend fun forgetDevice(key: String) {
+        devices -= key
+    }
+
+    override suspend fun attention(key: String): Attention {
+        sessionAnswer.getOrThrow()
+        if (key !in devices) throw ServerProblem.DeviceUnknown()
+        return Attention("demo", waiting)
     }
 }
 

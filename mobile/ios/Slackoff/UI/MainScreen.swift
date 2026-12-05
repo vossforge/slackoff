@@ -60,6 +60,13 @@ struct MainScreen: View {
                 .accessibilityElement(children: .contain)
             }
         }
+        // a tapped notification opens its page on top of Home, also when it was tapped before the sign-in
+        .task(id: store.opening) {
+            guard let asked = store.opening else { return }
+            page = "home"
+            opened = asked.place.map { [$0] } ?? []
+            store.opened()
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
     }

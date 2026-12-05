@@ -201,6 +201,45 @@ final class PretendServer: Backend, @unchecked Sendable {
         if said.mode == "real" { snapshotAnswer = .failure(.loginNeeded) }
     }
 
+    private var _registered: [String] = []
+    private var _forgotten: [String] = []
+    private var _attentionAsked: [String] = []
+    private var _registerAnswer: Result<Registered, ServerError> = .success(Registered(id: "d1", key: "device-key-1"))
+    private var _attentionAnswer: Result<[AttentionItem], ServerError> = .success([])
+
+    /// Each registration as "token sandbox key" (key "-" for a new device), the device keys forgotten, and the keys attention was asked with.
+    var registered: [String] { lock.withLock { _registered } }
+    var forgotten: [String] { lock.withLock { _forgotten } }
+    var attentionAsked: [String] { lock.withLock { _attentionAsked } }
+
+    var registerAnswer: Result<Registered, ServerError> {
+        get { lock.withLock { _registerAnswer } }
+        set { lock.withLock { _registerAnswer = newValue } }
+    }
+
+    var attentionAnswer: Result<[AttentionItem], ServerError> {
+        get { lock.withLock { _attentionAnswer } }
+        set { lock.withLock { _attentionAnswer = newValue } }
+    }
+
+    func registerDevice(token: String, sandbox: Bool, existingKey: String?) async throws -> Registered {
+        try lock.withLock {
+            _registered.append("\(token) \(sandbox) \(existingKey ?? "-")")
+            var answer = try _registerAnswer.get()
+            if existingKey != nil { answer.key = nil }
+            return answer
+        }
+    }
+
+    func forgetDevice(key: String) async throws { lock.withLock { _forgotten.append(key) } }
+
+    func attention(key: String) async throws -> [AttentionItem] {
+        try lock.withLock {
+            _attentionAsked.append(key)
+            return try _attentionAnswer.get()
+        }
+    }
+
     /// Sends a snapshot down the open stream.
     func push(_ snap: Snapshot) { lock.withLock { stream }?.yield(snap) }
 

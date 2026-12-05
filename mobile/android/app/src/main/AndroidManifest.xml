@@ -10,8 +10,15 @@
     <!-- A voice message for the assistant, recorded only between Record and Stop. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- The fingerprint or face that unlocks the passphrase, where the owner asked to keep it. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Notifications when something new waits, only after the owner turned them on and the phone allowed them. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!-- Nothing of the app is copied off the phone: no backup to a cloud, none to another device. -->
     <application
+        android:name=".SlackoffApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/stays_on_this_phone"
         android:icon="@mipmap/ic_launcher"

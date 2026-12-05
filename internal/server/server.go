@@ -24,9 +24,11 @@ import (
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/app"
+	"github.com/vossforge/slackoff/internal/attention"
 	"github.com/vossforge/slackoff/internal/auth"
 	"github.com/vossforge/slackoff/internal/media"
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/push"
 	"github.com/vossforge/slackoff/internal/rules"
 	"github.com/vossforge/slackoff/internal/source"
 )
@@ -103,7 +105,18 @@ type Server struct {
 	// goroutine that is pushing, without waiting on itself.
 	kick   chan struct{}
 	pusher sync.Once
+
+	// devices are the phones that asked to be told what waits; notifier
+	// tells them. See Notify.
+	devices  *push.Devices
+	notifier *push.Notifier
+	looking  sync.Mutex
 }
+
+// Notify lets phones ask for notifications. Where n can send through Apple
+// or Google, new things that wait are told to them at once; otherwise the
+// phones ask by themselves.
+func (s *Server) Notify(ds *push.Devices, n *push.Notifier) { s.devices, s.notifier = ds, n }
 
 // Shelf takes one uploaded file for the assistant to know. A refusal's text
 // is shown to the owner as it is.
@@ -184,6 +197,7 @@ func (s *Server) announced() {
 func (s *Server) pushes() {
 	for range s.kick {
 		s.push(true)
+		s.look()
 	}
 }
 
@@ -198,6 +212,7 @@ func (s *Server) Watch(stop <-chan struct{}) {
 			return
 		case <-t.C:
 			s.push(false)
+			s.look()
 		}
 	}
 }
@@ -205,6 +220,30 @@ func (s *Server) Watch(stop <-chan struct{}) {
 func (s *Server) snapshot() Snapshot {
 	f := s.src.Facts()
 	return Snapshot{Facts: f, Derived: rules.Derive(&f, s.now()), Stages: model.Stages, App: appInfo{app.Name, app.Version, s.mode()}}
+}
+
+// look tells the phones what is new among what waits. It runs aside, one at
+// a time, and only while there is a phone to send to; a look that finds
+// another still sending is left out, and the next tick looks again.
+func (s *Server) look() {
+	if !s.notifier.Active() {
+		return
+	}
+	go s.lookNow()
+}
+
+func (s *Server) lookNow() {
+	if !s.looking.TryLock() {
+		return
+	}
+	defer s.looking.Unlock()
+	s.notifier.Look(s.mode(), s.waiting())
+}
+
+// waiting is what waits for the owner: what Home counts.
+func (s *Server) waiting() []attention.Item {
+	f := s.src.Facts()
+	return attention.Items(&f, rules.Derive(&f, s.now()))
 }
 
 // push sends the snapshot to every connected client; when force is false
@@ -265,6 +304,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/conversation", s.private(s.conversation))
 	mux.HandleFunc("/api/note", s.private(s.note))
 	mux.HandleFunc("/api/action", s.action)
+	mux.HandleFunc("/api/devices", s.device)
+	mux.HandleFunc("/api/attention", s.attention)
 	mux.HandleFunc("/api/knowledge", s.upload)
 	mux.HandleFunc("/api/attachment", s.attachment)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -776,4 +817,122 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// --- notifications ---
+
+// maxDeviceBytes bounds a device's request; push tokens are far shorter.
+const maxDeviceBytes = 2 * push.MaxToken
+
+// deviceKey is the key a phone sends as "Authorization: Bearer <key>".
+func deviceKey(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return ""
+}
+
+func deviceUnknown(w http.ResponseWriter) {
+	fail(w, http.StatusUnauthorized, "device_unknown", "This phone is not known for notifications; turn them on again")
+}
+
+// device keeps a phone that asks for notifications (POST) or forgets it
+// (DELETE). A new phone needs the login wherever there is one; it gets a key
+// of its own, with which it later changes its push token or leaves.
+func (s *Server) device(w http.ResponseWriter, r *http.Request) {
+	if s.devices == nil {
+		fail(w, http.StatusConflict, "refused", "This run of the app sends no notifications")
+		return
+	}
+	key := deviceKey(r)
+	switch r.Method {
+	case http.MethodDelete:
+		if err := s.devices.Remove(key); err != nil {
+			fail(w, http.StatusInternalServerError, "refused", sentence(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	case http.MethodPost:
+	default:
+		w.Header().Set("Allow", "POST, DELETE")
+		fail(w, http.StatusMethodNotAllowed, "method", "A phone is added by a post and taken away by a delete")
+		return
+	}
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(strings.ToLower(ct), "application/json") {
+		fail(w, http.StatusBadRequest, "not_json", "This must be sent as JSON")
+		return
+	}
+	var body struct {
+		Platform string `json:"platform"`
+		Token    string `json:"token"`
+		Sandbox  bool   `json:"sandbox"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxDeviceBytes)).Decode(&body); err != nil {
+		fail(w, http.StatusBadRequest, "invalid", "The request could not be read")
+		return
+	}
+	signed := s.signedIn(r)
+	if key != "" {
+		d, ok, err := s.devices.Update(key, body.Token, body.Sandbox, signed)
+		switch {
+		case errors.Is(err, push.ErrToken):
+			fail(w, http.StatusBadRequest, "invalid", sentence(err))
+		case err != nil:
+			fail(w, http.StatusInternalServerError, "refused", sentence(err))
+		case !ok:
+			deviceUnknown(w)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"id": d.ID, "push": s.notifier.Sends(d.Platform)})
+		}
+		return
+	}
+	if s.auth != nil && s.auth.HasPassphrase() && !signed {
+		loginNeeded(w)
+		return
+	}
+	d, newKey, err := s.devices.Add(body.Platform, body.Token, body.Sandbox, signed)
+	switch {
+	case errors.Is(err, push.ErrPlatform), errors.Is(err, push.ErrToken):
+		fail(w, http.StatusBadRequest, "invalid", sentence(err))
+		return
+	case err != nil:
+		fail(w, http.StatusInternalServerError, "refused", sentence(err))
+		return
+	}
+	s.look() // the first look only notes what waits now
+	// push says whether the server tells this phone at once; where it does
+	// not, the phone asks by itself every so often.
+	writeJSON(w, http.StatusOK, map[string]any{"id": d.ID, "key": newKey, "push": s.notifier.Sends(d.Platform)})
+}
+
+// attention tells a phone what waits, by kind and never by title, so it can
+// tell its owner from the background. A phone shows it with its device key;
+// the owner's own data needs a phone that was signed in when it asked.
+func (s *Server) attention(w http.ResponseWriter, r *http.Request) {
+	s.get(func(w http.ResponseWriter, r *http.Request) {
+		allowed := s.mode() != modeReal || s.signedIn(r)
+		if key := deviceKey(r); key != "" {
+			d, ok := push.Device{}, false
+			if s.devices != nil {
+				d, ok = s.devices.Find(key)
+			}
+			if !ok {
+				deviceUnknown(w)
+				return
+			}
+			allowed = allowed || d.Signed
+		}
+		if !allowed {
+			loginNeeded(w)
+			return
+		}
+		items := s.waiting()
+		if items == nil {
+			items = []attention.Item{}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]any{"mode": s.mode(), "items": items})
+	})(w, r)
 }

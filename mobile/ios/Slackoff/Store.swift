@@ -3,7 +3,10 @@
 
 // What the app knows and how it stays fresh: the address, the latest
 // snapshot, and whether the server can be reached. The screens only read
-// this. Of all of it the phone remembers one thing, the address.
+// this. The phone remembers the address and the length of the answers, and,
+// behind Face ID when the owner asks for it, the passphrase (Vault.swift).
+// When the owner turns notifications on, it also keeps the device key the
+// server knows this phone by, and which waiting things were seen (Bell.swift).
 
 import Foundation
 import Observation
@@ -40,6 +43,28 @@ final class Store {
     var fullAnswers: Bool {
         didSet { remembered.set(fullAnswers, forKey: AnswersBox.key) }
     }
+    /// How a kept passphrase is unlocked ("Face ID"); nil while none is kept or the phone cannot check the owner.
+    private(set) var unlockWith: String?
+    /// How a typed passphrase could be kept ("Face ID"); nil while one is kept already or the phone cannot check the owner.
+    private(set) var keepWith: String?
+    /// The owner's answer to keeping a typed passphrase behind biometry; asked again with each typing. Kept on this phone.
+    var keepPassphrase: Bool {
+        didSet { remembered.set(keepPassphrase, forKey: Self.keepKey) }
+    }
+    /// The owner asked to be told when something new waits. Kept on this phone; off at first.
+    private(set) var notify: Bool {
+        didSet { remembered.set(notify, forKey: Self.notifyKey) }
+    }
+    /// Why notifications do not work, in words; nil while nothing is wrong.
+    private(set) var notifyProblem: String?
+    /// A page a tapped notification asked for, until the main screen opens it; `place` nil is Home.
+    private(set) var opening: Opening?
+
+    struct Opening: Equatable, Sendable {
+        var place: Place?
+        private let id = UUID() // the same page asked twice is opened twice
+        init(_ place: Place?) { self.place = place }
+    }
 
     struct Notice: Equatable, Sendable {
         var text: String
@@ -52,10 +77,26 @@ final class Store {
     private static let quietFor: TimeInterval = 60 // with nothing heard for this long, the snapshot is asked for
     private static let lateReply: Int64 = 60_000 // a snapshot this much behind the one on screen is a late reply, not news
     private static let addressKey = "serverAddress"
+    private static let keepKey = "keepPassphrase"
+    static let notifyKey = "notify"
+    static let seenKey = "attentionSeen"
+    /// More new things than this at once make one notification that counts them.
+    static let mostRung = 3
+    static let notifyOff = "Notifications are turned off for Slackoff in the phone's Settings. Turn them on there first."
+    static let notifyForgotten = "The server no longer knows this phone, so notifications are off. Turn them on again."
+    /// A development build is told by the sandbox of the push service.
+    #if DEBUG
+    static let sandbox = true
+    #else
+    static let sandbox = false
+    #endif
 
     @ObservationIgnored private let remembered: UserDefaults
     @ObservationIgnored private let connectTo: @Sendable (ServerAddress) -> any Backend
     @ObservationIgnored private let clock: @Sendable () -> Date
+    @ObservationIgnored private let vault: any PassphraseVault
+    @ObservationIgnored private let bell: any Bell
+    @ObservationIgnored private var pushToken: String? // as hex; only in memory, the system gives it again at each start
     @ObservationIgnored private var backend: (any Backend)?
     @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var ticking: Task<Void, Never>?
@@ -64,12 +105,19 @@ final class Store {
 
     init(remembered: UserDefaults = .standard,
          clock: @escaping @Sendable () -> Date = { Date() },
+         vault: any PassphraseVault = NoVault(),
+         bell: any Bell = NoBell(),
          connectTo: @escaping @Sendable (ServerAddress) -> any Backend = { Server(address: $0) }) {
         self.remembered = remembered
         self.clock = clock
+        self.vault = vault
+        self.bell = bell
         self.connectTo = connectTo
         now = clock()
         fullAnswers = remembered.object(forKey: AnswersBox.key) as? Bool ?? true
+        keepPassphrase = remembered.object(forKey: Self.keepKey) as? Bool ?? true
+        notify = remembered.bool(forKey: Self.notifyKey)
+        checkVault()
         if let text = remembered.string(forKey: Self.addressKey), case .success(let known) = ServerAddress.parse(text) {
             address = known
             backend = connectTo(known)
@@ -156,6 +204,8 @@ final class Store {
         }
         pause() // whatever was followed before is another server
         forgetPages()
+        dropKept() // a passphrase kept before belongs to another server
+        await dropDevice()?.value // and so does the device key
         remembered.set(found.shown, forKey: Self.addressKey)
         address = found
         backend = candidate
@@ -167,9 +217,11 @@ final class Store {
     func forget() {
         pause()
         remembered.removeObject(forKey: Self.addressKey)
+        dropDevice() // asked of the server it belongs to, before it is forgotten
         address = nil; backend = nil; snapshot = nil; session = nil
         offline = false; loaded = false; notice = nil
         forgetPages()
+        dropKept()
     }
 
     /// What was read for single pages belongs to the server and the login it was read with.
@@ -420,11 +472,17 @@ final class Store {
     func open() async {
         guard let backend else { return }
         now = clock() // the app may have been out of sight for hours
+        checkVault() // biometry may have been turned off meanwhile
         tick()
         if let said = try? await backend.session() { session = said }
         if needsLogin { signedOut(); return }
         await refresh()
         if !needsLogin { follow() }
+        if notify {
+            notifyProblem = await bell.allowed() ? nil : Self.notifyOff
+            await tellDevice() // with the login live now, the server answers this phone's key with the owner's data
+            await checkAttention(ringing: false) // what is on screen now needs no notification later
+        }
     }
 
     /// Stops listening: the app left the screen.
@@ -446,43 +504,253 @@ final class Store {
     }
 
     /// Signs in with the passphrase. Gives back what went wrong, in words, or nil.
+    /// Where the owner asked for it, a passphrase the server took is kept behind biometry for the next time.
     func signIn(_ passphrase: String) async -> String? {
         guard let backend else { return "No connection to the server" }
-        do {
-            try await backend.signIn(passphrase: passphrase)
-        } catch ServerError.refused(let words) {
-            return words
-        } catch {
-            return "No connection to the server"
+        switch await logIn(backend, typed: passphrase) {
+        case .problem(let words): return words
+        case .cancelled: return nil
+        case .done: break
+        }
+        await open()
+        return nil
+    }
+
+    /// Signs in with the passphrase kept behind biometry, once the owner looked or touched.
+    /// Gives back what went wrong, in words, or nil; nil also when the owner chose to type instead.
+    func unlock() async -> String? {
+        guard let backend else { return "No connection to the server" }
+        switch await logIn(backend, typed: nil) {
+        case .problem(let words): return words
+        case .cancelled: return nil
+        case .done: break
         }
         await open()
         return nil
     }
 
     /// Ends the login of this phone; with the owner's own data on the server, the passphrase is asked for again.
+    /// A passphrase kept behind biometry is deleted with it.
     func signOut() async {
+        dropKept()
+        await dropDevice()?.value
         guard let backend else { return }
         try? await backend.signOut() // what the server says about the login afterwards decides
         await open()
     }
 
-    /// Switches between the test data and the owner's own; the passphrase first, where this phone has no login yet.
+    /// Switches between the test data and the owner's own; the passphrase first, where this phone has no login yet:
+    /// the one typed, or with `unlocking` the one kept behind biometry.
     /// Gives back what went wrong, in words, or nil.
-    func switchData(to mode: String, passphrase: String? = nil) async -> String? {
+    func switchData(to mode: String, passphrase: String? = nil, unlocking: Bool = false) async -> String? {
         guard let backend else { return "No connection to the server" }
-        if let passphrase {
-            do {
-                try await backend.signIn(passphrase: passphrase)
-            } catch ServerError.refused(let words) {
-                return words
-            } catch {
-                return "No connection to the server"
+        if passphrase != nil || unlocking {
+            switch await logIn(backend, typed: passphrase) {
+            case .problem(let words): return words
+            case .cancelled: return nil
+            case .done: break
             }
         }
         guard await act(Action(type: "mode.set", mode: mode)) else { return notice?.text }
         forgetPages() // what was read belongs to the other data
         await open()
         return nil
+    }
+
+    // MARK: the passphrase behind biometry
+
+    private enum LogIn { case done, cancelled, problem(String) }
+
+    /// Hands the server the passphrase: the one typed, or else the kept one.
+    private func logIn(_ backend: any Backend, typed: String?) async -> LogIn {
+        let passphrase: String
+        if let typed {
+            passphrase = typed
+        } else {
+            let way = unlockWith ?? "Face ID"
+            switch await vault.open(reason: "Sign in to your own data") {
+            case .cancelled: return .cancelled
+            case .gone:
+                checkVault()
+                return .problem("\(way) could not unlock the passphrase, so the phone no longer keeps it. Type it, please.")
+            case .passphrase(let kept): passphrase = kept
+            }
+        }
+        do {
+            try await backend.signIn(passphrase: passphrase)
+        } catch ServerError.refused(let words) {
+            guard typed == nil else { return .problem(words) }
+            dropKept() // the passphrase was changed on the computer
+            return .problem("The kept passphrase is not taken any more, so the phone no longer keeps it. Type it, please.")
+        } catch {
+            return .problem("No connection to the server")
+        }
+        if typed != nil, keepPassphrase, keepWith != nil {
+            _ = await vault.keep(passphrase)
+            checkVault()
+        }
+        return .done
+    }
+
+    /// Deletes the passphrase kept behind biometry; the login of this phone stays as it is.
+    func forgetPassphrase() {
+        dropKept()
+        notice = Notice(text: "The phone no longer keeps the passphrase")
+    }
+
+    /// Deletes the kept passphrase.
+    private func dropKept() {
+        vault.remove()
+        checkVault()
+    }
+
+    /// What the phone can do with biometry now. A passphrase kept while biometry is off is deleted.
+    private func checkVault() {
+        let way = vault.biometry()
+        var held = vault.holds()
+        if held && way == nil { vault.remove(); held = false }
+        unlockWith = held ? way : nil
+        keepWith = held ? nil : way
+    }
+
+    // MARK: notifications
+
+    /// Turns notifications on or off. On asks the phone first, then tells the server about this phone.
+    func setNotifications(on: Bool) async {
+        notifyProblem = nil
+        guard on else {
+            await dropDevice()?.value
+            return
+        }
+        guard let backend else { return }
+        guard await bell.ask() else {
+            notify = false
+            notifyProblem = Self.notifyOff
+            return
+        }
+        bell.listen()
+        if bell.key() != nil { await dropDevice()?.value } // a key from before is given back first
+        do {
+            let device = try await backend.registerDevice(token: pushToken ?? "", sandbox: Self.sandbox, existingKey: nil)
+            guard let key = device.key else { throw ServerError.notSlackoff }
+            bell.keep(key: key)
+        } catch ServerError.loginNeeded {
+            notifyProblem = "Sign in first"
+            return
+        } catch ServerError.refused(let words) {
+            notifyProblem = words
+            return
+        } catch ServerError.notSlackoff {
+            notifyProblem = "The server refused this"
+            return
+        } catch {
+            notifyProblem = "No connection to the server; nothing was changed"
+            return
+        }
+        notify = true
+        remembered.removeObject(forKey: Self.seenKey) // the first look marks what waits now as seen
+        await checkAttention(ringing: false)
+        bell.plan()
+    }
+
+    /// The app started: with notifications on, a new push token is asked for and the next check is planned.
+    func launched() {
+        guard notify else { return }
+        bell.listen()
+        bell.plan()
+    }
+
+    /// The system gave this phone a push token; the server gets it with the device key.
+    func pushTokenArrived(_ token: Data) async {
+        let hex = token.map { String(format: "%02x", $0) }.joined()
+        pushToken = hex
+        await tellDevice()
+    }
+
+    /// Tells the server again about this phone, with its key and its push token. Done after each sign-in, while
+    /// the login is live: from then on the server answers the key with the owner's own data.
+    private func tellDevice() async {
+        guard notify, let key = bell.key(), let backend else { return }
+        do {
+            _ = try await backend.registerDevice(token: pushToken ?? "", sandbox: Self.sandbox, existingKey: key)
+        } catch ServerError.deviceUnknown {
+            await registerAgain()
+        } catch {} // the next time the app opens tries again
+    }
+
+    /// The server forgot the key: the phone is registered anew. When that fails too, notifications are off.
+    private func registerAgain() async {
+        bell.dropKey()
+        guard let backend,
+              let device = try? await backend.registerDevice(token: pushToken ?? "", sandbox: Self.sandbox, existingKey: nil),
+              let key = device.key else {
+            forgotten()
+            return
+        }
+        bell.keep(key: key)
+    }
+
+    /// The check in the background: what waits that was not there before gets a notification. Then the next one is planned.
+    func checkInBackground() async {
+        guard notify else { return }
+        bell.plan()
+        await checkAttention(ringing: true)
+    }
+
+    /// Asks the server what waits now. With `ringing`, each new thing gets a notification; more than a few get one that counts
+    /// them. Either way, what waits now counts as seen. Nothing happens while the server cannot be reached.
+    func checkAttention(ringing: Bool = true) async {
+        guard notify, let key = bell.key(), let backend else { return }
+        let items: [AttentionItem]
+        do {
+            items = try await backend.attention(key: key)
+        } catch ServerError.deviceUnknown {
+            await registerAgain() // the next check reads with the new key
+            return
+        } catch {
+            return // out of reach, or the server wants a sign-in first: nothing to tell
+        }
+        guard notify else { return } // turned off while the server was asked
+        let before = remembered.stringArray(forKey: Self.seenKey)
+        if ringing, let before { // with nothing seen yet, everything waiting is old news
+            let seen = Set(before)
+            let new = items.filter { !seen.contains($0.id) }
+            if new.count > Self.mostRung {
+                bell.ring(id: PhoneBell.thread, text: "\(new.count) new things wait for you", open: "home")
+            } else {
+                for item in new { bell.ring(id: item.id, text: item.text, open: item.open) }
+            }
+        }
+        remembered.set(items.map(\.id), forKey: Self.seenKey)
+    }
+
+    /// A notification was tapped: its page is opened as soon as the main screen is there.
+    func open(notification open: String) {
+        opening = Opening(AttentionItem.place(open))
+    }
+
+    /// The main screen opened the page a notification asked for.
+    func opened() { opening = nil }
+
+    /// The server does not know this phone any more and took no new registration: notifications are off.
+    private func forgotten() {
+        bell.dropKey()
+        bell.unplan()
+        notify = false
+        remembered.removeObject(forKey: Self.seenKey)
+        notifyProblem = Self.notifyForgotten
+    }
+
+    /// Notifications off: the key is dropped at once, and the server is asked to forget this phone, as far as it can be reached.
+    @discardableResult
+    private func dropDevice() -> Task<Void, Never>? {
+        let key = bell.key(), server = backend
+        bell.dropKey()
+        bell.unplan()
+        notify = false
+        remembered.removeObject(forKey: Self.seenKey)
+        guard let key, let server else { return nil }
+        return Task { try? await server.forgetDevice(key: key) }
     }
 
     /// A reply that was on its way while a newer snapshot arrived must not put the old picture back.

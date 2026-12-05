@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +27,8 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -126,11 +132,31 @@ private fun SignInScreen(phone: Phone, shown: Shown) {
             Text("Your own data has no passphrase yet. Choose one on the computer first, in the app's own page.", style = Type.body)
         } else {
             Text("Your own data is behind your passphrase.", style = Type.body)
+            shown.unlockWith?.let { way ->
+                PrimaryButton(if (busy) "One moment…" else "Unlock with $way", enabled = !busy) {
+                    busy = true
+                    phone.launch {
+                        problem = unlock()
+                        busy = false
+                    }
+                }
+                Text("Or type the passphrase:", Modifier.padding(top = 6.dp), style = Type.small, color = palette.soft)
+            }
             Field(passphrase, hint = "Passphrase", label = "Passphrase", keyboard = KeyboardType.Password, secret = true, onGo = signIn)
+            shown.keepWith?.let { KeepSwitch(phone, it, shown.keepPassphrase) }
             problem?.let { Text(it, style = Type.body, color = palette.warn) }
-            PrimaryButton(if (busy) "One moment…" else "Sign in", enabled = !busy && passphrase.text.isNotEmpty(), onClick = signIn)
+            if (shown.unlockWith == null) {
+                PrimaryButton(if (busy) "One moment…" else "Sign in", enabled = !busy && passphrase.text.isNotEmpty(), onClick = signIn)
+            } else {
+                PlainButton("Sign in", enabled = !busy && passphrase.text.isNotEmpty(), onClick = signIn)
+            }
+            val way = shown.unlockWith ?: shown.keepWith?.takeIf { shown.keepPassphrase }
             Text(
-                "The phone does not keep the passphrase. Forgot it? Run the app once with -reset-login on the computer, then choose a new one.",
+                if (way == null) {
+                    "The phone does not keep the passphrase. Forgot it? Run the app once with -reset-login on the computer, then choose a new one."
+                } else {
+                    "The passphrase is kept on this phone only, behind your $way; Sign out deletes it. Forgot it? Run the app once with -reset-login on the computer, then choose a new one."
+                },
                 style = Type.small, color = palette.soft,
             )
         }
@@ -153,6 +179,19 @@ private fun NothingScreen(phone: Phone, shown: Shown) {
             }
         }
         ServerLine(phone, shown)
+    }
+}
+
+/** The owner's answer to keeping a typed passphrase behind [way], asked where it is typed. */
+@Composable
+fun KeepSwitch(phone: Phone, way: String, on: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Unlock with $way next time", Modifier.weight(1f), style = Type.body)
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            on, { phone.store.keepPassphrase(it) },
+            colors = SwitchDefaults.colors(checkedTrackColor = palette.good, checkedThumbColor = Color.White),
+        )
     }
 }
 

@@ -5,13 +5,16 @@
 // server on their own computer.
 
 import SwiftUI
+import UIKit
+import UserNotifications
 
 @main
 struct SlackoffApp: App {
-    @State private var store = Store()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
+        let store = delegate.store
         WindowGroup {
             RootScreen()
                 .environment(store)
@@ -20,6 +23,40 @@ struct SlackoffApp: App {
                     if phase == .active { await store.open() } else if phase == .background { store.pause() }
                 }
         }
+        // the check now and then while the app is out of sight, where no push comes
+        .backgroundTask(.appRefresh(PhoneBell.checkID)) {
+            await store.checkInBackground()
+        }
+    }
+}
+
+/// What the system tells the app beside its screens: the push token, and a tapped notification.
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    let store = Store(vault: KeychainVault(), bell: PhoneBell())
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        store.launched()
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { await store.pushTokenArrived(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        // no push without signing for it: the check in the background stands in
+    }
+
+    /// A notification that arrives while the app is open shows nothing: the app itself shows what waits.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        await store.checkAttention(ringing: false)
+        return []
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let open = response.notification.request.content.userInfo["open"] as? String ?? "home"
+        await store.open(notification: open)
     }
 }
 

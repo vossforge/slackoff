@@ -29,7 +29,9 @@ import kotlinx.coroutines.launch
 
 /** The app for as long as it runs: it outlives a screen that is turned or left. */
 class Phone(app: Application) : AndroidViewModel(app) {
-    val store = Store(Saved(app.getSharedPreferences("slackoff", Context.MODE_PRIVATE)), viewModelScope)
+    /** The passphrase behind the fingerprint, where the owner asked for it. */
+    val vault = KeystoreVault(app)
+    val store = Store(Saved.of(app), viewModelScope, vault = vault, bell = PhoneBell(app))
 
     /** Starts what has to end even when the screen that asked for it is gone. */
     fun launch(work: suspend Store.() -> Unit) {
@@ -37,8 +39,8 @@ class Phone(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** The address and the length of the answers, in the app's own settings on the phone. */
-private class Saved(private val settings: SharedPreferences) : Remembered {
+/** The address, the length of the answers and whether to keep the passphrase, in the app's own settings on the phone. */
+internal class Saved(private val settings: SharedPreferences) : Remembered {
     override var address: String?
         get() = settings.getString(KEY, null)
         set(value) = settings.edit().apply { if (value == null) remove(KEY) else putString(KEY, value) }.apply()
@@ -47,9 +49,21 @@ private class Saved(private val settings: SharedPreferences) : Remembered {
         get() = settings.getBoolean(FULL, true)
         set(value) = settings.edit().putBoolean(FULL, value).apply()
 
-    private companion object {
-        const val KEY = "serverAddress"
-        const val FULL = "fullAnswers"
+    override var keepPassphrase: Boolean
+        get() = settings.getBoolean(KEEP, true)
+        set(value) = settings.edit().putBoolean(KEEP, value).apply()
+
+    override var notify: Boolean
+        get() = settings.getBoolean(NOTIFY, false)
+        set(value) = settings.edit().putBoolean(NOTIFY, value).apply()
+
+    companion object {
+        private const val KEY = "serverAddress"
+        private const val FULL = "fullAnswers"
+        private const val KEEP = "keepPassphrase"
+        private const val NOTIFY = "notify"
+
+        fun of(context: Context) = Saved(context.getSharedPreferences("slackoff", Context.MODE_PRIVATE))
     }
 }
 
@@ -87,12 +101,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        phone.vault.showOn(this)
         phone.launch { open() }
     }
 
     // the phone keeps no connection for an app that is out of sight
     override fun onStop() {
         phone.store.pause()
+        phone.vault.leave(this)
         super.onStop()
     }
 }
