@@ -6,6 +6,8 @@ package agents
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -165,8 +167,54 @@ func TestHowClaudeCodeIsSignedInIsRead(t *testing.T) {
 		}
 		return `{"loggedIn": true, "authMethod": "claude.ai"}`, nil
 	}}
-	if d.SignedIn(context.Background(), "claude-code", "/bin/claude") != SignedClaudeAI || d.SignedIn(context.Background(), "codex", "/bin/codex") != SignedUnknown {
+	if d.SignedIn(context.Background(), "claude-code", "/bin/claude") != SignedClaudeAI {
 		t.Error("SignedIn")
+	}
+}
+
+func TestHowCodexIsSignedInIsRead(t *testing.T) {
+	for out, want := range map[string]string{
+		"Not logged in\n":                                SignedNone,
+		"Logged in using ChatGPT\n":                      SignedYes,
+		"Logged in using an API key - sk-proj-***ABCD\n": SignedYes,
+		"something else":                                 SignedUnknown,
+	} {
+		d := Detector{Run: func(_ context.Context, _ string, args ...string) (string, error) {
+			if strings.Join(args, " ") != "login status" {
+				t.Errorf("asked %v", args)
+			}
+			return out, errors.New("exit status 1")
+		}}
+		if got := d.SignedIn(context.Background(), "codex", "/bin/codex"); got != want {
+			t.Errorf("%q: got %q, want %q", out, got, want)
+		}
+	}
+}
+
+func TestHowGeminiIsSignedInIsSeen(t *testing.T) {
+	for _, k := range GeminiKeys {
+		t.Setenv(k, "")
+	}
+	home := t.TempDir()
+	d := Detector{Home: home}
+	if got := d.SignedIn(context.Background(), "gemini", "/bin/gemini"); got != SignedNone {
+		t.Errorf("nothing there: %q", got)
+	}
+	if got := d.SignedIn(context.Background(), "gemini", "/bin/agy"); got != SignedUnknown {
+		t.Errorf("agy: %q", got)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".gemini"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".gemini", "oauth_creds.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.SignedIn(context.Background(), "gemini", "/bin/gemini"); got != SignedYes {
+		t.Errorf("signed in with Google: %q", got)
+	}
+	t.Setenv("GEMINI_API_KEY", "example-key")
+	if got := (Detector{Home: t.TempDir()}).SignedIn(context.Background(), "gemini", "/bin/gemini"); got != SignedYes {
+		t.Errorf("a key in the environment: %q", got)
 	}
 }
 

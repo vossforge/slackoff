@@ -137,10 +137,10 @@ func TestASignInCanBeCancelledAndEndsByItself(t *testing.T) {
 	until(t, "the looks end", func() bool { return !f.feeding(plugFeed) && !f.feeding(signFeed) })
 }
 
-func TestOnlyClaudeCodeSignsInFromThePage(t *testing.T) {
+func TestGeminiDoesNotSignInFromThePageButTakesAKey(t *testing.T) {
 	f, _ := fakeClaude(t)
-	if err := f.do(t, action.Action{Type: "setup.signin", ID: "codex"}); err == nil {
-		t.Error("Codex was signed in from the page")
+	if err := f.do(t, action.Action{Type: "setup.signin", ID: "gemini"}); err == nil {
+		t.Error("Gemini was started signing in from the page")
 	}
 }
 
@@ -152,9 +152,12 @@ func TestTheSignInPageIsTakenOnlyFromClaudeOrAnthropic(t *testing.T) {
 		"visit https://claude.ai.example.com/oauth":                "",
 		"https://console.anthropic.com/oauth/authorize?x=1 then":   "https://console.anthropic.com/oauth/authorize?x=1",
 	} {
-		if got := signInLink(out); got != want {
+		if got := signInLink(out, signInWays["claude-code"].hosts); got != want {
 			t.Errorf("signInLink(%q) = %q, want %q", out, got, want)
 		}
+	}
+	if got := signInLink("visit https://chatgpt.com.example.net/device", signInWays["codex"].hosts); got != "" {
+		t.Errorf("a look-alike page was taken: %q", got)
 	}
 	if got := signInProblem("Paste code here if prompted > Couldn't log in: bad secret-123.\n", "secret-123"); got != "Couldn't log in: bad ….\n"[:len("Couldn't log in: bad ….")] {
 		t.Errorf("problem = %q", got)

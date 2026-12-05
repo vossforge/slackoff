@@ -53,7 +53,7 @@ func (l *Live) connectors(ctx context.Context, engine agents.Engine, program str
 		return p
 	}
 	list, err := l.o.Connectors(ctx, engine.ID, program)
-	p = plugged{list: list, at: now, err: err, signed: l.o.SignedIn(ctx, engine.ID, program)}
+	p = plugged{list: list, at: now, err: err, signed: l.signedIn(ctx, engine.ID, program)}
 	l.mu.Lock()
 	l.plugs[engine.ID] = p
 	l.signs[engine.ID] = signLook{signed: p.signed, at: now}
@@ -234,7 +234,7 @@ func (l *Live) lookSigned(fresh bool) {
 			signed := agents.SignedUnknown // kept too, so that it is not asked again at once
 			if e, ok := agents.Known(f.ID); ok {
 				if program, ok := e.Program(l.o.Look); ok {
-					signed = l.o.SignedIn(context.Background(), f.ID, program)
+					signed = l.signedIn(context.Background(), f.ID, program)
 				}
 			}
 			l.mu.Lock()

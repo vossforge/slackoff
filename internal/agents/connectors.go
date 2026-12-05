@@ -6,6 +6,8 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -144,28 +146,87 @@ func plugState(status string) string {
 const (
 	SignedClaudeAI = "claude.ai" // a claude.ai account: its connectors come along
 	SignedOther    = "other"     // an API key, a token or another provider: they do not
+	SignedYes      = "yes"       // signed in, for an agent whose kind of sign-in does not matter here
 	SignedNone     = "none"      // not signed in
 	SignedUnknown  = ""          // the agent does not say
 )
 
-// SignedIn asks Claude Code how it is signed in. Only whether, and the
-// kind of sign-in, is kept; never an account, an address or a key. Other
-// agents, and an answer that is not understood, give SignedUnknown.
+// GeminiKeys are the environment variables Gemini takes a key or a
+// sign-in from; one that is set counts as signed in.
+var GeminiKeys = []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA"}
+
+// SignedIn asks an agent how it is signed in. Only whether, and the kind
+// of sign-in, is kept; never an account, an address or a key. An answer
+// that is not understood gives SignedUnknown.
 func (d Detector) SignedIn(ctx context.Context, engine, path string) string {
-	if engine != "claude-code" {
-		return SignedUnknown
-	}
-	run := d.Run
-	if run == nil {
-		run = runCommand
-	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	out, err := run(ctx, path, "auth", "status", "--json")
-	if err != nil && out == "" {
+	switch engine {
+	case "claude-code":
+		run := d.Run
+		if run == nil {
+			run = runCommand
+		}
+		out, err := run(ctx, path, "auth", "status", "--json")
+		if err != nil && out == "" {
+			return SignedUnknown
+		}
+		return SignInKind(out)
+	case "codex":
+		run := d.Run
+		if run == nil {
+			run = runBoth // Codex says it on its error output
+		}
+		out, _ := run(ctx, path, "login", "status")
+		return CodexSignIn(out)
+	case "gemini":
+		return d.geminiSignedIn(path)
+	}
+	return SignedUnknown
+}
+
+// CodexSignIn reads what "codex login status" printed. The line can hold
+// a shortened key: only whether it says signed in is kept.
+func CodexSignIn(out string) string {
+	low := strings.ToLower(out)
+	switch {
+	case strings.Contains(low, "not logged in"):
+		return SignedNone
+	case strings.Contains(low, "logged in"):
+		return SignedYes
+	}
+	return SignedUnknown
+}
+
+// geminiSignedIn says whether the program gemini has a sign-in. It has no
+// command that says so; its own files are only looked at, never read.
+// Its newer program, agy, keeps its sign-in elsewhere: it gives
+// SignedUnknown.
+func (d Detector) geminiSignedIn(path string) string {
+	for _, k := range GeminiKeys {
+		if os.Getenv(k) != "" {
+			return SignedYes
+		}
+	}
+	if strings.TrimSuffix(filepath.Base(path), ".exe") != "gemini" {
 		return SignedUnknown
 	}
-	return SignInKind(out)
+	home := d.Home
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return SignedUnknown
+		}
+		home = h
+	}
+	dir := filepath.Join(home, ".gemini")
+	if _, err := os.Stat(filepath.Join(dir, "oauth_creds.json")); err == nil {
+		return SignedYes // signed in with Google, in a terminal
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".env")); err == nil {
+		return SignedUnknown // may hold a key; it is not read
+	}
+	return SignedNone
 }
 
 // SignInKind reads what "claude auth status --json" printed.

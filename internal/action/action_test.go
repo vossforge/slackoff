@@ -318,3 +318,23 @@ func TestTheSignInCodeIsKeptOnlyForItsOwnAction(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAgentKeyIsTrimmedAndNeverQuoted(t *testing.T) {
+	key := "example-agent-key-0123456789"
+	a, err := Parse([]byte(`{"type":"setup.agentkey","id":"gemini","secret":"  ` + key + `\n"}`))
+	if err != nil || a.Secret != key || a.ID != "gemini" {
+		t.Fatalf("key: %v, %+v", err, a)
+	}
+	if a, err := Parse([]byte(`{"type":"setup.agentkey.remove","id":"gemini","secret":"` + key + `"}`)); err != nil || a.Secret != "" {
+		t.Errorf("remove: %v, the key was kept", err)
+	}
+	for _, body := range []string{`{"type":"setup.agentkey","id":"gemini"}`, `{"type":"setup.agentkey","secret":"` + key + `"}`,
+		`{"type":"setup.agentkey","id":"gemini","secret":"short-one"}`, `{"type":"setup.agentkey","id":"gemini","secret":"example key with-a-space-in-it"}`} {
+		_, err := Parse([]byte(body))
+		if err == nil {
+			t.Errorf("%s was accepted", body)
+		} else if strings.Contains(err.Error(), "space-in-it") || strings.Contains(err.Error(), key) {
+			t.Errorf("the error quotes the key: %v", err)
+		}
+	}
+}

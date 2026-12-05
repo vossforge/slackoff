@@ -7,7 +7,7 @@
 import { h, span } from "./dom.js";
 import { state, act, changed, signOut, dialog, notice, followConversation, taskView, prView, person, isOwn } from "./store.js";
 import { section, fold, setting, box, chat, chatTools, themeSwitch, turnMark, prName } from "./parts.js";
-import { AGENTS, agentHelp, connectionsList, tokenForm, isCodeHost } from "./setup.js";
+import { AGENTS, agentHelp, connectionsList, tokenForm, isCodeHost, signInBox } from "./setup.js";
 import { knowledge } from "./knowing.js";
 import { learned } from "./learning.js";
 import { answerStyle } from "./pages.js";
@@ -83,7 +83,9 @@ export function ownSystem() {
   const agents = setup.engines.map((e) => h("article", { class: "row-item" },
     h("div", { class: "grow" }, h("p", { class: "title" }, e.name),
       h("p", { class: "muted" }, e.installed ? "Found on this machine" + (e.version ? ", version " + e.version : "") : "Not found on this machine"),
-      part(e) ? h("p", { class: "small" }, "It " + part(e) + ".") : null,
+      e.installed && e.signed === "none" ? h("p", { class: "warn" }, h("span", { class: "state-missing" }, "! "), "Installed, but not signed in.") : null,
+      part(e) && e.signed !== "none" ? h("p", { class: "small" }, "It " + part(e) + ".") : null,
+      e.installed && (e.signed === "none" || e.keySaved) ? signInBox(e.id) : null,
       e.installed ? null : fold("help:" + e.id, "How to install it", () => agentHelp(e.id))),
     h("div", { class: "actions" }, setup.engine === e.id ? h("span", { class: "chip on" }, "Main agent")
       : !e.installed || e.readsOnly ? null : h("button", { onclick: () => use(e) }, "Make it the main one"))));

@@ -70,6 +70,9 @@ type Request struct {
 	// them; other agents' read-only runs get none.
 	Commands []string
 	Timeout  time.Duration // zero: DefaultTimeout
+	// Env adds to the program's environment, such as a key the app keeps
+	// for the agent ("NAME=value"). It is never printed or logged.
+	Env []string
 	// Wrap, when set, changes how the program is started, for example
 	// inside a container. It gets the folder and the full command.
 	Wrap func(dir string, argv []string) []string
@@ -157,6 +160,9 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = req.Dir
+	if len(req.Env) > 0 {
+		cmd.Env = append(os.Environ(), req.Env...)
+	}
 	cmd.Stdin = strings.NewReader(d.stdin(req))
 	// The agent and what it starts form one group, so stopping it stops all of it.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

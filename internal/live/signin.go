@@ -19,13 +19,35 @@ import (
 	"github.com/vossforge/slackoff/internal/model"
 )
 
-// This file signs Claude Code in from the page. It starts Claude Code's
-// own sign-in, "claude auth login --claudeai": the sign-in with a Claude
-// account, the one that brings the connectors of claude.ai along. Claude
-// Code prints a link to claude.ai and waits for the code that page shows;
-// the app shows the link as a button and hands the pasted code to the
-// waiting program. The code goes only there: it is never kept, logged,
-// shown or put into an error text.
+// This file signs an agent in from the page, through the agent's own
+// sign-in:
+//
+//   - Claude Code: "claude auth login --claudeai", the sign-in with a Claude
+//     account, the one that brings the connectors of claude.ai along. It
+//     prints a link to claude.ai and waits for the code that page shows;
+//     the app shows the link as a button and hands the pasted code to the
+//     waiting program. That code goes only there: it is never kept,
+//     logged, shown or put into an error text.
+//   - Codex: "codex login --device-auth", the sign-in with a ChatGPT
+//     account. It prints a link and a one-time code the owner types on
+//     that page, then waits until that is done. The page shows both while
+//     it waits; nothing of it is kept or logged.
+//
+// Gemini has no such sign-in that runs without a terminal: it takes a key
+// instead (agentkey.go).
+
+// signInWay is how one agent signs in from the page.
+type signInWay struct {
+	args  []string // the agent's own sign-in command
+	hosts []string // the sign-in page is taken only from these
+	paste bool     // the owner pastes a code from that page back here
+	shown bool     // the agent prints a code the owner types on that page
+}
+
+var signInWays = map[string]signInWay{
+	"claude-code": {args: []string{"auth", "login", "--claudeai"}, hosts: []string{"claude.ai", "claude.com", "anthropic.com"}, paste: true},
+	"codex":       {args: []string{"login", "--device-auth"}, hosts: []string{"openai.com", "chatgpt.com"}, shown: true},
+}
 
 // SignInFor is how long a sign-in may wait for the owner before it ends.
 var SignInFor = 10 * time.Minute
@@ -38,7 +60,9 @@ var signInWaits = 20 * time.Second
 // signIn is the one sign-in that runs, or the last one that failed.
 type signIn struct {
 	engine  string
+	way     signInWay
 	link    string
+	device  string // the one-time code the owner types on the sign-in page (Codex)
 	asks    bool   // the program waits for a code
 	sent    bool   // a code was given to it
 	code    string // the code given, only to take it out of the program's last word; forgotten at the end
@@ -59,20 +83,21 @@ type signInState struct {
 }
 
 var (
-	ansi     = regexp.MustCompile(`\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]`)
-	linkLike = regexp.MustCompile(`https://[^\s"'<>\x07\x1b]+`)
+	ansi       = regexp.MustCompile(`\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]`)
+	linkLike   = regexp.MustCompile(`https://[^\s"'<>\x07\x1b]+`)
+	deviceLike = regexp.MustCompile(`\b[A-Z0-9]{4,6}-[A-Z0-9]{4,6}\b`)
 )
 
 // signInLink finds the sign-in page in what the program printed. Only a
-// page of Claude or Anthropic is taken: it becomes a button on the page.
-func signInLink(out string) string {
+// page on one of the hosts is taken: it becomes a button on the page.
+func signInLink(out string, hosts []string) string {
 	for _, l := range linkLike.FindAllString(ansi.ReplaceAllString(out, ""), -1) {
 		u, err := url.Parse(l)
 		if err != nil || u.Scheme != "https" {
 			continue
 		}
 		host := strings.ToLower(u.Hostname())
-		for _, ok := range []string{"claude.ai", "claude.com", "anthropic.com"} {
+		for _, ok := range hosts {
 			if host == ok || strings.HasSuffix(host, "."+ok) {
 				return l
 			}
@@ -85,18 +110,19 @@ func signInLink(out string) string {
 // line is the program's own last word, with the code taken out if it was
 // repeated there.
 func signInProblem(out, code string) string {
+	if code == "" {
+		code = "\x00" // nothing to take out
+	}
 	lines := strings.Split(strings.ReplaceAll(ansi.ReplaceAllString(out, ""), "\r", "\n"), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		l := strings.TrimSpace(lines[i])
 		if j := strings.LastIndex(l, ">"); j >= 0 && strings.Contains(l[:j], "Paste code") {
 			l = strings.TrimSpace(l[j+1:])
 		}
-		if l == "" || strings.Contains(l, "https://") || strings.HasPrefix(l, "If the browser") || strings.HasPrefix(l, "Opening browser") {
+		if l == "" || strings.Contains(l, "https://") || strings.HasPrefix(l, "If the browser") || strings.HasPrefix(l, "Opening browser") || deviceLike.MatchString(l) {
 			continue
 		}
-		if code != "" {
-			l = strings.ReplaceAll(l, code, "…")
-		}
+		l = strings.ReplaceAll(l, code, "…")
 		if len(l) > 240 {
 			l = l[:240] + "…"
 		}
@@ -105,10 +131,11 @@ func signInProblem(out, code string) string {
 	return ""
 }
 
-// startSignIn starts Claude Code's sign-in and waits a little for its link.
+// startSignIn starts an agent's sign-in and waits a little for its link.
 func (l *Live) startSignIn(id string) error {
-	if id != "claude-code" {
-		return refuse("only Claude Code signs in from here; sign in to the others in a terminal")
+	way, ok := signInWays[id]
+	if !ok {
+		return refuse("this agent does not sign in from here")
 	}
 	e, _ := agents.Known(id)
 	program, ok := e.Program(l.o.Look)
@@ -121,7 +148,7 @@ func (l *Live) startSignIn(id string) error {
 		return nil // the one that runs goes on: its link is on the page
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), SignInFor)
-	cmd := exec.CommandContext(ctx, program, "auth", "login", "--claudeai")
+	cmd := exec.CommandContext(ctx, program, way.args...)
 	cmd.WaitDelay = 2 * time.Second
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -129,7 +156,7 @@ func (l *Live) startSignIn(id string) error {
 		l.login.mu.Unlock()
 		return refuse("the sign-in could not be started")
 	}
-	s := &signIn{engine: id, running: true, stdin: stdin, cancel: cancel, news: make(chan struct{}), ended: make(chan struct{})}
+	s := &signIn{engine: id, way: way, running: true, stdin: stdin, cancel: cancel, news: make(chan struct{}), ended: make(chan struct{})}
 	cmd.Stdout = signInWriter{l, s}
 	cmd.Stderr = cmd.Stdout
 	if err := cmd.Start(); err != nil {
@@ -140,7 +167,7 @@ func (l *Live) startSignIn(id string) error {
 	l.login.now = s
 	l.login.mu.Unlock()
 	go l.signInEnds(ctx, cmd, s, program)
-	l.waitSignIn(s, func() bool { return s.link != "" || !s.running })
+	l.waitSignIn(s, func() bool { return (s.link != "" && (!way.shown || s.device != "")) || !s.running })
 	l.changed()
 	return nil
 }
@@ -158,14 +185,20 @@ func (w signInWriter) Write(p []byte) (int, error) {
 	if s.out.Len() < 64<<10 {
 		s.out.Write(p)
 	}
-	link, asks := s.link, s.asks
+	link, asks, device := s.link, s.asks, s.device
 	if s.link == "" {
-		s.link = signInLink(s.out.String())
+		s.link = signInLink(s.out.String(), s.way.hosts)
 	}
-	if !s.asks && strings.Contains(s.out.String(), "Paste code") {
+	if s.way.paste && !s.asks && strings.Contains(s.out.String(), "Paste code") {
 		s.asks = true
 	}
-	if link != s.link || asks != s.asks {
+	if s.way.shown && s.link != "" && s.device == "" {
+		plain := ansi.ReplaceAllString(s.out.String(), "")
+		if at := strings.Index(plain, s.link); at >= 0 {
+			s.device = deviceLike.FindString(plain[at+len(s.link):])
+		}
+	}
+	if link != s.link || asks != s.asks || device != s.device {
 		s.tell()
 		go w.l.changed()
 	}
@@ -205,13 +238,13 @@ func (l *Live) signInEnds(ctx context.Context, cmd *exec.Cmd, s *signIn, program
 	s.cancel()
 	signed := agents.SignedUnknown
 	if err == nil {
-		signed = l.o.SignedIn(context.Background(), s.engine, program)
+		signed = l.signedIn(context.Background(), s.engine, program)
 		l.mu.Lock()
 		l.signs[s.engine] = signLook{signed: signed, at: l.o.Now()}
 		l.mu.Unlock()
 	}
 	l.login.mu.Lock()
-	s.running, s.link, s.asks, s.stdin = false, "", false, nil
+	s.running, s.link, s.asks, s.device, s.stdin = false, "", false, "", nil
 	switch {
 	case errors.Is(stopped, context.Canceled) && err != nil:
 		s.problem = ""
@@ -222,8 +255,8 @@ func (l *Live) signInEnds(ctx context.Context, cmd *exec.Cmd, s *signIn, program
 		if s.problem == "" {
 			s.problem = "The sign-in did not finish."
 		}
-	case signed != agents.SignedClaudeAI && signed != agents.SignedUnknown:
-		s.problem = "The sign-in ended, but Claude Code still does not say it is signed in with a Claude account."
+	case signed == agents.SignedNone, s.engine == "claude-code" && signed == agents.SignedOther:
+		s.problem = "The sign-in ended, but the agent still does not say it is signed in."
 	}
 	s.out.Reset()
 	s.code = ""
@@ -242,7 +275,7 @@ func (l *Live) signInEnds(ctx context.Context, cmd *exec.Cmd, s *signIn, program
 func (l *Live) sendSignInCode(code string) error {
 	l.login.mu.Lock()
 	s := l.login.now
-	if s == nil || !s.running || s.stdin == nil {
+	if s == nil || !s.running || s.stdin == nil || !s.way.paste {
 		l.login.mu.Unlock()
 		return refuse("no sign-in waits for a code now; start it again")
 	}
@@ -279,5 +312,5 @@ func (l *Live) signInFacts() *model.AgentSignIn {
 	if s == nil {
 		return nil
 	}
-	return &model.AgentSignIn{Engine: s.engine, Running: s.running, Link: s.link, Asks: s.asks, Sent: s.sent && s.running, Problem: s.problem}
+	return &model.AgentSignIn{Engine: s.engine, Running: s.running, Link: s.link, Asks: s.asks, Device: s.device, Sent: s.sent && s.running, Problem: s.problem}
 }

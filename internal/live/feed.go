@@ -240,7 +240,7 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	}
 	choice := playbook.For(engine.ID, playbook.Bulk)
 	res, err := l.o.Run(context.Background(), runner.Request{Engine: engine.ID, Program: program, Dir: l.o.WorkDir, Prompt: r.prompt(use),
-		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Commands: commands, Timeout: k.timeout}, func(string) {})
+		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Commands: commands, Timeout: k.timeout, Env: l.agentEnv(engine.ID)}, func(string) {})
 	_ = l.o.Store.AddSpent(l.today(), engine.ID, res.Tokens)
 	switch {
 	case errors.Is(err, runner.ErrSignIn):

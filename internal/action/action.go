@@ -249,6 +249,8 @@ var specs = map[string]spec{
 	"setup.signin":           {need: []string{"id"}},
 	"setup.signin.code":      {need: []string{"secret"}, special: checkCode},
 	"setup.signin.cancel":    {},
+	"setup.agentkey":         {need: []string{"id", "secret"}, special: checkKey},
+	"setup.agentkey.remove":  {need: []string{"id"}},
 	"integration.connect":    {need: []string{"id", "secret"}, special: checkSecret},
 	"integration.disconnect": {need: []string{"id"}},
 	"integration.check":      {},
@@ -324,7 +326,7 @@ func Parse(body []byte) (Action, error) {
 	if a.Type != "ask" {
 		a.Skill = ""
 	}
-	if a.Type != "integration.connect" && a.Type != "setup.signin.code" {
+	if a.Type != "integration.connect" && a.Type != "setup.signin.code" && a.Type != "setup.agentkey" {
 		a.Secret = "" // a secret sent with anything else is dropped at once
 	}
 	if !models[a.Model] {
@@ -512,6 +514,21 @@ func checkCode(a *Action) error {
 	for _, r := range a.Secret {
 		if r <= ' ' || r > '~' {
 			return errors.New("this does not look like the code from the sign-in page: it has spaces or unusual characters")
+		}
+	}
+	return nil
+}
+
+// checkKey accepts what an agent's key can be: plain visible characters
+// without spaces. Its errors never quote the value.
+func checkKey(a *Action) error {
+	a.Secret = strings.TrimSpace(a.Secret)
+	if n := len(a.Secret); n < MinSecret || n > MaxSecret {
+		return fmt.Errorf("this does not look like a key: it should have between %d and %d characters", MinSecret, MaxSecret)
+	}
+	for _, r := range a.Secret {
+		if r <= ' ' || r > '~' {
+			return errors.New("this does not look like a key: it has spaces or unusual characters")
 		}
 	}
 	return nil

@@ -459,6 +459,8 @@ type EngineInfo struct {
 	// while it is not known yet, and for an agent that does not say.
 	Signed   string `json:"signed,omitempty"`
 	Checking bool   `json:"checking,omitempty"` // the sign-in is being looked at right now
+	// KeySaved says the app keeps a key for it (Gemini), given on the page.
+	KeySaved bool `json:"keySaved,omitempty"`
 }
 
 // Setup is what the owner has chosen for their own data.
@@ -489,8 +491,12 @@ type Setup struct {
 type AgentSignIn struct {
 	Engine  string `json:"engine"`
 	Running bool   `json:"running,omitempty"`
-	Link    string `json:"link,omitempty"`    // the sign-in page, once the agent printed it
-	Asks    bool   `json:"asks,omitempty"`    // the agent waits for the code that page shows
+	Link    string `json:"link,omitempty"` // the sign-in page, once the agent printed it
+	Asks    bool   `json:"asks,omitempty"` // the agent waits for the code that page shows
+	// Device is the one-time code the owner types on the sign-in page
+	// (Codex), while the agent waits for that. It signs in nobody by
+	// itself: the owner's own account has to approve it there.
+	Device  string `json:"device,omitempty"`
 	Sent    bool   `json:"sent,omitempty"`    // a code was given, the answer is awaited
 	Problem string `json:"problem,omitempty"` // why the last one ended without success
 }

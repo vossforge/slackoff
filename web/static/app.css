@@ -239,6 +239,7 @@ summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
 .publish p { margin: 0 0 4px; }
 .steps-list li { margin-bottom: 8px; }
 .token { margin-top: 10px; }
+.device-code code { font-size: 1.4em; letter-spacing: 0.12em; padding: 4px 10px; user-select: all; }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--gap); }
 .card { display: block; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; text-decoration: none; box-shadow: var(--shadow); transition: border-color 0.12s; }

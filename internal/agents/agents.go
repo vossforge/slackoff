@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 // Package agents knows the coding agents the app can run its work on and
-// finds out whether one is installed on this machine. It never reads an
-// agent's sign-in: each agent keeps its own.
+// finds out whether one is installed on this machine, and whether it is
+// signed in. It never reads an agent's sign-in: each agent keeps its own.
 package agents
 
 import (
@@ -69,6 +69,8 @@ const (
 type Detector struct {
 	Look func(command string) (path string, ok bool)
 	Run  func(ctx context.Context, path string, args ...string) (string, error)
+	// Home is where an agent keeps its files; empty: this user's home.
+	Home string
 }
 
 // Detect looks for every engine.
@@ -137,6 +139,14 @@ func runCommand(ctx context.Context, path string, args ...string) (string, error
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Stdin = nil
 	out, err := cmd.Output()
+	return string(out), err
+}
+
+// runBoth runs a program and gives what it printed on both outputs.
+func runBoth(ctx context.Context, path string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Stdin = nil
+	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 

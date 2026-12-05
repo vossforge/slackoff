@@ -17,8 +17,11 @@ export const AGENTS = {
     name: "Codex", install: "npm install -g @openai/codex", signIn: "codex login", boxSignIn: "codex login --device-auth",
     add: "codex mcp add", list: "codex mcp list", docs: "https://developers.openai.com/codex/cli/",
   },
-  // Google's agent, reached through its program agy or the older one, gemini. It has no install line here: its own guide is the place for that.
-  gemini: { name: "Gemini", signIn: "agy", docs: "https://antigravity.google/docs/getting-started" },
+  // Google's agent: the Gemini CLI, or its newer program agy. On the page it takes a key from Google AI Studio.
+  gemini: {
+    name: "Gemini", install: "npm install -g @google/gemini-cli", signIn: "gemini", signInHint: "then choose Sign in with Google",
+    docs: "https://github.com/google-gemini/gemini-cli", keyPage: "https://aistudio.google.com/apikey",
+  },
 };
 
 /** What is connected inside the agent, and the part of the app each one switches on. */
@@ -97,15 +100,23 @@ function signInHelp(id) {
 const PLUG = { connected: ["Connected", "ok"], "sign-in": ["Needs a sign-in", "expiring"], failed: ["Not answering", "missing"], off: ["Switched off", "missing"] };
 const SIGNED = {
   "claude.ai": ["ok", "Signed in with your Claude account."],
+  yes: ["ok", "Signed in."],
   other: ["missing", "Signed in with an API key: claude.ai connectors do not come along."],
   none: ["missing", "Not signed in, so it has no connectors yet."],
 };
 
 const signing = {}; // which sign-in is being started or answered right now, so its button waits
 
-/** Sign Claude Code in from the page: the app starts its sign-in, shows the claude.ai page as a button and hands it the code that page shows. The terminal way stays folded away. */
-function signInBox(id) {
+/** Sign an agent in from the page; the terminal way stays folded away. */
+export function signInBox(id) {
+  if (id === "codex") return codexSignIn(id);
+  if (id === "gemini") return geminiKey(id);
   if (id !== "claude-code") return signInSteps(id);
+  return claudeSignIn(id);
+}
+
+/** Claude Code: the app starts its sign-in, shows the claude.ai page as a button and hands it the code that page shows. */
+function claudeSignIn(id) {
   const s = state.snap?.setup?.signIn?.engine === id ? state.snap.setup.signIn : null;
   const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
   const start = busy("start", () => act({ type: "setup.signin", id }, undefined, 30000));
@@ -141,11 +152,63 @@ function signInBox(id) {
         h("button", { type: "button", class: "quiet", onclick: cancel }, "Cancel"))));
 }
 
-/** How to sign in from a terminal: the command, and /login inside it for Claude Code. */
+/** Codex: the app starts its sign-in with a device code, shows the OpenAI page as a button and the code to type there, and waits. */
+function codexSignIn(id) {
+  const s = state.snap?.setup?.signIn?.engine === id ? state.snap.setup.signIn : null;
+  const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
+  const start = busy("start", () => act({ type: "setup.signin", id }, undefined, 30000));
+  const cancel = busy("cancel", () => act({ type: "setup.signin.cancel" }));
+  const terminal = forTerminal("signin-terminal:" + id, "For advanced users: sign in from a terminal", () => signInSteps(id));
+  if (!s?.running) {
+    return h("div", { class: "signin" },
+      s?.problem ? h("p", { class: "small warn" }, s.problem) : null,
+      h("div", { class: "row" }, h("button", { class: "primary", disabled: !!signing[id], onclick: start }, signing[id] === "start" ? "Starting…" : "Sign in with ChatGPT")),
+      terminal);
+  }
+  if (!s.link || !s.device) {
+    return h("div", { class: "signin" }, h("p", { class: "small muted" }, "Starting the sign-in…"),
+      h("div", { class: "row" }, h("button", { class: "quiet", onclick: cancel }, "Cancel")));
+  }
+  return h("div", { class: "signin" },
+    h("p", { class: "small" }, "1. Open the OpenAI page and sign in with your ChatGPT account."),
+    h("div", { class: "row" }, link(s.link, "Open the OpenAI page", { class: "button primary" })),
+    h("p", { class: "small" }, "2. Type this code there:"),
+    h("p", { class: "device-code" }, h("code", {}, s.device)),
+    h("p", { class: "small muted", role: "status" }, "Waiting for you to finish there…"),
+    h("div", { class: "row" }, h("button", { class: "quiet", onclick: cancel }, "Cancel")));
+}
+
+/** Gemini: a key from Google AI Studio, checked with Google and kept sealed. Its Google sign-in works only in a terminal. */
+function geminiKey(id) {
+  const a = AGENTS[id], e = state.snap?.setup?.engines?.find((x) => x.id === id);
+  const busy = (what, act_) => async () => { if (signing[id]) return; signing[id] = what; changed(); await act_(); delete signing[id]; changed(); };
+  const terminal = forTerminal("signin-terminal:" + id, "For advanced users: sign in with Google in a terminal", () => signInSteps(id));
+  if (e?.keySaved) {
+    return h("div", { class: "signin" },
+      h("p", { class: "small" }, "A key from Google AI Studio is saved."),
+      h("div", { class: "row" }, h("button", { class: "quiet", disabled: !!signing[id], onclick: busy("remove", () => act({ type: "setup.agentkey.remove", id })) }, signing[id] === "remove" ? "Removing…" : "Remove the key")));
+  }
+  const save = (ev) => {
+    ev.preventDefault();
+    const key = (typed["agent-key:" + id] || "").trim();
+    if (!key) return;
+    busy("save", async () => { if (await act({ type: "setup.agentkey", id, secret: key }, undefined, 30000)) delete typed["agent-key:" + id]; })();
+  };
+  return h("div", { class: "signin" },
+    h("p", { class: "small" }, "1. Get a key on Google AI Studio."),
+    h("div", { class: "row" }, link(a.keyPage, "Open Google AI Studio", { class: "button" })),
+    h("p", { class: "small" }, "2. Paste it here. It is kept encrypted."),
+    h("form", { class: "token", onsubmit: save },
+      h("div", { class: "row" }, h("div", { class: "grow" }, secret("agent-key:" + id, { placeholder: "Gemini API key", autocomplete: "off", "aria-label": "Gemini API key" })),
+        h("button", { class: "primary", disabled: !!signing[id] }, signing[id] === "save" ? "Checking…" : "Save"))),
+    terminal);
+}
+
+/** How to sign in from a terminal: the command, and what to choose inside it. */
 function signInSteps(id) {
-  const boxed = !!state.snap?.setup?.container;
+  const a = AGENTS[id], boxed = !!state.snap?.setup?.container;
   return h("div", {},
-    h("p", { class: "small" }, (boxed ? "In a terminal, in the folder with compose.yaml, run" : "In a terminal, run") + (id === "codex" ? ":" : ", then type /login and choose your Claude account:")),
+    h("p", { class: "small" }, (boxed ? "In a terminal, in the folder with compose.yaml, run" : "In a terminal, run") + (a?.signInHint ? ", " + a.signInHint + ":" : ":")),
     command(signInCommand(id)));
 }
 
@@ -443,8 +506,8 @@ function agent(f) {
       h("p", { class: "muted" }, "It is signed in with an API key, so claude.ai connectors do not come along. To get them, sign in with your Claude account:"), signInBox(f.agent)];
     buttons = h("div", { class: "row" }, again(false), useIt(true, "Use " + a.name));
   } else {
-    const ready = signed === "claude.ai";
-    body = [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + where + (found.version ? ", version " + found.version : "") + (ready ? ", signed in with your Claude account." : ".")),
+    const ready = signed === "claude.ai" || signed === "yes";
+    body = [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + where + (found.version ? ", version " + found.version : "") + (signed === "claude.ai" ? ", signed in with your Claude account." : ready ? ", signed in." : ".")),
       found.checking && !signed ? h("p", { class: "muted" }, "Looking whether it is signed in…") : null,
       ready ? null : signInHelp(f.agent)];
     buttons = useIt(true, "Use " + a.name);

@@ -3,12 +3,13 @@
 #
 # Slackoff with the agents' workspace, in one image.
 #
-# Inside: the app, Claude Code and Codex, git, and what an agent needs to
+# Inside: the app, Claude Code, Codex and the Gemini CLI, git, and what an agent needs to
 # look at its own work: Chromium and Firefox (through Playwright), a virtual
 # display and ffmpeg for recordings. Also whisper.cpp and a speech model, so
 # a voice message becomes text inside the container and goes nowhere else.
 # Not inside: any sign-in, any key, any way to push. You sign the agents in
-# yourself, once, inside the running container (see compose.yaml).
+# yourself, once, from the app's page or inside the running container
+# (see compose.yaml).
 #
 # Build from the repository root:
 #   docker build -f docker/Dockerfile -t slackoff .
@@ -59,8 +60,13 @@ RUN apt-get update \
       ripgrep sudo tini unzip xauth xvfb \
  && rm -rf /var/lib/apt/lists/*
 
-# The agents, and the browsers with the system libraries they need.
-RUN npm install -g @anthropic-ai/claude-code @openai/codex playwright \
+# The agents, at the versions the app was tried with, and the browsers with
+# the system libraries they need. Another version: --build-arg CODEX_VERSION=...
+ARG CLAUDE_CODE_VERSION=2.1.337
+ARG CODEX_VERSION=0.174.0
+ARG GEMINI_CLI_VERSION=0.72.0
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
+      "@google/gemini-cli@${GEMINI_CLI_VERSION}" playwright \
  && playwright install --with-deps chromium firefox \
  && chmod -R a+rX /opt/browsers \
  && rm -rf /var/lib/apt/lists/* /root/.npm

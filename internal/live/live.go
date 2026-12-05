@@ -96,6 +96,8 @@ type Options struct {
 	// SignedIn says how an agent is signed in (agents.SignedClaudeAI and
 	// the like): the connectors of a claude.ai account come only with it.
 	SignedIn func(ctx context.Context, engine, program string) string
+	// CheckGeminiKey asks Google whether a key for Gemini works.
+	CheckGeminiKey func(ctx context.Context, key string) error
 }
 
 // Live implements source.Source over the app's own database.
@@ -162,6 +164,9 @@ func New(o Options) (*Live, error) {
 	}
 	if o.SignedIn == nil {
 		o.SignedIn = agents.Detector{}.SignedIn
+	}
+	if o.CheckGeminiKey == nil {
+		o.CheckGeminiKey = CheckGeminiKey
 	}
 	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, hubs: map[string]hub{},
 		feeds: map[string]bool{}, plugs: map[string]plugged{}, signs: map[string]signLook{}}
@@ -277,6 +282,7 @@ func (l *Live) Facts() model.Facts {
 		info := model.EngineInfo{ID: e.ID, Name: e.Name, Command: e.Command, Installed: e.Installed, Version: e.Version, ReadsOnly: e.ReadsOnly}
 		if e.Installed {
 			info.Signed, info.Checking = l.engineSigned(e.ID)
+			info.KeySaved = l.keySaved(e.ID)
 		}
 		setup.Engines = append(setup.Engines, info)
 		a := model.Access{ID: e.ID, Name: e.Name, Status: model.AccessMissing, Note: "Not found on this machine.", Fix: "Install it and sign in once in a terminal, then check again."}
@@ -289,7 +295,7 @@ func (l *Live) Facts() model.Facts {
 			if info.Signed == agents.SignedNone {
 				a.Status = model.AccessExpired
 				a.Note = "Installed, but not signed in."
-				a.Fix = "Sign in once in a terminal, then check again."
+				a.Fix = "Sign in on the System page, then check again."
 			}
 		}
 		if e.ID == chosen {
@@ -380,6 +386,10 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.sendSignInCode(a.Secret)
 	case "setup.signin.cancel":
 		l.cancelSignIn()
+	case "setup.agentkey":
+		err = l.saveAgentKey(a.ID, a.Secret)
+	case "setup.agentkey.remove":
+		err = l.removeAgentKey(a.ID)
 	case "integration.connect":
 		err = l.connect(a.ID, a.Secret, a.Address)
 	case "integration.disconnect":

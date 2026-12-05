@@ -51,8 +51,11 @@ kept.
   conversation of its own, and the app tells you so. Serious findings go back to the
   author once; after that it is your call.
 - **Gemini** is a third agent you can pick for one message under **Who answers**. Install
-  Google's Antigravity CLI (`agy`) or the older Gemini CLI (`gemini`) and sign in once in a
-  terminal. Here it only reads: it answers, explains and reviews, and work that changes
+  the Gemini CLI (`gemini`, already in the container image) or Google's Antigravity CLI
+  (`agy`). On the System page it takes a key from Google AI Studio
+  (<https://aistudio.google.com/apikey>): the app checks it with Google, keeps it encrypted
+  and gives it to Gemini only as `GEMINI_API_KEY` when it starts it. Gemini's own Google
+  sign-in works only in a terminal (`gemini`, then **Sign in with Google**). Here it only reads: it answers, explains and reviews, and work that changes
   files stays with Claude Code or Codex. When it is installed, the skills that write for
   other people (a message, a letter, proofreading) go to Gemini unless you pick another
   model for that message. The System page says who does what.
@@ -139,7 +142,9 @@ kept.
   claude.ai** starts its own sign-in (`claude auth login --claudeai`, the one with a Claude
   account), shows the claude.ai page as a button and hands the code that page shows back
   to it. The code is never kept, logged or shown; one sign-in runs at a time and stops
-  after ten minutes or on Cancel. The commands for a terminal are folded away (in the container,
+  after ten minutes or on Cancel. Codex signs in the same way with **Sign in with ChatGPT**
+  (`codex login --device-auth`): the page shows the OpenAI page as a button and the one-time
+  code to type there, and waits until you are done. The commands for a terminal are folded away (in the container,
   prefixed with `docker compose exec -it slackoff`), for Claude Code and for Codex:
 
   ```bash
@@ -237,8 +242,9 @@ docker compose exec -it slackoff claude     # sign the agent in, once (then /log
 Both agents sign in inside the container, never with a key copied from your machine. The
 agent in a fresh container is not signed in, and running `claude` in a terminal of your own
 machine does not change that; the first-start page says so and signs Claude Code in from the
-page with **Sign in with claude.ai**. In a terminal, Claude Code shows an address to open in
-your browser and asks for the code it gives back. For Codex,
+page with **Sign in with claude.ai**, Codex with **Sign in with ChatGPT** and Gemini with a key
+from Google AI Studio. The image holds all three at pinned versions. In a terminal, Claude Code
+shows an address to open in your browser and asks for the code it gives back. For Codex,
 take the sign-in with a code, since its usual one waits for the browser on a port inside the
 container: `docker compose exec -it slackoff codex login --device-auth`. The sign-ins are kept in
 the `agent` volume. Commits made inside are signed `Slackoff agent`; to use your own name, run
