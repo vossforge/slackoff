@@ -452,3 +452,37 @@ func TestTheDemoShowsTheTeamViewUntilTurnedOff(t *testing.T) {
 		t.Fatalf("on: %d %.300s", r.status, r.raw)
 	}
 }
+
+// A document the overview names that is also one of the project's notes is
+// listed once, as the note.
+func TestTheSnapshotListsEachDocumentOnce(t *testing.T) {
+	ts, _ := newServer(t)
+	var snap struct {
+		Projects []struct {
+			Notes []struct{ Title string } `json:"notes"`
+			Brief *struct {
+				Documents []struct{ Label string } `json:"documents"`
+			} `json:"brief"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal([]byte(call(t, ts, "GET", "/api/snapshot", "").raw), &snap); err != nil {
+		t.Fatal(err)
+	}
+	notes := 0
+	for _, p := range snap.Projects {
+		if p.Brief == nil {
+			continue
+		}
+		for _, n := range p.Notes {
+			notes++
+			for _, d := range p.Brief.Documents {
+				if strings.EqualFold(d.Label, n.Title) {
+					t.Errorf("%q is listed twice", n.Title)
+				}
+			}
+		}
+	}
+	if notes == 0 {
+		t.Fatal("the demo has no notes to check")
+	}
+}
