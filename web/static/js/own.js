@@ -58,7 +58,10 @@ export function ownHome() {
       .map(([p, v]) => row("#/changes/" + encodeURIComponent(p.id), p.title, `${prName(p)} · ${v.text}`, v.turn)) : []),
     ...(hosted ? s.reviewRequests.filter((r) => !r.verdict).map((r) => row("#/review/" + encodeURIComponent(r.id), r.title, `${prName(r)} · ${person(r.author)} asks for your review`, "mine")) : []),
   ];
+  // GitHub is connected and no repository is picked yet: nothing of it is shown, only this one calm line
+  const pickFirst = list.some((c) => c.id === "pulls" && c.state === "optional" && c.link === "#/pick");
   return h("div", {},
+    pickFirst ? h("p", { class: "muted pick-first" }, "Pick the repos you work on · ", h("a", { href: "#/pick", "aria-label": "Pick the repositories you work on" }, "Pick")) : null,
     mine.length ? section("Waiting for you", mine) : null,
     h("header", { class: "page-head" },
       h("h1", {}, "Your own data"),

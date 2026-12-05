@@ -563,6 +563,7 @@ func (l *Live) pulled(id string, asked bool) (found, bool) {
 		if !asked {
 			tasks = l.taskPulls(s)
 		}
+		worked := l.workedOn(s)
 		l.mu.Lock()
 		h := l.hubs[s.id]
 		list := h.pulls.Mine
@@ -572,9 +573,11 @@ func (l *Live) pulled(id string, asked bool) (found, bool) {
 		var hit *host.Pull
 		for i := range list {
 			p := &list[i]
-			if s.pullID(p.Repo, p.Number) == id {
+			// what is not shown can't be opened or acted on either: on GitHub, a
+			// repository the owner does not work on, unless a task holds it
+			if t, mine := tasks[pullKey(*p)]; mine && prID(t) == id {
 				hit = p
-			} else if t, mine := tasks[pullKey(*p)]; mine && prID(t) == id {
+			} else if s.pullID(p.Repo, p.Number) == id && (mine || worked(p.Repo)) {
 				hit = p
 			}
 		}

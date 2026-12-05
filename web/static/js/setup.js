@@ -359,7 +359,12 @@ export function tokenForm(access, done) {
     if (!token) return;
     delete typed[key]; // sent once, then forgotten here whatever the answer is
     const address = access.asks === "address" ? (state.drafts[place] ?? known).trim() : "";
-    if (await act({ type: "integration.connect", id: access.id, secret: token, address }, access.name + " is connected")) { delete state.drafts[place]; done?.(); }
+    if (await act({ type: "integration.connect", id: access.id, secret: token, address }, access.name + " is connected")) {
+      delete state.drafts[place]; done?.();
+      // nothing of GitHub is read before the owner picks: the picker comes next, not a Home full of others' repositories
+      const picked = (state.snap?.setup?.picks?.repos?.items || []).some((r) => r.state === "working");
+      if (access.id === "github" && !picked) location.hash = "#/pick";
+    }
     changed();
   };
   return h("form", { class: "token", onsubmit: submit },
