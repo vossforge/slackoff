@@ -354,6 +354,7 @@ func (l *Live) Facts() model.Facts {
 	l.alertsFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
+	linkByKey(&f, in.ChatKeys)
 	l.pickFacts(&f, setup, &in)
 	l.copyFacts(&in)
 	l.knowledge(&f, &in)

@@ -5,6 +5,7 @@ package live
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func settledAlerts(t *testing.T, f *fixture) model.Facts {
 	return f.Facts()
 }
 
-func TestAlertsAreGroupedIntoOneRowPerErrorPerDay(t *testing.T) {
+func TestAlertsAreGroupedIntoOneRowPerErrorWithItsDays(t *testing.T) {
 	f, agent := alerting(t)
 	agent.answers = []answer{said(alertsAnswer)}
 	facts := settledAlerts(t, f)
@@ -87,25 +88,27 @@ func TestAlertsAreGroupedIntoOneRowPerErrorPerDay(t *testing.T) {
 		t.Errorf("asked %+v", r)
 	}
 	g := facts.Errors.Groups
-	if len(g) != 3 {
+	if len(g) != 2 {
 		t.Fatalf("groups = %+v", g)
 	}
-	today := g[0]
-	if today.Title != "Payment webhook times out" || len(today.Alerts) != 2 || today.Reacted || !strings.HasPrefix(today.ID, "2026-03-01-") {
-		t.Errorf("the webhook's row today = %+v", today)
+	webhook := g[0]
+	if webhook.Title != "Payment webhook times out" || len(webhook.Alerts) != 3 || webhook.Reacted || webhook.ID != fingerprint("TimeoutError: webhook 7f3a9c21e4 took 30012ms at 2026-03-01T10:13:20Z") {
+		t.Errorf("the webhook's row = %+v", webhook)
 	}
-	if today.Alerts[0].Link != "https://acme.slack.com/archives/C0ALERTS1/p1772360000000100" || today.Alerts[0].Time != time.Unix(1772360000, 0).UTC() {
-		t.Errorf("alert = %+v", today.Alerts[0])
+	if webhook.Alerts[0].Link != "https://acme.slack.com/archives/C0ALERTS1/p1772360000000100" || webhook.Alerts[0].Time != time.Unix(1772360000, 0).UTC() {
+		t.Errorf("alert = %+v", webhook.Alerts[0])
 	}
-	if g[1].Title != "Database connections run out" || !g[1].Reacted || len(g[1].Alerts) != 1 {
+	if !slices.Equal(webhook.Days, []model.ErrorDay{{Day: "2026-03-01", Count: 2}, {Day: "2026-02-28", Count: 1}}) || webhook.Text != "3 alerts on 2 days, the last on 1 March." {
+		t.Errorf("the webhook's days = %+v, %q", webhook.Days, webhook.Text)
+	}
+	if webhook.Source != "#alerts" || webhook.Detail == nil || !strings.Contains(webhook.Detail.Message, "TimeoutError: webhook 7f3a9c21e4") {
+		t.Errorf("the webhook's details = %q, %+v", webhook.Source, webhook.Detail)
+	}
+	if g[1].Title != "Database connections run out" || !g[1].Reacted || len(g[1].Alerts) != 1 || g[1].Text != "One alert on 1 March." {
 		t.Errorf("second row = %+v", g[1])
 	}
-	if g[2].Title != "Payment webhook times out" || !strings.HasPrefix(g[2].ID, "2026-02-28-") || strings.TrimPrefix(g[2].ID, "2026-02-28-") != strings.TrimPrefix(today.ID, "2026-03-01-") {
-		t.Errorf("the same error yesterday = %+v", g[2])
-	}
-	kept := string(f.fed(alertsID(f, 0)).Data)
-	if strings.Contains(kept, "TimeoutError") || strings.Contains(kept, "evil") || strings.Contains(kept, "too many clients") {
-		t.Errorf("the alert's text or a written link was kept: %s", kept)
+	if kept := string(f.fed(alertsID(f, 0)).Data); strings.Contains(kept, "evil") {
+		t.Errorf("a written link was kept: %s", kept)
 	}
 	if facts.Errors.ReadAt == nil || facts.Errors.Error != "" || facts.Errors.Partial {
 		t.Errorf("errors = %+v", facts.Errors)
@@ -136,12 +139,12 @@ func TestErrorsFromSeveralSourcesAreOneList(t *testing.T) {
 		t.Fatalf("Sentry was asked %+v", sentry)
 	}
 	g := facts.Errors.Groups
-	if len(g) != 4 {
+	if len(g) != 3 {
 		t.Fatalf("groups = %+v", g)
 	}
-	today := g[0]
-	if len(today.Alerts) != 3 || today.Title != "Webhook to the payment provider times out" || today.Alerts[0].Link != "https://acme.sentry.io/issues/4501/" {
-		t.Errorf("the webhook's row today, from both sources = %+v", today)
+	webhook := g[0]
+	if len(webhook.Alerts) != 4 || webhook.Title != "Webhook to the payment provider times out" || webhook.Alerts[0].Link != "https://acme.sentry.io/issues/4501/" || webhook.Source != "#alerts, Sentry (acme/backend)" {
+		t.Errorf("the webhook's row, from both sources = %+v", webhook)
 	}
 	for _, row := range g {
 		for _, a := range row.Alerts {
@@ -160,7 +163,7 @@ func TestErrorsFromSeveralSourcesAreOneList(t *testing.T) {
 	// A source that is taken away takes its errors with it.
 	id := alertsID(f, 1)
 	sources(t, f, model.AlertSource{Kind: "chat", Place: "#alerts"})
-	if len(f.fed(id).Data) != 0 || len(f.Facts().Errors.Groups) != 3 {
+	if len(f.fed(id).Data) != 0 || len(f.Facts().Errors.Groups) != 2 {
 		t.Error("the errors of a source that is gone are still kept")
 	}
 }
@@ -259,25 +262,36 @@ func TestAlertsAreReadAtMostOnceAnHour(t *testing.T) {
 	}
 	f.clock = f.clock.Add(30 * time.Minute)
 	facts = settledAlerts(t, f)
-	if len(facts.Errors.Groups) != 3 || facts.Errors.Error != "" {
+	if len(facts.Errors.Groups) != 2 || facts.Errors.Error != "" {
 		t.Fatalf("after an hour = %+v", facts.Errors)
 	}
 
 	// A read cut at the page limit is shown, and says so.
 	f.clock = f.clock.Add(time.Hour)
 	facts = settledAlerts(t, f)
-	if !facts.Errors.Partial || len(facts.Errors.Groups) != 3 {
+	if !facts.Errors.Partial || len(facts.Errors.Groups) != 2 {
 		t.Errorf("a partial read = %+v", facts.Errors)
 	}
 }
 
 func TestABadAlertsAnswerKeepsTheLastRead(t *testing.T) {
 	f, agent := alerting(t)
-	agent.answers = []answer{said(alertsAnswer), said("No alerts channel found.")}
+	bad := said("No alerts channel found.")
+	agent.answers = []answer{said(alertsAnswer), bad, bad, bad}
 	settledAlerts(t, f)
 	f.clock = f.clock.Add(time.Hour)
 	facts := settledAlerts(t, f)
-	if len(facts.Errors.Groups) != 3 || !strings.Contains(facts.Errors.Detail, "agreed shape") {
+	if len(facts.Errors.Groups) != 2 || facts.Errors.Error != "" || facts.Errors.Detail != "" {
+		t.Errorf("one bad answer was told: %+v", facts.Errors)
+	}
+	for range warnAfter - 1 {
+		f.clock = f.clock.Add(time.Hour)
+		facts = settledAlerts(t, f)
+	}
+	if n := len(agent.requests()); n != 1+warnAfter {
+		t.Fatalf("%d reads", n)
+	}
+	if len(facts.Errors.Groups) != 2 || !strings.Contains(facts.Errors.Detail, "agreed shape") {
 		t.Errorf("errors = %+v", facts.Errors)
 	}
 	if c := capability(facts, "errors"); c.State != model.CapNeeds {
@@ -344,5 +358,92 @@ func TestAFingerprintIgnoresWhatChangesBetweenAlerts(t *testing.T) {
 	}
 	if fingerprint("TimeoutError: webhook") == fingerprint("KeyError: webhook") {
 		t.Error("two errors share a fingerprint")
+	}
+}
+
+// An error the source shows as acknowledged, resolved or assigned is one
+// somebody took, though nobody reacted to it in the chat; the card's fold
+// has what the source told of it, and the stack of its newest event.
+func TestAnErrorSomebodyTookIsNotOpenAndItsDetailsAreKept(t *testing.T) {
+	f, agent, _ := withConnectors(t, "sentry")
+	agent.answers = []answer{said(`{"connected": true, "complete": true, "partial": false, "site": "",
+	 "alerts": [
+	  {"id": "4601", "time": "2026-03-01T11:00:00Z", "title": "Invoice creation failed for missing customer address", "signature": "ValueError: missing customer address", "status": "unresolved",
+	   "message": "ValueError: missing customer address\u0007 for invoice 812", "stack": "app/invoice.py:40 in build\napp/invoice.py:42 in create", "where": "app/invoice.py:42",
+	   "service": "billing", "environment": "production", "first_seen": "2026-02-20T09:00:00Z", "last_seen": "2026-03-01T11:00:00Z", "count": 17},
+	  {"id": "4602", "time": "2026-03-01T10:00:00Z", "title": "Cache is cold", "signature": "CacheMiss", "status": "Acknowledged"},
+	  {"id": "4603", "time": "2026-03-01T09:00:00Z", "title": "Disk is slow", "signature": "SlowDisk", "status": "unresolved", "assigned": true},
+	  {"id": "4604", "time": "2026-03-01T08:00:00Z", "title": "Queue is long", "signature": "", "status": "unresolved"}
+	 ]}`)}
+	sources(t, f, model.AlertSource{Kind: "sentry", Place: "acme/backend"})
+	facts := settledAlerts(t, f)
+	if p := readsOf(agent, "sentry")[0].Prompt; !strings.Contains(p, "latest event") || !strings.Contains(p, `"stack"`) || !strings.Contains(p, `"assigned"`) {
+		t.Errorf("Sentry was not asked for the details: %s", p)
+	}
+	byTitle := map[string]model.ErrorGroup{}
+	for _, g := range facts.Errors.Groups {
+		byTitle[g.Title] = g
+	}
+	invoice := byTitle["Invoice creation failed for missing customer address"]
+	d := invoice.Detail
+	if invoice.Reacted || d == nil || d.Message != "ValueError: missing customer address for invoice 812" || d.Stack != "app/invoice.py:40 in build\napp/invoice.py:42 in create" ||
+		d.Where != "app/invoice.py:42" || d.Service != "billing" || d.Environment != "production" || d.Count != 17 ||
+		d.FirstSeen == nil || !d.FirstSeen.Equal(time.Date(2026, 2, 20, 9, 0, 0, 0, time.UTC)) || d.LastSeen == nil || invoice.Source != "Sentry (acme/backend)" {
+		t.Errorf("the invoice error = %+v, details %+v", invoice, d)
+	}
+	if !byTitle["Cache is cold"].Reacted || !byTitle["Disk is slow"].Reacted {
+		t.Errorf("an acknowledged or assigned error is open: %+v", facts.Errors.Groups)
+	}
+	if q := byTitle["Queue is long"]; q.Reacted || q.Detail != nil {
+		t.Errorf("an error the source told nothing of = %+v", q)
+	}
+	for status, want := range map[string]bool{"resolved": true, "ignored": true, "ack": true, " Snoozed ": true, "unresolved": false, "": false, "triggered": false} {
+		if handled(status, false) != want {
+			t.Errorf("%q handled = %v", status, !want)
+		}
+	}
+	if !handled("", true) {
+		t.Error("an assigned error is not handled")
+	}
+}
+
+// "Fine" stays on an error by its fingerprint for good, also when it comes
+// again and also when it was set while errors were one row per day; "on it"
+// lasts only until the error comes again.
+func TestTheFineMarkStaysOnTheErrorAndOnItEndsWhenItComesAgain(t *testing.T) {
+	f, agent := alerting(t)
+	later := strings.NewReplacer("1772360000.000100", "1772370000.000100", "1772355000.000100", "1772369000.000100").Replace(alertsAnswer)
+	agent.answers = []answer{said(alertsAnswer), said(later)}
+	g := settledAlerts(t, f).Errors.Groups
+	webhook, db := g[0].ID, g[1].ID
+	if err := f.do(t, action.Action{Type: "error.mark", ID: webhook, Mark: "fine"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.do(t, action.Action{Type: "error.mark", ID: db, Mark: "on_it"}); err != nil {
+		t.Fatal(err)
+	}
+	marks := map[string]string{}
+	for _, g := range f.Facts().Errors.Groups {
+		marks[g.ID] = g.Mark
+	}
+	if marks[webhook] != "fine" || marks[db] != "on_it" {
+		t.Fatalf("marks = %v", marks)
+	}
+
+	f.clock = f.clock.Add(time.Hour)
+	marks = map[string]string{}
+	for _, g := range settledAlerts(t, f).Errors.Groups {
+		marks[g.ID] = g.Mark
+	}
+	if marks[webhook] != "fine" || marks[db] != "" {
+		t.Errorf("after both came again: %v", marks)
+	}
+
+	// A mark from the days of one row per day counts for the error.
+	_ = f.o.Store.SetMeta(metaErrorMarks, `{"2026-02-27-`+db+`": {"mark": "checked", "at": "2026-02-27T10:00:00Z"}, "2026-03-01-`+db+`": {"mark": "fine", "at": "2026-03-01T10:00:00Z"}}`)
+	for _, g := range f.Facts().Errors.Groups {
+		if g.ID == db && g.Mark != "fine" {
+			t.Errorf("an old day's mark = %+v", g)
+		}
 	}
 }

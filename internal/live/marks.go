@@ -69,15 +69,42 @@ func (l *Live) markError(a action.Action, shown []model.ErrorGroup) error {
 	return l.o.Store.SetMeta(metaErrorMarks, string(text))
 }
 
-// markGroups shows the owner's word on the error groups.
+// markGroups shows the owner's word on the error groups. A group is one
+// error, by its fingerprint, over all days; a mark made when groups were
+// still one per day ("2026-03-01-<fingerprint>") counts too, the newest
+// of them. "Fine" holds for good; "on it" and "checked" hold only until
+// the error comes again after the mark.
 func (l *Live) markGroups(groups []model.ErrorGroup) {
 	marks := l.errorMarks()
-	for i := range groups {
-		if m, ok := marks[groups[i].ID]; ok {
-			groups[i].Mark = m.Mark
-			groups[i].Reacted = groups[i].Reacted || m.Mark == "on_it" || m.Mark == "checked"
+	byID := map[string]errorMark{}
+	for id, m := range marks {
+		if len(id) > 11 && id[4] == '-' && id[7] == '-' && id[10] == '-' {
+			id = id[11:]
+		}
+		if old, ok := byID[id]; !ok || m.At.After(old.At) {
+			byID[id] = m
 		}
 	}
+	for i := range groups {
+		g := &groups[i]
+		m, ok := byID[g.ID]
+		if !ok || (m.Mark != "fine" && lastAlert(*g).After(m.At)) {
+			continue
+		}
+		g.Mark = m.Mark
+		g.Reacted = g.Reacted || m.Mark == "on_it" || m.Mark == "checked"
+	}
+}
+
+// lastAlert is when the group's error came last.
+func lastAlert(g model.ErrorGroup) time.Time {
+	var last time.Time
+	for _, a := range g.Alerts {
+		if a.Time.After(last) {
+			last = a.Time
+		}
+	}
+	return last
 }
 
 // --- a task's merge conflict ---

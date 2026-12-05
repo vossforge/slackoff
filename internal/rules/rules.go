@@ -570,7 +570,7 @@ func Derive(f *model.Facts, now time.Time) Derived {
 			continue
 		}
 		if c.Kind == "wants_work" {
-			if c.Task == "" { // once a task covers it, nothing is asked of the owner
+			if c.Task == "" && c.PR == "" { // once a task or a pull request covers it, nothing is asked of the owner
 				h.Work = append(h.Work, c.ID)
 			}
 		} else if !answered(c.RepliedAt, c.Time) && !answered(c.ReactedAt, c.Time) { // a reply or a reaction from the app: nothing waits

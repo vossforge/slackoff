@@ -21,7 +21,7 @@ import (
 
 // This file reads the alerts from the place the owner named (a channel of
 // the team chat) through the chosen agent's chat connector, and groups them
-// into errors: one row per error per day. The agent sorts out what is an
+// into errors: one row per error, its days inside. The agent sorts out what is an
 // alert and hands back each alert's ids, a short title and the error line;
 // the app groups by that line with ids, numbers and times taken out, keeps
 // only a fingerprint of it, and builds the links from the ids.
@@ -146,9 +146,10 @@ Answer with one JSON object of this shape:
    "channel_id": "the channel's id exactly as the chat gives it",
    "title": "what failed, in your own words, 12 words at most, without ids, numbers or names of customers",
    "signature": "the alert's error line (the exception or error message), as written",
-   "reacted": true when the alert has a reaction or a reply from a person}]}`, src.Place, through, AlertDays, alertPage, alertPages, AlertDays)
+   "reacted": true when the alert has a reaction or a reply from a person,
+`+detailFields("the alert's full text as posted", "a stack trace in the alert or its thread")+`}]}`, src.Place, through, AlertDays, alertPage, alertPages, AlertDays)
 		}
-		what, id, site, reacted := alertWords(src)
+		what, id, site, reacted, stack := alertWords(src)
 		return fmt.Sprintf(`Read %s, %s.
 
 Read what happened in the last %d days, newest first, in pages of %d, and at most %d pages.
@@ -162,8 +163,25 @@ Answer with one JSON object of this shape:
    "time": "when it happened, as 2026-03-01T12:00:00Z",
    "title": "what failed, in your own words, 12 words at most, without ids, numbers or names of customers",
    "signature": "the error line (the exception or error message), as written",
-   "reacted": %s}]}`, what, through, AlertDays, alertPage, alertPages, site, AlertDays, id, reacted)
+   "reacted": %s,
+   "status": "the state the source gives it (such as unresolved, triggered, acknowledged, resolved, ignored, muted), or empty",
+   "assigned": true when the source shows it assigned to someone, otherwise false,
+`+detailFields("the full error message as the source gives it", stack)+`}]}`, what, through, AlertDays, alertPage, alertPages, site, AlertDays, id, reacted)
 	}
+}
+
+// detailFields asks for what the source says of an error, for the owner to
+// read on a tap. Only the newest alert of each error carries it, so the
+// answer stays small.
+func detailFields(message, stack string) string {
+	return `   "message": "` + message + `, for the newest alert of each error only, else empty",
+   "stack": "` + stack + `, as written, for the newest alert of each error only, else empty",
+   "where": "where it happened: file and line, or the function, or empty",
+   "service": "the service or project it happened in, or empty",
+   "environment": "the environment it happened in (such as production), or empty",
+   "first_seen": "when the source first saw this error, as 2026-03-01T12:00:00Z, or empty",
+   "last_seen": "when the source last saw this error, as 2026-03-01T12:00:00Z, or empty",
+   "count": how many times the source counted this error, or 0`
 }
 
 // gcpFilter is what is read of Cloud Logging: errors, and the owner's filter.
@@ -176,8 +194,8 @@ func gcpFilter(src model.AlertSource) string {
 
 // alertWords say, for one kind of source, what is read and what the
 // answer's fields hold.
-func alertWords(src model.AlertSource) (what, id, site, reacted string) {
-	site = `""`
+func alertWords(src model.AlertSource) (what, id, site, reacted, stack string) {
+	site, stack = `""`, "the stack trace, or empty"
 	switch src.Kind {
 	case "sentry":
 		org, project, _ := strings.Cut(src.Place, "/")
@@ -188,6 +206,7 @@ func alertWords(src model.AlertSource) (what, id, site, reacted string) {
 		what += " that had events, one alert for each issue, at the time of its last event"
 		id = `"the issue's numeric id exactly as Sentry gives it"`
 		reacted = `true when the issue is assigned, resolved, ignored or has a comment`
+		stack = "the stack trace of the issue's latest event (read that event), frames as file:line in function, the innermost last"
 	case "pagerduty":
 		what = "the PagerDuty incidents"
 		if src.Place != "" {
@@ -197,6 +216,7 @@ func alertWords(src model.AlertSource) (what, id, site, reacted string) {
 		id = `"the incident's id exactly as PagerDuty gives it (such as Q1ABC2DEF3GHI)"`
 		site = `"the account's subdomain as in its links (acme for acme.pagerduty.com)"`
 		reacted = `true when the incident was acknowledged, resolved or has a note`
+		stack = "the details of the incident's alerts (their body), or empty"
 	case "datadog":
 		what = "the Datadog monitors that went into alert"
 		if src.Place != "" {
@@ -206,14 +226,17 @@ func alertWords(src model.AlertSource) (what, id, site, reacted string) {
 		id = `"the monitor's numeric id"`
 		site = `"the Datadog site as in its links (datadoghq.com, us3.datadoghq.com, us5.datadoghq.com, datadoghq.eu, ap1.datadoghq.com or ddog-gov.com)"`
 		reacted = `true when the alert was acknowledged, muted, resolved or has a comment`
+		stack = "the monitor's message and the event's details, or empty"
 	case "grafana":
 		what = fmt.Sprintf("the alerts that fired in the Grafana at %s, one alert for each time a rule fired", src.Place)
 		id = `"the alert rule's uid"`
 		reacted = `true when the alert was silenced, acknowledged or resolved by a person`
+		stack = "the alert's annotations (summary, description) and labels, or empty"
 	case "gcp":
 		what = fmt.Sprintf("the Cloud Logging entries of the Google Cloud project %q matching the filter %s, one alert for each entry", src.Place, gcpFilter(src))
 		id = `"the entry's insertId"`
 		reacted = `false`
+		stack = "the entry's stack trace or its whole textPayload or jsonPayload, or empty"
 	default:
 		what = fmt.Sprintf("the errors the owner describes so: %q, one alert for each time an error happened", src.About)
 		id = `"the error's id where it has one, or empty"`
@@ -304,6 +327,16 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 				Title     string `json:"title"`
 				Signature string `json:"signature"`
 				Reacted   bool   `json:"reacted"`
+				Status    string `json:"status"`
+				Assigned  bool   `json:"assigned"`
+				Message   string `json:"message"`
+				Stack     string `json:"stack"`
+				Where     string `json:"where"`
+				Service   string `json:"service"`
+				Env       string `json:"environment"`
+				FirstSeen string `json:"first_seen"`
+				LastSeen  string `json:"last_seen"`
+				Count     int    `json:"count"`
 			} `json:"alerts"`
 		}
 		if err := json.Unmarshal(answer, &got); err != nil || got.Alerts == nil || got.Complete == nil {
@@ -322,6 +355,7 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 			link    string
 			title   string
 			reacted bool
+			detail  *model.ErrorDetail
 		}
 		groups := map[string][]one{}
 		seen := map[string]bool{}
@@ -348,21 +382,23 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 				key = id + "@" + o.at.Format(time.RFC3339)
 				o.link = alertLink(src, site, id, o.at)
 			}
-			o.title, o.reacted = words(oneLine(a.Title, 200), 12), a.Reacted
+			o.title, o.reacted = words(oneLine(a.Title, 200), 12), a.Reacted || handled(a.Status, a.Assigned)
 			if seen[key] || o.at.Before(since) || o.at.After(now.Add(time.Hour)) || o.title == "" || strings.TrimSpace(a.Signature) == "" {
 				continue
 			}
 			seen[key] = true
-			id := o.at.Format("2006-01-02") + "-" + fingerprint(a.Signature)
+			o.detail = errorDetail(a.Message, a.Signature, a.Stack, a.Where, a.Service, a.Env, a.FirstSeen, a.LastSeen, a.Count)
+			id := fingerprint(a.Signature) // the same error on any day is one group
 			groups[id] = append(groups[id], o)
 		}
 		out := alerted{Partial: got.Partial, Groups: []model.ErrorGroup{}}
 		for id, list := range groups {
-			g := model.ErrorGroup{ID: id, Alerts: []model.Alert{}}
+			g := model.ErrorGroup{ID: id, Alerts: []model.Alert{}, Source: sourceName(src)}
+			sort.SliceStable(list, func(a, b int) bool { return list[a].at.After(list[b].at) })
 			for _, o := range list {
 				g.Alerts = append(g.Alerts, model.Alert{Time: o.at, Link: o.link})
+				g.Detail = mergeDetail(g.Detail, o.detail) // the newest first
 			}
-			sort.SliceStable(list, func(a, b int) bool { return list[a].at.After(list[b].at) })
 			g.Title, g.Reacted = list[0].title, list[0].reacted
 			out.Groups = append(out.Groups, g)
 		}
@@ -370,8 +406,8 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 	}
 }
 
-// mergeGroups puts the groups of all sources together: the same error on
-// the same day is one row, whichever source it came from.
+// mergeGroups puts the groups of all sources together: the same error is
+// one row, whichever day and source it came from; the row says the days.
 func mergeGroups(reads []alerted) []model.ErrorGroup {
 	byID := map[string]*model.ErrorGroup{}
 	latest := map[string]time.Time{}
@@ -393,6 +429,12 @@ func mergeGroups(reads []alerted) []model.ErrorGroup {
 			m.Alerts = append(m.Alerts, g.Alerts...)
 			if g.Alerts[0].Time.After(latest[g.ID]) {
 				m.Title, m.Reacted, latest[g.ID] = g.Title, g.Reacted, g.Alerts[0].Time
+				m.Detail = mergeDetail(g.Detail, m.Detail)
+			} else {
+				m.Detail = mergeDetail(m.Detail, g.Detail)
+			}
+			if !strings.Contains(", "+m.Source+", ", ", "+g.Source+", ") {
+				m.Source += ", " + g.Source
 			}
 		}
 	}
@@ -400,10 +442,7 @@ func mergeGroups(reads []alerted) []model.ErrorGroup {
 	for _, id := range order {
 		g := byID[id]
 		sort.SliceStable(g.Alerts, func(a, b int) bool { return g.Alerts[a].Time.After(g.Alerts[b].Time) })
-		g.Text = fmt.Sprintf("%d alerts on %s.", len(g.Alerts), g.Alerts[0].Time.Format("2 January"))
-		if len(g.Alerts) == 1 {
-			g.Text = "One alert on " + g.Alerts[0].Time.Format("2 January") + "."
-		}
+		g.Days, g.Text = alertDays(g.Alerts)
 		out = append(out, *g)
 	}
 	sort.Slice(out, func(a, b int) bool {
@@ -414,6 +453,113 @@ func mergeGroups(reads []alerted) []model.ErrorGroup {
 		return out[a].ID < out[b].ID
 	})
 	return out
+}
+
+// alertDays counts the alerts of one error by day, the newest day first,
+// and says it in one line. The alerts are the newest first.
+func alertDays(alerts []model.Alert) ([]model.ErrorDay, string) {
+	days := []model.ErrorDay{}
+	for _, a := range alerts {
+		day := a.Time.Format("2006-01-02")
+		if n := len(days); n > 0 && days[n-1].Day == day {
+			days[n-1].Count++
+		} else {
+			days = append(days, model.ErrorDay{Day: day, Count: 1})
+		}
+	}
+	last := alerts[0].Time.Format("2 January")
+	switch {
+	case len(alerts) == 1:
+		return days, "One alert on " + last + "."
+	case len(days) == 1:
+		return days, fmt.Sprintf("%d alerts on %s.", len(alerts), last)
+	}
+	return days, fmt.Sprintf("%d alerts on %d days, the last on %s.", len(alerts), len(days), last)
+}
+
+// handled says whether the source itself shows that a person took the
+// error up: acknowledged, resolved, silenced, or assigned to someone. Such
+// an error is not counted as one that waits.
+func handled(status string, assigned bool) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "acknowledged", "ack", "resolved", "ignored", "muted", "silenced", "snoozed", "archived", "closed":
+		return true
+	}
+	return assigned
+}
+
+// How much of what a source says of an error is kept.
+const (
+	detailMessage = 4000
+	detailStack   = 16000
+)
+
+// errorDetail keeps what the source said of one alert, cut to size; nil
+// when it said nothing. The error line stands in for a missing message.
+func errorDetail(message, signature, stack, where, service, env, first, last string, count int) *model.ErrorDetail {
+	d := model.ErrorDetail{Message: block(message, detailMessage), Stack: block(stack, detailStack), Where: oneLine(where, 300),
+		Service: oneLine(service, 100), Environment: oneLine(env, 60), FirstSeen: seenAt(first), LastSeen: seenAt(last), Count: max(count, 0)}
+	if d.Message == "" {
+		d.Message = block(signature, detailMessage)
+	}
+	if d == (model.ErrorDetail{}) {
+		return nil
+	}
+	return &d
+}
+
+// mergeDetail fills what the newer detail lacks from the older one; the
+// first seen is the earlier, the last seen the later, the count the higher.
+func mergeDetail(newer, older *model.ErrorDetail) *model.ErrorDetail {
+	switch {
+	case newer == nil && older == nil:
+		return nil
+	case newer == nil:
+		c := *older
+		return &c
+	case older == nil:
+		c := *newer
+		return &c
+	}
+	d := *newer
+	for _, f := range []struct {
+		to   *string
+		from string
+	}{{&d.Message, older.Message}, {&d.Stack, older.Stack}, {&d.Where, older.Where}, {&d.Service, older.Service}, {&d.Environment, older.Environment}} {
+		if *f.to == "" {
+			*f.to = f.from
+		}
+	}
+	if older.FirstSeen != nil && (d.FirstSeen == nil || older.FirstSeen.Before(*d.FirstSeen)) {
+		d.FirstSeen = older.FirstSeen
+	}
+	if older.LastSeen != nil && (d.LastSeen == nil || older.LastSeen.After(*d.LastSeen)) {
+		d.LastSeen = older.LastSeen
+	}
+	d.Count = max(d.Count, older.Count)
+	return &d
+}
+
+// block keeps a text of several lines as it is, without control
+// characters, cut to n characters.
+func block(text string, n int) string {
+	text = strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || r >= ' ' && r != 0x7f {
+			return r
+		}
+		return -1
+	}, strings.ReplaceAll(text, "\r\n", "\n"))
+	return cut(strings.Trim(text, "\n "), n)
+}
+
+// seenAt reads a time the source gave, or nil.
+func seenAt(text string) *time.Time {
+	at, err := time.Parse(time.RFC3339, strings.TrimSpace(text))
+	if err != nil {
+		return nil
+	}
+	at = at.UTC()
+	return &at
 }
 
 // sourceState is how the reads of one alert source go, for the capabilities.

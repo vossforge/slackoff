@@ -40,6 +40,31 @@ const (
 // ConnectorsEvery is how long the list of an agent's connectors is reused.
 const ConnectorsEvery = time.Hour
 
+// A read that failed for a passing reason (a timeout, an answer in the
+// wrong shape) is tried again by itself, after RetryFirst and then twice as
+// long each time; the owner is told only after warnAfter failures in a row,
+// or at once when it waits for them.
+const (
+	RetryFirst = 5 * time.Minute
+	warnAfter  = 3
+)
+
+// retryDue says whether a failed read is tried again by itself now; never
+// one that waits for the owner. most bounds the wait.
+func retryDue(s fed, now time.Time, most time.Duration) bool {
+	if !s.Failed || s.Act {
+		return false
+	}
+	wait := RetryFirst
+	for i := 1; i < s.Fails && wait < most; i++ {
+		wait *= 2
+	}
+	return olderThan(s.Tried, now, min(wait, most))
+}
+
+// warns says whether a failed read is shown to the owner.
+func (s fed) warns() bool { return s.Failed && (s.Act || s.Tell || s.Fails >= warnAfter) }
+
 // feed is one kind of read through a connector.
 type feed struct {
 	id      string   // tracker, chat, alerts; also the name it is kept under
@@ -61,7 +86,15 @@ type fed struct {
 	Tried   *time.Time `json:"tried,omitempty"` // the last try, good or not
 	Failed  bool       `json:"failed,omitempty"`
 	Problem string     `json:"problem,omitempty"`
-	Missing bool       `json:"missing,omitempty"` // the agent has no fitting connector
+	// Fails counts the failed tries in a row; Act says the last one waits
+	// for the owner (a sign-in, an agent to choose), so trying again by
+	// itself would not help.
+	Fails int  `json:"fails,omitempty"`
+	Act   bool `json:"act,omitempty"`
+	// Tell says the failure is shown at once: the owner asked for the read,
+	// or nothing was ever read to show instead.
+	Tell    bool `json:"tell,omitempty"`
+	Missing bool `json:"missing,omitempty"` // the agent has no fitting connector
 	// Said is set when the agent had a fitting connector but answered that
 	// it is not connected: a new list of connectors does not change that.
 	Said bool `json:"said,omitempty"`
@@ -116,7 +149,7 @@ func (l *Live) feedsAnew() {
 	}
 	for _, id := range ids {
 		if s := l.fed(id); s.Tried != nil {
-			s.Tried, s.Failed, s.Problem, s.Missing, s.Said, s.Waits, s.WaitState, s.Signed = nil, false, "", false, false, "", "", ""
+			s.Tried, s.Failed, s.Problem, s.Fails, s.Act, s.Missing, s.Said, s.Waits, s.WaitState, s.Signed = nil, false, "", 0, false, false, false, "", "", ""
 			l.saveFed(id, s)
 		}
 	}
@@ -210,19 +243,27 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	s := l.fed(k.id)
 	now := l.o.Now().UTC()
 	s.Tried = &now
+	fails := s.Fails
+	if s.Failed && fails == 0 {
+		fails = 1 // kept by an older version
+	}
 	fail := func(problem string) {
-		s.Failed, s.Problem = true, problem
+		s.Failed, s.Problem, s.Fails, s.Act, s.Tell = true, problem, fails+1, false, fresh || s.At == nil
+		l.saveFed(k.id, s)
+	}
+	failOwner := func(problem string) { // trying again by itself would not help
+		s.Failed, s.Problem, s.Fails, s.Act, s.Tell = true, problem, fails+1, true, true
 		l.saveFed(k.id, s)
 	}
 	engine, _, err := l.pick("")
 	if err != nil {
-		fail("Choose Claude Code or Codex first.")
+		failOwner("Choose Claude Code or Codex first.")
 		return
 	}
 	s.Engine = engine.ID
 	program, ok := engine.Program(l.o.Look)
 	if !ok {
-		fail(engine.Name + " was not found on this machine.")
+		failOwner(engine.Name + " was not found on this machine.")
 		return
 	}
 	p := l.connectors(context.Background(), engine, program, fresh)
@@ -260,7 +301,7 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 			l.saveFed(k.id, s)
 			return
 		}
-		s.Missing, s.Said, s.Failed, s.Problem = true, false, false, ""
+		s.Missing, s.Said, s.Failed, s.Problem, s.Fails, s.Act = true, false, false, "", 0, false
 		l.saveFed(k.id, s)
 		return
 	}
@@ -275,7 +316,7 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	l.spend(engine.ID, res)
 	switch {
 	case errors.Is(err, runner.ErrSignIn):
-		fail(engine.Name + " is not signed in on this machine. Sign in once in a terminal there, then check again.")
+		failOwner(engine.Name + " is not signed in on this machine. Sign in once in a terminal there, then check again.")
 		return
 	case err != nil:
 		fail(the(k.what) + " could not be read: " + err.Error() + ".")
@@ -291,11 +332,15 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	}
 	_ = json.Unmarshal(answer, &said)
 	if said.Connected != nil && !*said.Connected {
-		if why := notReached(engine.Name, the(k.what), use, res); why != "" { // the connector is there: say what kept the agent from it
-			fail(why)
+		if why, owner := notReached(engine.Name, the(k.what), use, res); why != "" { // the connector is there: say what kept the agent from it
+			if owner {
+				failOwner(why)
+			} else {
+				fail(why)
+			}
 			return
 		}
-		s.Missing, s.Said, s.Failed, s.Problem = true, true, false, ""
+		s.Missing, s.Said, s.Failed, s.Problem, s.Fails, s.Act = true, true, false, "", 0, false
 		l.saveFed(k.id, s)
 		return
 	}
@@ -304,15 +349,16 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 		fail(the(k.what) + " could not be read: " + err.Error() + ".")
 		return
 	}
-	s.At, s.Data, s.Failed, s.Problem, s.Missing, s.Said, s.Waits, s.WaitState = &now, data, false, "", false, false, "", ""
+	s.At, s.Data, s.Failed, s.Problem, s.Fails, s.Act, s.Missing, s.Said, s.Waits, s.WaitState = &now, data, false, "", 0, false, false, false, "", ""
 	l.saveFed(k.id, s)
 }
 
 // notReached says why an agent answered that a connector it listed as
 // connected is not, when its run shows why: the connector had not started
 // in that run, or the app kept the agent from its tools. Nothing when the
-// run does not say, as with Codex.
-func notReached(agent, what string, use []string, res runner.Result) string {
+// run does not say, as with Codex. owner says whether it waits for the
+// owner, rather than passing by itself.
+func notReached(agent, what string, use []string, res runner.Result) (why string, owner bool) {
 	var problems []string
 	for _, name := range use {
 		prefix, label := agents.ToolPrefix(name), strings.TrimPrefix(name, "claude.ai ")
@@ -325,6 +371,7 @@ func notReached(agent, what string, use []string, res runner.Result) string {
 		i := slices.IndexFunc(res.Servers, func(sv runner.Server) bool { return agents.ToolPrefix(sv.Name) == prefix })
 		switch {
 		case len(blocked) > 0:
+			owner = true
 			problems = append(problems, what+" could not be read: the app lets the agent only read there, and kept it from "+strings.Join(blocked, ", ")+", as their names do not say they only read.")
 		case !res.Listed: // the run does not say
 		case i < 0:
@@ -332,8 +379,10 @@ func notReached(agent, what string, use []string, res runner.Result) string {
 		case res.Servers[i].Status == "pending":
 			problems = append(problems, label+" was still starting in "+agent+" when it was asked, so it had none of its tools yet. Check again in a moment.")
 		case res.Servers[i].Status == "needs-auth":
+			owner = true
 			problems = append(problems, label+" asked "+agent+" for a sign-in when it was asked. Connect it again at claude.ai, or type /mcp in Claude Code.")
 		case res.Servers[i].Status == "disabled":
+			owner = true
 			problems = append(problems, label+" is switched off in "+agent+" for the folder it reads in. Switch it on with /mcp in Claude Code there.")
 		case res.Servers[i].Status != "connected":
 			problems = append(problems, label+" did not start in "+agent+" when it was asked ("+res.Servers[i].Status+"). Check again in a moment.")
@@ -341,7 +390,7 @@ func notReached(agent, what string, use []string, res runner.Result) string {
 			problems = append(problems, label+" was connected, but "+agent+" answered that it could not reach it. Check again in a moment.")
 		}
 	}
-	return strings.Join(problems, " ")
+	return strings.Join(problems, " "), owner
 }
 
 // fits gives the connectors among names that fit this feed.
@@ -447,7 +496,7 @@ func feedNote(s fed, k feed, agent string) model.Note {
 		return n
 	case s.Missing:
 		return missingNote(agent, s.Engine, k.what, k.plug)
-	case s.Failed:
+	case s.warns():
 		return model.Note{Text: upper(k.what) + ": not read", Detail: s.Problem, Broken: true}
 	}
 	return model.Note{}

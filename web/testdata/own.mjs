@@ -118,4 +118,30 @@ check(shown.includes("Hide this message"), "chat, cannot: no × to hide: " + sho
 check(!shown.includes("Create a task") && !shown.includes("Reply") && !shown.includes("React to the message") && !shown.includes("Reply with the assistant's help"), "chat, cannot: a button that cannot work is shown: " + shown);
 check(!said.includes("not possible"), "chat, cannot: Home says what is not possible: " + said);
 
+// 6. a pull request whose branch names a task's tracker key leads to that task, and stays on Home
+state.snap = snap(ready, { pulls: ["pr-1"], count: 1 }, { pullRequests: [{ id: "pr-1", host: "GitHub", repo: "example-org/shop", number: 7, title: "Fix the cart total", task: "", key: "PAY-12" }] });
+page = draw();
+check(all(page).some((e) => e.tag === "a" && e.getAttribute("href") === "#/task/PAY-12" && text(e) === "PAY-12"), "key: the pull request does not lead to its task");
+check(text(page).includes("Fix the cart total"), "key: the pull request left Home");
+
+// 7. errors: Home counts only what nobody took; behind a row's fold is what the source gave, or one line that it gave nothing
+const { errorDetails } = await import("../static/js/pages.js");
+const alert = (t) => ({ time: t, link: "https://acme.sentry.io/issues/4501/" });
+const groups = [
+  { id: "a1", title: "Invoice creation failed", text: "3 alerts on 2 days, the last on 5 December.", reacted: false, alerts: [alert(now)], source: "Sentry (acme/backend)",
+    days: [{ day: "2026-12-05", count: 2 }, { day: "2026-12-04", count: 1 }],
+    detail: { message: "ValueError: missing customer address", stack: "app/invoice.py:42 in create", where: "app/invoice.py:42", service: "billing", environment: "production", firstSeen: "2026-12-04T09:00:00Z", lastSeen: "2026-12-05T10:00:00Z", count: 3 } },
+  { id: "a2", title: "Cache miss storm", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "#alerts" },
+  { id: "a3", title: "Disk is slow", text: "One alert on 5 December.", reacted: false, mark: "checked", alerts: [alert(now)], source: "#alerts" },
+  { id: "a4", title: "Queue is long", text: "One alert on 5 December.", reacted: false, alerts: [alert(now)], source: "#alerts" },
+];
+state.snap = snap(ready, {}, { errors: { groups } });
+said = text(draw());
+check(said.includes("2 errors nobody took"), "errors: Home counts errors somebody took: " + said);
+const full = text(errorDetails(groups[0]));
+for (const w of ["missing customer address", "app/invoice.py:42 in create", "billing", "production", "2026-12-04 09:00 UTC", "2026-12-05 10:00 UTC", "2026-12-05 ×2", "Open in Sentry (acme/backend)"]) check(full.includes(w), `errors: the details lack "${w}"`);
+check(!full.includes("No details"), "errors: details there, and still \"No details\"");
+check(all(errorDetails(groups[0])).some((e) => e.tag === "a" && e.getAttribute("href") === "https://acme.sentry.io/issues/4501/"), "errors: no link to the source");
+check(text(errorDetails(groups[3])).includes("No details from #alerts"), "errors: no line that the source gave no details");
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }

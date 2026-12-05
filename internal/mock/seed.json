@@ -600,6 +600,8 @@
         "id": "payment-timeout", "title": "Payment provider fell asleep mid-payment",
         "text": "ERROR payment: provider call timed out after 10s (route /pay)",
         "logs": "https://logs.example.test/search?q=payment-timeout",
+        "source": "#alerts",
+        "detail": {"message": "ERROR payment: provider call timed out after 10s (route /pay)", "stack": "payments/client.go:88 in Charge\npayments/handler.go:41 in Pay", "where": "payments/client.go:88", "service": "payments", "environment": "production", "count": 3},
         "reacted": false, "mark": null,
         "alerts": [
           { "time": "@-3h", "link": "https://chat.example.test/archives/alerts/p5001" },
@@ -611,6 +613,7 @@
         "id": "search-index-lag", "title": "Search index is running late, as usual",
         "text": "WARN indexer: lag above 15 minutes",
         "logs": "https://logs.example.test/search?q=index-lag",
+        "source": "#alerts",
         "reacted": true, "mark": "on_it",
         "alerts": [ { "time": "@-9h", "link": "https://chat.example.test/archives/alerts/p4985" } ]
       },
@@ -618,6 +621,7 @@
         "id": "image-resize-oom", "title": "Image resizer choked on a 60 MP photo of a receipt",
         "text": "ERROR resizer: out of memory while resizing a 60 MP image",
         "logs": "https://logs.example.test/search?q=resizer-oom",
+        "source": "#alerts",
         "reacted": true, "mark": null,
         "alerts": [ { "time": "@-3d", "link": "https://chat.example.test/archives/alerts/p4801" } ]
       }

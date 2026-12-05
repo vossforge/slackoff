@@ -93,7 +93,7 @@ func TestAMessageTheOwnerAnsweredIsLeftOut(t *testing.T) {
 	for _, c := range facts.Chat.Items {
 		ids = append(ids, c.ID)
 	}
-	if want := []string{"C0123ABCD/1772358400.000100", "C0123ABCD/1772358200.000100"}; !slices.Equal(ids, want) {
+	if want := []string{"C0123ABCD/1772358200.000100", "C0123ABCD/1772358400.000100"}; !slices.Equal(ids, want) {
 		t.Errorf("shown %v, want %v", ids, want)
 	}
 

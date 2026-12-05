@@ -55,7 +55,7 @@ function chatCard(c) {
   const hide = async () => { // put away: nothing is needed, or it is dealt with elsewhere; a new message brings the card back
     if (await act({ type: "chat.hide", id: c.id })) notice("Hidden. It comes back if " + c.who.split(" ")[0] + " writes again", "info", { label: "Undo", run: () => act({ type: "chat.unhide", id: c.id }) });
   };
-  return card("chat", c.who + (CHAT_KIND[c.kind] || " wrote to you"), [h("span", {}, c.where), h("span", {}, ago(c.time))],
+  return card("chat", c.who + (CHAT_KIND[c.kind] || " wrote to you"), [h("span", {}, c.where), h("span", {}, ago(c.time)), c.task ? h("a", { href: "#/task/" + c.task }, c.task) : null],
     h("button", { class: "hide-card", title: "Hide: nothing is needed here", "aria-label": "Hide this message", onclick: hide }, "×"),
     // the person's own words say what there is to answer; the summary stands in when they are not known.
     // The message is also the way to the original: a click opens it in the chat.
@@ -181,7 +181,8 @@ const taskLink = (p) => (p.task ? h("a", { href: "#/task/" + p.task }, p.task) :
 
 // A pull request no task holds that waits for the owner: what it needs, and the way to it.
 function pullCard(p) {
-  return leading(card(source("pr", p.host), prView(p.id).text, h("span", {}, prName(p)),
+  // a task of the same tracker key is the same piece of work: its key leads there
+  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), p.key ? h("a", { href: "#/task/" + p.key }, p.key) : null],
     h("a", { class: "title", href: changesOf(p.id) }, p.title)), changesOf(p.id), "Open the pull request");
 }
 
@@ -196,7 +197,8 @@ function refresh(chat) {
 
 export function home() {
   const s = state.snap, d = s.derived.home;
-  const colleagues = [...d.chat, ...d.work].map((id) => chatCard(byId(s.chat.items, id)));
+  const asking = new Set([...d.chat, ...d.work]); // in the order the app ranked them: a question first, the longest-waiting first
+  const colleagues = (s.chat.items || []).filter((c) => asking.has(c.id)).map(chatCard);
   const reviews = d.reviews.map((id) => reviewCard(byId(s.reviewRequests, id)));
   const assistant = [
     ...d.questions.map((id) => questionCard(byId(s.questions, id))),
@@ -220,14 +222,14 @@ export function home() {
     [colleagues.length, colleagues.length === 1 ? "message from colleagues" : "messages from colleagues"],
   ].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(" · ");
   const live = s.derived.live;
-  const errors = (s.errors?.groups || []).filter((g) => g.mark !== "fine").length;
+  const errors = (s.errors?.groups || []).filter((g) => !g.reacted && !g.mark).length; // only what nobody took
 
   return h("div", {},
     h("header", { class: "page-head" },
       h("div", { class: "head-line" }, h("h1", {}, "Waiting for you"), refresh(s.chat)),
       s.chat.note?.broken && !s.chat.looking ? why("chat", s.chat.note.detail) : null,
       summary ? h("p", { class: "muted" }, summary) : null),
-    errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} errors this week`)) : null,
+    errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} ${errors === 1 ? "error" : "errors"} nobody took`)) : null,
     summary ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
     h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
       assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
@@ -538,6 +540,25 @@ const ERROR_FILTERS = [["open", "All"], ["new", "Nobody reacted"], ["reacted", "
 const ERROR_STATE = { new: ["Nobody reacted", "pill pill-changes"], reacted: ["Somebody reacted", "pill"], mine: ["", "pill pill-open"], hidden: ["Hidden", "pill"] };
 const errorState = (g) => g.mark === "fine" ? "hidden" : g.mark ? "mine" : g.reacted ? "reacted" : "new";
 
+// What the source told of one error, behind the row's fold: the row itself stays one line.
+export function errorDetails(g) {
+  const d = g.detail, from = g.source || "the source";
+  const line = (k, v) => v ? h("div", {}, h("span", { class: "muted" }, k + ": "), v) : null;
+  const days = (g.days || []).map((x) => `${x.day} ×${x.count}`).join(" · ");
+  return h("div", { class: "err-detail" },
+    h("p", {}, g.text),
+    line("Days", (g.days || []).length > 1 ? days : ""),
+    d ? [
+      d.message ? h("pre", {}, d.message) : null,
+      d.stack ? h("pre", { class: "stack" }, d.stack) : null,
+      line("Where", d.where), line("Service", d.service), line("Environment", d.environment),
+      line("First seen", d.firstSeen ? new Date(d.firstSeen).toISOString().slice(0, 16).replace("T", " ") + " UTC" : ""),
+      line("Last seen", d.lastSeen ? new Date(d.lastSeen).toISOString().slice(0, 16).replace("T", " ") + " UTC" : ""),
+      line("Count", d.count ? String(d.count) : ""),
+    ] : h("p", { class: "muted" }, "No details from " + from),
+    link(g.alerts[0]?.link, "Open in " + from));
+}
+
 // Errors come by the hundred: a dense table with filters, not cards.
 export function errors() {
   const e = state.snap.errors, groups = e.groups || [];
@@ -549,7 +570,7 @@ export function errors() {
   const row = (g) => {
     const st = errorState(g), [word, cls] = ERROR_STATE[st];
     return h("div", { class: "err-row" },
-      fold("alert:" + g.id, g.title, () => h("pre", {}, g.text), "err-main"),
+      fold("alert:" + g.id, g.title, () => errorDetails(g), "err-main"),
       h("span", { class: "muted" }, g.alerts.length + "×"),
       h("span", { class: "muted" }, ago(new Date(latest(g)).toISOString())),
       h("span", {}, h("span", { class: cls }, st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : word)),

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,14 +25,20 @@ import (
 //
 // A look is costly, so it is not repeated on every page: it runs when the
 // last good look is older than ChatEvery, or when the owner presses refresh.
-// A look that failed is not tried again by itself; the owner's refresh does.
+// A look that failed for a passing reason is tried again by itself, later
+// each time (retryDue); one that waits for the owner waits for their refresh.
 
 const (
 	// ChatEvery is how old the last look at the chat may be before the
 	// app looks again by itself.
 	ChatEvery = 4 * time.Hour
-	// MaxChatItems is how many waiting messages are shown.
-	MaxChatItems = 12
+	// MaxChatItems is how many waiting messages are kept. When more wait,
+	// the ones kept are chosen by chatRank, not by newness.
+	MaxChatItems = 30
+	// chatAsks is how long a message that asks the owner something or for
+	// work is shown; chatAnswers, an answer to the owner's question.
+	chatAsks    = 5 * 24 * time.Hour
+	chatAnswers = 2 * 24 * time.Hour
 	// chatWords is how long a summary of one message may be.
 	chatWords = 20
 
@@ -46,6 +53,8 @@ type heard struct {
 	// Threads holds the thread of each message that is in one, by its id:
 	// a reply goes there.
 	Threads map[string]string `json:"threads,omitempty"`
+	// Keys holds the tracker keys (PAY-12) a message names, by its id.
+	Keys map[string][]string `json:"keys,omitempty"`
 }
 
 var (
@@ -65,7 +74,7 @@ Sort each one into a kind:
 - "answered_me": someone answered a question the owner asked;
 - "wants_work": someone asks the owner to do a piece of work.
 
-Answer with one JSON object of this shape, with at most %d items, the newest first:
+Answer with one JSON object of this shape, with at most %d items; when more wait, keep the ones that waited longest:
 {"connected": true,
  "team_domain": "the workspace's domain as in its links (acme for acme.slack.com)",
  "items": [{"kind": "wants_reply" or "answered_me" or "wants_work",
@@ -76,11 +85,17 @@ Answer with one JSON object of this shape, with at most %d items, the newest fir
    "thread_ts": "the ts of the thread's first message, or empty",
    "owner_last_ts": "the ts of the owner's own newest message in the same thread (for a message outside a thread: in its replies, or in the direct message conversation), or empty when the owner wrote none",
    "owner_reacted": true when the owner put a reaction on this message, otherwise false,
+   "keys": ["each tracker issue key the message names, like PAY-12, or none"],
    "summary": "what they want from the owner, in your own words, %d words at most"}]}`, strings.Join(use, ", "), MaxChatItems, chatWords)
 }
 
-// keepHeard checks the chat's answer and keeps what may be kept.
-func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
+// keepHeard checks the chat's answer and keeps what may be kept: no
+// message older than its kind may wait (chatAge), whatever the agent sent.
+func keepHeard(now time.Time) func(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
+	return func(answer []byte, _ json.RawMessage) (json.RawMessage, error) { return keepHeardAt(now, answer) }
+}
+
+func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 	var got struct {
 		Domain string `json:"team_domain"`
 		Items  []struct {
@@ -91,6 +106,7 @@ func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 			Thread             string `json:"thread_ts"`
 			OwnerLast          string `json:"owner_last_ts"`
 			OwnerReacted       bool   `json:"owner_reacted"`
+			Keys               []string
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(answer, &got); err != nil || got.Items == nil {
@@ -100,7 +116,7 @@ func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 	if !slackDomain.MatchString(domain) {
 		domain = "" // no links then, but the messages are still shown
 	}
-	h := heard{Items: []model.ChatItem{}, Threads: map[string]string{}}
+	h := heard{Items: []model.ChatItem{}, Threads: map[string]string{}, Keys: map[string][]string{}}
 	seen := map[string]bool{}
 	for _, i := range got.Items {
 		ch, ts, thread := strings.TrimSpace(i.Channel), strings.TrimSpace(i.TS), strings.TrimSpace(i.Thread)
@@ -116,7 +132,7 @@ func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 		}
 		id := ch + "/" + ts
 		text := words(oneLine(i.Summary, 400), chatWords)
-		if seen[id] || text == "" {
+		if seen[id] || text == "" || tooOld(kind, tsTime(ts), now) {
 			continue
 		}
 		seen[id] = true
@@ -128,15 +144,44 @@ func keepHeard(answer []byte, _ json.RawMessage) (json.RawMessage, error) {
 		if thread != "" {
 			h.Threads[id] = thread
 		}
+		if keys := keysOf(i.Keys, text); len(keys) > 0 {
+			h.Keys[id] = keys
+		}
 	}
-	sort.SliceStable(h.Items, func(a, b int) bool { return h.Items[a].Time.After(h.Items[b].Time) })
+	rankChat(h.Items)
 	if len(h.Items) > MaxChatItems {
 		for _, c := range h.Items[MaxChatItems:] {
 			delete(h.Threads, c.ID)
+			delete(h.Keys, c.ID)
 		}
 		h.Items = h.Items[:MaxChatItems]
 	}
 	return json.Marshal(h)
+}
+
+// chatAge is how long a message of a kind is shown.
+func chatAge(kind string) time.Duration {
+	if kind == "answered_me" {
+		return chatAnswers
+	}
+	return chatAsks
+}
+
+// tooOld says whether a message no longer waits for the owner by its age.
+func tooOld(kind string, at, now time.Time) bool { return at.Before(now.Add(-chatAge(kind))) }
+
+// chatRank orders waiting messages by what they want of the owner (a
+// question first, then work, then an answer to read) and, within a kind,
+// the one that waited longest first: a cap then drops the newest, which the
+// next look finds again, and never the one somebody waits on for days.
+func rankChat(items []model.ChatItem) {
+	rank := map[string]int{"wants_reply": 0, "wants_work": 1, "answered_me": 2}
+	sort.SliceStable(items, func(a, b int) bool {
+		if ra, rb := rank[items[a].Kind], rank[items[b].Kind]; ra != rb {
+			return ra < rb
+		}
+		return items[a].Time.Before(items[b].Time)
+	})
 }
 
 // where names a channel for the owner.
@@ -188,12 +233,15 @@ func slackLink(domain, channel, ts, thread string) string {
 }
 
 // chatDue says whether the app looks at the chat by itself: never looked,
-// or the last good look is old and nothing failed since.
+// the last good look is old, or a failed one is due to be tried again.
 func chatDue(s fed, now time.Time) bool {
-	if s.Tried == nil {
+	switch {
+	case s.Tried == nil:
 		return true
+	case s.Failed:
+		return retryDue(s, now, ChatEvery)
 	}
-	return !s.Failed && !s.Missing && olderThan(s.At, now, ChatEvery)
+	return !s.Missing && olderThan(s.At, now, ChatEvery)
 }
 
 // chatFacts shows the messages that wait for the owner, and looks again
@@ -211,13 +259,16 @@ func (l *Live) chatFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	}
 	var h heard
 	if len(s.Data) > 0 && json.Unmarshal(s.Data, &h) == nil && h.Items != nil {
-		f.Chat.Items = h.Items
+		now := l.o.Now().UTC()
+		f.Chat.Items = slices.DeleteFunc(h.Items, func(c model.ChatItem) bool { return tooOld(c.Kind, c.Time, now) }) // kept ones expire too
+		rankChat(f.Chat.Items)
 		l.markItems(f.Chat.Items)
 		f.Chat.Cannot = l.chatCannot()
+		in.ChatKeys = h.Keys
 	}
 }
 
 // readChat looks at the chat in the background.
 func (l *Live) readChat(fresh bool) {
-	l.readFeed(chatFeed, feedRead{prompt: chatPrompt, keep: keepHeard}, fresh)
+	l.readFeed(chatFeed, feedRead{prompt: chatPrompt, keep: keepHeard(l.o.Now().UTC())}, fresh)
 }
