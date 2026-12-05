@@ -8,7 +8,10 @@ plugins {
 
 android {
     namespace = "com.vossforge.slackoff"
-    compileSdk = 36
+    // Compose 2026.12 is compiled against API 37.2 and asks the same of the app.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.vossforge.slackoff"

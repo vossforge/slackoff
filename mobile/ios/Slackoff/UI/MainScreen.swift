@@ -72,7 +72,7 @@ struct MainScreen: View {
             if page != id { page = id } else { path(id).wrappedValue = [] } // a second press leads to the page's top
         } label: {
             VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 21)).accessibilityHidden(true)
+                Image(systemName: icon).font(.system(size: 21)).frame(height: 26).accessibilityHidden(true) // one height for every icon, so the names stand in a line
                     .overlay(alignment: .topTrailing) { // a sign-in has ended
                         if mark { Circle().fill(Palette.warn).frame(width: 8, height: 8).offset(x: 6, y: -2) }
                     }
@@ -111,6 +111,8 @@ struct MainScreen: View {
                     }
                 }
         }
+        // what scrolls up goes under a strip of the page's colour, not under the clock
+        .overlay(alignment: .top) { Color.clear.frame(height: 0).background(Palette.paper.ignoresSafeArea(edges: .top)) }
         .environment(\.ways, Ways(go: { path.wrappedValue.append($0) }, home: { page = "home"; opened = [] }))
         .safeAreaInset(edge: .bottom, spacing: 0) { NoticeBar() }
     }

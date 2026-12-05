@@ -93,7 +93,7 @@ The aim is everything the browser client does, one page after another. Where thi
 
 | In the browser client | On the phone |
 | --------------------- | ------------ |
-| Home, every card | iOS; Android: its words are built and tested, its screens are not in this folder yet |
+| Home, every card | iOS; Android draws Home and its cards to read, without their buttons and without the bar to the other pages; the words of every page below are built and tested in `core`, their screens are not in this folder yet |
 | Home: answer a question (**Yes**, **No**, **Another answer**, **Ask me tomorrow**), **Copy** and **I sent it** on a message to send, the way from a card into its task | iOS; Android as above |
 | Home: reply to a colleague in your own words or with a draft from the assistant, a reaction, a task made from a message, hiding a card (with **Undo**), merging and having a conflict fixed right on the card | iOS; Android as above |
 | Home: the link to the original message, the look into the chat on demand | not yet |
@@ -139,7 +139,7 @@ xcrun simctl launch booted com.vossforge.slackoff -page projects -project checko
 xcrun simctl launch booted com.vossforge.slackoff -card chat:c4
 xcrun simctl launch booted com.vossforge.slackoff -task LAN-232
 xcrun simctl launch booted com.vossforge.slackoff -page pulls
-xcrun simctl launch booted com.vossforge.slackoff -changes 'lantern/web#388' -thread t1
+xcrun simctl launch booted com.vossforge.slackoff -page pulls -changes 'lantern/web#388' -thread t1
 xcrun simctl launch booted com.vossforge.slackoff -page pulls -review rr2
 xcrun simctl launch booted com.vossforge.slackoff -page assistant
 xcrun simctl launch booted com.vossforge.slackoff -chat LAN-204
@@ -181,8 +181,23 @@ Built and tested with Gradle 9.9 on JDK 21; JDK 17 is enough. The first build fe
 libraries from Maven Central and Google's Maven repository: OkHttp for the connection,
 kotlinx-serialization for reading JSON, kotlinx-coroutines, and JUnit for the tests.
 
+The app itself (`app`, Jetpack Compose) needs the Android SDK with the platform
+`android-37.2`: Compose 2026.12 is compiled against it and asks the same of the app. It
+runs on Android 8 (API 26) and newer.
+
+```sh
+cd mobile/android
+gradle :app:assembleDebug                    # ANDROID_HOME names the SDK
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+To try it in the emulator, start the demo on the computer (`./build/slackoff -memory`),
+hand the emulator the computer's port with `adb reverse tcp:7878 tcp:7878`, and type
+`127.0.0.1` in the app, as on the iOS simulator.
+
 | Folder | What lives there |
 | ------ | ---------------- |
+| `app/.../ui` | the screens: the address, sign in, Home and its cards |
 | `core/.../model` | the snapshot as the app reads it, time in words, each page as words (`HomePage`, `TaskPage`, `ProjectsPage`, `PullsPage`, `ChangesPage`, `ReviewPage`, `ChatPage`), what a button does (`Action`) |
 | `core/.../net` | the address and its two rules, the stream of events, the server's addresses |
 | `core/.../Store.kt` | what the app knows and how it stays fresh |
