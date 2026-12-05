@@ -12,6 +12,7 @@ import { shown, can, ownHome } from "./own.js";
 import { searchButton, listenForPalette } from "./palette.js";
 import { settingsPage, needsMark } from "./settings.js";
 import { redirectOf, settingsHref } from "./routes.js";
+import { teamPage, teamOn } from "./team.js";
 
 const root = document.getElementById("app");
 const PHONE = 760;
@@ -45,6 +46,7 @@ function page(r) {
     case "review": return ["prs", reviewPage(b)];
     case "assistant": return ["assistant", assistant(r.query.at)];
     case "errors": return ["errors", errors()];
+    case "team": return ["team", teamPage()];
     default: return ["", h("p", { class: "empty" }, "There is no such page. ", h("a", { href: "#/" }, "Go to the start."))];
   }
 }
@@ -98,7 +100,7 @@ const backToOwn = () => (state.session?.canConnect && state.session?.passphraseS
   ? h("button", { class: "back-own", onclick: openOwnData }, "Back to my data") : null);
 const testCorner = () => [backToOwn(), testInfo()];
 
-const PAGE_NAME = { home: "Home", prs: "My pull requests", projects: "Projects", errors: "Errors", settings: "Settings" };
+const PAGE_NAME = { home: "Home", prs: "My pull requests", projects: "Projects", errors: "Errors", team: "Team", settings: "Settings" };
 
 // The assistant is one click away on every page that has no chat of its own.
 // Only the page's name goes along with a question, never what is on the page.
@@ -171,7 +173,7 @@ function nav(current, r, phone) {
     item("home", "#/", "Home", count), item("prs", "#/prs", "My pull requests"), item("projects", "#/projects", "Projects"),
     !shown("projects") ? null : h("div", { class: "sub" }, fav.map((p) => h("a", { href: "#/project/" + p.id, class: "nav-item", "aria-current": here(p.id === inProject) }, p.name)),
       h("a", { href: "#/projects/all", class: "nav-item muted", "aria-current": here(kind === "projects" && id === "all") }, "All projects")),
-    item("assistant", "#/assistant", "Assistant"), item("errors", "#/errors", "Errors"), item("settings", settingsHref("connections"), "Settings", needsMark()),
+    item("assistant", "#/assistant", "Assistant"), item("errors", "#/errors", "Errors"), teamOn() ? item("team", "#/team", "Team") : null, item("settings", settingsHref("connections"), "Settings", needsMark()),
     h("div", { class: "rail-foot" }, searchButton(), h("div", { class: "rail-row" }, themeSwitch())));
 }
 

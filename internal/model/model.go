@@ -883,6 +883,66 @@ type Settings struct {
 	// AnswerStyle is the owner's own words on how the assistant should talk
 	// to them. It goes along with every request to an agent.
 	AnswerStyle string `json:"answerStyle"`
+	// Team is the team lead's view: off unless the owner turns it on.
+	Team TeamSettings `json:"team"`
+}
+
+// TeamSettings are the team lead's view. Off, the app neither shows it nor
+// reads anything for it.
+type TeamSettings struct {
+	On bool `json:"on"`
+	// People narrows the view to these logins; none means everybody found
+	// in the repositories and projects worked on.
+	People []string `json:"people"`
+	// StuckDays is how many days a pull request may wait for a review, or a
+	// task stay in progress, before it is shown as stuck; 0 is the usual 3.
+	StuckDays int `json:"stuckDays"`
+}
+
+// Team is what the team lead's view shows: one row per person, facts only.
+type Team struct {
+	ReadAt    time.Time `json:"readAt"`
+	StuckDays int       `json:"stuckDays"`
+	// From names where it was read, such as GitHub or YouTrack.
+	From []string `json:"from"`
+	// Problems say in a sentence each what could not be read.
+	Problems []string     `json:"problems"`
+	People   []TeamPerson `json:"people"`
+	// Everyone is every login found, for narrowing the view.
+	Everyone []string `json:"everyone"`
+}
+
+// TeamPerson is one row of the team lead's view.
+type TeamPerson struct {
+	Login string `json:"login"`
+	Name  string `json:"name,omitempty"`
+	// Now is what they work on: open pull requests and tasks in progress.
+	Now []TeamItem `json:"now"`
+	// Done counts merged pull requests and closed tasks.
+	Merged7  int `json:"merged7"`
+	Merged30 int `json:"merged30"`
+	Closed7  int `json:"closed7"`
+	Closed30 int `json:"closed30"`
+	// Stuck is what waits longer than it should, each with the reason.
+	Stuck []TeamItem `json:"stuck"`
+}
+
+// Kinds of a TeamItem.
+const (
+	TeamPull   = "pull"
+	TeamTask   = "task"
+	TeamReview = "review" // a review asked of the person
+)
+
+// TeamItem is one pull request, task or review request in the team view.
+type TeamItem struct {
+	Kind  string    `json:"kind"`
+	Title string    `json:"title"`
+	Ref   string    `json:"ref"` // owner/name#12, APP-3
+	Link  string    `json:"link,omitempty"`
+	Since time.Time `json:"since"`
+	// Why says why it is stuck, in a few words; empty in Now.
+	Why string `json:"why,omitempty"`
 }
 
 // StageRule says which stage of a task a state of the tracker is.

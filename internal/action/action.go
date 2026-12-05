@@ -37,6 +37,8 @@ const (
 	MaxSkill          = 40 // letters of a skill's name
 	MaxSnoozeDays     = 365
 	MaxListEntries    = 2_000
+	MaxTeamPeople     = 200 // people the team view may be narrowed to
+	MaxTeamStuckDays  = 90
 	MinSecret         = 20 // a sign-in pasted by the owner, such as a token
 	MaxSecret         = 400
 	MinCode           = 8 // the code a sign-in page shows, pasted back
@@ -124,6 +126,10 @@ type SettingsPatch struct {
 	TrackerEvery     *int                 `json:"trackerEvery"`
 	TrackerStages    *StagesPatch         `json:"trackerStages"`
 	AlertSources     *[]model.AlertSource `json:"alertSources"`
+	// TeamOn, TeamPeople and TeamStuckDays are model.TeamSettings.
+	TeamOn        *bool     `json:"teamOn"`
+	TeamPeople    *[]string `json:"teamPeople"`
+	TeamStuckDays *int      `json:"teamStuckDays"`
 }
 
 // Action is one validated request.
@@ -643,6 +649,25 @@ func ParseSettings(body []byte) (*SettingsPatch, error) {
 			return nil, fmt.Errorf("how the assistant should talk to you is at most %d characters", MaxAnswerStyle)
 		}
 		p.AnswerStyle = &v
+	}
+	if p.TeamStuckDays != nil && (*p.TeamStuckDays < 0 || *p.TeamStuckDays > MaxTeamStuckDays) {
+		return nil, fmt.Errorf("stuck is after 1 to %d days", MaxTeamStuckDays)
+	}
+	if p.TeamPeople != nil {
+		if len(*p.TeamPeople) > MaxTeamPeople {
+			return nil, fmt.Errorf("at most %d people in the team view", MaxTeamPeople)
+		}
+		people := []string{}
+		for _, who := range *p.TeamPeople {
+			v, err := line(who, MaxName, "a login")
+			if err != nil {
+				return nil, err
+			}
+			if v != "" && !slices.Contains(people, v) {
+				people = append(people, v)
+			}
+		}
+		p.TeamPeople = &people
 	}
 	for _, list := range []*[]string{p.DoNotPing, p.Favourites, p.TaskOrder} {
 		if list != nil && len(*list) > MaxListEntries {

@@ -17,6 +17,7 @@ export const state = {
   diffs: {},    // id -> files | "loading" | "failed"
   convs: {},    // scope -> conversation
   notes: {},    // "project/note" -> note | "failed"
+  team: null,   // the team lead's view as last read, or { failed }
   drafts: {},   // input key -> text being typed
   open: {},     // what is unfolded or opened on the current page
   pending: [],  // messages sent but not yet read back
@@ -388,6 +389,21 @@ export async function loadNote(project, note) {
     state.notes[key] = "failed";
   }
   changed();
+}
+
+/** Keep the team lead's view fresh while it is open: read now, then every five minutes. */
+export function watchTeam() {
+  if (ticks.team) return;
+  watch("team", loadTeam, () => 5 * 60 * 1000);
+}
+
+/** Read the team lead's view again now, as after a change to who is shown. */
+export async function loadTeam() {
+  try {
+    state.team = await getJSON("api/team");
+  } catch (e) {
+    state.team = { failed: e.message };
+  }
 }
 
 // --- messages waiting to be read back ---

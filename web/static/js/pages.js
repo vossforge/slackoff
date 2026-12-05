@@ -8,6 +8,7 @@ import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
 import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
+import { teamSettings } from "./team.js";
 
 const go = (href, label, cls = "") => h("a", { class: "button " + cls, href }, label);
 /** The way into a thing, as an arrow: the card says in words what it is, the arrow says on hover where it leads. */
@@ -636,6 +637,7 @@ export const demoTabs = {
           se.signedIn ? h("button", { onclick: signOut }, "Sign out") : null)
         : [h("p", { class: "muted" }, "Test data only"), why("own:memory", "This run of the app keeps nothing. Start it without -memory to connect your own accounts.")]),
       section("This browser", setting("Theme", "", themeSwitch())),
+      section("Team", teamSettings()),
       box("Change this app", chat("app", (text) => ({ type: "ask", scope: "app", page: "Settings", text }), { last: 12, placeholder: "What should be different in this app?",
         welcome: "Edits stay on this machine; nothing is published." }), { pad: true, note: chatTools("app") }),
       diagnostics(lit, [

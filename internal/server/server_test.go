@@ -427,3 +427,27 @@ func TestTimingsOfTheSpecification(t *testing.T) {
 		t.Fatalf("check %v, keep-alive %v, retry %v", CheckEvery, KeepAlive, RetryHint)
 	}
 }
+
+// The team lead's view is off in every new app: it is not there, and the
+// snapshot says it is off, until the owner turns it on in Settings.
+func TestTheTeamViewIsOffUntilTurnedOn(t *testing.T) {
+	ts, _ := newServer(t)
+	if r := call(t, ts, "GET", "/api/team", ""); r.status != 404 || r.text("error") != "not_found" {
+		t.Fatalf("off: %d %.200s", r.status, r.raw)
+	}
+	if r := call(t, ts, "GET", "/api/snapshot", ""); !strings.Contains(r.raw, `"team":{"on":false`) {
+		t.Fatalf("the snapshot does not say it is off: %.300s", r.raw)
+	}
+	if r := call(t, ts, "POST", "/api/action", `{"type":"settings.update","settings":{"teamOn":true,"teamStuckDays":4}}`); r.status != 200 {
+		t.Fatalf("turning it on: %d %.200s", r.status, r.raw)
+	}
+	r := call(t, ts, "GET", "/api/team", "")
+	if r.status != 200 || !strings.Contains(r.raw, `"login":"tomas-lind"`) || !strings.Contains(r.raw, `"stuckDays":4`) ||
+		strings.Contains(r.raw, "score") || strings.Contains(r.raw, "rank") {
+		t.Fatalf("on: %d %.300s", r.status, r.raw)
+	}
+	call(t, ts, "POST", "/api/action", `{"type":"settings.update","settings":{"teamOn":false}}`)
+	if r := call(t, ts, "GET", "/api/team", ""); r.status != 404 {
+		t.Fatalf("off again: %d", r.status)
+	}
+}

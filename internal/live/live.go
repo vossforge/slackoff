@@ -135,6 +135,8 @@ type Live struct {
 	hmu     sync.Mutex // one change to a saved connection to a code host at a time
 	wmu     sync.Mutex // one change on a code host at a time
 	pmu     sync.Mutex // one change to the picked repositories and projects at a time
+	teamMu  sync.Mutex // one read for the team lead's view at a time
+	team    teamRead   // what was last read for it
 }
 
 var _ source.Source = (*Live)(nil)
@@ -223,6 +225,9 @@ func (l *Live) settings() model.Settings {
 	}
 	if s.TaskOrder == nil {
 		s.TaskOrder = []string{}
+	}
+	if s.Team.People == nil {
+		s.Team.People = []string{}
 	}
 	return readsSettings(s)
 }
@@ -553,6 +558,9 @@ func (l *Live) updateSettings(p *action.SettingsPatch) error {
 		s.TrackerStages = stages
 	}
 	put(&s.AnswerStyle, p.AnswerStyle)
+	put(&s.Team.On, p.TeamOn)
+	put(&s.Team.People, p.TeamPeople)
+	put(&s.Team.StuckDays, p.TeamStuckDays)
 	s = readsSettings(s)
 	text, err := json.Marshal(s)
 	if err != nil {

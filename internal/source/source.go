@@ -38,6 +38,9 @@ type Provider interface {
 	TaskExtras(key string) (Extras, bool)
 	Conversation(name string) (model.Conversation, bool)
 	Note(project, note string) (model.KnowledgeNote, bool)
+	// Team is the team lead's view, read on demand; false while it is off,
+	// and then nothing is read for it.
+	Team() (model.Team, bool)
 	// Subscribe registers a function called after every change.
 	Subscribe(func())
 }
