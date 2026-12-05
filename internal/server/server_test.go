@@ -428,15 +428,20 @@ func TestTimingsOfTheSpecification(t *testing.T) {
 	}
 }
 
-// The team lead's view is off in every new app: it is not there, and the
-// snapshot says it is off, until the owner turns it on in Settings.
-func TestTheTeamViewIsOffUntilTurnedOn(t *testing.T) {
+// The demo shows the team lead's view from the start, and the snapshot says
+// so; turned off, it is not there until turned on again. With the owner's
+// own data it starts off (the live tests).
+func TestTheDemoShowsTheTeamViewUntilTurnedOff(t *testing.T) {
 	ts, _ := newServer(t)
+	if r := call(t, ts, "GET", "/api/snapshot", ""); !strings.Contains(r.raw, `"team":{"on":true`) {
+		t.Fatalf("the snapshot does not say it is on: %.300s", r.raw)
+	}
+	if r := call(t, ts, "GET", "/api/team", ""); r.status != 200 || !strings.Contains(r.raw, `"login":"tomas-lind"`) {
+		t.Fatalf("demo: %d %.200s", r.status, r.raw)
+	}
+	call(t, ts, "POST", "/api/action", `{"type":"settings.update","settings":{"teamOn":false}}`)
 	if r := call(t, ts, "GET", "/api/team", ""); r.status != 404 || r.text("error") != "not_found" {
 		t.Fatalf("off: %d %.200s", r.status, r.raw)
-	}
-	if r := call(t, ts, "GET", "/api/snapshot", ""); !strings.Contains(r.raw, `"team":{"on":false`) {
-		t.Fatalf("the snapshot does not say it is off: %.300s", r.raw)
 	}
 	if r := call(t, ts, "POST", "/api/action", `{"type":"settings.update","settings":{"teamOn":true,"teamStuckDays":4}}`); r.status != 200 {
 		t.Fatalf("turning it on: %d %.200s", r.status, r.raw)
@@ -446,8 +451,38 @@ func TestTheTeamViewIsOffUntilTurnedOn(t *testing.T) {
 		strings.Contains(r.raw, "score") || strings.Contains(r.raw, "rank") {
 		t.Fatalf("on: %d %.300s", r.status, r.raw)
 	}
-	call(t, ts, "POST", "/api/action", `{"type":"settings.update","settings":{"teamOn":false}}`)
-	if r := call(t, ts, "GET", "/api/team", ""); r.status != 404 {
-		t.Fatalf("off again: %d", r.status)
+}
+
+// A document the overview names that is also one of the project's notes is
+// listed once, as the note.
+func TestTheSnapshotListsEachDocumentOnce(t *testing.T) {
+	ts, _ := newServer(t)
+	var snap struct {
+		Projects []struct {
+			Notes []struct{ Title string } `json:"notes"`
+			Brief *struct {
+				Documents []struct{ Label string } `json:"documents"`
+			} `json:"brief"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal([]byte(call(t, ts, "GET", "/api/snapshot", "").raw), &snap); err != nil {
+		t.Fatal(err)
+	}
+	notes := 0
+	for _, p := range snap.Projects {
+		if p.Brief == nil {
+			continue
+		}
+		for _, n := range p.Notes {
+			notes++
+			for _, d := range p.Brief.Documents {
+				if strings.EqualFold(d.Label, n.Title) {
+					t.Errorf("%q is listed twice", n.Title)
+				}
+			}
+		}
+	}
+	if notes == 0 {
+		t.Fatal("the demo has no notes to check")
 	}
 }

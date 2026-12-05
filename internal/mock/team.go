@@ -49,7 +49,9 @@ func demoTeam(now time.Time) team.Input {
 	}
 
 	waits := pull("api", 412, "Rate limits per API key", "tomas-lind", 6)
-	waits.Asked = []team.Ask{{Login: "priya-raman", Since: day(5)}}
+	waits.Asked = []team.Ask{{Login: "priya-raman", Since: day(5)}, {Login: "jonas-weber", Since: day(4)}}
+	slow := pull("web", 236, "Cart keeps items across devices", "elif-kaya", 4)
+	slow.Asked = []team.Ask{{Login: "mira-okafor", Since: day(4)}}
 	failing := pull("web", 233, "Search box keeps the last query", "elif-kaya", 1)
 	failing.ChecksFail = true
 	approved := pull("search", 88, "Faster index rebuild", "priya-raman", 2)
@@ -62,7 +64,7 @@ func demoTeam(now time.Time) team.Input {
 	return team.Input{
 		From: []string{"Test data"},
 		Pulls: []team.Pull{
-			waits, failing, approved, fresh, draft,
+			waits, slow, failing, approved, fresh, draft,
 			merged("api", 401, "tomas-lind", 2), merged("api", 398, "tomas-lind", 12),
 			merged("web", 229, "elif-kaya", 4), merged("web", 221, "elif-kaya", 20),
 			merged("search", 85, "priya-raman", 1), merged("search", 80, "priya-raman", 3), merged("search", 77, "priya-raman", 25),
@@ -72,6 +74,7 @@ func demoTeam(now time.Time) team.Input {
 			task(311, "Rate limits per API key", "tomas-lind", team.Doing, 7),
 			task(318, "Remember the last search", "elif-kaya", team.Doing, 2),
 			task(305, "Index rebuild takes an hour", "priya-raman", team.Blocked, 5),
+			task(322, "Cart across devices", "elif-kaya", team.Doing, 4),
 			task(320, "Queue length in the health check", "jonas-weber", team.Doing, 1),
 			task(290, "Upgrade guide for 3.0", "mira-okafor", team.Doing, 10),
 			task(299, "Retry failed webhooks", "jonas-weber", team.Done, 3),

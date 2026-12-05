@@ -49,6 +49,10 @@ type state struct {
 	Conversations map[string]*model.Conversation `json:"conversations"`
 	Seq           int                            `json:"seq"`
 	Picks         *model.Picks                   `json:"picks,omitempty"` // what is worked on (picks.go)
+	// TeamShown says the team view was turned on as the demo starts, so the
+	// demo shows it; turned off later, it stays off. A state saved before
+	// the demo showed it has none and is turned on once.
+	TeamShown bool `json:"teamShown,omitempty"`
 }
 
 // Mock implements source.Source.
@@ -85,6 +89,9 @@ func New(o Options) (*Mock, error) {
 		if data, err := os.ReadFile(m.path); err == nil {
 			if json.Unmarshal(data, &m.st) == nil && len(m.st.Tasks) > 0 {
 				m.st.Assistant.Paused = false // stopping an agent no longer pauses; an older saved state may still say so
+				if !m.st.TeamShown {
+					m.st.Settings.Team.On, m.st.TeamShown = true, true
+				}
 				return m, nil
 			}
 		}
@@ -121,6 +128,7 @@ func loadSeed(now time.Time) (state, error) {
 	for name, c := range st.Conversations {
 		c.Name = name
 	}
+	st.TeamShown = true // the seed turns the team view on
 	return st, nil
 }
 
