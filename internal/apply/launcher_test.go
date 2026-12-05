@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -200,6 +201,24 @@ func TestLauncherGoesBackToThePreviousProgramWhenTheNewOneHangs(t *testing.T) {
 	st := loadState(f.dir)
 	if st.Commit != "c1" || st.Prev != "" || st.Trial || st.RolledBack != "c2" {
 		t.Fatalf("state %+v", st)
+	}
+}
+
+func TestLauncherPassesSignalsOn(t *testing.T) {
+	f := newFakes(t)
+	f.program(f.image, "image", "exec sleep 30")
+	signals := make(chan os.Signal, 1)
+	l := f.launcher()
+	l.Signals = signals
+	go func() {
+		for f.ran() == "" {
+			time.Sleep(20 * time.Millisecond)
+		}
+		time.Sleep(100 * time.Millisecond)
+		signals <- syscall.SIGTERM
+	}()
+	if code := l.Run(); code != 128+int(syscall.SIGTERM) {
+		t.Fatalf("exit code %d, want the one of a stop by SIGTERM", code)
 	}
 }
 

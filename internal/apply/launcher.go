@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -202,7 +203,10 @@ func exitCode(err error) int {
 		if code := ee.ExitCode(); code >= 0 {
 			return code
 		}
-		return 1 // ended by a signal
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return 128 + int(ws.Signal()) // as a shell says it
+		}
+		return 1
 	}
 	return 1
 }
