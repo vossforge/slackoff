@@ -1217,12 +1217,13 @@ type Knowledge struct {
 type Learned struct {
 	Studying string        `json:"studying,omitempty"` // what is being studied right now, in words
 	Voice    LearnedNote   `json:"voice"`
+	Chat     *LearnedNote  `json:"chat,omitempty"` // how the owner writes in the team chat; there once the chat was read
 	Repos    []LearnedNote `json:"repos"`
 }
 
 // LearnedNote is one note: about a repository, or about how the owner writes.
 type LearnedNote struct {
-	ID      string     `json:"id"` // "voice", or "repo:" and the repository's name
+	ID      string     `json:"id"` // "voice", "chat", or "repo:" and the repository's name
 	Name    string     `json:"name"`
 	Text    string     `json:"text"`
 	At      *time.Time `json:"at"`

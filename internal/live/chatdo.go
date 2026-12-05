@@ -373,13 +373,13 @@ func (l *Live) draftChat(a action.Action) error {
 		l.stopDrafting(c.ID)
 		return refuse("the assistant's rules could not be read")
 	}
-	rules += l.learnedRules(playbook.Connector, "", true)
+	rules += l.learnedRules(playbook.Connector, "", true) + playbook.ChatVoice(l.learned()[chatVoiceID].Text)
 	channel, ts, _ := strings.Cut(c.ID, "/")
 	if thread == "" {
 		thread = ts
 	}
 	prompt := fmt.Sprintf(`Write a reply the owner could send to %s's message %s in the channel %s (its thread is %s), through the connector %s. Read the message and its thread first; send nothing.
-The owner reads the reply, changes it and sends it themselves. Write it in the language of the conversation, short, in the owner's voice.`, c.Who, ts, channel, thread, strings.Join(at.use, ", "))
+The owner reads the reply, changes it and sends it themselves. Write it in the language of the conversation, short, in the owner's voice: the way they write in the chat, when that is in your rules.`, c.Who, ts, channel, thread, strings.Join(at.use, ", "))
 	if hint := strings.TrimSpace(a.Text); hint != "" {
 		prompt += "\nThe owner's own words for it, to build the reply around:\n---\n" + hint + "\n---"
 	}

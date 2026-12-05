@@ -908,16 +908,16 @@ func TestStudyingTheRepositoriesWritesNotesTheOwnerCanCorrect(t *testing.T) {
 		t.Fatalf("before any study: %+v", le)
 	}
 	h.mustDo(action.Action{Type: "learn.study"})
-	if le = h.Facts().Learned; le.Studying != "Studying lantern/api, 1 of 3" {
+	if le = h.Facts().Learned; le.Studying != "Studying lantern/api, 1 of 4" {
 		t.Fatalf("right after the start: %q", le.Studying)
 	}
 	h.refused(action.Action{Type: "learn.study"}, "studying already")
 	h.refused(action.Action{Type: "learn.edit", ID: "voice", Text: "Short."}, "stop it first")
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 4; i++ {
 		h.elapse()
 	}
 	le = h.Facts().Learned
-	if le.Studying != "" || !strings.Contains(le.Repos[0].Text, "## Do not copy") || le.Repos[1].At == nil || !strings.Contains(le.Voice.Text, "Examples:") {
+	if le.Studying != "" || !strings.Contains(le.Repos[0].Text, "## Do not copy") || le.Repos[1].At == nil || !strings.Contains(le.Voice.Text, "Examples:") || le.Chat == nil || !strings.Contains(le.Chat.Text, "direct messages") {
 		t.Fatalf("after the study: %+v", le)
 	}
 	// The owner's own wording stays when everything is studied again, and goes when that note is.

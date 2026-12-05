@@ -20,6 +20,7 @@ const StudyDelay = 4 * time.Second
 const (
 	learningAgent = "learning"
 	voiceNote     = "voice"
+	chatNote      = "chat"
 )
 
 var demoLearned = map[string]string{
@@ -40,13 +41,16 @@ var demoLearned = map[string]string{
 		"Agrees in a word: \"Yes.\" or \"Agreed.\" Disagrees with a reason and a question.\n" +
 		"Asks straight out, and says what the answer decides.\nNames from the code go in backticks. No exclamation marks, no emoji, no \"please note\".\n\n" +
 		"Examples:\n\"Why does the brand get its own type? Is it special?\"\n\"A card expires at the end of its month, not on the 1st. Let it live.\"\n\"Agreed. Ship it.\"",
+	chatNote: "Short messages, one line, often without a capital letter.\nEnglish in team channels; the language of the other person in direct messages.\n" +
+		"No greeting in threads; a plain \"hi\" in a new direct message. No sign-off.\nAsks with one question and what it is for. Declines with a reason and another time.\n" +
+		"One emoji at most, usually 👍 or 🙏, as a reply of its own.",
 }
 
 // learned returns what the demo has written down, with an empty note for
 // every repository it pretends to know.
 func (m *Mock) learned() *model.Learned {
 	if m.st.Learned == nil {
-		m.st.Learned = &model.Learned{Voice: model.LearnedNote{ID: voiceNote, Name: "How you write"}, Repos: []model.LearnedNote{
+		m.st.Learned = &model.Learned{Voice: model.LearnedNote{ID: voiceNote, Name: "How you write"}, Chat: &model.LearnedNote{ID: chatNote, Name: "How you write in the chat"}, Repos: []model.LearnedNote{
 			{ID: "repo:lantern/api", Name: "lantern/api"}, {ID: "repo:lantern/web", Name: "lantern/web"}}}
 	}
 	return m.st.Learned
@@ -56,6 +60,9 @@ func (m *Mock) learnedNote(id string) *model.LearnedNote {
 	le := m.learned()
 	if id == voiceNote {
 		return &le.Voice
+	}
+	if id == chatNote {
+		return le.Chat
 	}
 	for i := range le.Repos {
 		if le.Repos[i].ID == id {
@@ -85,7 +92,7 @@ func (m *Mock) study(id string) error {
 	}
 	var todo []string
 	le := m.learned()
-	for _, n := range append(append([]model.LearnedNote{}, le.Repos...), le.Voice) {
+	for _, n := range append(append([]model.LearnedNote{}, le.Repos...), le.Voice, *le.Chat) {
 		if id == n.ID || (id == "" && !n.Edited) {
 			todo = append(todo, n.ID)
 		}
@@ -103,6 +110,9 @@ func (m *Mock) studyNext(todo []string, i int) {
 		return
 	}
 	text := "Learning how you write"
+	if todo[i] == chatNote {
+		text = "Learning how you write in the chat"
+	}
 	if name, ok := strings.CutPrefix(todo[i], "repo:"); ok {
 		text = fmt.Sprintf("Studying %s, %d of %d", name, i+1, len(todo))
 	}
