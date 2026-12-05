@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -407,8 +408,9 @@ func TestAConnectorWaitingForASignInIsNotUsedAndTheOwnerIsToldWhy(t *testing.T) 
 func TestTheSetupShowsTheAgentsConnectorsAndHowItIsSignedIn(t *testing.T) {
 	f, _, p := withConnectors(t, "claude.ai Linear", "claude.ai Slack")
 	p.states = map[string]string{"claude.ai Slack": agents.PlugSignIn}
-	signed := agents.SignedClaudeAI
-	f.o.SignedIn = func(context.Context, string, string) string { return signed }
+	var signed atomic.Value // the looks run in the background
+	signed.Store(agents.SignedClaudeAI)
+	f.o.SignedIn = func(context.Context, string, string) string { return signed.Load().(string) }
 	if err := f.do(t, action.Action{Type: "setup.connectors"}); err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +424,8 @@ func TestTheSetupShowsTheAgentsConnectorsAndHowItIsSignedIn(t *testing.T) {
 	}
 
 	// Not signed in: nothing comes from claude.ai, and the owner is told why.
-	p.names, signed = nil, agents.SignedNone
+	p.names = nil
+	signed.Store(agents.SignedNone)
 	if err := f.do(t, action.Action{Type: "setup.connectors"}); err != nil {
 		t.Fatal(err)
 	}
@@ -430,10 +433,10 @@ func TestTheSetupShowsTheAgentsConnectorsAndHowItIsSignedIn(t *testing.T) {
 		pl := f.Facts().Setup.Plugs
 		return !f.feeding(plugFeed) && pl != nil && pl.Signed == agents.SignedNone
 	})
-	if plugs = f.Facts().Setup.Plugs; len(plugs.List) != 0 || !strings.Contains(plugs.Note, "not signed in") {
+	if plugs = f.Facts().Setup.Plugs; len(plugs.List) != 0 || !strings.Contains(plugs.Note, "Sign in with your Claude account") {
 		t.Errorf("not signed in: %+v", plugs)
 	}
-	signed = agents.SignedOther
+	signed.Store(agents.SignedOther)
 	if err := f.do(t, action.Action{Type: "setup.connectors"}); err != nil {
 		t.Fatal(err)
 	}
@@ -441,7 +444,63 @@ func TestTheSetupShowsTheAgentsConnectorsAndHowItIsSignedIn(t *testing.T) {
 		pl := f.Facts().Setup.Plugs
 		return !f.feeding(plugFeed) && pl != nil && pl.Signed == agents.SignedOther
 	})
-	if plugs = f.Facts().Setup.Plugs; !strings.Contains(plugs.Note, "API key or a token") {
+	if plugs = f.Facts().Setup.Plugs; !strings.Contains(plugs.Note, "API key") {
 		t.Errorf("signed in with a key: %+v", plugs)
+	}
+}
+
+func TestTheAgentStepSaysWhenClaudeCodeIsInstalledButNotSignedIn(t *testing.T) {
+	f := newLive(t)
+	f.o.Look = func(command string) (string, bool) { return "/programs/" + command, true }
+	var signed atomic.Value
+	signed.Store(agents.SignedNone)
+	f.o.SignedIn = func(_ context.Context, engine, _ string) string {
+		if engine != "claude-code" {
+			return agents.SignedUnknown
+		}
+		return signed.Load().(string)
+	}
+	claude := func() (model.EngineInfo, model.Access) {
+		facts := f.Facts()
+		var e model.EngineInfo
+		var a model.Access
+		for _, x := range facts.Setup.Engines {
+			if x.ID == "claude-code" {
+				e = x
+			}
+		}
+		for _, x := range facts.Accesses {
+			if x.ID == "claude-code" {
+				a = x
+			}
+		}
+		return e, a
+	}
+	// Before any agent is chosen, the step looks at the sign-in by itself.
+	until(t, "the sign-in is known", func() bool { e, _ := claude(); return e.Signed == agents.SignedNone && !f.feeding(signFeed) })
+	e, a := claude()
+	if !e.Installed || e.Checking {
+		t.Errorf("engine = %+v", e)
+	}
+	if a.Status != model.AccessExpired || !strings.Contains(a.Note, "not signed in") {
+		t.Errorf("access = %+v", a)
+	}
+
+	// It may still be chosen: the owner can sign in later.
+	if err := f.do(t, action.Action{Type: "setup.engine", ID: "claude-code"}); err != nil {
+		t.Fatalf("an agent that is not signed in could not be chosen: %v", err)
+	}
+
+	// Signed in now: checking again says so.
+	signed.Store(agents.SignedClaudeAI)
+	if err := f.do(t, action.Action{Type: "integration.check"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the new sign-in is seen", func() bool {
+		e, _ := claude()
+		return e.Signed == agents.SignedClaudeAI && !f.feeding(signFeed) && !f.feeding(plugFeed)
+	})
+	if _, a = claude(); a.Status != model.AccessOk {
+		t.Errorf("access once signed in = %+v", a)
 	}
 }

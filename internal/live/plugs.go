@@ -56,6 +56,7 @@ func (l *Live) connectors(ctx context.Context, engine agents.Engine, program str
 	p = plugged{list: list, at: now, err: err, signed: l.o.SignedIn(ctx, engine.ID, program)}
 	l.mu.Lock()
 	l.plugs[engine.ID] = p
+	l.signs[engine.ID] = signLook{signed: p.signed, at: now}
 	l.mu.Unlock()
 	return p
 }
@@ -143,23 +144,23 @@ func plugsNote(engineID string, p plugged, off bool) string {
 	if engineID == "claude-code" {
 		switch {
 		case p.signed == agents.SignedNone:
-			note = "Claude Code on this machine is not signed in, so it has none of your claude.ai connectors. Sign in once with your claude.ai account: the connectors switched on there come along by themselves."
+			note = "Sign in with your Claude account to get its connectors."
 		case p.signed == agents.SignedOther:
-			note = "Claude Code is signed in with an API key or a token, not with a claude.ai account. The connectors of a claude.ai account come along only with a claude.ai sign-in: sign in to Claude Code again and choose your Claude account. Connectors added by hand work either way."
+			note = "Signed in with an API key: claude.ai connectors come only with a sign-in to your Claude account."
 		case off && fromClaudeAI == 0:
-			note = "The app was started with ENABLE_CLAUDEAI_MCP_SERVERS set to false, which keeps the connectors of claude.ai out of Claude Code. Start it without that setting."
+			note = "ENABLE_CLAUDEAI_MCP_SERVERS=false keeps claude.ai connectors out. Start the app without it."
 		case fromClaudeAI == 0 && p.signed == agents.SignedClaudeAI:
-			note = "Claude Code is signed in with a claude.ai account, but has none of its connectors yet. Switch on the ones you use on claude.ai, with this same account, then check again. If they are on already, Claude Code may have them turned off in its settings (disableClaudeAiConnectors)."
+			note = "None from claude.ai yet. Switch them on there with this account, then check again."
 		case len(p.list) == 0:
-			note = "Claude Code lists no connectors yet. Switch on the ones you use on claude.ai, with the account Claude Code is signed in with, then check again."
+			note = "No connectors yet. Switch them on at claude.ai, then check again."
 		}
 	} else if len(p.list) == 0 {
-		note = "Codex lists no connectors yet. Add the ones you use to Codex, as its guide says, then check again."
+		note = "No connectors yet. Add them to Codex, then check again."
 	}
 	if waiting > 0 {
-		more := "Those marked as needing a sign-in wait for one: connect them again on claude.ai, or start Claude Code, type /mcp and sign in to them."
+		more := "For those needing a sign-in: connect them again on claude.ai, or type /mcp in Claude Code."
 		if engineID != "claude-code" {
-			more = "Those not connected need a look in Codex."
+			more = "Look at the others in Codex."
 		}
 		note = strings.TrimSpace(note + " " + more)
 	}
@@ -175,4 +176,71 @@ func waitNote(agent, name, state string) string {
 		return agent + " has " + name + ", but it is not switched on: it waits for an approval, or a policy blocks it. Start " + agent + " and type /mcp to see why. Then check again on the System page."
 	}
 	return agent + " has " + name + ", but it did not answer when it was last checked. Check again on the System page; if it stays so, start " + agent + " and type /mcp to see why."
+}
+
+// signFeed is the name a look at the agents' sign-ins runs under.
+const signFeed = "signed"
+
+// signLook is how one agent was last seen signed in.
+type signLook struct {
+	signed string
+	at     time.Time
+}
+
+// engineSigned says how an installed agent was last seen signed in, and
+// whether a look runs. When it was never looked at, or long ago, it
+// starts a look in the background.
+func (l *Live) engineSigned(id string) (string, bool) {
+	l.mu.Lock()
+	s, ok := l.signs[id]
+	checking := l.feeds[signFeed]
+	l.mu.Unlock()
+	if !checking && (!ok || l.o.Now().Sub(s.at) >= ConnectorsEvery) {
+		l.lookSigned(false)
+		checking = true
+	}
+	return s.signed, checking
+}
+
+// lookSigned asks each installed agent how it is signed in, in the
+// background, unless a look runs already; the pages are told when it is
+// done. The engine step says it before an agent is chosen.
+func (l *Live) lookSigned(fresh bool) {
+	l.mu.Lock()
+	if l.feeds[signFeed] {
+		l.mu.Unlock()
+		return
+	}
+	l.feeds[signFeed] = true
+	engines := append([]agents.Found(nil), l.engines...)
+	l.mu.Unlock()
+	go func() {
+		defer l.changed()
+		defer func() {
+			l.mu.Lock()
+			delete(l.feeds, signFeed)
+			l.mu.Unlock()
+		}()
+		for _, f := range engines {
+			if !f.Installed {
+				continue
+			}
+			l.mu.Lock()
+			s, seen := l.signs[f.ID]
+			l.mu.Unlock()
+			if seen && !fresh && l.o.Now().Sub(s.at) < ConnectorsEvery {
+				continue
+			}
+			signed := agents.SignedUnknown // kept too, so that it is not asked again at once
+			if e, ok := agents.Known(f.ID); ok {
+				if program, ok := e.Program(l.o.Look); ok {
+					signed = l.o.SignedIn(context.Background(), f.ID, program)
+				}
+			}
+			l.mu.Lock()
+			l.signs[f.ID] = signLook{signed: signed, at: l.o.Now()}
+			l.mu.Unlock()
+		}
+	}()
+	go l.changed() // not here and now: this may be called while the facts are read
 }

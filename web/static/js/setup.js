@@ -10,7 +10,7 @@ import { knowledge } from "./knowing.js";
 
 export const AGENTS = {
   "claude-code": {
-    name: "Claude Code", install: "npm install -g @anthropic-ai/claude-code", signIn: "claude", signInHint: "then /login with your Claude account, the one you use on claude.ai: its connectors come along only with that sign-in, not with an API key",
+    name: "Claude Code", install: "npm install -g @anthropic-ai/claude-code", signIn: "claude", signInHint: "then type /login and choose your Claude account",
     add: "claude mcp add", list: "claude mcp list", docs: "https://claude.com/claude-code",
   },
   codex: {
@@ -96,10 +96,18 @@ function signInHelp(id) {
 
 const PLUG = { connected: ["Connected", "ok"], "sign-in": ["Needs a sign-in", "expiring"], failed: ["Not answering", "missing"], off: ["Switched off", "missing"] };
 const SIGNED = {
-  "claude.ai": ["ok", "Signed in with a claude.ai account: the connectors switched on there come along by themselves."],
-  other: ["missing", "Signed in with an API key or a token, not with a claude.ai account: connectors from claude.ai do not come along."],
-  none: ["missing", "Not signed in on this machine."],
+  "claude.ai": ["ok", "Signed in with your Claude account."],
+  other: ["missing", "Signed in with an API key: claude.ai connectors do not come along."],
+  none: ["missing", "Not signed in, so it has no connectors yet."],
 };
+
+/** How to sign in, short: the command, and /login inside it for Claude Code. */
+function signInSteps(id) {
+  const boxed = !!state.snap?.setup?.container;
+  return h("div", {},
+    h("p", { class: "small" }, (boxed ? "In a terminal, in the folder with compose.yaml, run" : "In a terminal, run") + (id === "codex" ? ":" : ", then type /login and choose your Claude account:")),
+    command(signInCommand(id)));
+}
 
 /** What the chosen agent has now: how it is signed in, and each connector it lists with its state. */
 export function agentPlugs(id) {
@@ -108,6 +116,12 @@ export function agentPlugs(id) {
   const name = AGENTS[p.engine]?.name || "The agent";
   const signed = SIGNED[p.signed];
   const looking = p.checking && !p.checked;
+  const again = h("div", { class: "row" }, h("button", { disabled: p.checking, onclick: () => act({ type: "setup.connectors" }) }, p.checking ? "Looking…" : "Check again"));
+  if (p.signed === "none") {
+    return h("div", { class: "agent-plugs" },
+      h("p", { class: "small" }, h("strong", { class: "state-missing" }, name + ": "), signed[1]),
+      signInSteps(p.engine), again);
+  }
   return h("div", { class: "agent-plugs" },
     h("p", { class: "small" }, h("strong", {}, "What " + name + " has now"), looking ? h("span", { class: "muted" }, " · looking…") : null),
     signed ? h("p", { class: "small" }, h("strong", { class: "state-" + signed[0] }, name + ": "), signed[1]) : null,
@@ -119,14 +133,15 @@ export function agentPlugs(id) {
         " · ", h("strong", { class: tone ? "state-" + tone : "" }, word));
     })) : (looking ? null : h("p", { class: "small muted" }, "No connectors listed.")),
     p.note ? h("p", { class: "small" }, p.note) : null,
-    h("div", { class: "row" }, h("button", { disabled: p.checking, onclick: () => act({ type: "setup.connectors" }) }, p.checking ? "Looking…" : "Check again")));
+    p.signed === "other" ? signInSteps(p.engine) : null,
+    again);
 }
 
 export function connectionsList(id) {
   const a = AGENTS[id] || AGENTS["claude-code"], claude = id !== "codex", boxed = !!state.snap?.setup?.container;
   return h("div", {},
     claude
-      ? [h("p", {}, "Switch on the ones you use on claude.ai, with the Claude account Claude Code is signed in with. Claude Code gets them by itself then, and the app reads through them; a connector that asks for a sign-in on claude.ai needs it once there."),
+      ? [h("p", {}, "Switch on the ones you use on claude.ai. Claude Code gets them by itself when it is signed in with the same Claude account."),
         h("p", {}, link(CLAUDE_CONNECTORS, "Open the connectors on claude.ai", { class: "button" }))]
       : h("p", {}, "Add the ones you use in Codex, as ", link(a.docs, "its guide"), " says."),
     agentPlugs(id),
@@ -372,17 +387,35 @@ function agent(f) {
     if (ok) f.step = "connect";
     changed();
   };
+  const signed = found?.installed ? found.signed : "";
+  const where = boxed ? " is in the app's container" : " is on this machine";
+  const again = (primary) => h("button", { class: primary ? "primary" : "", disabled: found?.checking, onclick: () => act({ type: "integration.check" }) }, found?.checking ? "Looking…" : "Check again");
+  const useIt = (primary, label) => h("button", { class: primary ? "primary" : "", autofocus: primary, disabled: f.busy, onclick: use }, f.busy ? "One moment…" : label);
+  let body, buttons;
+  if (!found?.installed) {
+    body = [h("p", { class: "lead" }, a.name + " was not found on this machine."), agentHelp(f.agent)];
+    buttons = again(true);
+  } else if (signed === "none") {
+    body = [h("p", { class: "lead" }, h("span", { class: "state-missing" }, "! "), a.name + " is installed, but not signed in."), signInSteps(f.agent)];
+    buttons = h("div", { class: "row" }, useIt(false, "Continue anyway"), again(true));
+  } else if (signed === "other") {
+    body = [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + where + "."),
+      h("p", { class: "muted" }, "It is signed in with an API key, so claude.ai connectors do not come along. To get them, sign in with your Claude account:"), signInSteps(f.agent)];
+    buttons = h("div", { class: "row" }, again(false), useIt(true, "Use " + a.name));
+  } else {
+    const ready = signed === "claude.ai";
+    body = [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + where + (found.version ? ", version " + found.version : "") + (ready ? ", signed in with your Claude account." : ".")),
+      found.checking && !signed ? h("p", { class: "muted" }, "Looking whether it is signed in…") : null,
+      ready ? null : signInHelp(f.agent)];
+    buttons = useIt(true, "Use " + a.name);
+  }
   return h("section", { class: "panel" },
     h("h1", {}, "Connect " + a.name),
-    found?.installed
-      ? [h("p", { class: "lead" }, h("span", { class: "ok" }, "✓ "), a.name + (boxed ? " is in the app's container" : " is on this machine") + (found.version ? ", version " + found.version : "") + "."),
-        h("p", { class: "muted" }, `It works with the account ${a.name} is signed in with.`), signInHelp(f.agent)]
-      : [h("p", { class: "lead" }, a.name + " was not found on this machine."), agentHelp(f.agent)],
+    body,
     f.slow ? h("p", { class: "muted", role: "status" }, "Still waiting for the server…") : null,
     h("div", { class: "row between" },
       h("button", { class: "quiet", disabled: f.busy, onclick: () => { f.step = "choose"; changed(); } }, "Back"),
-      found?.installed ? h("button", { class: "primary", autofocus: true, disabled: f.busy, onclick: use }, f.busy ? "One moment…" : "Use " + a.name)
-        : h("button", { class: "primary", onclick: () => act({ type: "integration.check" }) }, "Check again")));
+      buttons));
 }
 
 async function finish() {

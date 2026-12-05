@@ -70,9 +70,10 @@ func talking(t *testing.T) (*fixture, *fakeAgent) {
 // it started, and forgets what it saw: a test may give the agent others.
 func (f *fixture) plugsSettled(t *testing.T) {
 	t.Helper()
-	until(t, "the look at the connectors ends", func() bool { return !f.feeding(plugFeed) })
+	until(t, "the look at the connectors ends", func() bool { return !f.feeding(plugFeed) && !f.feeding(signFeed) })
 	f.mu.Lock()
 	f.plugs = map[string]plugged{}
+	f.signs = map[string]signLook{}
 	f.mu.Unlock()
 }
 

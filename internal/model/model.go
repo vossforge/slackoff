@@ -455,6 +455,10 @@ type EngineInfo struct {
 	Installed bool   `json:"installed"`
 	Version   string `json:"version"`
 	ReadsOnly bool   `json:"readsOnly,omitempty"` // it answers and reviews, and is never given work that changes files
+	// Signed says how it is signed in, as AgentPlugs.Signed does; empty
+	// while it is not known yet, and for an agent that does not say.
+	Signed   string `json:"signed,omitempty"`
+	Checking bool   `json:"checking,omitempty"` // the sign-in is being looked at right now
 }
 
 // Setup is what the owner has chosen for their own data.

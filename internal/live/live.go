@@ -111,10 +111,11 @@ type Live struct {
 	seq     int              // numbers the work in the background
 	repos   []repo.Repo      // the owner's repositories, as last found
 	reposAt time.Time
-	looks   map[string]looked  // what was last seen in each task's folder
-	hubs    map[string]hub     // what was last read from each code host
-	feeds   map[string]bool    // the reads through a connector that run right now
-	plugs   map[string]plugged // the last list of each agent's connectors
+	looks   map[string]looked   // what was last seen in each task's folder
+	hubs    map[string]hub      // what was last read from each code host
+	feeds   map[string]bool     // the reads through a connector that run right now
+	plugs   map[string]plugged  // the last list of each agent's connectors
+	signs   map[string]signLook // how each agent was last seen signed in
 
 	tmu     sync.Mutex // one change to a task at a time
 	nmu     sync.Mutex // one change to what was learned at a time
@@ -162,7 +163,7 @@ func New(o Options) (*Live, error) {
 		o.SignedIn = agents.Detector{}.SignedIn
 	}
 	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, hubs: map[string]hub{},
-		feeds: map[string]bool{}, plugs: map[string]plugged{}}
+		feeds: map[string]bool{}, plugs: map[string]plugged{}, signs: map[string]signLook{}}
 	l.recover()
 	return l, nil
 }
@@ -272,13 +273,22 @@ func (l *Live) Facts() model.Facts {
 		}
 	}
 	for _, e := range engines {
-		setup.Engines = append(setup.Engines, model.EngineInfo(e))
+		info := model.EngineInfo{ID: e.ID, Name: e.Name, Command: e.Command, Installed: e.Installed, Version: e.Version, ReadsOnly: e.ReadsOnly}
+		if e.Installed {
+			info.Signed, info.Checking = l.engineSigned(e.ID)
+		}
+		setup.Engines = append(setup.Engines, info)
 		a := model.Access{ID: e.ID, Name: e.Name, Status: model.AccessMissing, Note: "Not found on this machine.", Fix: "Install it and sign in once in a terminal, then check again."}
 		if e.Installed {
 			a.Status, a.Fix = model.AccessOk, ""
 			a.Note = "Found on this machine."
 			if e.Version != "" {
 				a.Note = "Found on this machine, version " + e.Version + "."
+			}
+			if info.Signed == agents.SignedNone {
+				a.Status = model.AccessExpired
+				a.Note = "Installed, but not signed in."
+				a.Fix = "Sign in once in a terminal, then check again."
 			}
 		}
 		if e.ID == chosen {
@@ -375,6 +385,7 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		l.hmu.Unlock()
 	case "integration.check", "context.refresh":
 		l.check()
+		l.lookSigned(true)
 		l.lookPlugs(true)
 		l.lookAgain()
 		l.readHubs()

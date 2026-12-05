@@ -230,6 +230,10 @@ func TestChoosingTheAgent(t *testing.T) {
 	if f.Facts().Setup.Engine != "" {
 		t.Error("a refused choice was saved")
 	}
+	// The facts look at the agents' sign-ins in the background; let that end first.
+	until(t, "the look at the sign-ins ends", func() bool { return !f.feeding(signFeed) })
+	time.Sleep(10 * time.Millisecond) // its last announcement runs on a goroutine of its own
+	f.changes.Store(0)
 	// Installed a moment ago: the choice looks again instead of trusting the start.
 	f.found[1].Installed = true
 	if err := f.do(t, action.Action{Type: "setup.engine", ID: "codex"}); err != nil {

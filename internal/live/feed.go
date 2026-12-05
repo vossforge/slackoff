@@ -302,9 +302,9 @@ func feedNote(s fed, k feed, agent string) string {
 	case s.Missing && s.Waits != "":
 		return waitNote(agent, s.Waits, s.WaitState)
 	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedNone:
-		return "Claude Code on this machine is not signed in, so it has none of your claude.ai connectors. Sign in once with your claude.ai account, as the first steps of the app show: the connectors switched on there come along by themselves. Then check again on the System page."
+		return "Claude Code is not signed in, so it has no connectors. Sign in with your Claude account, then check again on the System page."
 	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedOther:
-		return "Claude Code is signed in with an API key or a token, not with a claude.ai account, so the connectors of your claude.ai account do not come along. Sign in to it again with your claude.ai account, or add " + k.what + "'s connector by hand. Then check again on the System page."
+		return "Claude Code is signed in with an API key, not your Claude account, so claude.ai connectors do not come along. Sign in with your Claude account, or add " + k.what + "'s connector by hand, then check again on the System page."
 	case s.Missing && k.connector != "":
 		return agent + " has no connector named " + k.connector + ". Its name is as " + agent + " lists its connectors; change it in Settings, or add the connector. Then check again on the System page."
 	case s.Missing && k.command != "" && s.Engine == "codex":
