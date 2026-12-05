@@ -5,6 +5,8 @@ package live
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/runner"
 	"github.com/vossforge/slackoff/internal/team"
+	"github.com/vossforge/slackoff/internal/youtrack"
 )
 
 // teamGitHub is the stand-in GitHub that can also read everyone's pull
@@ -182,6 +185,84 @@ func TestTheTeamViewAsksLinearByTeamAndSaysWhatFailed(t *testing.T) {
 	g.Team()
 	until(t, "the read ends", func() bool { return !g.feeding(teamFeedID("linear")) })
 	if got, _ := g.Team(); len(got.Problems) != 1 || !strings.Contains(got.Problems[0], "Linear has no connector") {
+		t.Errorf("problems %v", got.Problems)
+	}
+}
+
+func TestATaskIsBlockedOnlyWhereTheTrackerSaysSo(t *testing.T) {
+	youtrackKind, _ := trackerKindOf(youtrackID)
+	usual := youtrackKind.stages
+	for _, c := range []struct {
+		state string
+		rules []model.StageRule
+		want  string
+	}{
+		{"Waiting for QA", usual, team.Doing}, // testing, by its usual words
+		{"On hold", usual, team.Todo},
+		{"Blocked by design", usual, team.Todo},
+		{"In Progress", usual, team.Doing},
+		{"On hold", []model.StageRule{{State: "on hold", Stage: 1}}, team.Doing}, // the owner's rule names it
+	} {
+		got := teamTask("acme.youtrack.cloud", youtrack.TeamIssue{Issue: youtrack.Issue{ID: "APP-1", State: c.state}, Assignee: "dana"}, c.rules)
+		if got.State != c.want {
+			t.Errorf("YouTrack %q with %v: %s, want %s", c.state, c.rules, got.State, c.want)
+		}
+	}
+
+	jira, _ := trackerKindOf("jira")
+	site := tracked{System: "jira", Site: "acme.atlassian.net"}
+	for _, c := range []struct {
+		state, category string
+		want            string
+	}{
+		{"Waiting for QA", "testing", team.Doing},
+		{"On hold", "todo", team.Todo},
+		{"Impeded", "blocked", team.Blocked},
+		{"In Progress", "todo", team.Doing}, // the usual rule names the state
+	} {
+		got := teamTrackerTask(site, teamTrackedTask{Key: "PAY-1", Title: "x", State: c.state, Category: c.category}, jira.stages)
+		if got.State != c.want {
+			t.Errorf("Jira %q (%s): %s, want %s", c.state, c.category, got.State, c.want)
+		}
+	}
+}
+
+func TestTheMostRecentlyActiveRepositoriesAreReadFirst(t *testing.T) {
+	f := newLive(t)
+	gh := &teamGitHub{fakeGitHub: f.gh}
+	f.Live.o.GitHub = gh
+	if err := f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token}); err != nil {
+		t.Fatal(err)
+	}
+	p := f.picks()
+	var listed []github.Repo
+	for i := range maxTeamRepos + 2 {
+		name := fmt.Sprintf("example-org/r%02d", i)
+		if err := p.pick(pickRepo, "", name, model.PickWorking); err != nil {
+			t.Fatal(err)
+		}
+		if i > 0 { // r00 was never seen on GitHub's list; r01 was pushed longest ago
+			listed = append(listed, github.Repo{Name: name, Pushed: f.clock.Add(-time.Duration(maxTeamRepos+2-i) * time.Hour)})
+		}
+	}
+	data, _ := json.Marshal(p)
+	if err := f.store.SetMeta(metaPicks, string(data)); err != nil {
+		t.Fatal(err)
+	}
+	f.Live.mu.Lock()
+	f.Live.rlook.list.Repos = listed
+	f.Live.mu.Unlock()
+	teamOn(t, f)
+
+	got, _ := f.Team()
+	if len(gh.asked) != 1 || len(gh.asked[0]) != maxTeamRepos {
+		t.Fatalf("asked %v", gh.asked)
+	}
+	read := gh.asked[0]
+	if read[0] != fmt.Sprintf("example-org/r%02d", maxTeamRepos+1) || slices.Contains(read, "example-org/r00") || slices.Contains(read, "example-org/r01") {
+		t.Errorf("read %v", read)
+	}
+	if !slices.ContainsFunc(got.Problems, func(s string) bool { return strings.Contains(s, "most recently active") }) {
 		t.Errorf("problems %v", got.Problems)
 	}
 }

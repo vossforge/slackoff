@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // run is git as a person would use it in a test repository.
@@ -210,5 +211,25 @@ func TestATasksFolderAndBranchAreTakenAwayAgain(t *testing.T) {
 	}
 	if err := r.Remove(path, "agent/t-1-round"); err != nil {
 		t.Errorf("removing what is gone: %v", err)
+	}
+}
+
+func TestAFolderSaysWhenItWasLastActive(t *testing.T) {
+	dir := t.TempDir()
+	run(t, dir, "init", "-q", "-b", "main")
+	r := Repo{Dir: dir}
+	if !r.Active().IsZero() {
+		t.Error("a folder with no commit was active")
+	}
+	write(t, dir, "a.txt", "a")
+	run(t, dir, "add", "a.txt")
+	cmd := exec.Command("git", "-c", "user.name=Tester", "-c", "user.email=tester@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_COMMITTER_DATE=2026-02-03T04:05:06Z", "GIT_AUTHOR_DATE=2026-02-03T04:05:06Z")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if got := r.Active(); !got.Equal(time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)) {
+		t.Errorf("active %v", got)
 	}
 }

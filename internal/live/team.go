@@ -83,6 +83,7 @@ type teamSources struct {
 func (l *Live) teamPicks() teamSources {
 	p := l.picks()
 	var out teamSources
+	active := l.repoActivity()
 	gitlabRepos := map[string]bool{}
 	if l.integration(gitlabID) != nil {
 		for _, path := range l.hostedRepos(site{id: gitlabID}) {
@@ -91,15 +92,56 @@ func (l *Live) teamPicks() teamSources {
 				out.gitlab = append(out.gitlab, path)
 			}
 		}
-		sort.Strings(out.gitlab)
+		byActivity(out.gitlab, active[gitlabID])
 	}
 	for _, name := range workingIDs(p.Repos) {
 		if !gitlabRepos[name] {
 			out.repos = append(out.repos, name)
 		}
 	}
+	byActivity(out.repos, active[githubID])
 	out.projects = workingIDs(p.Projects[youtrackID])
 	return out
+}
+
+// repoActivity is when each repository was last active, by code host and
+// lower-case name there: the last push GitHub's list of repositories says,
+// and the newest commit of a folder cloned from it.
+func (l *Live) repoActivity() map[string]map[string]time.Time {
+	out := map[string]map[string]time.Time{githubID: {}, gitlabID: {}}
+	later := func(host, name string, at time.Time) {
+		name = strings.ToLower(name)
+		if at.After(out[host][name]) {
+			out[host][name] = at
+		}
+	}
+	l.mu.Lock()
+	for _, r := range append(slices.Clone(l.rlook.list.Repos), l.rlook.found...) {
+		later(githubID, r.Name, r.Pushed)
+	}
+	l.mu.Unlock()
+	there := gitlab.Host(l.gitlabAddress())
+	for _, r := range l.repositories() {
+		switch {
+		case r.GitHub != "":
+			later(githubID, r.GitHub, r.Active())
+		case r.OriginHost == there && r.OriginPath != "":
+			later(gitlabID, r.OriginPath, r.Active())
+		}
+	}
+	return out
+}
+
+// byActivity sorts repositories by when they were last active, the most
+// recent first; those it knows nothing of come last, by name.
+func byActivity(names []string, at map[string]time.Time) {
+	sort.SliceStable(names, func(i, j int) bool {
+		a, b := at[strings.ToLower(names[i])], at[strings.ToLower(names[j])]
+		if !a.Equal(b) {
+			return a.After(b)
+		}
+		return names[i] < names[j]
+	})
 }
 
 // readTeam reads what the view is built from with the app's own sign-ins.
@@ -119,8 +161,10 @@ func (l *Live) readTeam(ctx context.Context, picks teamSources, now time.Time) t
 		} else {
 			in.From = append(in.From, "YouTrack")
 			site := youtrack.Host(c.Base)
+			kind, _ := trackerKindOf(youtrackID)
+			rules := stageRulesOf(l.settings(), kind)
 			for _, i := range issues {
-				in.Tasks = append(in.Tasks, teamTask(site, i))
+				in.Tasks = append(in.Tasks, teamTask(site, i, rules))
 			}
 			if cut {
 				in.Problems = append(in.Problems, "YouTrack found more issues than are read; some are left out.")
@@ -146,9 +190,9 @@ func (l *Live) teamPulls(ctx context.Context, in *team.Input, id, name, what str
 		in.Problems = append(in.Problems, name+" is not connected, so "+what+" are not shown.")
 		return
 	}
-	if len(repos) > maxTeamRepos {
+	if len(repos) > maxTeamRepos { // the most recently active are read
 		repos = repos[:maxTeamRepos]
-		in.Problems = append(in.Problems, fmt.Sprintf("Only the first %d %s worked on are read.", maxTeamRepos, unitOf(id)))
+		in.Problems = append(in.Problems, fmt.Sprintf("Only the %d most recently active %s worked on are read.", maxTeamRepos, unitOf(id)))
 	}
 	pulls, cut, err := reader.TeamPulls(ctx, token, repos, since)
 	if err != nil {
@@ -187,18 +231,18 @@ func teamProblem(err error) string {
 
 // teamTask turns a YouTrack issue into a task of the view. YouTrack does not
 // say when an issue entered its state, so the last change stands for it.
-func teamTask(site string, i youtrack.TeamIssue) team.Task {
+// YouTrack has no category of its own for a state: the owner's rules for
+// its states say whether a task is in progress, or, where none names the
+// state, its usual words do. Nothing is shown as blocked by its name alone.
+func teamTask(site string, i youtrack.TeamIssue, rules []model.StageRule) team.Task {
 	t := team.Task{Ref: i.ID, Title: i.Summary, Assignee: i.Assignee, Since: i.Updated}
 	if youtrackKey.MatchString(i.ID) && site != "" {
 		t.Link = "https://" + site + "/issue/" + i.ID
 	}
-	s := strings.ToLower(i.State)
 	switch {
 	case !i.Resolved.IsZero():
 		t.State, t.Closed = team.Done, i.Resolved
-	case strings.Contains(s, "block"), strings.Contains(s, "hold"), strings.Contains(s, "wait"):
-		t.State = team.Blocked
-	case youtrackCategory(i.State) != "todo":
+	case trackerStage(rules, i.State, youtrackCategory(i.State)) > 0:
 		t.State = team.Doing
 	default:
 		t.State = team.Todo

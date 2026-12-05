@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/team"
 )
 
@@ -102,7 +103,7 @@ Answer with one JSON object of this shape:
    "title": "its title, shortened to 10 words at most",
    "assignee": "the user name of the person it is assigned to as the tracker shows it, or empty",
    "state": "the name of its state, status or column in the tracker",
-   "category": "todo" or "started" or "review" or "testing" or "blocked" or "done",
+   "category": "todo" or "started" or "review" or "testing" or "blocked" (only where the tracker itself marks it blocked or flagged) or "done",
    "since": "when it last changed, as 2026-03-01T12:00:00Z",
    "resolved": "when it was finished, as 2026-03-01T12:00:00Z, or empty"}]}`,
 			where, strings.Join(use, ", "), projectsUnit(k.id), strings.Join(only, ", "), teamTasksHow(k.id, keys), says[1], says[0])
@@ -224,26 +225,28 @@ func (l *Live) teamTrackers(in *team.Input, now time.Time) {
 			continue // nothing yet, or read for other projects: the new read shows them
 		}
 		in.From = append(in.From, k.name)
-		site := tracked{System: k.id, Site: t.Site}
+		site, rules := tracked{System: k.id, Site: t.Site}, stageRulesOf(set, k)
 		for _, i := range t.Tasks {
-			in.Tasks = append(in.Tasks, teamTrackerTask(site, i))
+			in.Tasks = append(in.Tasks, teamTrackerTask(site, i, rules))
 		}
 	}
 }
 
-// teamTrackerTask turns a tracker's task into a task of the view.
-func teamTrackerTask(site tracked, i teamTrackedTask) team.Task {
+// teamTrackerTask turns a tracker's task into a task of the view: by the
+// category the tracker gives its state, or by the owner's rules where one
+// names the state. Blocked only where the tracker says so, never by words
+// in the state's name.
+func teamTrackerTask(site tracked, i teamTrackedTask, rules []model.StageRule) team.Task {
 	out := team.Task{Ref: i.Key, Title: i.Title, Link: issueLink(site, i.Key), Assignee: i.Assignee}
 	if i.Since != nil {
 		out.Since = *i.Since
 	}
-	s := strings.ToLower(i.State)
 	switch {
 	case i.Category == "done" && i.Resolved != nil:
 		out.State, out.Closed = team.Done, *i.Resolved
-	case i.Category == "blocked", strings.Contains(s, "block"), strings.Contains(s, "hold"), strings.Contains(s, "wait"):
+	case i.Category == "blocked":
 		out.State = team.Blocked
-	case i.Category == "started", i.Category == "review", i.Category == "testing":
+	case trackerStage(rules, i.State, i.Category) > 0:
 		out.State = team.Doing
 	default:
 		out.State = team.Todo
