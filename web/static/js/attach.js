@@ -9,7 +9,8 @@ import { h, icon } from "./dom.js";
 import { state, changed, notice, isOwn } from "./store.js";
 
 const MAX = 500 << 20; // the largest file the app takes, a video
-const KINDS = "image/png,image/jpeg,image/gif,image/webp,audio/*,video/*";
+const KINDS = "image/png,image/jpeg,image/gif,image/webp,audio/*,video/*,.xlsx,.xlsm,.ods,.xls,.csv,.tsv";
+const TABLE = /\.(xlsx|xlsm|ods|xls|csv|tsv)$/i;
 
 state.attached = {};    // conversation -> what waits to be sent with the next message
 state.recording = null; // { conv, what, stop } while the microphone or the screen is recorded
@@ -25,7 +26,7 @@ const length = (s) => s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0
 /** Send one file to the app and show it above the message box while it is prepared. */
 export async function attachFile(conv, file) {
   if (file.size > MAX) return notice("This file is larger than 500 MB", "error");
-  const item = { busy: true, name: file.name || "", kind: file.type.startsWith("image/") ? "picture" : file.type.startsWith("audio/") ? "voice" : "video" };
+  const item = { busy: true, name: file.name || "", kind: TABLE.test(file.name || "") ? "table" : file.type.startsWith("image/") ? "picture" : file.type.startsWith("audio/") ? "voice" : "video" };
   list(conv).push(item);
   changed();
   const drop = (why) => { state.attached[conv] = list(conv).filter((x) => x !== item); notice(why, "error"); changed(); };
@@ -105,8 +106,8 @@ export function attachTools(conv) {
   const chosen = (e) => { for (const f of e.target.files) attachFile(conv, f); e.target.value = ""; };
   const need = (id, run) => () => { const c = ability(id); if (c?.state === "ready") run(); else notice(c?.text || "This is not possible here", "error"); };
   return [
-    h("label", { class: "icon-button round file", title: "Attach a picture, a sound file or a video" }, icon("clip"),
-      h("input", { type: "file", class: "out-of-sight", "aria-label": "Attach a picture, a sound file or a video", accept: KINDS, multiple: true, onchange: chosen })),
+    h("label", { class: "icon-button round file", title: "Attach a picture, a sound file, a video or a spreadsheet" }, icon("clip"),
+      h("input", { type: "file", class: "out-of-sight", "aria-label": "Attach a picture, a sound file, a video or a spreadsheet", accept: KINDS, multiple: true, onchange: chosen })),
     h("button", { class: "icon-button round", title: "Record a voice message", "aria-label": "Record a voice message", disabled: !!rec, onclick: need("voice", () => record(conv, "voice")) }, icon("mic")),
     navigator.mediaDevices?.getDisplayMedia ? h("button", { class: "icon-button round", title: "Record the screen", "aria-label": "Record the screen", disabled: !!rec, onclick: need("video", () => record(conv, "screen")) }, icon("screen")) : null,
   ];
@@ -125,9 +126,9 @@ export function attachedRow(conv) {
   const items = list(conv);
   if (!items.length) return null;
   return h("div", { class: "attached" }, items.map((x) => h("div", { class: "chip" + (x.busy ? " busy" : "") },
-    x.busy ? h("span", { class: "muted" }, x.kind === "picture" ? "Sending the picture…" : x.kind === "voice" ? "Turning the recording into text…" : "Preparing the video…")
+    x.busy ? h("span", { class: "muted" }, x.kind === "picture" ? "Sending the picture…" : x.kind === "voice" ? "Turning the recording into text…" : x.kind === "table" ? "Reading the spreadsheet…" : "Preparing the video…")
       : x.kind === "picture" ? h("img", { src: address(x.id), alt: x.name || "The attached picture" })
-        : h("span", {}, h("strong", {}, x.kind === "voice" ? "Voice message" : x.name || "Video"), " ", h("span", { class: "muted" }, length(x.seconds),
+        : h("span", {}, h("strong", {}, x.kind === "voice" ? "Voice message" : x.name || (x.kind === "table" ? "Spreadsheet" : "Video")), " ", h("span", { class: "muted" }, length(x.seconds),
           x.kind === "video" ? ` · ${x.stills} ${x.stills === 1 ? "picture" : "pictures"} for the assistant` : ""),
         x.text ? h("span", { class: "heard" }, "“" + x.text + "”") : x.kind === "video" ? h("span", { class: "heard muted" }, ability("voice")?.state === "ready" ? "No words were heard in it." : "Its sound is not turned into text on this machine yet.") : null),
     h("button", { class: "quiet", title: "Do not send this", "aria-label": "Do not send this", onclick: () => remove(conv, x) }, "✕"))));
@@ -138,6 +139,7 @@ export function sentFiles(files) {
   if (!files?.length) return null;
   return h("div", { class: "sent-files" }, files.map((f) =>
     f.kind === "picture" ? h("a", { href: address(f.id), target: "_blank", rel: "noopener" }, h("img", { src: address(f.id), alt: f.name || "A picture you sent", loading: "lazy" }))
+      : f.kind === "table" ? h("a", { href: address(f.id), target: "_blank", rel: "noopener" }, f.name || "Spreadsheet")
       : h("div", { class: "sent-recording" },
         h(f.kind === "voice" ? "audio" : "video", { src: address(f.id), controls: true, preload: f.kind === "voice" ? "none" : "metadata" }),
         f.text ? h("p", { class: "heard" }, "“" + f.text + "”") : null)));

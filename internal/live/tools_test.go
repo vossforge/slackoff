@@ -34,7 +34,7 @@ func TestAChatThatOnlyReadsMaySearchTheOwnersDrive(t *testing.T) {
 	if req.Access != runner.ReadOnly || !slices.Equal(req.Tools, []string{"mcp__claude_ai_Google_Drive__search_files", "mcp__claude_ai_Google_Drive__create_file"}) {
 		t.Errorf("the second request: access %v, tools %v", req.Access, req.Tools)
 	}
-	if said := spoken(c); !strings.Contains(said, "could not make a copy.\n\nThis chat only reads, so the app did not let the agent use Google Drive's create_file.") {
+	if said := spoken(c); !strings.Contains(said, "could not make a copy.\n\nNot allowed in this read-only chat: Google Drive's create_file.") {
 		t.Errorf("the conversation:\n%s", said)
 	}
 }

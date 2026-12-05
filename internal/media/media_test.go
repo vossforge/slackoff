@@ -4,6 +4,8 @@
 package media
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -241,5 +243,60 @@ func TestAVideoBecomesPicturesAndWords(t *testing.T) {
 	b.Forget("general")
 	if _, ok := b.Get(f.ID); ok {
 		t.Error("a forgotten conversation kept its files")
+	}
+}
+
+// xlsx is a one-sheet Excel file.
+func xlsx(t *testing.T) string {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range map[string]string{
+		"xl/workbook.xml":          `<workbook><sheets><sheet name="Orders"/></sheets></workbook>`,
+		"xl/worksheets/sheet1.xml": `<worksheet><sheetData><row><c t="inlineStr"><is><t>order</t></is></c><c><v>42</v></c></row></sheetData></worksheet>`,
+	} {
+		w, _ := zw.Create(name)
+		w.Write([]byte(body))
+	}
+	zw.Close()
+	return buf.String()
+}
+
+func TestASpreadsheetIsKeptAsText(t *testing.T) {
+	b := New(t.TempDir(), Tools{})
+	f, err := add(b, "general", "orders.xlsx", xlsx(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, ok := b.Get(f.ID)
+	if f.Kind != Table || f.Name != "orders.xlsx" || !strings.HasPrefix(f.Type, "text/plain") || !ok || filepath.Ext(k.Path) != ".csv" {
+		t.Fatalf("the table: %+v %+v", f, k)
+	}
+	if data, _ := os.ReadFile(k.Path); string(data) != "order,42\n" {
+		t.Errorf("as text: %q", data)
+	}
+
+	f, err = add(b, "general", "Export.CSV", "a,b\n1,2\n")
+	if k, _ := b.Get(f.ID); err != nil || f.Kind != Table {
+		t.Errorf("a CSV file: %+v %v", f, err)
+	} else if data, _ := os.ReadFile(k.Path); string(data) != "a,b\n1,2\n" {
+		t.Errorf("a CSV file as kept: %q", data)
+	}
+
+	// An old .xls, a CSV that is not text, and a zip of something else are refused and not kept.
+	before := len(left(t, b, "general"))
+	_, err = add(b, "general", "old.xls", "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 rest")
+	refused(t, err, ".xlsx")
+	_, err = add(b, "general", "x.csv", "a\x00b")
+	refused(t, err, "UTF-8")
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("notes.md")
+	w.Write([]byte("hi"))
+	zw.Close()
+	_, err = add(b, "general", "notes.zip", buf.String())
+	refused(t, err, "spreadsheets")
+	if after := len(left(t, b, "general")); after != before {
+		t.Errorf("refused files were kept: %v", left(t, b, "general"))
 	}
 }
