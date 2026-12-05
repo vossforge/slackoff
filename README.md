@@ -98,6 +98,8 @@ docker compose exec -it slackoff claude   # sign Claude Code in inside the conta
 
 The agents in the container are not signed in until you do this; `claude` in a terminal of
 your own machine does not reach them. The app listens on `127.0.0.1` only.
+To open it from your laptop or phone, see
+[Open it from your other devices](docs/configuration.md#open-it-from-your-other-devices).
 
 ## Principles
 

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -86,6 +87,8 @@ type Server struct {
 	maxUpload int64
 	// box keeps what the owner attaches to a message; see Attachments.
 	box Box
+	// hosts are the names besides loopback the app answers to; see AllowHosts.
+	hosts []allowedHost
 
 	// pushing lets one snapshot at a time be read and sent, so that an older
 	// one never reaches a client after a newer one.
@@ -268,13 +271,82 @@ func (s *Server) Handler() http.Handler {
 		fail(w, http.StatusNotFound, "not_found", "There is no such address")
 	})
 	mux.Handle("/", http.FileServerFS(s.static))
-	return guard(mux)
+	return guard(mux, s.hosts)
+}
+
+// allowedHost is one name the app answers to besides loopback, at any port
+// or, when port is set, at that port only.
+type allowedHost struct{ name, port string }
+
+// AllowHosts lets the app answer to these names as well as to loopback, for
+// a private proxy such as tailscale serve that keeps the name a browser asked
+// for. Each is a plain DNS name, NAME or NAME:PORT, matched exactly and
+// without regard to case: no wildcards, no suffixes. Call it before Handler.
+func (s *Server) AllowHosts(names []string) error {
+	var hosts []allowedHost
+	for _, n := range names {
+		h, err := parseAllowedHost(n)
+		if err != nil {
+			return err
+		}
+		hosts = append(hosts, h)
+	}
+	s.hosts = hosts
+	return nil
+}
+
+func parseAllowedHost(s string) (allowedHost, error) {
+	name, port := strings.ToLower(strings.TrimSpace(s)), ""
+	bad := func(why string) (allowedHost, error) {
+		return allowedHost{}, fmt.Errorf("the host name %q %s; give a plain name, such as home-server.example-tailnet.ts.net, or a name and a port, such as home-server.example-tailnet.ts.net:8449", s, why)
+	}
+	if i := strings.LastIndex(name, ":"); i >= 0 {
+		name, port = name[:i], name[i+1:]
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 || port != strconv.Itoa(n) {
+			return bad("has no valid port")
+		}
+	}
+	name = strings.TrimSuffix(name, ".")
+	if name == "" || len(name) > 253 {
+		return bad("is empty or too long")
+	}
+	for _, label := range strings.Split(name, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return bad("is not a DNS name")
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return bad("is not a DNS name")
+			}
+		}
+	}
+	return allowedHost{name: name, port: port}, nil
+}
+
+// ownHost says whether a request's Host is the app's own: loopback, or one
+// of the allowed names at its port.
+func ownHost(hostport string, allowed []allowedHost) bool {
+	if loopbackHost(hostport) {
+		return true
+	}
+	host, port := hostport, ""
+	if h, p, err := net.SplitHostPort(hostport); err == nil {
+		host, port = h, p
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	for _, a := range allowed {
+		if host == a.name && (a.port == "" || port == a.port) {
+			return true
+		}
+	}
+	return false
 }
 
 // guard sets the headers every answer carries and turns away requests that
 // did not come from the app's own page: a wrong Host (a rebound DNS name)
-// or a foreign Origin.
-func guard(next http.Handler) http.Handler {
+// or a foreign Origin. The Host is loopback or one of the allowed names.
+func guard(next http.Handler, allowed []allowedHost) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -288,7 +360,7 @@ func guard(next http.Handler) http.Handler {
 			// new version of the app never runs with an old page.
 			h.Set("Cache-Control", "no-cache")
 		}
-		if !loopbackHost(r.Host) {
+		if !ownHost(r.Host, allowed) {
 			fail(w, http.StatusForbidden, "invalid", "This address is not the app's own")
 			return
 		}

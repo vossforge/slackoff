@@ -4,8 +4,9 @@ Slackoff runs on your machine, for you alone. No cloud, no account, no telemetry
 
 ## What protects your data
 
-- Listens on `127.0.0.1` only and refuses a public address. For your phone, forward the
-  port over your own private network.
+- Listens on `127.0.0.1` only and refuses a public address. For your laptop or phone, put
+  it on your own private network, such as `tailscale serve` with `-allow-host`, never
+  Tailscale Funnel or anything public.
 - Requests from other sites are refused (`Host`, `Origin`, `Sec-Fetch-Site`), so a page in
   another tab cannot press your buttons.
 - No fonts, scripts or trackers from anywhere else.

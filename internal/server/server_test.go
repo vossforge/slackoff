@@ -239,6 +239,76 @@ func TestLoopbackHost(t *testing.T) {
 	}
 }
 
+// A private proxy such as tailscale serve keeps the name the browser asked
+// for: the app answers to it only when it is on the list, and only at its port
+// when the list names one. The Origin and Sec-Fetch-Site checks still apply.
+func TestAllowedHosts(t *testing.T) {
+	src, err := mock.New(mock.Options{Later: func(time.Duration, func()) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	static := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>app</title>")}}
+	srv := New(src, static)
+	if err := srv.AllowHosts([]string{"home-server.example-tailnet.ts.net:8449", "Other-Box.example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	const name = "home-server.example-tailnet.ts.net"
+	cases := []struct {
+		why     string
+		headers []string
+		status  int
+	}{
+		{"the allowed name at its port, from its own page", []string{"Host", name + ":8449", "Origin", "https://" + name + ":8449", "Sec-Fetch-Site", "same-origin"}, 200},
+		{"the allowed name in another case", []string{"Host", "Home-Server.Example-Tailnet.ts.net:8449"}, 200},
+		{"the allowed name from a foreign page", []string{"Host", name + ":8449", "Origin", "https://evil.example"}, 403},
+		{"the allowed name, cross-site", []string{"Host", name + ":8449", "Sec-Fetch-Site", "cross-site"}, 403},
+		{"the allowed name at another port", []string{"Host", name + ":8448"}, 403},
+		{"the allowed name with no port", []string{"Host", name}, 403},
+		{"a name at any port", []string{"Host", "other-box.example.test:8048"}, 200},
+		{"a name with no port", []string{"Host", "other-box.example.test"}, 200},
+		{"a name not on the list", []string{"Host", "another.example-tailnet.ts.net:8449"}, 403},
+		{"a longer name ending in an allowed one", []string{"Host", "evil." + name + ":8449"}, 403},
+		{"an allowed name inside a longer one", []string{"Host", name + ".evil.example:8449"}, 403},
+		{"loopback, still", []string{"Host", "127.0.0.1:7878"}, 200},
+	}
+	for _, c := range cases {
+		t.Run(c.why, func(t *testing.T) {
+			if r := call(t, ts, "GET", "/api/health", "", c.headers...); r.status != c.status {
+				t.Fatalf("status = %d, want %d: %s", r.status, c.status, r.raw)
+			}
+		})
+	}
+}
+
+func TestOnlyLoopbackWithoutAllowedHosts(t *testing.T) {
+	ts, _ := newServer(t)
+	if r := call(t, ts, "GET", "/api/health", "", "Host", "localhost:7878"); r.status != 200 {
+		t.Fatalf("loopback was turned away: %d", r.status)
+	}
+	if r := call(t, ts, "GET", "/api/health", "", "Host", "home-server.example-tailnet.ts.net:8449"); r.status != 403 {
+		t.Fatalf("a name nobody allowed was let in: %d", r.status)
+	}
+}
+
+func TestAllowHostsTurnsAwayWhatIsNotAName(t *testing.T) {
+	for _, bad := range []string{"", "*.ts.net", ".ts.net", "https://home-server.example-tailnet.ts.net", "home-server.example-tailnet.ts.net/", "name:0", "name:65536", "name:08449", "name:", "-name.example", "na me.example", "name..example"} {
+		if err := New(mustMock(t), fstest.MapFS{}).AllowHosts([]string{bad}); err == nil {
+			t.Errorf("AllowHosts(%q) took it", bad)
+		}
+	}
+}
+
+func mustMock(t *testing.T) *mock.Mock {
+	t.Helper()
+	src, err := mock.New(mock.Options{Later: func(time.Duration, func()) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
 func TestStaticFilesCannotEscapeTheirFolder(t *testing.T) {
 	ts, _ := newServer(t)
 	for _, path := range []string{"/../go.mod", "/..%2f..%2fgo.mod", "/%2e%2e/%2e%2e/etc/hosts", "/static/../../go.mod"} {
