@@ -160,7 +160,8 @@ func newLive(t *testing.T) *fixture {
 	}
 	f.Live, err = New(Options{Store: s, Vault: v, KeyPlace: vault.PlaceFile, GitHub: f.gh, GitLab: gitLab,
 		Detect: func() []agents.Found { return f.found }, Now: func() time.Time { return f.clock }, DiskFree: func() int { return 42 },
-		Connectors: func(context.Context, string, string) ([]string, error) { return nil, nil }}) // the agent has none; tracker_test.go gives it some
+		Connectors: func(context.Context, string, string) ([]agents.Connector, error) { return nil, nil }, // the agent has none; tracker_test.go gives it some
+		SignedIn:   func(context.Context, string, string) string { return agents.SignedUnknown }})
 	if err != nil {
 		t.Fatal(err)
 	}

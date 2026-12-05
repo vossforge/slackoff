@@ -244,6 +244,7 @@ var specs = map[string]spec{
 	"mode.set":               {need: []string{"mode"}, special: checkMode},
 	"setup.engine":           {need: []string{"id"}},
 	"setup.finish":           {},
+	"setup.connectors":       {},
 	"integration.connect":    {need: []string{"id", "secret"}, special: checkSecret},
 	"integration.disconnect": {need: []string{"id"}},
 	"integration.check":      {},

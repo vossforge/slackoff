@@ -124,6 +124,52 @@ func TestConnectorNamesKeepOnlyTheNames(t *testing.T) {
 	}
 }
 
+func TestConnectorStatesAreRead(t *testing.T) {
+	out := "Checking MCP server health…\n\nclaude.ai Linear: https://mcp.linear.app/mcp - ✔ Connected\n" +
+		"claude.ai Slack: https://mcp.example.test/slack - ! Needs authentication\n" +
+		"sentry: npx sentry-mcp --key=abc - ✘ Failed to connect\n" +
+		"team: .mcp.json - ⏸ Pending approval (run `claude` to approve)\n" +
+		"docs: https://docs.example.test/mcp - ! Connected · tools fetch failed\n"
+	got := ConnectorList("claude-code", out)
+	want := []Connector{{"claude.ai Linear", PlugReady}, {"claude.ai Slack", PlugSignIn}, {"sentry", PlugFailed}, {"team", PlugOff}, {"docs", PlugFailed}}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if !got[0].FromClaudeAI() || got[2].FromClaudeAI() || !got[0].Usable() || got[1].Usable() {
+		t.Error("claude.ai or usable is read wrong")
+	}
+}
+
+func TestHowClaudeCodeIsSignedInIsRead(t *testing.T) {
+	for out, want := range map[string]string{
+		`{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty"}`:     SignedClaudeAI,
+		`{"loggedIn": true, "authMethod": "api_key", "apiProvider": "firstParty"}`:       SignedOther,
+		`{"loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty"}`:   SignedOther,
+		`{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "bedrock"}`:        SignedOther,
+		`{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}`:         SignedNone,
+		`{"loggedIn": true, "authMethod": "something new", "apiProvider": "firstParty"}`: SignedUnknown,
+		"Not logged in. Run claude auth login to authenticate.":                          SignedUnknown,
+	} {
+		if got := SignInKind(out); got != want {
+			t.Errorf("%s: got %q, want %q", out, got, want)
+		}
+	}
+	d := Detector{Run: func(_ context.Context, _ string, args ...string) (string, error) {
+		if strings.Join(args, " ") != "auth status --json" {
+			t.Errorf("asked %v", args)
+		}
+		return `{"loggedIn": true, "authMethod": "claude.ai"}`, nil
+	}}
+	if d.SignedIn(context.Background(), "claude-code", "/bin/claude") != SignedClaudeAI || d.SignedIn(context.Background(), "codex", "/bin/codex") != SignedUnknown {
+		t.Error("SignedIn")
+	}
+}
+
 func TestListingConnectorsAsksTheAgent(t *testing.T) {
 	d := Detector{Run: func(_ context.Context, path string, args ...string) (string, error) {
 		if path != "/bin/claude" || strings.Join(args, " ") != "mcp list" {
@@ -131,7 +177,7 @@ func TestListingConnectorsAsksTheAgent(t *testing.T) {
 		}
 		return "slack: https://example.test - ✓ Connected\n", nil
 	}}
-	if got, err := d.ListConnectors(context.Background(), "claude-code", "/bin/claude"); err != nil || len(got) != 1 || got[0] != "slack" {
+	if got, err := d.ListConnectors(context.Background(), "claude-code", "/bin/claude"); err != nil || len(got) != 1 || got[0] != (Connector{Name: "slack", State: PlugReady}) {
 		t.Errorf("%q %v", got, err)
 	}
 	broken := Detector{Run: func(context.Context, string, ...string) (string, error) { return "", errors.New("no") }}

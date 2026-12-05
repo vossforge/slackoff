@@ -62,7 +62,18 @@ func talking(t *testing.T) (*fixture, *fakeAgent) {
 	if err := f.do(t, action.Action{Type: "setup.engine", ID: "claude-code"}); err != nil {
 		t.Fatal(err)
 	}
+	f.plugsSettled(t)
 	return f, agent
+}
+
+// plugsSettled waits for the look at the agent's connectors that choosing
+// it started, and forgets what it saw: a test may give the agent others.
+func (f *fixture) plugsSettled(t *testing.T) {
+	t.Helper()
+	until(t, "the look at the connectors ends", func() bool { return !f.feeding(plugFeed) })
+	f.mu.Lock()
+	f.plugs = map[string]plugged{}
+	f.mu.Unlock()
 }
 
 // settled waits until the agent is done in a conversation.

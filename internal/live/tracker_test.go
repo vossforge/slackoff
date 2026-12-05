@@ -12,23 +12,33 @@ import (
 	"time"
 
 	"github.com/vossforge/slackoff/internal/action"
+	"github.com/vossforge/slackoff/internal/agents"
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/runner"
 )
 
 // plugs stands in for the agent's list of connectors and counts the asks.
 type plugs struct {
-	mu    sync.Mutex
-	names []string
-	err   error
-	asked int
+	mu     sync.Mutex
+	names  []string
+	states map[string]string // a state other than connected
+	err    error
+	asked  int
 }
 
-func (p *plugs) list(context.Context, string, string) ([]string, error) {
+func (p *plugs) list(context.Context, string, string) ([]agents.Connector, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.asked++
-	return p.names, p.err
+	var out []agents.Connector
+	for _, n := range p.names {
+		state, ok := p.states[n]
+		if !ok {
+			state = agents.PlugReady
+		}
+		out = append(out, agents.Connector{Name: n, State: state})
+	}
+	return out, p.err
 }
 
 func (p *plugs) count() int {
@@ -378,5 +388,60 @@ func TestSettingsOfAnOlderVersionAreRead(t *testing.T) {
 	}
 	if s = readsSettings(model.Settings{}); s.AlertSources == nil {
 		t.Error("no sources is not an empty list")
+	}
+}
+
+func TestAConnectorWaitingForASignInIsNotUsedAndTheOwnerIsToldWhy(t *testing.T) {
+	f, agent, p := withConnectors(t, "claude.ai Linear")
+	p.states = map[string]string{"claude.ai Linear": agents.PlugSignIn}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+	facts := settledFeed(t, f, feedTracker)
+	if len(agent.requests()) != 0 {
+		t.Error("the agent was started through a connector that waits for a sign-in")
+	}
+	if c := capability(facts, "tasks"); !strings.Contains(c.Text, "has claude.ai Linear, but it waits for a sign-in") || !strings.Contains(c.Text, "/mcp") {
+		t.Errorf("tasks capability = %q", c.Text)
+	}
+}
+
+func TestTheSetupShowsTheAgentsConnectorsAndHowItIsSignedIn(t *testing.T) {
+	f, _, p := withConnectors(t, "claude.ai Linear", "claude.ai Slack")
+	p.states = map[string]string{"claude.ai Slack": agents.PlugSignIn}
+	signed := agents.SignedClaudeAI
+	f.o.SignedIn = func(context.Context, string, string) string { return signed }
+	if err := f.do(t, action.Action{Type: "setup.connectors"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the look ends", func() bool { return !f.feeding(plugFeed) })
+	plugs := f.Facts().Setup.Plugs
+	if plugs == nil || plugs.Signed != agents.SignedClaudeAI || len(plugs.List) != 2 || !plugs.List[0].ClaudeAI || plugs.List[0].State != agents.PlugReady || plugs.List[1].State != agents.PlugSignIn {
+		t.Fatalf("plugs = %+v", plugs)
+	}
+	if !strings.Contains(plugs.Note, "needing a sign-in") {
+		t.Errorf("note = %q", plugs.Note)
+	}
+
+	// Not signed in: nothing comes from claude.ai, and the owner is told why.
+	p.names, signed = nil, agents.SignedNone
+	if err := f.do(t, action.Action{Type: "setup.connectors"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the second look ends", func() bool {
+		pl := f.Facts().Setup.Plugs
+		return !f.feeding(plugFeed) && pl != nil && pl.Signed == agents.SignedNone
+	})
+	if plugs = f.Facts().Setup.Plugs; len(plugs.List) != 0 || !strings.Contains(plugs.Note, "not signed in") {
+		t.Errorf("not signed in: %+v", plugs)
+	}
+	signed = agents.SignedOther
+	if err := f.do(t, action.Action{Type: "setup.connectors"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the third look ends", func() bool {
+		pl := f.Facts().Setup.Plugs
+		return !f.feeding(plugFeed) && pl != nil && pl.Signed == agents.SignedOther
+	})
+	if plugs = f.Facts().Setup.Plugs; !strings.Contains(plugs.Note, "API key or a token") {
+		t.Errorf("signed in with a key: %+v", plugs)
 	}
 }

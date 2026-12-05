@@ -473,6 +473,30 @@ type Setup struct {
 	// connector is added to the chosen agent.
 	Trackers   []TrackerKind `json:"trackers,omitempty"`
 	AlertKinds []AlertKind   `json:"alertKinds,omitempty"`
+	// Plugs are the connectors the chosen agent has, as it lists them.
+	Plugs *AgentPlugs `json:"plugs,omitempty"`
+}
+
+// AgentPlugs is what the chosen agent says about its connectors: how it
+// is signed in, which ones it lists and in which state.
+type AgentPlugs struct {
+	Engine string `json:"engine"`
+	// Signed is "claude.ai", "other" (an API key, a token or another
+	// provider), "none", or empty when the agent does not say.
+	Signed   string     `json:"signed,omitempty"`
+	Checking bool       `json:"checking,omitempty"` // a look runs right now
+	Checked  *time.Time `json:"checked,omitempty"`
+	Problem  string     `json:"problem,omitempty"` // the list could not be read
+	List     []Plug     `json:"list"`
+	Note     string     `json:"note,omitempty"` // in plain words, what to do next
+}
+
+// Plug is one connector of the agent. State is "connected", "sign-in",
+// "failed", "off", or empty when the agent does not say.
+type Plug struct {
+	Name     string `json:"name"`
+	State    string `json:"state,omitempty"`
+	ClaudeAI bool   `json:"claudeAI,omitempty"` // it comes from the claude.ai account
 }
 
 // TrackerKind is one tracker tasks can be read from.

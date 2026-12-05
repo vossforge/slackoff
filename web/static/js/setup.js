@@ -10,7 +10,7 @@ import { knowledge } from "./knowing.js";
 
 export const AGENTS = {
   "claude-code": {
-    name: "Claude Code", install: "npm install -g @anthropic-ai/claude-code", signIn: "claude", signInHint: "then /login",
+    name: "Claude Code", install: "npm install -g @anthropic-ai/claude-code", signIn: "claude", signInHint: "then /login with your Claude account, the one you use on claude.ai: its connectors come along only with that sign-in, not with an API key",
     add: "claude mcp add", list: "claude mcp list", docs: "https://claude.com/claude-code",
   },
   codex: {
@@ -94,13 +94,42 @@ function signInHelp(id) {
     command(signInCommand(id))));
 }
 
+const PLUG = { connected: ["Connected", "ok"], "sign-in": ["Needs a sign-in", "expiring"], failed: ["Not answering", "missing"], off: ["Switched off", "missing"] };
+const SIGNED = {
+  "claude.ai": ["ok", "Signed in with a claude.ai account: the connectors switched on there come along by themselves."],
+  other: ["missing", "Signed in with an API key or a token, not with a claude.ai account: connectors from claude.ai do not come along."],
+  none: ["missing", "Not signed in on this machine."],
+};
+
+/** What the chosen agent has now: how it is signed in, and each connector it lists with its state. */
+export function agentPlugs(id) {
+  const p = state.snap?.setup?.plugs;
+  if (!p || (id && p.engine !== id)) return null;
+  const name = AGENTS[p.engine]?.name || "The agent";
+  const signed = SIGNED[p.signed];
+  const looking = p.checking && !p.checked;
+  return h("div", { class: "agent-plugs" },
+    h("p", { class: "small" }, h("strong", {}, "What " + name + " has now"), looking ? h("span", { class: "muted" }, " · looking…") : null),
+    signed ? h("p", { class: "small" }, h("strong", { class: "state-" + signed[0] }, name + ": "), signed[1]) : null,
+    p.problem ? h("p", { class: "small warn" }, p.problem) : null,
+    p.list.length ? h("ul", { class: "plain small" }, p.list.map((c) => {
+      const [word, tone] = PLUG[c.state] || ["Listed", ""];
+      return h("li", { class: "line-item" }, h("span", { class: "dot state-" + (tone || "ok") }), " ",
+        c.claudeAI ? c.name.replace(/^claude\.ai /, "") : c.name, c.claudeAI ? h("span", { class: "muted" }, " · from claude.ai") : null,
+        " · ", h("strong", { class: tone ? "state-" + tone : "" }, word));
+    })) : (looking ? null : h("p", { class: "small muted" }, "No connectors listed.")),
+    p.note ? h("p", { class: "small" }, p.note) : null,
+    h("div", { class: "row" }, h("button", { disabled: p.checking, onclick: () => act({ type: "setup.connectors" }) }, p.checking ? "Looking…" : "Check again")));
+}
+
 export function connectionsList(id) {
   const a = AGENTS[id] || AGENTS["claude-code"], claude = id !== "codex", boxed = !!state.snap?.setup?.container;
   return h("div", {},
     claude
-      ? [h("p", {}, "Switch on the ones you use on claude.ai, with the Claude account Claude Code is signed in with. They appear in Claude Code then, and the app reads through them."),
+      ? [h("p", {}, "Switch on the ones you use on claude.ai, with the Claude account Claude Code is signed in with. Claude Code gets them by itself then, and the app reads through them; a connector that asks for a sign-in on claude.ai needs it once there."),
         h("p", {}, link(CLAUDE_CONNECTORS, "Open the connectors on claude.ai", { class: "button" }))]
       : h("p", {}, "Add the ones you use in Codex, as ", link(a.docs, "its guide"), " says."),
+    agentPlugs(id),
     h("ul", { class: "plain" }, CONNECTIONS.map(([name, examples, unlocks]) =>
       h("li", { class: "line-item" }, h("strong", {}, name), examples ? h("span", { class: "muted" }, " · " + examples) : null, h("br", {}), unlocks))),
     h("p", { class: "muted small" }, "GitHub and GitLab are the connections made here in the app, on the System page, with a token of your own."),

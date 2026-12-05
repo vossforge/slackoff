@@ -55,20 +55,19 @@ type feed struct {
 
 // fed is what is kept about one feed.
 type fed struct {
-	At      *time.Time      `json:"at,omitempty"`    // the last good read
-	Tried   *time.Time      `json:"tried,omitempty"` // the last try, good or not
-	Failed  bool            `json:"failed,omitempty"`
-	Problem string          `json:"problem,omitempty"`
-	Missing bool            `json:"missing,omitempty"` // the agent has no fitting connector
-	Engine  string          `json:"engine,omitempty"`  // the agent the last try went through
-	Data    json.RawMessage `json:"data,omitempty"`    // what the last good read kept, in the feed's own shape
-}
-
-// plugged is the last list of one agent's connectors.
-type plugged struct {
-	names []string
-	at    time.Time
-	err   error
+	At      *time.Time `json:"at,omitempty"`    // the last good read
+	Tried   *time.Time `json:"tried,omitempty"` // the last try, good or not
+	Failed  bool       `json:"failed,omitempty"`
+	Problem string     `json:"problem,omitempty"`
+	Missing bool       `json:"missing,omitempty"` // the agent has no fitting connector
+	// Waits names the fitting connector the agent has but cannot use yet,
+	// and WaitState says why (agents.PlugSignIn and the like).
+	Waits     string `json:"waits,omitempty"`
+	WaitState string `json:"waitState,omitempty"`
+	// Signed is how the agent was signed in at the last try, when it says.
+	Signed string          `json:"signed,omitempty"`
+	Engine string          `json:"engine,omitempty"` // the agent the last try went through
+	Data   json.RawMessage `json:"data,omitempty"`   // what the last good read kept, in the feed's own shape
 }
 
 func metaFeed(id string) string { return "feed." + id }
@@ -112,7 +111,7 @@ func (l *Live) feedsAnew() {
 	}
 	for _, id := range ids {
 		if s := l.fed(id); s.Tried != nil {
-			s.Tried, s.Failed, s.Problem, s.Missing = nil, false, "", false
+			s.Tried, s.Failed, s.Problem, s.Missing, s.Waits, s.WaitState, s.Signed = nil, false, "", false, "", "", ""
 			l.saveFed(id, s)
 		}
 	}
@@ -123,23 +122,6 @@ func (l *Live) feeding(id string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.feeds[id]
-}
-
-// connectors lists the chosen agent's connectors, reusing the last list for
-// ConnectorsEvery unless asked to look again.
-func (l *Live) connectors(ctx context.Context, engine agents.Engine, program string, fresh bool) ([]string, error) {
-	now := l.o.Now()
-	l.mu.Lock()
-	p, ok := l.plugs[engine.ID]
-	l.mu.Unlock()
-	if ok && !fresh && now.Sub(p.at) < ConnectorsEvery {
-		return p.names, p.err
-	}
-	names, err := l.o.Connectors(ctx, engine.ID, program)
-	l.mu.Lock()
-	l.plugs[engine.ID] = plugged{names: names, at: now, err: err}
-	l.mu.Unlock()
-	return names, err
 }
 
 // fitting keeps the connectors whose names hold one of the words.
@@ -212,19 +194,34 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 		fail(engine.Name + " was not found on this machine.")
 		return
 	}
-	names, err := l.connectors(context.Background(), engine, program, fresh)
-	if err != nil {
-		fail(engine.Name + " could not list its connectors: " + err.Error() + ".")
+	p := l.connectors(context.Background(), engine, program, fresh)
+	if p.err != nil {
+		fail(engine.Name + " could not list its connectors: " + p.err.Error() + ".")
 		return
 	}
-	var use, commands []string
+	s.Signed, s.Waits, s.WaitState = p.signed, "", ""
+	names := make([]string, 0, len(p.list))
+	for _, c := range p.list {
+		names = append(names, c.Name)
+	}
+	var fits, use, commands []string
 	switch {
 	case k.connector != "":
-		use = named(names, k.connector, "")
+		fits = named(names, k.connector, "")
 	case len(k.words) > 0:
-		use = fitting(names, k.words)
+		fits = fitting(names, k.words)
 	default:
-		use = named(names, "", k.about)
+		fits = named(names, "", k.about)
+	}
+	for _, n := range fits { // only the ones that answer: one waiting for a sign-in would only fail
+		if c := p.find(n); c.Usable() {
+			use = append(use, n)
+		} else if s.Waits == "" {
+			s.Waits, s.WaitState = c.Name, c.State
+		}
+	}
+	if len(use) > 0 {
+		s.Waits, s.WaitState = "", ""
 	}
 	if len(use) == 0 && k.command != "" && engine.ID == "claude-code" {
 		if _, ok := l.o.Look(strings.Fields(k.command)[0]); ok {
@@ -272,7 +269,7 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 		fail(the(k.what) + " could not be read: " + err.Error() + ".")
 		return
 	}
-	s.At, s.Data, s.Failed, s.Problem, s.Missing = &now, data, false, "", false
+	s.At, s.Data, s.Failed, s.Problem, s.Missing, s.Waits, s.WaitState = &now, data, false, "", false, "", ""
 	l.saveFed(k.id, s)
 }
 
@@ -302,6 +299,12 @@ func the(what string) string {
 // the last read went well.
 func feedNote(s fed, k feed, agent string) string {
 	switch {
+	case s.Missing && s.Waits != "":
+		return waitNote(agent, s.Waits, s.WaitState)
+	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedNone:
+		return "Claude Code on this machine is not signed in, so it has none of your claude.ai connectors. Sign in once with your claude.ai account, as the first steps of the app show: the connectors switched on there come along by themselves. Then check again on the System page."
+	case s.Missing && s.Engine == "claude-code" && s.Signed == agents.SignedOther:
+		return "Claude Code is signed in with an API key or a token, not with a claude.ai account, so the connectors of your claude.ai account do not come along. Sign in to it again with your claude.ai account, or add " + k.what + "'s connector by hand. Then check again on the System page."
 	case s.Missing && k.connector != "":
 		return agent + " has no connector named " + k.connector + ". Its name is as " + agent + " lists its connectors; change it in Settings, or add the connector. Then check again on the System page."
 	case s.Missing && k.command != "" && s.Engine == "codex":

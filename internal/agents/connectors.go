@@ -5,6 +5,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 	"unicode"
@@ -22,10 +23,32 @@ const ConnectorsTimeout = 60 * time.Second
 // maxConnectors is how many names are kept from one listing.
 const maxConnectors = 40
 
-// ListConnectors asks an installed agent for the names of its connectors.
-// Only the names are kept: the rest of each line can hold an address or a
+// The states of a connector, as the agent's own list says them.
+const (
+	PlugReady  = "connected" // it answers, and its tools can be used
+	PlugSignIn = "sign-in"   // it is there, but waits for a sign-in to it
+	PlugFailed = "failed"    // it is there, but did not answer
+	PlugOff    = "off"       // it is there, but waits for an approval or is blocked
+	PlugKnown  = ""          // the list gives no state (Codex)
+)
+
+// Connector is one connector by its name, and its state.
+type Connector struct {
+	Name  string `json:"name"`
+	State string `json:"state,omitempty"`
+}
+
+// Usable says whether reads may go through the connector.
+func (c Connector) Usable() bool { return c.State == PlugReady || c.State == PlugKnown }
+
+// FromClaudeAI says whether the connector is one of the owner's claude.ai
+// account, which Claude Code lists as "claude.ai Name".
+func (c Connector) FromClaudeAI() bool { return strings.HasPrefix(c.Name, "claude.ai ") }
+
+// ListConnectors asks an installed agent for its connectors. Only the names
+// and the states are kept: the rest of each line can hold an address or a
 // command with a secret in it.
-func (d Detector) ListConnectors(ctx context.Context, engine, path string) ([]string, error) {
+func (d Detector) ListConnectors(ctx context.Context, engine, path string) ([]Connector, error) {
 	run := d.Run
 	if run == nil {
 		run = runCommand
@@ -36,49 +59,138 @@ func (d Detector) ListConnectors(ctx context.Context, engine, path string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	return ConnectorNames(engine, out), nil
+	return ConnectorList(engine, out), nil
 }
 
-// ConnectorNames reads the names out of what "mcp list" printed. Claude Code
-// prints "name: where - status" per line; Codex prints a table whose first
-// column is the name, under a heading line.
+// ConnectorNames reads the names out of what "mcp list" printed.
 func ConnectorNames(engine, out string) []string {
 	names := []string{}
-	seen := map[string]bool{}
+	for _, c := range ConnectorList(engine, out) {
+		names = append(names, c.Name)
+	}
+	return names
+}
+
+// ConnectorList reads the names and states out of what "mcp list" printed.
+// Claude Code prints "name: where - status" per line; Codex prints a table
+// whose first column is the name, under a heading line.
+func ConnectorList(engine, out string) []Connector {
+	list := []Connector{}
+	seen := map[string]int{}
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		var name string
+		var c Connector
 		switch engine {
 		case "claude-code":
 			// "Checking MCP server health…" and "No MCP servers configured…" have no " - " status part.
-			if !strings.Contains(line, " - ") {
+			at := strings.LastIndex(line, " - ")
+			if at < 0 {
 				continue
 			}
 			before, _, ok := strings.Cut(line, ": ")
 			if !ok {
 				continue
 			}
-			name = before
+			c = Connector{Name: before, State: plugState(line[at+3:])}
 		case "codex":
 			fields := strings.Fields(line)
 			if len(fields) < 2 || strings.EqualFold(fields[0], "name") || strings.HasPrefix(fields[0], "-") || strings.HasSuffix(line, ".") {
 				continue // the heading, a ruler, or a sentence such as "No MCP servers configured yet."
 			}
-			name = fields[0]
+			c = Connector{Name: fields[0]}
 		default:
-			return names
+			return list
 		}
-		name = strings.TrimSpace(name)
-		if !plainName(name) || seen[name] || len(names) >= maxConnectors {
+		c.Name = strings.TrimSpace(c.Name)
+		if !plainName(c.Name) {
 			continue
 		}
-		seen[name] = true
-		names = append(names, name)
+		if i, ok := seen[c.Name]; ok { // listed twice: the better state wins
+			if c.Usable() && !list[i].Usable() {
+				list[i].State = c.State
+			}
+			continue
+		}
+		if len(list) >= maxConnectors {
+			continue
+		}
+		seen[c.Name] = len(list)
+		list = append(list, c)
 	}
-	return names
+	return list
+}
+
+// plugState reads the state Claude Code printed after a connector, such as
+// "✔ Connected", "! Needs authentication" or "✘ Failed to connect".
+func plugState(status string) string {
+	low := strings.ToLower(status)
+	switch {
+	case strings.Contains(low, "needs auth"), strings.Contains(low, "authenticat"):
+		return PlugSignIn
+	case strings.Contains(low, "fail"):
+		return PlugFailed
+	case strings.Contains(low, "pending"), strings.Contains(low, "blocked"), strings.Contains(low, "disabled"):
+		return PlugOff
+	case strings.Contains(low, "connected"):
+		return PlugReady
+	}
+	return PlugFailed
+}
+
+// The ways an agent can be signed in, as far as its connectors care.
+const (
+	SignedClaudeAI = "claude.ai" // a claude.ai account: its connectors come along
+	SignedOther    = "other"     // an API key, a token or another provider: they do not
+	SignedNone     = "none"      // not signed in
+	SignedUnknown  = ""          // the agent does not say
+)
+
+// SignedIn asks Claude Code how it is signed in. Only whether, and the
+// kind of sign-in, is kept; never an account, an address or a key. Other
+// agents, and an answer that is not understood, give SignedUnknown.
+func (d Detector) SignedIn(ctx context.Context, engine, path string) string {
+	if engine != "claude-code" {
+		return SignedUnknown
+	}
+	run := d.Run
+	if run == nil {
+		run = runCommand
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	out, err := run(ctx, path, "auth", "status", "--json")
+	if err != nil && out == "" {
+		return SignedUnknown
+	}
+	return SignInKind(out)
+}
+
+// SignInKind reads what "claude auth status --json" printed.
+func SignInKind(out string) string {
+	var s struct {
+		LoggedIn    *bool  `json:"loggedIn"`
+		AuthMethod  string `json:"authMethod"`
+		APIProvider string `json:"apiProvider"`
+	}
+	start, end := strings.IndexByte(out, '{'), strings.LastIndexByte(out, '}')
+	if start < 0 || end < start || json.Unmarshal([]byte(out[start:end+1]), &s) != nil || s.LoggedIn == nil {
+		return SignedUnknown
+	}
+	method := strings.ToLower(s.AuthMethod)
+	switch {
+	case !*s.LoggedIn || method == "none":
+		return SignedNone
+	case s.APIProvider != "" && s.APIProvider != "firstParty":
+		return SignedOther // Bedrock, Vertex and the like
+	case method == "claude.ai" || method == "claudeai" || method == "claude_ai" || method == "claudeai_login":
+		return SignedClaudeAI
+	case strings.Contains(method, "key"), strings.Contains(method, "token"), strings.Contains(method, "third"), strings.Contains(method, "console"):
+		return SignedOther
+	}
+	return SignedUnknown
 }
 
 // plainName accepts a short name of letters, digits, spaces and a few marks.

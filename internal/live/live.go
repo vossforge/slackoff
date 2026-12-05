@@ -90,9 +90,12 @@ type Options struct {
 	// with a message; without it none can be sent.
 	Media *media.Box
 	// Connectors lists the connectors set up inside an agent (its MCP
-	// servers), by name; the tracker, the team chat and the alerts are read
-	// through them.
-	Connectors func(ctx context.Context, engine, program string) ([]string, error)
+	// servers), by name and state; the tracker, the team chat and the
+	// alerts are read through them.
+	Connectors func(ctx context.Context, engine, program string) ([]agents.Connector, error)
+	// SignedIn says how an agent is signed in (agents.SignedClaudeAI and
+	// the like): the connectors of a claude.ai account come only with it.
+	SignedIn func(ctx context.Context, engine, program string) string
 }
 
 // Live implements source.Source over the app's own database.
@@ -154,6 +157,9 @@ func New(o Options) (*Live, error) {
 	}
 	if o.Connectors == nil {
 		o.Connectors = agents.Detector{}.ListConnectors
+	}
+	if o.SignedIn == nil {
+		o.SignedIn = agents.Detector{}.SignedIn
 	}
 	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, hubs: map[string]hub{},
 		feeds: map[string]bool{}, plugs: map[string]plugged{}}
@@ -255,6 +261,7 @@ func (l *Live) Facts() model.Facts {
 	}
 	setup := &model.Setup{Engine: chosen, Engines: []model.EngineInfo{}, KeyPlace: l.o.KeyPlace, Models: []model.ModelUse{}, Container: l.o.Container}
 	if chosen != "" {
+		setup.Plugs = l.setupPlugs(chosen)
 		for _, u := range playbook.Uses(chosen, installed(engines, "gemini")) {
 			setup.Models = append(setup.Models, model.ModelUse{What: u.What, Model: u.Model})
 		}
@@ -354,6 +361,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.updateSettings(a.Settings)
 	case "setup.engine":
 		err = l.chooseEngine(a.ID)
+	case "setup.connectors":
+		l.lookPlugs(true)
 	case "integration.connect":
 		err = l.connect(a.ID, a.Secret, a.Address)
 	case "integration.disconnect":
@@ -366,6 +375,7 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		l.hmu.Unlock()
 	case "integration.check", "context.refresh":
 		l.check()
+		l.lookPlugs(true)
 		l.lookAgain()
 		l.readHubs()
 		l.readFeeds()
@@ -521,6 +531,7 @@ func (l *Live) chooseEngine(id string) error {
 		return refuse("the choice could not be saved")
 	}
 	l.feedsAnew()
+	l.lookPlugs(true)
 	return nil
 }
 

@@ -7,7 +7,7 @@
 import { h, link } from "./dom.js";
 import { state, act, changed } from "./store.js";
 import { section, setting, input, command, fold } from "./parts.js";
-import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal } from "./setup.js";
+import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs } from "./setup.js";
 
 const EVERY = [[2, "Every 2 minutes"], [5, "Every 5 minutes"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [-1, "Only when I press refresh"]];
 const save = (settings, done = "Saved") => act({ type: "settings.update", settings }, done);
@@ -143,6 +143,7 @@ export function settingsPage() {
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Settings"),
       h("p", { class: "muted" }, `Your tracker and your sources of errors are read through ${agent}'s own connectors, and only read. A part whose connector is missing says what to add and how.`)),
+    setup.plugs ? section(agent + "'s connectors", agentPlugs()) : null,
     section("Tasks from your tracker", trackerPart(st, setup, agent)),
     section("Errors", alertsPart(st, setup)),
     section("At night", nightPart(st)));

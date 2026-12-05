@@ -125,9 +125,18 @@ kept.
   keys. Tracker tasks are only read: change them in the tracker. When the connector is
   missing, Settings shows how to add it. With Claude Code the simplest way is the site:
   switch the connector on at <https://claude.ai/settings/connectors> with the Claude
-  account Claude Code is signed in with, and Claude Code has it too. The commands for a
-  terminal are folded away under it (in the container, prefixed with
-  `docker compose exec -it slackoff`), for Claude Code and for Codex:
+  account Claude Code is signed in with, and Claude Code has it too. This works only
+  when Claude Code is signed in with that claude.ai account (`/login`): with an API key
+  (`ANTHROPIC_API_KEY`), a long-lived token from `claude setup-token`, Bedrock or Vertex,
+  or with `ENABLE_CLAUDEAI_MCP_SERVERS=false`, the connectors of claude.ai do not come
+  along, and only the ones added by hand work. The app's own `claude` is signed in on
+  its own: on the machine, the one on your `PATH` (not the Claude desktop app), and in
+  the container, the one in it. Settings, the System page and the setup show what the
+  agent has now: how it is signed in (`claude auth status`), and each connector it lists
+  as connected, needing a sign-in, not answering or switched off. A connector that needs
+  a sign-in is not used; connect it again on claude.ai, or start Claude Code, type
+  `/mcp` and sign in. The commands for a terminal are folded away (in the container,
+  prefixed with `docker compose exec -it slackoff`), for Claude Code and for Codex:
 
   ```bash
   claude mcp add --transport http --scope user linear https://mcp.linear.app/mcp

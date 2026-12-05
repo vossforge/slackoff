@@ -842,3 +842,7 @@ dialog.palette input:focus { box-shadow: none; border-color: var(--line); }
 .add-source { margin-top: 8px; }
 .add-source input[type="text"] { width: 100%; min-width: 0; }
 .setting-control select { max-width: 100%; }
+.agent-plugs { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.agent-plugs p { margin: 0 0 8px; }
+.agent-plugs .dot { display: inline-block; vertical-align: middle; }
+.agent-plugs .row { margin-top: 4px; }
