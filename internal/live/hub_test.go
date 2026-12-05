@@ -322,16 +322,17 @@ func TestAnOldReadingIsRenewedInTheBackground(t *testing.T) {
 	if err := f.do(t, action.Action{Type: "integration.connect", ID: "github", Secret: token}); err != nil {
 		t.Fatal(err)
 	}
-	before := f.changes.Load()
 	if facts := f.Facts(); len(facts.PullRequests) != 0 || facts.CodeHost == nil || !facts.CodeHost.Reading {
 		t.Fatalf("the first look does not wait for GitHub: %+v", facts.CodeHost)
 	}
-	for range 400 {
-		if f.changes.Load() > before {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	// Waits for the reading itself: other background looks also tell of
+	// changes, and may do so before the reading lands.
+	until(t, "the reading lands", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		h := f.hubs[githubID]
+		return !h.loading && len(h.pulls.Mine) > 0
+	})
 	facts := f.Facts()
 	if hosted(facts, "example-org/shop#12") == nil || facts.CodeHost.Reading {
 		t.Fatalf("the reading did not arrive: %+v", facts.CodeHost)
