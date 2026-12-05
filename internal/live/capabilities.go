@@ -26,6 +26,9 @@ type Inputs struct {
 	// they are, or when no read was tried yet. TrackerRead: a read went well.
 	TrackerNote model.Note
 	TrackerRead bool
+	// TrackerDirect: the app reads the tracker itself, with a token saved
+	// here (YouTrack), and needs no agent for it.
+	TrackerDirect bool
 	// ChatNote says why the team chat is not read; ChatRead: a look went well.
 	ChatNote model.Note
 	ChatRead bool
@@ -135,12 +138,15 @@ func Capabilities(in Inputs) []model.Capability {
 		if in.Tracker != "other" && in.TrackerName != "" {
 			name, where = "Tasks from "+in.TrackerName, in.TrackerName+", through "+agent+"'s connector"
 		}
+		if in.TrackerDirect {
+			where = in.TrackerName + " itself, with your token"
+		}
 		every := in.TrackerEvery
 		if every == "" {
 			every = "every 15 minutes"
 		}
 		switch {
-		case !engineReady:
+		case !engineReady && !in.TrackerDirect:
 			out = append(out, waits("tracker", name))
 		case in.TrackerNote.Text != "":
 			c := needs("tracker", name, in.TrackerNote.Text, in.TrackerNote.Detail)

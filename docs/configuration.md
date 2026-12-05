@@ -137,7 +137,17 @@ kept.
 
 - **Tracker.** Choose your tracker on the **Settings** page: Jira, Linear, GitHub Issues,
   GitLab Issues, YouTrack, Asana, ClickUp, Trello, or another one you describe in your
-  own words. The app asks the agent which connectors it has (`claude mcp list`,
+  own words. **YouTrack** is read by the app itself, not through the agent: give the
+  address of your YouTrack (`example.youtrack.cloud`, or a server of your own with its
+  path, such as `https://example.com/youtrack`) and a permanent token made in your
+  profile under Account security. The token is checked with YouTrack, saved encrypted
+  like a GitHub token, never shown again, and sent to that address only: over https
+  (plain http only to this machine), and never after a redirect. The app reads
+  `/api/admin/projects` for the picker and `/api/issues` with the search
+  `project: … for: me #Unresolved`, only in the projects you work on, at most 10 pages of
+  100. A token YouTrack refuses or a wrong address shows as one short line, such as
+  "YouTrack: token refused · Fix", with the reason under Details. For the other
+  trackers the app asks the agent which connectors it has (`claude mcp list`,
   `codex mcp list`) and, when one fits (or the one you named), starts it read-only with
   only that connector allowed, asking for your open issues and those resolved in the last
   14 days. It does this every 15 minutes while the app is open (or every 2, 5, 30 or 60

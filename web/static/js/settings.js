@@ -71,13 +71,33 @@ function trackerPart(st, setup, agent) {
       select("Tracker", [["none", "No tracker"], ...kinds.map((k) => [k.id, k.id === "other" ? "Another tracker" : k.name])], st.tracker || "none", (v) => save({ tracker: v }))),
     kind?.id === "other" ? setting("Which tracker", "Its name, in your words.",
       line("trackerAbout", "Which tracker", st.trackerAbout, "Shortcut", (v) => save({ trackerAbout: v }), 200)) : null,
-    kind ? setting("Its connector", "Optional",
+    // a tracker the app reads itself asks for its address and a token, not for a connector
+    kind?.token ? trackerSite(kind, setup.trackerSite || {}) : null,
+    kind && !kind.token ? setting("Its connector", "Optional",
       line("trackerConnector", "The tracker's connector", st.trackerConnector, kind.id === "other" ? "the connector's name" : kind.name.split(" ")[0].toLowerCase(), (v) => save({ trackerConnector: v }), 80)) : null,
-    kind ? noteLine(setup.trackerNote) : null,
+    // before a token is saved the form above says all; the note would only repeat it
+    kind && !(kind.token && !setup.trackerSite?.connected) ? noteLine(setup.trackerNote) : null,
     // once the tracker is read, how to connect it is no longer needed
-    kind && setup.trackerNote ? fold("tracker-connect:" + kind.id, `How to connect it in ${agent}`, () => help("tracker-help:" + kind.id, kind.help)) : null,
+    kind && !kind.token && setup.trackerNote ? fold("tracker-connect:" + kind.id, `How to connect it in ${agent}`, () => help("tracker-help:" + kind.id, kind.help)) : null,
     kind ? fold("tracker-stages:" + kind.id, "Stages", () => stagesEditor(kind, st)) : null,
   ];
+}
+
+// The address and the token of a tracker the app reads itself (YouTrack), like a code host's row: the form opens
+// with a button once it is connected, and at once before that or when the token was refused.
+function trackerSite(kind, site) {
+  const access = { id: kind.id, name: kind.name, asks: "address", address: site.address || "" };
+  const asking = !site.connected || site.refused || state.open["connect:" + kind.id];
+  const disconnect = () => dialog(`Disconnect ${kind.name}?`, h("p", {}, `The saved token is deleted from this machine. The token itself stays valid in ${kind.name} until you delete it there.`),
+    "Disconnect", () => act({ type: "integration.disconnect", id: kind.id }, kind.name + " is disconnected"));
+  const where = (site.address || "").replace(/^https:\/\//, "");
+  return h("article", { class: "row-item" },
+    h("div", { class: "grow" },
+      site.connected ? h("p", { class: "muted" }, [site.account ? "Connected as " + site.account : "Connected", where].filter(Boolean).join(" · ")) : null,
+      asking ? tokenForm(access, () => { delete state.open["connect:" + kind.id]; }) : null),
+    site.connected ? h("div", { class: "actions" + (asking ? "" : " pair") },
+      asking ? null : h("button", { onclick: () => { state.open["connect:" + kind.id] = true; changed(); }, "aria-label": "Change the token for " + kind.name }, "Change token"),
+      h("button", { class: "subtle", onclick: disconnect }, "Disconnect")) : null);
 }
 
 function sourceRow(src, kinds, all, note) {

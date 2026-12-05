@@ -347,6 +347,9 @@ func (l *Live) Facts() model.Facts {
 	l.learnedFacts(&f)
 	setupKinds(setup, chosen)
 	setupNotes(setup, in)
+	if in.TrackerDirect {
+		setup.TrackerSite = l.youtrackSite()
+	}
 	f.Setup = setup
 	f.Usage = l.usage(setup.Engines)
 	f.Capabilities = Capabilities(in)
@@ -404,6 +407,10 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 	case "integration.connect":
 		err = l.connect(a.ID, a.Secret, a.Address)
 	case "integration.disconnect":
+		if a.ID == youtrackID {
+			err = l.disconnectYouTrack()
+			break
+		}
 		if _, ok := siteOf(a.ID); !ok {
 			return source.Result{}, refuse("this connection is made in the agent itself, not here")
 		}
@@ -587,6 +594,9 @@ func (l *Live) chooseEngine(id string) error {
 // accepts it, seals and saves it. The token is never returned, shown or
 // logged.
 func (l *Live) connect(id, token, address string) error {
+	if id == youtrackID {
+		return l.connectYouTrack(token, address)
+	}
 	s, ok := siteOf(id)
 	if !ok {
 		return refuse("this connection is made in the agent itself, not here")
@@ -648,6 +658,7 @@ func (l *Live) check() {
 	for _, s := range sites {
 		l.checkSite(s.id)
 	}
+	l.checkYouTrack()
 }
 
 func (l *Live) checkSite(id string) {

@@ -16,9 +16,10 @@ import (
 )
 
 // This file reads the owner's tasks from the tracker connected inside the
-// chosen agent (Jira, Linear, GitHub or GitLab issues, YouTrack, Asana,
-// ClickUp, Trello, or another the owner describes) and shows them in the
-// same list as the tasks written in the app. A tracker's task is only read:
+// chosen agent (Jira, Linear, GitHub or GitLab issues, Asana, ClickUp,
+// Trello, or another the owner describes) and shows them in the same list
+// as the tasks written in the app. YouTrack is read by the app itself, with
+// a token (youtrack.go), and its tasks join the same list. A tracker's task is only read:
 // it is changed in the tracker itself.
 
 const (
@@ -349,18 +350,30 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		picked[id] = true
 	}
 	in.TrackerUnit, in.ProjectsPicked = projectsUnit(kind.id), len(picked)
+	// YouTrack is read by the app itself, with its token: it needs no agent
+	in.TrackerDirect = direct(kind.id)
+	ready := engineReady
+	if in.TrackerDirect {
+		ready = l.youtrackReady()
+	}
 	if len(picked) == 0 {
 		// nothing is read, and nothing read before is shown, until the owner
 		// picks; a connector the list of projects could not use is a step
-		if pf, ok := projectsFeed(f.Settings); ok {
+		if in.TrackerDirect {
+			in.TrackerNote = l.youtrackNote(l.fed(feedProjects))
+		} else if pf, ok := projectsFeed(f.Settings); ok {
 			in.TrackerNote = feedNote(l.fed(feedProjects), pf, in.Engine)
 		}
 		return
 	}
-	if last, ok := l.idle(k.id); engineReady && ok && (last.Tried == nil || auto && olderThan(last.Tried, now, every)) {
+	if last, ok := l.idle(k.id); ready && ok && (last.Tried == nil || auto && olderThan(last.Tried, now, every)) {
 		l.readTracker(false)
 	}
-	in.TrackerNote = feedNote(s, k, in.Engine)
+	if in.TrackerDirect {
+		in.TrackerNote = l.youtrackNote(s)
+	} else {
+		in.TrackerNote = feedNote(s, k, in.Engine)
+	}
 	in.TrackerRead = s.At != nil
 	var t tracked
 	if len(s.Data) == 0 || json.Unmarshal(s.Data, &t) != nil || t.System != kind.id {
@@ -419,6 +432,10 @@ func (l *Live) readTracker(fresh bool) {
 	kind, _ := trackerKindOf(set.Tracker)
 	only := l.workingProjects(kind.id)
 	if len(only) == 0 {
+		return
+	}
+	if direct(kind.id) { // by their short names, not as the agent is told them
+		l.readYouTrack(workingIDs(l.picks().Projects[kind.id]))
 		return
 	}
 	l.readFeed(k, feedRead{prompt: trackerPrompt(set, only...), keep: keepTracked(set.Tracker, l.o.Now().UTC())}, fresh)

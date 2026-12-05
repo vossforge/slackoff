@@ -487,6 +487,9 @@ type Setup struct {
 	// SourceNotes the same for each source of errors, by its id.
 	TrackerNote *Note           `json:"trackerNote,omitempty"`
 	SourceNotes map[string]Note `json:"sourceNotes,omitempty"`
+	// TrackerSite is how the tracker read with a token (YouTrack) is
+	// connected; nil for the trackers read through the agent.
+	TrackerSite *TrackerSite `json:"trackerSite,omitempty"`
 	// SignIn is the sign-in of an agent started from the page, while it
 	// runs or after it failed.
 	SignIn *AgentSignIn `json:"signIn,omitempty"`
@@ -580,6 +583,18 @@ type TrackerKind struct {
 	Name   string      `json:"name"`
 	Stages []StageRule `json:"stages"` // its usual rules
 	Help   []HelpStep  `json:"help"`   // how its connector is added to the chosen agent
+	// Token says the app reads this tracker itself, with its address and a
+	// token saved here, not through the agent's connector; Help is empty.
+	Token bool `json:"token,omitempty"`
+}
+
+// TrackerSite is how a tracker read with a token is connected. The token
+// itself never leaves the vault.
+type TrackerSite struct {
+	Address   string `json:"address,omitempty"` // where it lives: https://example.youtrack.cloud
+	Connected bool   `json:"connected"`
+	Account   string `json:"account,omitempty"` // the login behind the token
+	Refused   bool   `json:"refused,omitempty"` // the tracker no longer accepts the token
 }
 
 // AlertKind is one kind of place errors can be read from.

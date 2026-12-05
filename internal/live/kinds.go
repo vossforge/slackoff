@@ -28,7 +28,6 @@ var (
 	plugLinear    = connector{name: "linear", service: "Linear", url: "https://mcp.linear.app/mcp"}
 	plugGitHub    = connector{name: "github", service: "GitHub", url: "https://api.githubcopilot.com/mcp/"}
 	plugGitLab    = connector{name: "gitlab", service: "GitLab", guide: "GitLab's documentation says the address of its MCP server (look for “GitLab MCP server”)"}
-	plugYouTrack  = connector{name: "youtrack", service: "YouTrack", guide: "YouTrack's documentation says the address of its MCP server (look for “YouTrack MCP server”)"}
 	plugAsana     = connector{name: "asana", service: "Asana", url: "https://mcp.asana.com/v2/mcp"}
 	plugClickUp   = connector{name: "clickup", service: "ClickUp", guide: "ClickUp's documentation says the address of its MCP server (look for “ClickUp MCP server”)"}
 	plugTrello    = connector{name: "trello", service: "Trello", guide: "Trello has no MCP server of its own; take a Trello MCP server you trust and follow its guide"}
@@ -57,7 +56,8 @@ var trackerKinds = []trackerKind{
 		stages: stageRules("In Progress", 1, "In Review", 3, "Done", 5, "Closed", 5)},
 	{id: "gitlab", name: "GitLab Issues", words: []string{"gitlab"}, plug: plugGitLab,
 		stages: stageRules("Doing", 1, "In Progress", 1, "Review", 3, "Closed", 5)},
-	{id: "youtrack", name: "YouTrack", words: []string{"youtrack"}, plug: plugYouTrack,
+	// YouTrack is read by the app itself, with a token: it has no connector
+	{id: "youtrack", name: "YouTrack", words: []string{"youtrack"},
 		stages: stageRules("In Progress", 1, "In Review", 3, "Fixed", 5, "Verified", 5)},
 	{id: "asana", name: "Asana", words: []string{"asana"}, plug: plugAsana,
 		stages: stageRules("In Progress", 1, "In Review", 3, "Done", 5)},
@@ -213,7 +213,11 @@ func missingNote(agent, engine, what string, c connector) model.Note {
 // added to the chosen agent.
 func setupKinds(s *model.Setup, engine string) {
 	for _, k := range trackerKinds {
-		s.Trackers = append(s.Trackers, model.TrackerKind{ID: k.id, Name: k.name, Stages: k.stages, Help: connectHelp(engine, k.plug)})
+		tk := model.TrackerKind{ID: k.id, Name: k.name, Stages: k.stages, Help: connectHelp(engine, k.plug)}
+		if direct(k.id) {
+			tk.Help, tk.Token = nil, true
+		}
+		s.Trackers = append(s.Trackers, tk)
 	}
 	for _, k := range alertKinds {
 		help := connectHelp(engine, k.plug)

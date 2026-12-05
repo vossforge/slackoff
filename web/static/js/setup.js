@@ -26,7 +26,7 @@ export const AGENTS = {
 
 /** What is connected inside the agent, and the part of the app each one switches on. */
 export const CONNECTIONS = [
-  ["Task tracker", "Linear, Jira, YouTrack, GitHub Issues", "Tasks and their stages."],
+  ["Task tracker", "Linear, Jira, GitHub Issues", "Tasks and their stages."],
   ["Team chat", "Slack", "Messages and prepared replies."],
   ["Mail", "", "Letters that need your answer."],
   ["Calendar", "", "Meetings in the morning brief."],
@@ -288,7 +288,7 @@ export function connectionsList(id) {
       claude ? h("p", { class: "muted small" }, "Switch them on at claude.ai; Claude Code signed in with the same account gets them.") : null,
       h("ul", { class: "plain small" }, CONNECTIONS.map(([name, examples, unlocks]) =>
         h("li", { class: "line-item" }, h("strong", {}, name), examples ? h("span", { class: "muted" }, " · " + examples) : null, " — ", unlocks))),
-      h("p", { class: "muted small" }, "GitHub and GitLab are connected in Settings, with a token."))),
+      h("p", { class: "muted small" }, "GitHub, GitLab and YouTrack are connected in Settings, with a token."))),
     forTerminal("connect-commands:" + (claude ? "claude" : "codex"), "For advanced users: add a connector by hand" + (boxed ? " in Docker" : ""), () => h("div", {},
       h("p", { class: "muted small" }, boxed ? "In the app's container, from a terminal on your computer in the folder with compose.yaml. Add a connector, then see what is connected:"
         : "Add a connector in a terminal, then see what is connected:"),
@@ -346,12 +346,36 @@ const CODE_HOSTS = {
   },
 };
 
+// The page of a YouTrack where its permanent tokens are made, for the address typed so far.
+function youtrackTokens(typed) {
+  const at = (typed || "").trim().replace(/\/+$/, "");
+  return /^(https:\/\/)?[a-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/i.test(at) ? (at.startsWith("https://") ? at : "https://" + at) + "/users/me?tab=account-security" : null;
+}
+
+// The trackers the app reads itself, with an address and a token: not code hosts, and not through the agent.
+const TOKEN_TRACKERS = {
+  youtrack: {
+    placeholder: "example.youtrack.cloud",
+    // the steps follow YouTrack's profile page, in its words
+    how: (typed) => { const page = youtrackTokens(typed); return h("div", { class: "token-help" },
+      h("ol", { class: "steps-list small" },
+        h("li", {}, b("Address"), ": the one you see in the browser when you open your YouTrack, such as example.youtrack.cloud."),
+        h("li", {}, "Open ", page ? link(page, "your profile's Account security") : "your YouTrack profile, Account security,", " and click ", b("New token"), "."),
+        h("li", {}, b("Name"), ": anything, for example slackoff. ", b("Scope"), ": YouTrack."),
+        h("li", {}, "Click ", b("Create"), ", copy the token and paste it here.")),
+      small("Slackoff only reads: your open issues in the projects you pick, and the list of projects. It never changes anything in YouTrack." + KEPT)); },
+    more: () => [
+      fold("token-address:youtrack", "Which address to type", () => small(
+        "The address of your YouTrack, with its path if it has one (https://example.com/youtrack). Only https is accepted. The token is sent to that address and nowhere else."))],
+  },
+};
+
 /** Whether a connection is a code host connected here, with a token. */
 export const isCodeHost = (access) => !!CODE_HOSTS[access.id];
 
-/** The form that connects one code host: its token and, where the host has an address of its own, the address. done runs once the host accepted the token. */
+/** The form that connects one code host, or a tracker read with a token: its token and, where it has an address of its own, the address. done runs once it accepted the token. */
 export function tokenForm(access, done) {
-  const host = CODE_HOSTS[access.id], key = "token:" + access.id, place = "address:" + access.id;
+  const host = CODE_HOSTS[access.id] || TOKEN_TRACKERS[access.id], key = "token:" + access.id, place = "address:" + access.id;
   const known = (access.address || "").replace(/^https:\/\//, "");
   const submit = async (e) => {
     e.preventDefault();
@@ -364,12 +388,15 @@ export function tokenForm(access, done) {
       // nothing of GitHub is read before the owner picks: the picker comes next, not a Home full of others' repositories
       const picked = (state.snap?.setup?.picks?.repos?.items || []).some((r) => r.state === "working");
       if (access.id === "github" && !picked) location.hash = "#/settings/scope?at=repos";
+      // the same for YouTrack: its projects are picked before any issue is read
+      const projects = (state.snap?.setup?.picks?.projects?.items || []).some((p) => p.state === "working");
+      if (access.id === "youtrack" && !projects) location.hash = "#/settings/scope?at=projects";
     }
     changed();
   };
   return h("form", { class: "token", onsubmit: submit },
     access.asks === "address" ? h("label", {}, "Address",
-      input(place, { type: "text", value: known, placeholder: "gitlab.com", maxlength: "200", autocomplete: "off", spellcheck: "false", autocapitalize: "off", oninput: changed }, "input")) : null,
+      input(place, { type: "text", value: known, placeholder: host.placeholder || "gitlab.com", maxlength: "200", autocomplete: "off", spellcheck: "false", autocapitalize: "off", oninput: changed }, "input")) : null,
     h("div", { class: "row" }, h("div", { class: "grow" }, secret(key, { placeholder: `Paste a ${access.name} token`, autocomplete: "off", "aria-label": access.name + " token" })),
       h("button", { class: "primary" }, "Connect " + access.name)),
     host.how(state.drafts[place] ?? known), host.more());
