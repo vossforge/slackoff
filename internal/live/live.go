@@ -80,7 +80,12 @@ type Options struct {
 	// every task gets its own folder. Without ReposDir no task can be worked on.
 	ReposDir string
 	TasksDir string
-	Repos    func(dir string) []repo.Repo // finds the repositories in a folder
+	// CopiesDir is where the app makes copies of the repositories picked
+	// on GitHub, when ReposDir is not a folder of repositories; Copy makes
+	// one (repo.CopyGitHub).
+	CopiesDir string
+	Copy      func(ctx context.Context, dir, name, token string) (string, error)
+	Repos     func(dir string) []repo.Repo // finds the repositories in a folder
 	// Knowledge holds what the owner gave the assistant to know; without it
 	// nothing can be given.
 	Knowledge *knowledge.Shelf
@@ -121,6 +126,7 @@ type Live struct {
 	signs   map[string]signLook // how each agent was last seen signed in
 	login   signInState         // the sign-in of an agent started from the page
 	rlook   repoLook            // the last list of repositories on GitHub
+	copies  copyState           // the copies of picked repositories being made
 
 	tmu     sync.Mutex // one change to a task at a time
 	nmu     sync.Mutex // one change to what was learned at a time
@@ -163,6 +169,9 @@ func New(o Options) (*Live, error) {
 	}
 	if o.Repos == nil {
 		o.Repos = repo.Find
+	}
+	if o.Copy == nil {
+		o.Copy = repo.CopyGitHub
 	}
 	if o.Connectors == nil {
 		o.Connectors = agents.Detector{}.ListConnectors
@@ -348,6 +357,7 @@ func (l *Live) Facts() model.Facts {
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
 	l.pickFacts(&f, setup, &in)
+	l.copyFacts(&in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
 	setupKinds(setup, chosen)
@@ -425,6 +435,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		l.hmu.Unlock()
 	case "pick.set":
 		err = l.setPick(a.Scope, a.ID, a.Mode)
+	case "repos.get":
+		err = l.getCopies(true)
 	case "pick.search":
 		l.searchRepos(a.Text)
 	case "pick.list":

@@ -83,6 +83,7 @@ type claudeModelUse struct {
 	Output     int `json:"outputTokens"`
 	CacheRead  int `json:"cacheReadInputTokens"`
 	CacheWrite int `json:"cacheCreationInputTokens"`
+	Window     int `json:"contextWindow"`
 }
 
 // claudeWindow is one window of a claude.ai plan.
@@ -133,9 +134,15 @@ func (r *reading) readClaudeModels(models map[string]claudeModelUse) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	most := 0
 	for _, name := range names {
 		m := models[name]
 		r.addUse(ModelUse{Model: name, Input: m.Input + m.CacheWrite, Output: m.Output, Cache: m.CacheRead})
+		// The conversation is held by the model that did most of the
+		// work; a helper model on the side may hold less.
+		if m.Window > 0 && m.Input+m.CacheRead+m.CacheWrite > most {
+			most, r.Window = m.Input+m.CacheRead+m.CacheWrite, m.Window
+		}
 	}
 }
 

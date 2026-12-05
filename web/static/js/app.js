@@ -3,11 +3,11 @@
 
 // The application frame: navigation, the live line, banners, and the router.
 import { h, ago, span, icon, flash } from "./dom.js";
-import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, changed, needsLogin, notice, act, followConversation, isOwn, applyCode } from "./store.js";
+import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, changed, needsLogin, notice, act, followConversation, isOwn } from "./store.js";
 import { home, pulls, projects, project, note, assistant, assistantNotes, errors, accessButton } from "./pages.js";
 import { taskPage, taskChatPage, changesPage, reviewPage } from "./work.js";
 import { logo, themeSwitch, chat, chatTools, radios, newDrawing } from "./parts.js";
-import { flowScreen, loginScreen, firstFlow, openTour, isCodeHost } from "./setup.js";
+import { flowScreen, loginScreen, firstFlow, openTour, openOwnData, isCodeHost } from "./setup.js";
 import { shown, can, ownHome } from "./own.js";
 import { searchButton, listenForPalette } from "./palette.js";
 import { settingsPage, needsMark } from "./settings.js";
@@ -95,6 +95,11 @@ function testInfo() {
         h("button", { onclick: openTour }, "Show the tour again"))));
 }
 
+// While the test data is shown and one's own is set up: the way back, always in sight.
+const backToOwn = () => (state.session?.canConnect && state.session?.passphraseSet
+  ? h("button", { class: "back-own", onclick: openOwnData }, "Back to my data") : null);
+const testCorner = () => [backToOwn(), testInfo()];
+
 const PAGE_NAME = { home: "Home", prs: "My pull requests", projects: "Projects", errors: "Errors", team: "Team", settings: "Settings" };
 
 // The assistant is one click away on every page that has no chat of its own.
@@ -179,25 +184,11 @@ function banners(current) {
   const s = state.snap, out = [];
   if (state.offline) out.push(h("div", { class: "banner warn", role: "status" }, "Offline · last saved data"));
   const expired = s.accesses.filter((a) => a.status === "expired");
-  if (isOwn() && s.app.apply) out.push(applyLine(s.app.apply));
-  if (isOwn()) {
-    if (expired.length && current === "home") out.push(h("div", { class: "banner warn" }, expired[0].note, " ", h("a", { class: "button", href: fixOf(expired[0]) }, "Fix")));
-  } else if (expired.length && current === "home")
+  // one's own data: Home's one line says what needs the owner, a sign-in that ended among it
+  if (!isOwn() && expired.length && current === "home")
     out.push(h("div", { class: "banner warn" }, h("span", {}, expired.length === 1 ? `${expired[0].name}: sign-in ended` : "Sign-ins ended"), " ",
       expired.map((a) => (a.signIn === "app" ? accessButton(a) : h("a", { class: "button", href: fixOf(a), "aria-label": "Fix " + a.name }, "Fix " + a.name)))));
   return out;
-}
-
-// One line when the assistant changed the app's own code: the owner applies it.
-const FAILED = { build: "it did not build", vet: "the checks failed", tests: "the tests failed" };
-function applyLine(a) {
-  const press = (label, what) => h("button", { class: "button", onclick: () => applyCode(what) }, label);
-  const [text, ...buttons] =
-    a.state === "applying" ? ["Applying the app's code…"]
-      : a.state === "failed" ? [`Not applied: ${FAILED[a.step] || "it failed"}`, press("Apply", "apply"), press("Dismiss", "dismiss")]
-        : a.state === "rolledBack" ? ["The new code did not start · rolled back", press("OK", "dismiss")]
-          : ["The app's code changed", press("Apply", "apply")];
-  return h("div", { class: "banner with-action", role: "status" }, h("span", { class: "grow" }, text), ...buttons);
 }
 
 let lastHash = null;
@@ -254,8 +245,8 @@ function render() {
     h("div", { class: phone ? "frame phone" : "frame" },
       phone ? null : nav(current, r, false),
       h("div", { class: "main-wrap" },
-        h("div", { class: "topline" }, phone ? h("div", { class: "row between phone-head" }, logo(state.snap.app.name), h("span", { class: "row" }, searchButton(), isOwn() ? null : testInfo())) : null, liveLine(),
-          phone ? freshness(true) : h("div", { class: "top-side" }, freshness(false), isOwn() ? null : testInfo())),
+        h("div", { class: "topline" }, phone ? h("div", { class: "row between phone-head" }, logo(state.snap.app.name), h("span", { class: "row" }, searchButton(), isOwn() ? null : testCorner())) : null, liveLine(),
+          phone ? freshness(true) : h("div", { class: "top-side" }, freshness(false), isOwn() ? null : testCorner())),
         banners(current),
         h("main", { class: "main", id: "main" }, DEEP.has(r.parts[0]) ? backButton() : null, body)),
       phone ? nav(current, r, true) : null),

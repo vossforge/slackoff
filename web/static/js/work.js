@@ -32,8 +32,8 @@ function ticketCard(t, x) {
   const short = ticket.short && prefs.get("ticketShort", true);
   return section(title,
     ticket.short ? h("div", { class: "tabs" },
-      h("button", { class: short ? "tab on" : "tab", "aria-pressed": String(!!short), onclick: () => prefs.set("ticketShort", true) }, "Short version"),
-      h("button", { class: short ? "tab" : "tab on", "aria-pressed": String(!short), onclick: () => prefs.set("ticketShort", false) }, "Original text")) : null,
+      h("button", { class: short ? "tab on" : "tab", "aria-pressed": String(!!short), data: { key: "ticket:short" }, onclick: () => prefs.set("ticketShort", true) }, "Short version"),
+      h("button", { class: short ? "tab" : "tab on", "aria-pressed": String(!short), data: { key: "ticket:original" }, onclick: () => prefs.set("ticketShort", false) }, "Original text")) : null,
     short ? h("div", {}, h("p", {}, ticket.short.what), h("p", { class: "muted" }, "Must be true when done:"), h("ul", {}, ticket.short.needed.map((n) => h("li", {}, n))))
       : md(ticket.description),
     t.link ? h("p", { class: "muted small" }, "Reported by " + person(ticket.reporter) + " · " + day(ticket.created) + " · ", link(t.link, "open in the tracker"))

@@ -29,8 +29,9 @@ type Access int
 const (
 	// ReadOnly lets the agent look at the files of its folder and nothing else.
 	ReadOnly Access = iota
-	// Write lets it edit files and run the project's commands. Pushing and
-	// opening pull requests stay refused.
+	// Write lets it edit files and run the project's commands. It pushes
+	// only the one branch its request names (Request.Push); opening pull
+	// requests stays refused.
 	Write
 )
 
@@ -78,6 +79,11 @@ type Request struct {
 	// them; other agents' read-only runs get none.
 	Commands []string
 	Timeout  time.Duration // zero: DefaultTimeout
+	// Push is the one branch a writing run may push to origin; empty, it
+	// pushes nothing. Protected is the repository's default branch, which
+	// is never pushed to. The copy's own hook holds the same line (see
+	// repo.Guard); what Claude Code refuses here is the sign in front of it.
+	Push, Protected string
 	// Env adds to the program's environment, such as a key the app keeps
 	// for the agent ("NAME=value"). It is never printed or logged.
 	Env []string
@@ -93,6 +99,7 @@ type Result struct {
 	Steps   []string   // what the agent said it was doing, in order
 	Tokens  int        // new tokens this answer cost, where the agent says so
 	Context int        // how full the agent's conversation is now, in tokens
+	Window  int        // how much the agent's conversation can hold, in tokens, where the agent says so
 	Models  []ModelUse // what each model cost, where the agent says so
 	Limits  []Limit    // how full the plan's limits are, where the agent says so
 	// Tools are the connector tools the agent said it has, for the next
@@ -296,6 +303,9 @@ func merged(first, second Result, allowed []string) Result {
 	}
 	if len(out.Limits) == 0 {
 		out.Limits = first.Limits
+	}
+	if out.Window == 0 {
+		out.Window = first.Window
 	}
 	out.Blocked = nil
 	for _, t := range append(slices.Clone(first.Blocked), second.Blocked...) {

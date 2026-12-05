@@ -24,7 +24,8 @@ import (
 // A task goes this way: the owner writes it, the agent plans it without
 // writing code, the owner agrees, the agent builds it in the task's own
 // folder and branch, a second agent that did not write the change reviews
-// it, and only then it is ready for the owner. Nothing here pushes.
+// it, and only then it is ready for the owner. A build in a copy the app
+// made may push its own branch, never the default one (see pushFor).
 
 const (
 	phaseNew   = "new"   // written down, nobody started it
@@ -68,11 +69,27 @@ func (l *Live) folder(key string) string { return filepath.Join(l.o.TasksDir, ke
 func (l *Live) repositories() []repo.Repo {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.o.ReposDir == "" {
+	if l.o.ReposDir == "" && l.o.CopiesDir == "" {
 		return nil
 	}
 	if l.reposAt.IsZero() || time.Since(l.reposAt) > reposEvery {
-		l.repos, l.reposAt = l.o.Repos(l.o.ReposDir), time.Now()
+		// the owner's folder, and the copies the app made itself; one folder is read once
+		var found []repo.Repo
+		if l.o.ReposDir != "" {
+			found = l.o.Repos(l.o.ReposDir)
+		}
+		if l.o.CopiesDir != "" && l.o.CopiesDir != l.o.ReposDir {
+			names := map[string]bool{}
+			for _, r := range found {
+				names[r.Name] = true
+			}
+			for _, r := range l.o.Repos(l.o.CopiesDir) {
+				if !names[r.Name] { // a task names its repository by folder name
+					found = append(found, r)
+				}
+			}
+		}
+		l.repos, l.reposAt = found, time.Now()
 	}
 	return l.repos
 }
@@ -168,7 +185,8 @@ func ready(t store.Task, s looked) bool {
 
 func (l *Live) work(f *model.Facts, in *Inputs) {
 	repos := l.repositories()
-	in.ReposNamed, in.Repos = l.o.ReposDir != "", len(repos)
+	in.ReposNamed, in.Repos = l.o.ReposDir != "" || len(repos) > 0, len(repos) // copies the app made count as a named folder
+	in.CanCopy = l.copyDir() != ""
 	for _, r := range repos {
 		f.Repositories = append(f.Repositories, model.Repository{Name: r.Name, Kind: "code", DefaultBranch: r.DefaultBranch})
 		f.Projects = append(f.Projects, model.Project{ID: r.Name, Name: r.Name, DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})
@@ -379,8 +397,35 @@ func (l *Live) taskJob(t store.Task, engine agents.Engine, kind playbook.Kind, w
 	}
 	rules += l.learnedRules(kind, t.Repo, false)
 	use := playbook.Pick(engine.ID, work, c.model, effortFor(engine.ID, c.effort))
-	return job{scope: taskScope(t.Key), engine: engine, program: program, kind: kind, dir: l.folder(t.Key), access: access, work: work,
-		rules: rules, also: l.withAttached(taskScope(t.Key), also, nil), model: use.Model, effort: use.Effort, shorten: !set.Schedule.NoCleanup}, nil
+	j := job{scope: taskScope(t.Key), engine: engine, program: program, kind: kind, dir: l.folder(t.Key), access: access, work: work,
+		rules: rules, also: l.withAttached(taskScope(t.Key), also, nil), model: use.Model, effort: use.Effort, shorten: !set.Schedule.NoCleanup}
+	if access == runner.Write && kind == playbook.Task {
+		j.push, j.protected, j.env = l.pushFor(t)
+	}
+	return j, nil
+}
+
+// pushFor is what a task's build may push: its own branch, to GitHub, from
+// a copy the app made, with the saved token for that repository only.
+// Anything else (the owner's own checkouts, no token) pushes nothing. The
+// copy's guard is written again first, so it holds whatever happened to it.
+func (l *Live) pushFor(t store.Task) (branch, protected string, env []string) {
+	r, ok := l.repository(t.Repo)
+	if !ok || r.GitHub == "" || t.Branch == "" || !strings.HasPrefix(t.Branch, repo.BranchPrefix) || !repo.IsCopy(r.Dir) {
+		return "", "", nil
+	}
+	token, _, err := l.token(githubID)
+	if err != nil || token == "" {
+		return "", "", nil
+	}
+	base := t.Base
+	if base == "" {
+		base = r.DefaultBranch
+	}
+	if repo.Guard(r.Dir, base) != nil {
+		return "", "", nil
+	}
+	return t.Branch, base, repo.PushEnv(r.GitHub, token, t.Branch)
 }
 
 // author is the agent that works on a task: the one the owner picks for

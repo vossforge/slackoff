@@ -126,6 +126,9 @@ var migrations = []string{
 		seen    INTEGER NOT NULL,
 		PRIMARY KEY (engine, minutes, scope)
 	) STRICT;`,
+	// How much a conversation's model can hold, as the agent last said:
+	// the conversation is made shorter well before it is full (file talk.go).
+	`ALTER TABLE conversations ADD COLUMN window INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // Store is an open database.

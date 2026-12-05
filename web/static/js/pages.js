@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 
@@ -159,7 +159,7 @@ function repliesCard(p, threads) {
 // A pull request that cannot go on as it is: failing checks or a conflict.
 function problemCard(p, threads) {
   const failed = (p.ci?.checks || []).filter((c) => c.state === "fail"), fix = conflictControl(p);
-  const el = card(source("pr", p.host), prView(p.id).text, [h("a", { href: "#/task/" + p.task }, p.task), h("span", {}, prName(p))],
+  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), h("span", {}, prName(p))],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     failed.length ? h("p", { class: "muted" }, "Failed: ", failed.map((c, i) => [i ? ", " : "", link(c.link, c.name)])) : null,
     threads ? h("p", { class: "muted" }, threads.length === 1 ? "1 comment from a reviewer also waits for your reply." : `${threads.length} comments from reviewers also wait for your reply.`) : null,
@@ -169,10 +169,19 @@ function problemCard(p, threads) {
 }
 
 function mergeCard(p) {
-  return card(source("pr", p.host), "Ready to merge", [h("a", { href: "#/task/" + p.task }, p.task), h("span", {}, prName(p))],
+  return card(source("pr", p.host), "Ready to merge", [taskLink(p), h("span", {}, prName(p))],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     reviewersLine(p),
     h("div", { class: "row" }, mergeControl(p), conflictControl(p)));
+}
+
+// The task a pull request belongs to; one opened on the code host by hand has none.
+const taskLink = (p) => (p.task ? h("a", { href: "#/task/" + p.task }, p.task) : null);
+
+// A pull request no task holds that waits for the owner: what it needs, and the way to it.
+function pullCard(p) {
+  return leading(card(source("pr", p.host), prView(p.id).text, h("span", {}, prName(p)),
+    h("a", { class: "title", href: changesOf(p.id) }, p.title)), changesOf(p.id), "Open the pull request");
 }
 
 // What people talked about in the owner's channels: for reading, nothing to answer.
@@ -200,6 +209,7 @@ export function home() {
     ...(d.problems || []).map((id) => { const threads = waiting.get(id); waiting.delete(id); return problemCard(pr(id), threads); }),
     ...[...waiting].map(([id, threads]) => repliesCard(pr(id), threads)),
     ...d.merges.map((id) => mergeCard(pr(id))),
+    ...(d.pulls || []).map((id) => pullCard(pr(id))),
   ];
   // The line under the heading names every block, so nothing hides behind "more".
   const summary = [
@@ -382,7 +392,7 @@ export function project(id) {
   const written = !isOwn() || !!p.brief; // one's own projects have no overview and no documents until something writes them
   const view = written ? prefs.get("projectView", "board") : prefs.get("projectView", "board") === "list" ? "list" : "board";
   const tasks = ordered(s.tasks.filter((t) => t.project === id));
-  const tab = (name, label) => h("button", { role: "tab", "aria-selected": String(view === name), class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
+  const tab = (name, label) => choice("tab", "projectView", name, view === name, false, { class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
 
   let body;
   if (view === "overview") body = brief(p);
@@ -419,7 +429,7 @@ export function project(id) {
       h("div", { class: "row" },
         p.nextMeeting ? h("span", { class: "muted" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null,
         p.notes.length ? h("span", { class: "muted" }, p.notes.length + " knowledge notes") : null),
-      h("div", { class: "tabs", role: "tablist" }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
+      h("div", { class: "tabs", role: "tablist", onkeydown: arrows }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
     view !== "overview" ? h("div", { class: "row new-task" }, newTask(id)) : null,
     view !== "overview" && !tasks.length ? empty("No tasks yet. Write the first one: say what should be done, in your own words.") : null,
     body,
@@ -546,7 +556,7 @@ export function errors() {
       g.mark === "fine" ? h("button", { class: "quiet", onclick: () => act({ type: "error.mark", id: g.id, mark: "" }) }, "Show again")
         // one press sets a mark, pressing the same one again takes it off
         : h("span", { class: "mark-buttons", role: "group", "aria-label": "Your mark for " + g.title }, MARK_BUTTONS.map(([v, text, tip]) =>
-          h("button", { class: g.mark === v ? "tab on" : "tab", "aria-pressed": String(g.mark === v), title: tip, onclick: () => act({ type: "error.mark", id: g.id, mark: g.mark === v ? "" : v }) }, text))));
+          h("button", { class: g.mark === v ? "tab on" : "tab", "aria-pressed": String(g.mark === v), title: tip, data: { key: `mark:${g.id}:${v}` }, onclick: () => act({ type: "error.mark", id: g.id, mark: g.mark === v ? "" : v }) }, text))));
   };
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Errors"),

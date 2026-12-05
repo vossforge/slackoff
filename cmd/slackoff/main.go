@@ -206,7 +206,7 @@ func run() error {
 			speech = found[0]
 		}
 		real, err := live.New(live.Options{Store: st, Vault: v, KeyPlace: place, Container: *inContainer, DiskFree: func() int { return live.DiskFreeGB(dir) },
-			WorkDir: work, SourceDir: source, ReposDir: repos, TasksDir: filepath.Join(dir, "tasks"), Knowledge: shelf,
+			WorkDir: work, SourceDir: source, ReposDir: repos, TasksDir: filepath.Join(dir, "tasks"), CopiesDir: filepath.Join(dir, "repos"), Knowledge: shelf,
 			Media: media.New(filepath.Join(dir, "attachments"), media.LocalTools(speech))})
 		if err != nil {
 			return err

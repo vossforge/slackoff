@@ -146,6 +146,10 @@ func (l *Live) setPick(scope, id, state string) error {
 	if err == nil && scope == pickProject && before != strings.Join(workingIDs(p.Projects[kind]), "\n") {
 		l.readTracker(true)
 	}
+	// a repository picked to work on gets its copy here at once
+	if _, gh := connected(sites[0], l.integration(githubID), l.o.Now()); err == nil && scope == pickRepo && state == model.PickWorking && gh && l.copyDir() != "" {
+		_ = l.getCopies(false)
+	}
 	return err
 }
 

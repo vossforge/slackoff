@@ -666,6 +666,8 @@ type Capability struct {
 	Waits string `json:"waits,omitempty"`
 	// Link is where a part that is not set up is set up.
 	Link string `json:"link,omitempty"`
+	// Act is an action that does the step in one click: "repos.get".
+	Act string `json:"act,omitempty"`
 }
 
 type ChatItem struct {

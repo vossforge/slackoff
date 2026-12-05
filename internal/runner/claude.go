@@ -5,6 +5,7 @@ package runner
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -16,10 +17,42 @@ type claudeCode struct{}
 // refused is never allowed, whatever the run: these are the ways work
 // leaves the machine. A container without credentials is the real wall;
 // this is the sign on it.
-var refused = []string{"Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh release:*)", "Bash(gh api:*)"}
+var refused = []string{"Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh release:*)", "Bash(gh api:*)"}
+
+// pushRefused is what a run may not push. One that names no branch of its
+// own pushes nothing; one that does may push that branch, and still never
+// to the default branch, with force, or by deleting. The copy's pre-push
+// hook refuses the same (repo.Guard): these rules keep the agent from
+// trying, and from turning the hook off.
+func pushRefused(req Request) []string {
+	if req.Access != Write || req.Push == "" {
+		return []string{"Bash(git push:*)"}
+	}
+	out := []string{
+		"Bash(git push)", // where it goes depends on the branch checked out: name it
+		"Bash(git push --no-verify:*)", "Bash(git push * --no-verify*)", "Bash(git push -n:*)",
+		"Bash(git push -f:*)", "Bash(git push * -f*)", "Bash(git push --force:*)", "Bash(git push * --force*)",
+		"Bash(git push --force-with-lease:*)", "Bash(git push --force-if-includes:*)", "Bash(git push * +*)",
+		"Bash(git push -d:*)", "Bash(git push * -d *)", "Bash(git push --delete:*)", "Bash(git push * --delete*)", "Bash(git push * :*/*)", // a deletion by refspec; one that ends in ":*" would read as "begins with"
+		"Bash(git push --mirror:*)", "Bash(git push * --mirror*)", "Bash(git push --all:*)", "Bash(git push * --all*)",
+		"Bash(git push --tags:*)", "Bash(git push * --tags*)", "Bash(git push --prune:*)", "Bash(git push * --prune*)",
+		"Bash(git -c core.hooksPath*)", "Bash(git config core.hooksPath*)", "Bash(git config --local core.hooksPath*)",
+		"Bash(git config slackoff.*)", "Bash(git config --unset slackoff.*)",
+	}
+	seen := map[string]bool{}
+	for _, b := range []string{req.Protected, "main", "master"} {
+		if b == "" || seen[b] {
+			continue
+		}
+		seen[b] = true
+		out = append(out, "Bash(git push origin "+b+")", "Bash(git push origin "+b+" *)", "Bash(git push -u origin "+b+")", "Bash(git push -u origin "+b+" *)",
+			"Bash(git push * "+b+")", "Bash(git push *:"+b+")", "Bash(git push *:"+b+" *)", "Bash(git push *:refs/heads/"+b+"*)")
+	}
+	return out
+}
 
 func (claudeCode) args(req Request) []string {
-	refused := refused
+	refused := append(slices.Clone(refused), pushRefused(req)...)
 	a := []string{"-p", "--output-format", "stream-json", "--verbose"}
 	if req.Session != "" {
 		a = append(a, "--resume", req.Session)
@@ -36,9 +69,11 @@ func (claudeCode) args(req Request) []string {
 	if req.Access == Write {
 		// Edits are accepted, commands run; nobody is there to be asked, so
 		// anything else is refused by the agent itself.
-		a = append(a, "--permission-mode", "acceptEdits", "--allowedTools", "Bash Read Edit Write Grep Glob")
+		// ToolSearch keeps the connectors' tools out of the request until
+		// one is wanted, as in a read-only run.
+		a = append(a, "--permission-mode", "acceptEdits", "--allowedTools", "Bash Read Edit Write Grep Glob ToolSearch")
 	} else {
-		allowed := []string{"Read", "Grep", "Glob"}
+		allowed := []string{"Read", "Grep", "Glob", "ToolSearch"}
 		// The connector tools whose names say they only read; the ones that
 		// change something are refused by name, the unclear ones by not
 		// being allowed.
@@ -48,10 +83,14 @@ func (claudeCode) args(req Request) []string {
 		reads, changes, _ := toolsFor(req.Tools)
 		allowed = append(allowed, reads...)
 		refused = append(append([]string{}, refused...), changes...)
-		tools := "Read,Grep,Glob"
+		// ToolSearch must be among the tools: without it Claude Code puts the
+		// whole description of every connector tool into each request
+		// (some 150k tokens with a few connectors), and with it only their
+		// names, loading a tool's description when the agent wants the tool.
+		tools := "Read,Grep,Glob,ToolSearch"
 		for _, c := range req.Commands { // these commands, and no other
 			allowed = append(allowed, "Bash("+c+":*)")
-			tools = "Read,Grep,Glob,Bash"
+			tools = "Read,Grep,Glob,ToolSearch,Bash"
 		}
 		a = append(a, "--permission-mode", "dontAsk", "--tools", tools, "--allowedTools", strings.Join(allowed, " "))
 	}

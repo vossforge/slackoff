@@ -1443,6 +1443,8 @@ func (m *Mock) do(a action.Action) error {
 		}
 		m.st = st
 
+	case "repos.get": // the test data has its copies already
+
 	default:
 		return refuse("This action is not available in the demo yet")
 	}

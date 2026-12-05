@@ -5,7 +5,7 @@
 // between an agent and the test data, and the set-up of one's own data.
 import { h, link } from "./dom.js";
 import { state, act, changed, signIn, enter, notice } from "./store.js";
-import { logo, source, command, fold, why, input, rail } from "./parts.js";
+import { logo, source, command, fold, why, input, rail, choice, arrows } from "./parts.js";
 import { knowledge } from "./knowing.js";
 
 export const AGENTS = {
@@ -472,8 +472,8 @@ function tour(f) {
     scene.art(),
     h("h1", {}, scene.title),
     h("p", { class: "lead" }, scene.text),
-    h("div", { class: "dots", role: "tablist", "aria-label": "Tour" }, SCENES.map((s, i) =>
-      h("button", { class: "dot-button", role: "tab", "aria-selected": String(i === f.scene), "aria-label": s.title, onclick: to(i) }))),
+    h("div", { class: "dots", role: "tablist", "aria-label": "Tour", onkeydown: arrows }, SCENES.map((s, i) =>
+      choice("tab", "tour", i, i === f.scene, false, { class: "dot-button", "aria-label": s.title, onclick: to(i) }))),
     h("div", { class: "row between" },
       h("button", { class: "quiet", onclick: () => { f.step = "choose"; changed(); } }, "Skip the tour"),
       h("div", { class: "row" },
