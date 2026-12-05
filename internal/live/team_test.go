@@ -6,11 +6,15 @@ package live
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/vossforge/slackoff/internal/action"
+	"github.com/vossforge/slackoff/internal/github"
+	"github.com/vossforge/slackoff/internal/host"
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/runner"
 	"github.com/vossforge/slackoff/internal/team"
 )
 
@@ -63,5 +67,121 @@ func TestTheTeamViewReadsNothingWhileItIsOff(t *testing.T) {
 	f.Team() // what was read a moment ago is shown again, not read again
 	if len(gh.asked) != 1 {
 		t.Errorf("read %d times", len(gh.asked))
+	}
+}
+
+// teamOn turns the team view on.
+func teamOn(t *testing.T, f *fixture) {
+	t.Helper()
+	on := true
+	if err := f.do(t, action.Action{Type: "settings.update", Settings: &action.SettingsPatch{TeamOn: &on}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheTeamViewReadsTheMergeRequestsOfTheOwnersGitLab(t *testing.T) {
+	f, _, shop := working(t)
+	git(t, shop, "remote", "add", "origin", "git@"+"gitlab.example.com:Example-Group/Tools/shop.git")
+	company(t, f, github.Pulls{})
+	gl := &teamGitHub{fakeGitHub: f.gl, pulls: []team.Pull{
+		{Ref: tools + "!7", Title: "Sort the shelves", Author: "dana", Open: true, Created: f.clock.Add(-time.Hour)},
+		{Ref: tools + "!5", Author: "dana", Merged: f.clock.Add(-24 * time.Hour)},
+	}}
+	f.Live.o.GitLab = func(string) host.Client { return gl }
+	teamOn(t, f)
+
+	got, ok := f.Team()
+	if !ok || len(gl.asked) != 1 || !slices.Equal(gl.asked[0], []string{tools}) {
+		t.Fatalf("GitLab was asked for %v", gl.asked)
+	}
+	if !slices.Equal(got.From, []string{"GitLab"}) || len(got.Problems) != 0 {
+		t.Errorf("from %v, problems %v", got.From, got.Problems)
+	}
+	if len(got.People) != 1 || got.People[0].Login != "dana" || len(got.People[0].Now) != 1 || got.People[0].Merged7 != 1 {
+		t.Errorf("%+v", got.People)
+	}
+}
+
+const jiraTeamAnswer = `{"connected": true, "site": "acme.atlassian.net", "tasks": [
+ {"key": "PAY-1", "title": "Refunds", "assignee": "dana", "state": "In Progress", "category": "started", "since": "2026-02-20T10:00:00Z"},
+ {"key": "PAY-2", "title": "Waits on the bank", "assignee": "lee", "state": "Blocked", "category": "blocked", "since": "2026-02-28T10:00:00Z"},
+ {"key": "PAY-3", "title": "Shipped", "assignee": "lee", "state": "Done", "category": "done", "resolved": "2026-02-27T10:00:00Z"},
+ {"key": "PAY-4", "title": "Shipped long ago", "assignee": "lee", "state": "Done", "category": "done", "resolved": "2025-12-01T10:00:00Z"},
+ {"key": "OPS-9", "title": "Another project", "assignee": "kim", "state": "In Progress", "category": "started"},
+ {"key": "https://evil.example", "title": "Not a key", "assignee": "kim", "category": "started"}
+]}`
+
+func TestTheTeamViewReadsEveryonesJiraTasksThroughTheAgent(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Notion", "Atlassian")
+	agent.answers = []answer{said(jiraTeamAnswer)}
+	pickProjects(t, f, "jira", "PAY")
+	teamOn(t, f)
+
+	first, _ := f.Team() // the read starts in the background; the view does not wait for it
+	if slices.Contains(first.From, "Jira") || len(first.Problems) != 0 {
+		t.Errorf("before the read: from %v, problems %v", first.From, first.Problems)
+	}
+	until(t, "the team's Jira read ends", func() bool { return !f.feeding(teamFeedID("jira")) })
+	asked := readsOf(agent, "Atlassian")
+	if len(asked) != 1 {
+		t.Fatalf("the agent was asked %d times", len(asked))
+	}
+	r := asked[0]
+	if r.Access != runner.ReadOnly || !strings.Contains(r.Prompt, "project in (PAY)") || !strings.Contains(r.Prompt, "not only the owner's") ||
+		!strings.Contains(r.Prompt, "summary, status, assignee") {
+		t.Errorf("the read was asked as %+v", r)
+	}
+
+	got, _ := f.Team()
+	if !slices.Equal(got.From, []string{"Jira"}) || len(got.Problems) != 0 {
+		t.Fatalf("from %v, problems %v", got.From, got.Problems)
+	}
+	people := map[string]model.TeamPerson{}
+	for _, p := range got.People {
+		people[p.Login] = p
+	}
+	if _, ok := people["kim"]; ok {
+		t.Error("a task of a project nobody works on, or with no key, is shown")
+	}
+	dana := people["dana"]
+	if len(dana.Now) != 1 || dana.Now[0].Link != "https://acme.atlassian.net/browse/PAY-1" || len(dana.Stuck) != 1 {
+		t.Errorf("dana: %+v", dana)
+	}
+	lee := people["lee"]
+	if len(lee.Now) != 1 || lee.Closed7 != 1 || lee.Closed30 != 1 {
+		t.Errorf("lee: %+v", lee)
+	}
+
+	f.Team() // read a moment ago: not read again
+	if n := len(readsOf(agent, "Atlassian")); n != 1 {
+		t.Errorf("read %d times", n)
+	}
+}
+
+func TestTheTeamViewAsksLinearByTeamAndSaysWhatFailed(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Linear")
+	agent.answers = []answer{said("I could not do that.")}
+	pickProjects(t, f, "linear", "ENG")
+	teamOn(t, f)
+
+	f.Team()
+	until(t, "the team's Linear read ends", func() bool { return !f.feeding(teamFeedID("linear")) })
+	asked := readsOf(agent, "Linear")
+	if len(asked) != 1 || !strings.Contains(asked[0].Prompt, "team as the filter") || !strings.Contains(asked[0].Prompt, "ENG") {
+		t.Fatalf("asked %+v", asked)
+	}
+	got, _ := f.Team()
+	if len(got.Problems) != 1 || !strings.Contains(got.Problems[0], "Linear could not be read") {
+		t.Errorf("problems %v", got.Problems)
+	}
+
+	// a tracker whose connector the agent lacks says so, and only that
+	g, _, _ := withConnectors(t, "Notion")
+	pickProjects(t, g, "linear", "ENG")
+	teamOn(t, g)
+	g.Team()
+	until(t, "the read ends", func() bool { return !g.feeding(teamFeedID("linear")) })
+	if got, _ := g.Team(); len(got.Problems) != 1 || !strings.Contains(got.Problems[0], "Linear has no connector") {
+		t.Errorf("problems %v", got.Problems)
 	}
 }
