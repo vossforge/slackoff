@@ -8,9 +8,9 @@
 // folder and branch, then a second agent's review (file tasks.go). It reads
 // the owner's pull requests and the reviews asked of them from a code host
 // (file hub.go) and changes there only what the owner clicks (file
-// hostdo.go). It reads the tracker through the connectors set up in the
-// chosen agent (files feed.go and tracker.go), and it shows nothing it has
-// not read.
+// hostdo.go). It reads the tracker and the messages that wait for the
+// owner through the connectors set up in the chosen agent (files feed.go,
+// tracker.go and chat.go), and it shows nothing it has not read.
 package live
 
 import (
@@ -300,6 +300,7 @@ func (l *Live) Facts() model.Facts {
 
 	l.work(&f, &in)
 	l.trackerFacts(&f, &in, in.Engine != "" && in.EngineOK)
+	l.chatFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.codeHost(&f, &in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)

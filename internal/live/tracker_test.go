@@ -61,6 +61,17 @@ func settledFeed(t *testing.T, f *fixture, id string) model.Facts {
 	return f.Facts()
 }
 
+// readsOf are the requests that read through one connector.
+func readsOf(a *fakeAgent, connector string) []runner.Request {
+	var out []runner.Request
+	for _, r := range a.requests() {
+		if len(r.Connectors) == 1 && r.Connectors[0] == connector {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 func task(f model.Facts, key string) *model.Task {
 	for i := range f.Tasks {
 		if f.Tasks[i].Key == key {
@@ -81,12 +92,12 @@ const linearAnswer = "Here it is:\n```json\n" + `{"connected": true, "system": "
  ]}` + "\n```"
 
 func TestTasksAreReadFromTheTrackerThroughTheAgent(t *testing.T) {
-	f, agent, _ := withConnectors(t, "claude.ai Slack", "Linear")
+	f, agent, _ := withConnectors(t, "Notion", "Linear")
 	agent.answers = []answer{says(runner.Result{Answer: linearAnswer, Tokens: 300}, nil)}
 	choose(t, f, action.SettingsPatch{Tracker: ptr("agent")})
 
 	facts := settledFeed(t, f, feedTracker)
-	asked := agent.requests()
+	asked := readsOf(agent, "Linear")
 	if len(asked) != 1 {
 		t.Fatalf("the agent was asked %d times", len(asked))
 	}
@@ -157,7 +168,7 @@ func TestTheTrackerIsReadAgainAfterTwoMinutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	until(t, "the refresh's read ends", func() bool { return !f.feeding(feedTracker) && len(agent.requests()) == 3 })
-	if p.count() != 2 {
+	if p.count() < 2 {
 		t.Errorf("a refresh did not list the connectors again")
 	}
 }
@@ -182,7 +193,7 @@ func TestABadAnswerKeepsTheLastRead(t *testing.T) {
 }
 
 func TestWithoutATrackerConnectorTheAgentIsNotAsked(t *testing.T) {
-	f, agent, _ := withConnectors(t, "claude.ai Slack", "Notion")
+	f, agent, _ := withConnectors(t, "Notion")
 	choose(t, f, action.SettingsPatch{Tracker: ptr("agent")})
 	facts := settledFeed(t, f, feedTracker)
 	if len(agent.requests()) != 0 {

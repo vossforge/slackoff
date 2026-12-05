@@ -23,6 +23,9 @@ type Inputs struct {
 	// they are, or when no read was tried yet. TrackerRead: a read went well.
 	TrackerNote string
 	TrackerRead bool
+	// ChatNote says why the team chat is not read; ChatRead: a look went well.
+	ChatNote    string
+	ChatRead    bool
 	ErrorsFrom  string // where alerts are read from, or empty
 	Source      bool   // the folder of the app's own code is known
 	ReposNamed  bool   // a folder with the owner's repositories was named
@@ -136,9 +139,17 @@ func Capabilities(in Inputs) []model.Capability {
 		}
 	}
 
-	if engineReady {
-		out = append(out, later("chat", "Messages that wait for you", "Read through the team chat connected in "+agent+"."+soon))
-	} else {
+	switch {
+	case engineReady && in.ChatNote != "":
+		out = append(out, needs("chat", "Messages that wait for you", in.ChatNote))
+	case engineReady:
+		text := "Read through the team chat connected in " + agent + ": direct messages, mentions and replies to you of the last days. " +
+			"It is read again when the last look is four hours old, or when you press refresh. Only a short summary and a link are kept of each message."
+		if !in.ChatRead {
+			text = "The first look at the team chat connected in " + agent + " is running. " + text
+		}
+		out = append(out, ready("chat", "Messages that wait for you", text))
+	default:
 		out = append(out, needs("chat", "Messages that wait for you", "Needs a team chat connected in your agent. "+noEngine))
 	}
 

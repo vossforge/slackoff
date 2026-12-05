@@ -159,7 +159,8 @@ func newLive(t *testing.T) *fixture {
 		return f.gl
 	}
 	f.Live, err = New(Options{Store: s, Vault: v, KeyPlace: vault.PlaceFile, GitHub: f.gh, GitLab: gitLab,
-		Detect: func() []agents.Found { return f.found }, Now: func() time.Time { return f.clock }, DiskFree: func() int { return 42 }})
+		Detect: func() []agents.Found { return f.found }, Now: func() time.Time { return f.clock }, DiskFree: func() int { return 42 },
+		Connectors: func(context.Context, string, string) ([]string, error) { return nil, nil }}) // the agent has none; tracker_test.go gives it some
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,11 +234,11 @@ func TestChoosingTheAgent(t *testing.T) {
 	if err := f.do(t, action.Action{Type: "setup.engine", ID: "codex"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.Facts(); got.Setup.Engine != "codex" || capability(got, "assistant").State != model.CapReady {
-		t.Errorf("setup = %+v", got.Setup)
-	}
 	if f.changes.Load() != 1 {
 		t.Errorf("the change was announced %d times", f.changes.Load())
+	}
+	if got := f.Facts(); got.Setup.Engine != "codex" || capability(got, "assistant").State != model.CapReady {
+		t.Errorf("setup = %+v", got.Setup)
 	}
 }
 
@@ -466,7 +467,7 @@ func TestCapabilitiesFollowConnections(t *testing.T) {
 	}
 	// Only what the app does itself or really reads is ready; nothing else claims to be.
 	for _, c := range Capabilities(Inputs{Engine: "Codex", EngineOK: true, Hosts: []string{"GitHub"}, Tracker: "github", ErrorsFrom: "#alerts", ReposNamed: true, Repos: 1}) {
-		if c.State == model.CapReady && c.ID != "assistant" && c.ID != "tasks" && c.ID != "pulls" {
+		if c.State == model.CapReady && c.ID != "assistant" && c.ID != "tasks" && c.ID != "pulls" && c.ID != "chat" {
 			t.Errorf("%s claims to be ready", c.ID)
 		}
 	}

@@ -119,7 +119,14 @@ kept.
   at once with the refresh button. The answer must be one JSON object; issue links are
   built by the app from the keys. Tracker tasks are only read: change them in the tracker.
 
-Not built yet: reading your team chat and alerts; overnight work. With your
+- **Messages that wait for you.** When your agent has a team chat connector (Slack), the
+  app has it look, read-only, for direct messages, mentions and replies that wait for you,
+  and answers to your questions. It looks when the last look is four hours old or when
+  you press refresh; a look that failed is tried again only when you press refresh. Of
+  each message only a summary of at most 20 words, who wrote it, where and a link built
+  from its ids are kept. Answering and reacting from the app are not built yet.
+
+Not built yet: reading alerts; overnight work. With your
 own data the app shows nothing it has not read. The test data shows all of these, with an
 invented project and a pretend assistant.
 
