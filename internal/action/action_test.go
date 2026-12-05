@@ -369,3 +369,15 @@ func TestAnAgentKeyIsTrimmedAndNeverQuoted(t *testing.T) {
 		}
 	}
 }
+
+func TestTeamSettings(t *testing.T) {
+	p, err := ParseSettings([]byte(`{"settings":{"teamOn":true,"teamStuckDays":5,"teamPeople":[" rosa-lin ","","rosa-lin","sam"]}}`))
+	if err != nil || !*p.TeamOn || *p.TeamStuckDays != 5 || strings.Join(*p.TeamPeople, ",") != "rosa-lin,sam" {
+		t.Fatalf("p=%+v err=%v", p, err)
+	}
+	for _, b := range []string{`{"settings":{"teamStuckDays":-1}}`, `{"settings":{"teamStuckDays":91}}`, `{"settings":{"teamOn":"yes"}}`} {
+		if _, err := ParseSettings([]byte(b)); err == nil {
+			t.Errorf("%s accepted", b)
+		}
+	}
+}

@@ -210,7 +210,8 @@ type Issue struct {
 type rawIssue struct {
 	IDReadable string `json:"idReadable"`
 	Summary    string `json:"summary"`
-	Updated    int64  `json:"updated"` // milliseconds since 1970
+	Updated    int64  `json:"updated"`  // milliseconds since 1970
+	Resolved   int64  `json:"resolved"` // milliseconds since 1970; 0 while open
 	Project    struct {
 		ShortName string `json:"shortName"`
 	} `json:"project"`

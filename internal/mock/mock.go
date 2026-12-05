@@ -1399,6 +1399,9 @@ func (m *Mock) do(a action.Action) error {
 			}
 		}
 		set(&s.AnswerStyle, p.AnswerStyle)
+		set(&s.Team.On, p.TeamOn)
+		set(&s.Team.People, p.TeamPeople)
+		set(&s.Team.StuckDays, p.TeamStuckDays)
 
 	case "context.refresh":
 		m.st.Chat.Looking = true

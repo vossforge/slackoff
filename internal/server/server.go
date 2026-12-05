@@ -324,6 +324,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/task", s.private(s.task))
 	mux.HandleFunc("/api/conversation", s.private(s.conversation))
 	mux.HandleFunc("/api/note", s.private(s.note))
+	mux.HandleFunc("/api/team", s.private(s.team))
 	mux.HandleFunc("/api/action", s.action)
 	mux.HandleFunc("/api/devices", s.device)
 	mux.HandleFunc("/api/attention", s.attention)
@@ -531,6 +532,17 @@ func (s *Server) note(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, n)
+}
+
+// team is the team lead's view, read when it is opened. Off, it does not
+// exist: nothing is read and nothing is said about anyone.
+func (s *Server) team(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.src.Team()
+	if !ok {
+		fail(w, http.StatusNotFound, "not_found", "The team view is off")
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
 }
 
 func (s *Server) action(w http.ResponseWriter, r *http.Request) {

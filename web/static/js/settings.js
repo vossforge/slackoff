@@ -14,6 +14,7 @@ import { answerStyle, backupRow, demoTabs, diagnostics, lastNight } from "./page
 import { can, capRow, toDemo } from "./own.js";
 import { pickParts } from "./pick.js";
 import { TABS, settingsHref } from "./routes.js";
+import { teamSettings } from "./team.js";
 
 const EVERY = [[2, "Every 2 minutes"], [5, "Every 5 minutes"], [15, "Every 15 minutes"], [30, "Every 30 minutes"], [60, "Every hour"], [-1, "Only when I press refresh"]];
 const save = (settings, done = "Saved") => act({ type: "settings.update", settings }, done);
@@ -258,6 +259,7 @@ const OWN = {
         state.session?.passphraseSet ? why("own:pass", "Run the app once with -reset-login on this machine, then choose a new one. Your connections are kept.", "Forgot the passphrase?") : null,
         h("div", { class: "row" }, h("button", { onclick: toDemo }, "Switch to test data"), h("button", { onclick: signOut }, "Sign out"))),
       part("browser", lit, "This browser", setting("Theme", "", themeSwitch())),
+      part("team", lit, "Team", teamSettings()),
       changing ? box("Change this app", chat("app", (text) => ({ type: "ask", scope: "app", page: "Settings", text }), { last: 12, placeholder: "What should be different in this app?",
         welcome: "Edits stay on this machine; nothing is published." }), { pad: true, note: chatTools("app") }) : null,
       diagnostics(lit, [
