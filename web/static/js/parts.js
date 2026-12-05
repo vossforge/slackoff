@@ -98,10 +98,30 @@ export function noteLine(note) {
     why("note:" + note.text, note.detail));
 }
 
+/**
+ * One option of a group of radios or tabs. The chosen one is marked and is the group's one Tab stop
+ * (the first when none is chosen), and the focus stays on it when the page is drawn again.
+ */
+export function choice(role, group, value, on, first, attrs, ...children) {
+  return h("button", { role, [role === "tab" ? "aria-selected" : "aria-checked"]: String(on), tabindex: on || first ? "0" : "-1", data: { key: `${role}:${group}:${value}` }, ...attrs }, ...children);
+}
+
+/** The arrow keys, Home and End move the choice within a group, as the device's own controls do. Set on the group. */
+export function arrows(e) {
+  const items = [...e.currentTarget.querySelectorAll('[role="radio"], [role="tab"]')], i = items.indexOf(e.target);
+  const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+  if (i < 0 || to === undefined) return;
+  e.preventDefault();
+  const next = items[(to + items.length) % items.length];
+  next.focus();
+  if (next !== e.target) next.click();
+}
+
 /** One choice out of a few, as a row of pills. */
 export function radios(label, options, current, onPick) {
-  return h("div", { class: "segments", role: "radiogroup", "aria-label": label },
-    options.map(([v, text]) => h("button", { role: "radio", "aria-checked": String(current === v), class: current === v ? "tab on" : "tab", onclick: () => onPick(v) }, text)));
+  const none = !options.some(([v]) => v === current);
+  return h("div", { class: "segments", role: "radiogroup", "aria-label": label, onkeydown: arrows },
+    options.map(([v, text], i) => choice("radio", label, v, current === v, none && i === 0, { class: current === v ? "tab on" : "tab", onclick: () => onPick(v) }, text)));
 }
 
 /** One setting: what it is on the left, its control on the right. */
@@ -110,8 +130,9 @@ const THEMES = [["system", "auto", "Same as the device"], ["light", "sun", "Ligh
 /** Three small buttons: the device's theme, light, dark. */
 export function themeSwitch() {
   const now = state.snap.settings.theme;
-  return h("div", { class: "segments theme-switch", role: "radiogroup", "aria-label": "Theme" }, THEMES.map(([v, picture, label]) =>
-    h("button", { role: "radio", "aria-checked": String(now === v), class: now === v ? "tab on" : "tab", title: label, "aria-label": label, onclick: () => act({ type: "settings.update", settings: { theme: v } }) }, icon(picture))));
+  const none = !THEMES.some(([v]) => v === now);
+  return h("div", { class: "segments theme-switch", role: "radiogroup", "aria-label": "Theme", onkeydown: arrows }, THEMES.map(([v, picture, label], i) =>
+    choice("radio", "Theme", v, now === v, none && i === 0, { class: now === v ? "tab on" : "tab", title: label, "aria-label": label, onclick: () => act({ type: "settings.update", settings: { theme: v } }) }, icon(picture))));
 }
 
 export function setting(title, text, control) {
@@ -395,8 +416,8 @@ export function picker(key, joined = false) {
   const shown = joined ? [face(kind), h("span", {}, model ? name : "Auto"), h("span", { class: "caret", "aria-hidden": "true" }, "▾")] : face(kind);
   return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" : "") + (model || effort ? " chosen" : ""), title: says, "aria-label": says }, shown, () => [
     h("p", { class: "popup-title" }, "Who answers"),
-    h("div", { role: "radiogroup", "aria-label": "Model" }, MODELS.map(([v, text, k]) =>
-      h("button", { role: "radio", "aria-checked": String(model === v), class: model === v ? "pick-row on" : "pick-row", onclick: () => set("model", v) },
+    h("div", { role: "radiogroup", "aria-label": "Model", onkeydown: arrows }, MODELS.map(([v, text, k]) =>
+      choice("radio", "Model:" + key, v, model === v, false, { class: model === v ? "pick-row on" : "pick-row", onclick: () => set("model", v) },
         h("span", { class: "pick-face" }, face(k)), h("span", { class: "grow" }, text), model === v ? h("span", { "aria-hidden": "true" }, "✓") : null))),
     h("p", { class: "popup-title" }, "How hard it thinks"),
     radios("Effort", EFFORTS, effort, (v) => set("effort", v)),

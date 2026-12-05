@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 
 const go = (href, label, cls = "") => h("a", { class: "button " + cls, href }, label);
@@ -381,7 +381,7 @@ export function project(id) {
   const written = !isOwn() || !!p.brief; // one's own projects have no overview and no documents until something writes them
   const view = written ? prefs.get("projectView", "board") : prefs.get("projectView", "board") === "list" ? "list" : "board";
   const tasks = ordered(s.tasks.filter((t) => t.project === id));
-  const tab = (name, label) => h("button", { role: "tab", "aria-selected": String(view === name), class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
+  const tab = (name, label) => choice("tab", "projectView", name, view === name, false, { class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
 
   let body;
   if (view === "overview") body = brief(p);
@@ -418,7 +418,7 @@ export function project(id) {
       h("div", { class: "row" },
         p.nextMeeting ? h("span", { class: "muted" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null,
         p.notes.length ? h("span", { class: "muted" }, p.notes.length + " knowledge notes") : null),
-      h("div", { class: "tabs", role: "tablist" }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
+      h("div", { class: "tabs", role: "tablist", onkeydown: arrows }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
     view !== "overview" ? h("div", { class: "row new-task" }, newTask(id)) : null,
     view !== "overview" && !tasks.length ? empty("No tasks yet. Write the first one: say what should be done, in your own words.") : null,
     body,
@@ -545,7 +545,7 @@ export function errors() {
       g.mark === "fine" ? h("button", { class: "quiet", onclick: () => act({ type: "error.mark", id: g.id, mark: "" }) }, "Show again")
         // one press sets a mark, pressing the same one again takes it off
         : h("span", { class: "mark-buttons", role: "group", "aria-label": "Your mark for " + g.title }, MARK_BUTTONS.map(([v, text, tip]) =>
-          h("button", { class: g.mark === v ? "tab on" : "tab", "aria-pressed": String(g.mark === v), title: tip, onclick: () => act({ type: "error.mark", id: g.id, mark: g.mark === v ? "" : v }) }, text))));
+          h("button", { class: g.mark === v ? "tab on" : "tab", "aria-pressed": String(g.mark === v), title: tip, data: { key: `mark:${g.id}:${v}` }, onclick: () => act({ type: "error.mark", id: g.id, mark: g.mark === v ? "" : v }) }, text))));
   };
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Errors"),
