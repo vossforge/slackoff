@@ -5,6 +5,9 @@ package runner
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -59,12 +62,12 @@ func TestAReadUsesTheConnectorToolsThatOnlyRead(t *testing.T) {
 		t.Errorf("an unclear tool, the whole connector, or no push refusal: %q / %q", allowed, refused)
 	}
 
-	// A connector named for a feed whose tools are not known yet stays whole, as before.
+	// A connector named for a feed whose tools are not known yet gets none of them.
 	f = newFake(t, "claude", claudeAnswer, 0, false)
 	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Who waits?", Connectors: []string{"claude.ai Slack", "claude.ai Google Drive"}, Tools: driveTools}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if allowed := between(f.read(t, ".args"), "--allowedTools\n", "\n"); !strings.Contains(allowed, "mcp__claude_ai_Slack") || strings.Contains(allowed+" ", "mcp__claude_ai_Google_Drive ") {
+	if allowed := between(f.read(t, ".args"), "--allowedTools\n", "\n"); strings.Contains(allowed, "mcp__claude_ai_Slack") || strings.Contains(allowed+" ", "mcp__claude_ai_Google_Drive ") || !strings.Contains(allowed, "mcp__claude_ai_Google_Drive__fetch") {
 		t.Errorf("allowed: %q", allowed)
 	}
 
@@ -101,10 +104,11 @@ func TestARunListsTheConnectorToolsAndWhatWasRefused(t *testing.T) {
 	if len(res.Blocked) != 1 || res.Blocked[0] != "mcp__claude_ai_Google_Drive__permissions" {
 		t.Errorf("blocked %v", res.Blocked)
 	}
-	if want := "This chat only reads, so the app did not let the agent use Google Drive's permissions."; BlockedLine(res.Blocked) != want {
+	if want := "Not allowed in this read-only chat: Google Drive's permissions."; BlockedLine(res.Blocked) != want {
 		t.Errorf("line %q", BlockedLine(res.Blocked))
 	}
-	if len(steps) == 0 || steps[0] != "Not allowed here, as their names do not say they only read: Google Drive's permissions" {
+	// The refused call is one short step; nothing is said before the agent tries.
+	if want := []string{"Used Google Drive", "Not allowed: Google Drive's permissions", "Used Google Drive"}; !slices.Equal(steps, want) {
 		t.Errorf("steps %q", steps)
 	}
 }
@@ -126,4 +130,105 @@ func between(s, from, to string) string {
 	}
 	out, _, _ := strings.Cut(rest, to)
 	return out
+}
+
+// twice is a fake agent that answers its first run with one output and
+// every later run with another, and keeps the arguments of each.
+func twice(t *testing.T, first, then string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "claude")
+	script := "#!/bin/sh\nn=1; [ -f \"$0.args1\" ] && n=2\nprintf '%s\\n' \"$@\" > \"$0.args$n\"\ncat > \"$0.in$n\"\ncat \"$0.out$n\"\n"
+	for name, body := range map[string]string{path: script, path + ".out1": first, path + ".out2": then} {
+		if err := os.WriteFile(name, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, _ := os.ReadFile(path)
+	return string(b)
+}
+
+// The first chat of a new connector: the app knew none of its tools, the
+// agent tried one that only reads and was refused.
+const claudeUnknownTool = `{"type":"system","subtype":"init","session_id":"s-7","tools":["Read","mcp__claude_ai_Microsoft_365__read_resource","mcp__claude_ai_Microsoft_365__sharepoint_search","mcp__claude_ai_Microsoft_365__send_mail"],"mcp_servers":[{"name":"claude.ai Microsoft 365","status":"connected"}]}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"mcp__claude_ai_Microsoft_365__read_resource","input":{"uri":"file:///budget.xlsx"}}]}}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_1","type":"tool_result","content":"Claude requested permissions to use mcp__claude_ai_Microsoft_365__read_resource, but you haven't granted it yet.","is_error":true}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_2","name":"WebFetch","input":{"url":"https://example.com/budget.xlsx"}}]}}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_2","type":"tool_result","content":"<tool_use_error>Error: No such tool available: WebFetch</tool_use_error>","is_error":true}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"I may not open the spreadsheet.","session_id":"s-7","usage":{"input_tokens":10,"output_tokens":5}}
+`
+
+const claudeReadsNow = `{"type":"system","subtype":"init","session_id":"s-7","tools":["Read","mcp__claude_ai_Microsoft_365__read_resource","mcp__claude_ai_Microsoft_365__sharepoint_search","mcp__claude_ai_Microsoft_365__send_mail"],"mcp_servers":[{"name":"claude.ai Microsoft 365","status":"connected"}]}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_3","name":"mcp__claude_ai_Microsoft_365__read_resource","input":{"uri":"file:///budget.xlsx"}}]}}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_3","type":"tool_result","content":[{"type":"text","text":"rent,1200"}]}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"Row 2 lacks a total.","session_id":"s-7","usage":{"input_tokens":20,"output_tokens":7}}
+`
+
+func TestARefusedReadIsAskedAgain(t *testing.T) {
+	path := twice(t, claudeUnknownTool, claudeReadsNow)
+	var steps []string
+	res, err := Run(context.Background(), Request{Engine: "claude-code", Program: path, Dir: t.TempDir(), Prompt: "Why is the budget wrong?"}, func(s string) { steps = append(steps, s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Answer != "Row 2 lacks a total." || res.Tokens != 42 {
+		t.Errorf("answer %q, tokens %d", res.Answer, res.Tokens)
+	}
+	second := readFile(t, path+".args2")
+	allowed := between(second, "--allowedTools\n", "\n")
+	if !strings.Contains(second, "--resume\ns-7\n") || allowed != "Read Grep Glob mcp__claude_ai_Microsoft_365__read_resource mcp__claude_ai_Microsoft_365__sharepoint_search" {
+		t.Errorf("asked again with:\n%s", second)
+	}
+	if strings.Contains(allowed, "send_mail") || !strings.Contains(between(second, "--disallowedTools\n", "\n"), "send_mail") || strings.Contains(second, "WebFetch") {
+		t.Errorf("more than reading was allowed:\n%s", second)
+	}
+	if in := readFile(t, path+".in2"); !strings.Contains(in, "mcp__claude_ai_Microsoft_365__read_resource") || strings.Contains(in, "WebFetch") {
+		t.Errorf("asked: %q", in)
+	}
+	// The web stays closed and is named; the tool allowed since is not.
+	if !slices.Equal(res.Blocked, []string{"WebFetch"}) || BlockedLine(res.Blocked) != "Not allowed in this read-only chat: WebFetch." {
+		t.Errorf("blocked %v", res.Blocked)
+	}
+	for _, want := range []string{"Not allowed: Microsoft 365's read_resource", "Not allowed: WebFetch", "Asked again with Microsoft 365's read_resource allowed"} {
+		if !slices.Contains(steps, want) {
+			t.Errorf("no step %q in %q", want, steps)
+		}
+	}
+
+	// A tool that changes something, or one of a connector the run was not
+	// for, is not asked for again.
+	for _, req := range []Request{
+		{Tools: []string{"mcp__claude_ai_Microsoft_365__read_resource"}},
+		{Connectors: []string{"claude.ai Slack"}},
+		{Access: Write},
+	} {
+		path := twice(t, claudeUnknownTool, claudeReadsNow)
+		req.Engine, req.Program, req.Dir, req.Prompt = "claude-code", path, t.TempDir(), "Why?"
+		if res, err := Run(context.Background(), req, nil); err != nil || res.Answer != "I may not open the spreadsheet." {
+			t.Errorf("%+v: asked again: %q %v", req, res.Answer, err)
+		}
+	}
+}
+
+func TestSpreadsheetToolsOfTheConnectorsThatOnlyRead(t *testing.T) {
+	for _, name := range []string{
+		"mcp__claude_ai_Google_Drive__google_drive_search", "mcp__claude_ai_Google_Drive__google_drive_fetch", "mcp__claude_ai_Google_Drive__read_file_content",
+		"mcp__claude_ai_Google_Drive__get_file_metadata", "mcp__claude_ai_Google_Drive__list_recent_files", "mcp__claude_ai_Google_Drive__download_file_content",
+		"mcp__claude_ai_Microsoft_365__read_resource", "mcp__claude_ai_Microsoft_365__sharepoint_search", "mcp__claude_ai_Microsoft_365__sharepoint_folder_search",
+		"mcp__sheets__getSpreadsheetValues", "mcp__sheets__extract_table", "mcp__excel__analyze_workbook",
+	} {
+		if got := ToolKind(name); got != ToolReads {
+			t.Errorf("%s: %q, want reads", name, got)
+		}
+	}
+	for _, name := range []string{"mcp__sheets__open_sheet", "mcp__sheets__update_values", "mcp__excel__extract_and_upload", "mcp__claude_ai_Google_Drive__copy_file"} {
+		if got := ToolKind(name); got == ToolReads {
+			t.Errorf("%s may be used in a read", name)
+		}
+	}
 }

@@ -7,7 +7,7 @@ import { h, ago, md } from "./dom.js";
 import { state, act, giveFile, changed, dialog } from "./store.js";
 import { box } from "./parts.js";
 
-const KINDS = ".zip,.md,.txt,.json,.csv,.tsv,.xml,.html,.yaml,.yml,.sql,.log,text/*,application/zip";
+const KINDS = ".zip,.xlsx,.xlsm,.ods,.xls,.md,.txt,.json,.csv,.tsv,.xml,.html,.yaml,.yml,.sql,.log,text/*,application/zip";
 let unpacking = false;
 
 export const size = (n) => (n >= 1 << 20 ? Math.round(n / (1 << 20)) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " bytes");

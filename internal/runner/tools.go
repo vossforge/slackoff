@@ -12,7 +12,7 @@ import (
 // The tools of the agent's connectors are named "mcp__<server>__<tool>".
 // A read-only run may use the ones whose name says they only read; the ones
 // that say they change something are refused, and the ones whose name says
-// neither are refused too and named in the run's steps.
+// neither are refused too. A refused call is named in the run's steps.
 
 // What a connector tool does, as its name says.
 const (
@@ -30,7 +30,7 @@ var changingWords = wordSet("create new add insert update edit modify patch put 
 
 // readingWords in a tool's name say it only reads.
 var readingWords = wordSet("search find get fetch read list query view show describe lookup look retrieve count summarize summarise " +
-	"download export browse inspect check status whoami me info details preview peek scan")
+	"download export browse inspect check status whoami me info details preview peek scan extract analyze analyse")
 
 func wordSet(s string) map[string]bool {
 	m := map[string]bool{}
@@ -160,21 +160,8 @@ func plainTool(name string) bool {
 	return true
 }
 
-// unclearNote is the step that names the tools a read-only run was not
-// given because their names do not say whether they change anything.
-func unclearNote(unclear []string) string {
-	if len(unclear) == 0 {
-		return ""
-	}
-	labels := make([]string, 0, len(unclear))
-	for _, t := range unclear {
-		labels = append(labels, ToolLabel(t))
-	}
-	return "Not allowed here, as their names do not say they only read: " + strings.Join(labels, ", ")
-}
-
-// BlockedLine says in one line which connector tools the app kept the agent
-// from using in a run that only reads.
+// BlockedLine says in one line which tools the app kept the agent from in
+// a run that only reads.
 func BlockedLine(blocked []string) string {
 	if len(blocked) == 0 {
 		return ""
@@ -183,5 +170,5 @@ func BlockedLine(blocked []string) string {
 	for _, t := range blocked {
 		labels = append(labels, ToolLabel(t))
 	}
-	return "This chat only reads, so the app did not let the agent use " + strings.Join(labels, ", ") + "."
+	return "Not allowed in this read-only chat: " + strings.Join(labels, ", ") + "."
 }

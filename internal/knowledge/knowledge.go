@@ -3,7 +3,7 @@
 
 // Package knowledge keeps what the owner gives the assistant to know: an
 // archive of notes or exports, unpacked into one folder the agents may read.
-// Only text is kept, nothing in an archive can land outside that folder,
+// Only text is kept (a spreadsheet is kept as CSV, one file per sheet), nothing in an archive can land outside that folder,
 // and every size is limited, whatever the archive claims about itself.
 package knowledge
 
@@ -22,6 +22,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vossforge/slackoff/internal/sheet"
 )
 
 const (
@@ -215,14 +217,23 @@ func (s *Shelf) Add(name string, body io.Reader, now time.Time) (Archive, error)
 	defer os.RemoveAll(work)
 
 	a := Archive{Name: name, Added: now.UTC()}
-	head := make([]byte, 4)
+	head := make([]byte, 8)
 	n, _ := tmp.ReadAt(head, 0)
+	if sheet.Old(head[:n]) {
+		return Archive{}, sheet.ErrOld
+	}
 	if bytes.HasPrefix(head[:n], []byte("PK\x03\x04")) || bytes.HasPrefix(head[:n], []byte("PK\x05\x06")) {
 		zr, err := zip.NewReader(tmp, size)
 		if err != nil {
 			return Archive{}, errors.New("the archive could not be read; it may be damaged")
 		}
-		s.unpack(zr, work, &a)
+		if sheet.Is(zr) { // a spreadsheet is a zip too: it is kept as CSV, not as its parts
+			if err := s.keepSheets(zr, work, name, &a); err != nil {
+				return Archive{}, err
+			}
+		} else {
+			s.unpack(zr, work, &a)
+		}
 		if a.Files == 0 {
 			return Archive{}, errors.New("no text files were found in the archive" + leftSaid(a))
 		}
@@ -235,7 +246,7 @@ func (s *Shelf) Add(name string, body io.Reader, now time.Time) (Archive, error)
 		case size > s.lim.File:
 			return Archive{}, fmt.Errorf("a single file may be %s at most; put larger exports into a .zip archive", Size(s.lim.File))
 		case !isText(data):
-			return Archive{}, errors.New("only a .zip archive or a text file can be read")
+			return Archive{}, errors.New("only a .zip archive, a spreadsheet or a text file can be read")
 		}
 		part, ok := safePart(name)
 		if !ok {
@@ -283,6 +294,17 @@ func (s *Shelf) unpack(zr *zip.Reader, dir string, a *Archive) {
 			a.leave(f.Name, tooLarge)
 			continue
 		}
+		switch ext := strings.ToLower(filepath.Ext(rel)); ext {
+		case ".xlsx", ".xlsm", ".ods":
+			read += int64(f.UncompressedSize64)
+			if why := s.unpackSheet(f, dir, rel, a); why != "" {
+				a.leave(f.Name, why)
+			}
+			continue
+		case ".xls":
+			a.leave(f.Name, "an old Excel file; save it as .xlsx or .csv")
+			continue
+		}
 		data, n, big := text(f, s.lim.File)
 		read += n
 		if data == nil {
@@ -313,6 +335,87 @@ func (s *Shelf) unpack(zr *zip.Reader, dir string, a *Archive) {
 		a.Files++
 		a.Bytes += int64(len(data))
 	}
+}
+
+// unpackSheet keeps a spreadsheet found in an archive as CSV, next to
+// where it lay, and says why not when it cannot.
+func (s *Shelf) unpackSheet(f *zip.File, dir, rel string, a *Archive) string {
+	rc, err := f.Open()
+	if err != nil {
+		return "could not be read"
+	}
+	data, err := io.ReadAll(io.LimitReader(rc, s.lim.File+1))
+	rc.Close()
+	switch {
+	case err != nil:
+		return "could not be read"
+	case int64(len(data)) > s.lim.File:
+		return "larger than " + Size(s.lim.File)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil || !sheet.Is(zr) {
+		return "not a spreadsheet that can be read"
+	}
+	if err := s.keepSheets(zr, dir, rel, a); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// keepSheets writes each sheet of a spreadsheet as a CSV file named after
+// it: "plan.csv" for one sheet, "plan - Sheet1.csv" for more.
+func (s *Shelf) keepSheets(zr *zip.Reader, dir, rel string, a *Archive) error {
+	room := min(s.lim.File, s.lim.Total-a.Bytes)
+	if room <= 0 || a.Files >= s.lim.Files {
+		return errors.New("the archive's limit was reached")
+	}
+	book, _, err := sheet.Read(zr, room)
+	if err != nil {
+		return err
+	}
+	base := strings.TrimSuffix(rel, filepath.Ext(rel))
+	if part, ok := safePart(filepath.Base(base)); ok {
+		base = filepath.Join(filepath.Dir(base), part)
+	} else {
+		base = filepath.Join(filepath.Dir(base), "sheet")
+	}
+	if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(base)), 0o700); err != nil {
+		return errors.New("could not be saved")
+	}
+	kept := 0
+	for i, sh := range book.Sheets {
+		if a.Files >= s.lim.Files {
+			break
+		}
+		path := base + ".csv"
+		if len(book.Sheets) > 1 {
+			part, ok := safePart(sh.Name)
+			if !ok {
+				part = fmt.Sprintf("Sheet%d", i+1)
+			}
+			path = base + " - " + part + ".csv"
+		}
+		data := sh.CSV
+		if book.Cut && i == len(book.Sheets)-1 {
+			data = append(bytes.Clone(data), "... cut here: the spreadsheet is larger than can be kept\n"...)
+		}
+		out, err := os.OpenFile(filepath.Join(dir, path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			continue // two sheets whose names differ only in what is not safe: the first stays
+		}
+		_, werr := out.Write(data)
+		if cerr := out.Close(); werr != nil || cerr != nil {
+			os.Remove(filepath.Join(dir, path))
+			return errors.New("could not be saved")
+		}
+		a.Files++
+		a.Bytes += int64(len(data))
+		kept++
+	}
+	if kept == 0 {
+		return errors.New("the spreadsheet has nothing in it")
+	}
+	return nil
 }
 
 // text returns a file's content when it is text of an allowed size, how
