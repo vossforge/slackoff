@@ -103,8 +103,9 @@ export function ownSystem() {
         h("p", { class: a.status === "expired" || a.status === "expiring" ? "warn" : "muted" }, a.note, a.status === "expiring" && a.expires ? " " + span(a.expires) + " left." : "",
           connected && a.address ? " At " + a.address.replace(/^https:\/\//, "") + "." : ""),
         asking ? tokenForm(a, () => { delete state.open["connect:" + a.id]; }) : null),
-      h("div", { class: "actions" }, asking ? null : h("button", { onclick: () => { state.open["connect:" + a.id] = true; changed(); } }, connected ? "Change the token" : "Connect " + a.name),
-        connected ? h("button", { onclick: disconnect }, "Disconnect") : null));
+      // connected, the two buttons stand side by side, the same height; Disconnect is the quieter one
+      h("div", { class: "actions" + (connected && !asking ? " pair" : "") }, asking ? null : h("button", { onclick: () => { state.open["connect:" + a.id] = true; changed(); } }, connected ? "Change the token" : "Connect " + a.name),
+        connected ? h("button", { class: "subtle", onclick: disconnect }, "Disconnect") : null));
   });
 
   const agentName = AGENTS[setup.engine]?.name || "your agent";

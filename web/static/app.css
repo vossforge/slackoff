@@ -210,6 +210,12 @@ ul.plain { list-style: none; padding: 0; }
 .open-link { flex: none; align-self: center; width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent); text-decoration: none; transition: background 0.12s, color 0.12s; }
 .open-link:hover, .row-item:has(a.title:hover) > .open-link { background: var(--clay); color: #fff; }
 .row-item .actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: 45%; text-align: right; }
+/* two buttons of a card side by side, the same height; on a phone they share the width under the text */
+.row-item .actions.pair { flex-direction: row; align-items: stretch; justify-content: flex-end; gap: 8px; max-width: none; flex-shrink: 0; }
+.row-item:has(> .actions.pair) { flex-wrap: wrap; }
+.row-item:has(> .actions.pair) > .grow { flex: 1 1 280px; min-width: 0; }
+button.subtle { background: none; border-color: var(--line-strong); color: var(--soft); }
+button.subtle:hover { background: var(--raised); color: var(--ink); }
 .title { font-weight: 600; font-size: 15.5px; text-decoration: none; display: block; margin-bottom: 2px; }
 a.title:hover { text-decoration: underline; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--soft); margin-bottom: 4px; }
@@ -772,6 +778,8 @@ dialog.palette input:focus { box-shadow: none; border-color: var(--line); }
   .tab { padding: 8px 12px; }
   .row-item { flex-direction: column; }
   .row-item .actions { max-width: none; align-items: stretch; width: 100%; text-align: left; }
+  .row-item .actions.pair { flex-direction: row; }
+  .row-item .actions.pair > button { flex: 1 1 0; }
   .board { display: block; overflow: visible; }
   .column { margin-bottom: 14px; }
   .column:not(:has(.card)) { display: none; }
