@@ -1354,6 +1354,10 @@ type Facts struct {
 	Capabilities []Capability `json:"capabilities,omitempty"`
 	// Backup is filled by the owner's own data source only (package backup).
 	Backup *Backup `json:"backup,omitempty"`
+	// TicketLinks opens in the tracker the tickets pull requests are for that
+	// are no task of the owner's (a task has its own link), where the
+	// tracker's address is known.
+	TicketLinks map[string]string `json:"ticketLinks,omitempty"`
 }
 
 // Ticket is the tracker text of one task, read on demand.

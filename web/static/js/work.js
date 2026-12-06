@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn, newest } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls, commitList, toPushLine, asksFull, jumpToFile } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, ticketLine, taskPulls, commitList, toPushLine, asksFull, jumpToFile } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -416,7 +416,7 @@ export function changesPage(id, query) {
 
   return h("div", { class: "changes" },
     h("header", { class: "page-head" },
-      p.task ? h("p", { class: "muted" }, h("a", { href: "#/task/" + p.task }, p.task), t ? " · " + t.title : "") : null,
+      ticketLine(p),
       h("div", { class: "title-row" }, h("h1", {}, p.title), stateBadge(p), hostLink(p.link, p.host)),
       h("p", { class: "muted" }, prName(p), " · " + branches(p), p.baseWarning ? h("span", { class: "warn" }, " · " + p.baseWarning) : null),
       prActions(p, [rerunControl(p), testControl(p)]),
@@ -482,8 +482,10 @@ function testsTab(p, t) {
 export const commentsUnder = (threads) => (path) => threads.filter((x) => x.file === path || x.file.startsWith(path.endsWith("/") ? path : path + "/")).length;
 
 /**
- * One quiet line above the code in place of a list: how many comments wait, and a way through them in the order of the code.
- * A comment that sits on no line shown here (on a removed line, or a file not in the changes) is named under it, with its link.
+ * Above the code: who waits for whom and what was said. Each open comment is a reviewer's last word, so it
+ * waits for the owner's reply; it is named in one clamped line with who wrote it and a way to it ("see" goes
+ * to its line, one on no line shown here keeps its file and its link to the code host). "next ›" goes through
+ * those in the code in the order of the code.
  */
 function commentsLine(id, n, placed, unplaced) {
   const next = () => {
@@ -492,11 +494,13 @@ function commentsLine(id, n, placed, unplaced) {
     state.nextThread = { ...state.nextThread, [id]: th.id };
     scrollToThread(id, th.id);
   };
+  const said = (x) => h("li", { class: "said" }, h("strong", {}, person(x.person)), ": " + x.text + " ",
+    placed.includes(x) ? h("a", { href: changesOf(id, x.id), onclick: (e) => { e.preventDefault(); scrollToThread(id, x.id); } }, "see")
+      : [x.file ? h("span", { class: "muted" }, x.file + " ") : null, hostLink(x.link, pr(x.pr)?.host)]);
   return h("div", { class: "comments-line" },
-    h("p", { class: "muted small row" }, h("span", {}, n === 1 ? "1 open comment" : `${n} open comments`),
+    h("p", { class: "muted small row" }, h("span", {}, (n === 1 ? "1 open comment" : `${n} open comments`) + " · waiting for your reply"),
       placed.length ? h("button", { class: "quiet", onclick: next, "aria-label": "Go to the next open comment" }, "next ›") : null),
-    unplaced.map((x) => h("p", { class: "muted small" }, (x.file ? x.file + " · " : "") + person(x.person) + ": " + (x.text.length > 90 ? x.text.slice(0, 90) + "…" : x.text) + " ",
-      hostLink(x.link, pr(x.pr)?.host))));
+    h("ul", { class: "said-list small" }, [...placed, ...unplaced].map(said)));
 }
 
 function scrollToThread(id, thread) {

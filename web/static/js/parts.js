@@ -400,10 +400,11 @@ export function checkList(p) {
 }
 
 /** A tracker key: it leads to the task in the app when there is one (known: the server matched it to one),
- * and a small "↗" opens it in the tracker. */
+ * and a small "↗" opens it in the tracker (the task's link, or the one the server knows for a ticket that is no task). */
 export function keyLink(key, known = false) {
   if (!key) return null;
-  const t = task(key), out = t?.link?.startsWith("https://") ? link(t.link, "↗", { title: "Open in the tracker", "aria-label": "Open " + key + " in the tracker" }) : null;
+  const t = task(key), at = t?.link || state.snap?.ticketLinks?.[key] || "";
+  const out = at.startsWith("https://") ? link(at, "↗", { title: "Open in the tracker", "aria-label": "Open " + key + " in the tracker" }) : null;
   return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key), out ? [" ", out] : null);
 }
 
@@ -432,6 +433,16 @@ export function ticketGroup(key, rows, count) {
     h("div", { class: "ticket-head" }, keyLink(key), t?.title ? h("span", { class: "ticket-title" }, t.title) : null,
       h("span", { class: "muted small" }, count === 1 ? "1 pull request" : count + " pull requests")),
     rows);
+}
+
+/** One quiet line atop a pull request: the ticket it is for (to its task, and "↗" to the tracker) with the
+ * task's title, and "also" any other; with no ticket, the task that holds it. Null when it is for neither. */
+export function ticketLine(p) {
+  const keys = ticketsOf(p.id), k = keys[0] || p.task;
+  if (!k) return null;
+  const t = task(k);
+  return h("p", { class: "muted ticket-line" }, keyLink(k, k === p.task), t?.title ? " · " + t.title : "",
+    keys.length > 1 ? [" · ", alsoFor(p.id, k, keys)] : null);
 }
 
 /** "also KITE-14": quietly, the other tickets a pull request is for, where it shows under one of them. */

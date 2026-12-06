@@ -595,8 +595,8 @@ final class ChangesAskedTests: XCTestCase {
     }
 }
 
-/// A reviewer's open comments stand in the code at their lines, each with what was said before it; above the code one
-/// quiet line counts them in the order of the code, and the file tree gets a count for each path. The comments are made up.
+/// A reviewer's open comments stand in the code at their lines, each with what was said before it; above the code a quiet
+/// list names each with who wrote it and says it waits for the owner's reply, in the order of the code, and the file tree gets a count for each path. The comments are made up.
 final class ThreadsInlineTests: XCTestCase {
     private let id = "lantern/api#398"
     private lazy var at = ISO8601DateFormatter().string(from: Fixture.now.addingTimeInterval(-2 * 3600))
@@ -619,8 +619,10 @@ final class ThreadsInlineTests: XCTestCase {
         """.utf8))
     private lazy var page = ChangesPage(s, id: id, changes: .files(files), now: Fixture.now)!
 
-    func testOneQuietLineCountsThemInTheOrderOfTheCode() {
-        XCTAssertEqual(page.commentsLine, "4 open comments")
+    func testAboveTheCodeEachIsNamedWithWhoWroteItInTheOrderOfTheCode() {
+        XCTAssertEqual(page.commentsLine, "4 open comments · waiting for your reply")
+        // lost once, when the list above the code became a bare count
+        XCTAssertEqual(page.openThreads.map(\.text), ["sam-okoro: Name this better", "sam-okoro: Still zero?", "sam-okoro: And here?", "sam-okoro: This went away"])
         XCTAssertEqual(page.openThreads.map(\.id), ["t-a1", "t-a2", "t-b", "t-old"])
         XCTAssertEqual(page.openThreads.map(\.placed), [true, true, true, false])
         XCTAssertEqual(page.openThreads.last?.link?.link, "https://example.com/c/t-old")

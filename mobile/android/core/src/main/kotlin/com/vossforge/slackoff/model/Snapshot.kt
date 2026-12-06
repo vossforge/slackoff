@@ -66,6 +66,8 @@ data class Snapshot(
     val uiScenarios: Map<String, List<UiScenario>> = emptyMap(),
     /** Which blocks the server is reading again now; each fills by itself when its read lands. */
     val reading: Reading = Reading(),
+    /** The tracker's address of each ticket a pull request is for that is no task (a task has its own link). */
+    val ticketLinks: Map<String, String> = emptyMap(),
 ) {
     /** The invented data of the demo, not the owner's own. */
     val isDemo get() = app.mode == "demo"
@@ -277,6 +279,7 @@ data class Snapshot(
                     )
                 } ?: emptyList()
             },
+            ticketLinks = o.part("ticketLinks").mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.let { k to it.content } }.toMap(),
         )
     }
 }

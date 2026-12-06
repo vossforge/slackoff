@@ -170,8 +170,21 @@ private fun ColumnScope.Head(page: ChangesPage, switch: (String) -> Unit) {
     val askFirst = LocalLaunch.current.askReview == "yes"
     var asking by rememberSaveable(page.id) { mutableStateOf(askFirst) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        page.task?.let { lead ->
-            Text(lead.label, Modifier.clickable(role = Role.Button) { ways.go(lead.to) }, style = Type.small, color = palette.accent)
+        // the ticket it is for, quietly: its key to the task and the tracker, and the task's title
+        val ticket = page.ticket
+        if (ticket != null) {
+            Flow(spacing = 0) {
+                KeyLinks(listOf(ticket.key))
+                if (ticket.title.isNotEmpty()) Text("· " + ticket.title + "  ", style = Type.small, color = palette.soft)
+                if (ticket.also.isNotEmpty()) {
+                    Text("also ", style = Type.small, color = palette.soft)
+                    KeyLinks(ticket.also)
+                }
+            }
+        } else {
+            page.task?.let { lead ->
+                Text(lead.label, Modifier.clickable(role = Role.Button) { ways.go(lead.to) }, style = Type.small, color = palette.accent)
+            }
         }
         Text(page.title, Modifier.semantics { heading() }, style = Type.heading)
         if (page.badge.isNotEmpty()) Pill(page.badge)
@@ -774,8 +787,8 @@ private fun ScenarioView(sc: ScenarioRow) {
 }
 
 /**
- * One quiet line above the code in place of a list: how many comments wait, and "next ›" going through them in the order of the code.
- * A comment on no line shown here is named under it, with the way to it on the code host.
+ * Above the code: how many comments wait for the owner's reply, and each named with who wrote it, in the order of the code.
+ * "see" and "next ›" go to those under a line shown here; one on no line shown here keeps its file and the way to it on the code host.
  */
 @Composable
 private fun CommentsLine(page: ChangesPage, goThread: (com.vossforge.slackoff.model.ThreadLine) -> Unit) {
@@ -784,7 +797,7 @@ private fun CommentsLine(page: ChangesPage, goThread: (com.vossforge.slackoff.mo
     var last by rememberSaveable(page.id) { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(page.commentsLine, style = Type.small, color = palette.soft)
+            Text(page.commentsLine, Modifier.weight(1f, fill = false), style = Type.small, color = palette.soft)
             if (placed.isNotEmpty()) {
                 PlainButton("next ›") {
                     val t = placed[(placed.indexOfFirst { it.id == last } + 1) % placed.size]
@@ -793,9 +806,15 @@ private fun CommentsLine(page: ChangesPage, goThread: (com.vossforge.slackoff.mo
                 }
             }
         }
-        for (t in page.openThreads.filter { !it.placed }) {
-            Text((if (t.file.isEmpty()) "" else t.file + " · ") + t.text, style = Type.small, color = palette.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            t.link?.let { link -> LeadLink(link.label, small = true) { runCatching { uri.openUri(link.url) } } }
+        for (t in placed + page.openThreads.filter { !it.placed }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text((if (t.placed || t.file.isEmpty()) "" else t.file + " · ") + t.text, Modifier.weight(1f, fill = false), style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (t.placed) {
+                    PlainButton("see") { last = t.id; goThread(t) }
+                } else {
+                    t.link?.let { link -> LeadLink(link.label, small = true) { runCatching { uri.openUri(link.url) } } }
+                }
+            }
         }
     }
 }

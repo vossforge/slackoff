@@ -113,7 +113,25 @@ struct KeyLink: Equatable, Identifiable, Sendable {
     init?(_ s: Snapshot, key: String, known: Bool = false) {
         guard !key.isEmpty else { return nil }
         let t = s.tasks.first { $0.key == key }
-        self.init(key: key, to: t != nil || known ? .task(key) : nil, tracker: HomePage.secure(t?.link ?? ""))
+        let link = t.map(\.link).flatMap { $0.isEmpty ? nil : $0 } ?? s.ticketLinks[key] ?? ""
+        self.init(key: key, to: t != nil || known ? .task(key) : nil, tracker: HomePage.secure(link))
+    }
+}
+
+/// One quiet line atop a pull request: the ticket it is for (`key` to its task, and to the tracker), the task's
+/// `title`, and `also` any other ticket.
+struct TicketLine: Equatable, Sendable {
+    var key: KeyLink
+    var title = ""
+    var also: [KeyLink] = []
+
+    /// The ticket a pull request is for, or the task that holds it; nil for neither.
+    init?(_ s: Snapshot, id: String, task: String) {
+        let keys = s.ticketsOf(id)
+        guard let k = keys.first ?? (task.isEmpty ? nil : task) else { return nil }
+        key = KeyLink(s, key: k, known: k == task) ?? KeyLink(key: k)
+        title = s.tasks.first { $0.key == k }?.title ?? ""
+        also = keys.filter { $0 != k }.compactMap { KeyLink(s, key: $0) }
     }
 }
 

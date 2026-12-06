@@ -253,7 +253,8 @@ fun fixed(fix: ConflictFix): String {
  * @property bare nothing is written yet: the plaque is the whole page.
  * @property checksNote "2 failing", "all passed": the checks in two words.
  * @property openThreads comments of reviewers that wait for a reply, in the order of the code: file by file, line by line.
- * @property commentsLine "4 open comments": the one quiet line above the code, with "next ›" going through the [ThreadLine.placed] ones.
+ * @property commentsLine "4 open comments · waiting for your reply": above the [openThreads], each named with who wrote it; "next ›" goes through the [ThreadLine.placed] ones.
+ * @property ticket at the top: the ticket it is for, to its task and the tracker, with the task's title.
  * @property commentCounts how many open comments each file has; [commentsIn] counts a folder too.
  * @property hint said above the code: how to comment, on a branch nobody has commented yet.
  * @property settled "1 answered comment is hidden." with [settledButton], which shows or hides it.
@@ -264,6 +265,7 @@ fun fixed(fix: ConflictFix): String {
 data class ChangesPage(
     val id: String = "",
     val task: Lead? = null,
+    val ticket: TicketLine? = null,
     val title: String = "",
     val badge: String = "",
     val name: String = "",
@@ -478,6 +480,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     val head = ChangesPage(
         id = id,
         task = if (p.task.isEmpty()) null else Lead(p.task + t?.let { " · " + it.title }.orEmpty(), Place.Task(p.task)),
+        ticket = ticketLine(s, p.id, p.task),
         title = p.title,
         badge = Names.badge(p),
         name = name + " · " + Names.branches(p.base, p.head),
@@ -557,8 +560,8 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         openThreads = open.map { ThreadLine(it.id, it.file, s.person(it.person) + ": " + it.text, it.line, onShownLine(it), HostLink.of(it.link, p.host)) },
         commentsLine = when (open.size) {
             0 -> ""
-            1 -> "1 open comment"
-            else -> "${open.size} open comments"
+            1 -> "1 open comment · waiting for your reply"
+            else -> "${open.size} open comments · waiting for your reply"
         },
         commentCounts = open.groupingBy { it.file }.eachCount(),
         hint = "Tap any line to comment on it. The assistant answers under the line.".takeIf { !files.isNullOrEmpty() && onlyLocal && notes.isEmpty() },

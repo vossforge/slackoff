@@ -56,6 +56,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var uiScenarios: [String: [Scenario]] = [:]
     /// Which blocks the server is reading again now; each fills by itself when its read lands.
     var reading = Reading()
+    /// The tracker's address of each ticket a pull request is for that is no task (a task has its own link).
+    var ticketLinks: [String: String] = [:]
 
     init() {}
 
@@ -95,6 +97,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         learned = c.read("learned", or: nil)
         uiScenarios = c.read("uiScenarios", or: [:])
         reading = c.read("reading", or: Reading())
+        ticketLinks = c.read("ticketLinks", or: [:])
     }
 
     private struct Assistant: Decodable {

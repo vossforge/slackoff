@@ -423,6 +423,7 @@ func (l *Live) Facts() model.Facts {
 	linkByKey(&f, in.ChatKeys)
 	system, ticket := l.ticketWhere(&f)
 	linkPulls(&f, in.ChatPulls, in.ChatKeys, system, ticket)
+	f.TicketLinks = ticketLinks(&f, ticket)
 	l.pickFacts(&f, setup, &in)
 	l.copyFacts(&in)
 	l.knowledge(&f, &in)

@@ -121,7 +121,7 @@ final class ChangesPageTests: XCTestCase {
                                                  text: "Priya Raman: Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life.",
                                                  line: 14, placed: true,
                                                  link: OutLink(label: "Open on the code host", link: "https://code.example.test/lantern/web/pull/388#discussion-1"))])
-        XCTAssertEqual(p.commentsLine, "1 open comment")
+        XCTAssertEqual(p.commentsLine, "1 open comment · waiting for your reply")
         XCTAssertEqual(p.files.map(\.name), ["checkout/address-form.ts", "checkout/checkout-page.ts"])
         XCTAssertNil(p.noCode)
         XCTAssertNil(p.hint)
@@ -635,7 +635,9 @@ final class ByTicketTests: XCTestCase {
         var task = (tree["tasks"] as! [[String: Any]])[0]
         task["key"] = "KITE-12"
         task["title"] = "Seeking in the player"
+        task["link"] = "https://tracker.example.com/browse/KITE-12"
         tree["tasks"] = [task]
+        tree["ticketLinks"] = ["KITE-14": "https://tracker.example.com/browse/KITE-14"]
         tree["reviewRequests"] = [[String: Any]]()
         tree["pullRequests"] = [pr("acme/web#1", "Scrubber keeps its place"), pr("acme/api#2", "One seek bar for both"), pr("acme/web#3", "Bump a decoder"),
                                 pr("acme/docs#4", "Document the seek bar", "draft"), pr("acme/api#5", "Offline queue")]
@@ -680,6 +682,16 @@ final class ByTicketTests: XCTestCase {
         XCTAssertFalse(page.groups.contains { $0.title == "Drafts" }, "the draft went with its ticket")
         XCTAssertNil(page.groups.first { $0.title == "Needs you" }?.rows.first?.ticket)
         XCTAssertTrue(page.summary.hasPrefix("2 of 5 wait for you."), page.summary)
+    }
+
+    func testAPullRequestOpenedFromTheListNamesItsTicketAtItsTop() throws {
+        let line = try XCTUnwrap(ChangesPage(s, id: "acme/api#2", changes: .files([]), now: Fixture.now)?.ticket)
+        XCTAssertEqual(line.key, KeyLink(key: "KITE-12", to: .task("KITE-12"), tracker: "https://tracker.example.com/browse/KITE-12"))
+        XCTAssertEqual(line.title, "Seeking in the player")
+        XCTAssertEqual(line.also, [KeyLink(key: "KITE-14", tracker: "https://tracker.example.com/browse/KITE-14")], "a ticket that is no task opens in the tracker")
+        let other = try XCTUnwrap(ChangesPage(s, id: "acme/api#5", changes: .files([]), now: Fixture.now)?.ticket)
+        XCTAssertEqual([other.key.key, other.title, other.key.tracker], ["LOOM-3", "", ""])
+        XCTAssertNil(ChangesPage(s, id: "acme/web#3", changes: .files([]), now: Fixture.now)?.ticket)
     }
 
     func testATasksPullRequestNamesTheOtherTicketsItIsFor() {
