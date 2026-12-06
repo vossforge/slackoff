@@ -493,6 +493,8 @@ strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amb
 .pick-button.joined.quiet:hover { background: var(--accent-soft); color: var(--accent); }
 .joined > button.small + .popup-anchor .pick-button.joined { min-height: 28px; }
 .pick-button.joined .caret { font-size: 11px; line-height: 1; opacity: 0.8; }
+.pick-button.joined .auto-star { display: inline-flex; color: var(--accent); }
+.pick-button.joined.primary .auto-star { color: inherit; } /* the accent would vanish on the filled look */
 .joined .popup { right: auto; left: 0; }
 .pick-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 0; padding: 6px 8px; border: 0; background: none; border-radius: 8px; text-align: left; font-weight: 400; }
 .pick-row:hover { background: var(--raised); }

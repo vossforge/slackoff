@@ -88,6 +88,16 @@ check(all(row).some((e) => e.className === "joined plain") && all(row).some((e) 
   const { h } = await import("../static/js/dom.js");
   const looks = ["primary", "quiet small", ""].map((cls) => all(withPicker("look:" + cls, h("button", { class: cls }, "Go"))).find((e) => e.className.startsWith("pick-button"))?.className);
   check(looks[0] === "pick-button joined primary" && looks[1] === "pick-button joined quiet" && looks[2] === "pick-button joined plain", "each button's picker takes its look: " + looks.join(" | "));
+  // Auto is the accent's star alone, with the caret, and is still named Auto; a chosen model shows its name
+  const half = (k) => all(withPicker(k, h("button", {}, "Go"))).find((e) => e.className.startsWith("pick-button"));
+  const auto = half("star:auto");
+  check(!text(auto).includes("Auto") && text(auto).includes("▾") && all(auto).some((e) => e.className === "auto-star"), "Auto shows more than its star: " + text(auto));
+  check(auto.getAttribute("aria-label") === "Auto" && auto.getAttribute("title") === "Auto", "Auto is not named Auto: " + auto.getAttribute("aria-label"));
+  state.drafts["star:opus:model"] = "opus";
+  const opus = half("star:opus");
+  check(text(opus).includes("Opus") && !all(opus).some((e) => e.className === "auto-star"), "a chosen model does not show its name: " + text(opus));
+  state.drafts["star:high:effort"] = "high";
+  check(half("star:high").getAttribute("aria-label") === "Auto · effort: High", "Auto with an effort is named " + half("star:high").getAttribute("aria-label"));
 }
 state.drafts["fix:" + own.id + ":model"] = "opus";
 if (ask) await press(ask);

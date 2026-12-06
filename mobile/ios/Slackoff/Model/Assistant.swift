@@ -101,6 +101,16 @@ struct Picker: Equatable, Sendable {
     /// The short word beside a button: "Auto" or the model's name.
     var short: String { model.isEmpty ? "Auto" : Self.models.first { $0.value == model }?.name ?? "Auto" }
 
+    /// Beside a starting button Auto is the accent's star alone, without its name.
+    var starOnly: Bool { model.isEmpty }
+
+    /// What that half is called for those who listen: "Auto" (with a chosen effort), or the picker's title.
+    var joinedLabel: String {
+        guard model.isEmpty else { return label }
+        guard !effort.isEmpty, let name = Self.efforts.first(where: { $0.value == effort })?.name else { return "Auto" }
+        return "Auto · effort: \(name)"
+    }
+
     /// The mark shown for the choice, as on the web: a spark for the automatic one, else the agent's own.
     var mark: String {
         switch model {

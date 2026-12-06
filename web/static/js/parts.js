@@ -684,8 +684,12 @@ export function picker(key, joined = false, look = "") {
   const [, name, kind] = MODELS.find(([v]) => v === model) || MODELS[0];
   const says = `Model: ${name} · effort: ${EFFORTS.find(([v]) => v === effort)?.[1] || "Automatic"}`;
   const set = (what, v) => { state.drafts[key + ":" + what] = v; changed(); };
-  const shown = joined ? [face(kind), h("span", {}, model ? name : "Auto"), h("span", { class: "caret", "aria-hidden": "true" }, "▾")] : face(kind);
-  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" + (look ? " " + look : "") : "") + (model || effort ? " chosen" : ""), title: says, "aria-label": says }, shown, () => [
+  // beside a button, Auto is the accent's star alone; its name stays for those who listen
+  const auto = joined && !model;
+  const label = auto ? "Auto" + (effort ? ` · effort: ${EFFORTS.find(([v]) => v === effort)?.[1]}` : "") : says;
+  const caret = h("span", { class: "caret", "aria-hidden": "true" }, "▾");
+  const shown = auto ? [h("span", { class: "auto-star" }, icon("spark")), caret] : joined ? [face(kind), h("span", {}, name), caret] : face(kind);
+  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" + (look ? " " + look : "") : "") + (model || effort ? " chosen" : ""), title: label, "aria-label": label }, shown, () => [
     h("p", { class: "popup-title" }, "Who answers"),
     h("div", { role: "radiogroup", "aria-label": "Model", onkeydown: arrows }, MODELS.map(([v, text, k]) =>
       choice("radio", "Model:" + key, v, model === v, false, { class: model === v ? "pick-row on" : "pick-row", onclick: () => set("model", v) },

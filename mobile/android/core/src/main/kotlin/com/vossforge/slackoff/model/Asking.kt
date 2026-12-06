@@ -19,6 +19,12 @@ data class Picker(val model: String = "", val effort: String = "") {
     /** What the button beside a starting button shows: the model's name, or "Auto". */
     val face get() = if (model.isEmpty()) "Auto" else name(model)
 
+    /** Beside a starting button Auto is the accent's star alone, without its name. */
+    val starOnly get() = model.isEmpty()
+
+    /** What that half is called for those who listen: "Auto" (with a chosen effort), or [label]. */
+    val joinedLabel get() = if (model.isEmpty()) "Auto" + (efforts.firstOrNull { it.first == effort && effort.isNotEmpty() }?.let { " · effort: ${it.second}" } ?: "") else label
+
     /** Something other than the usual was chosen. */
     val chosen get() = model.isNotEmpty() || effort.isNotEmpty()
 
