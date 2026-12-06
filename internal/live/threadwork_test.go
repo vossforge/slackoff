@@ -4,6 +4,8 @@
 package live
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/github"
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/repo"
 	"github.com/vossforge/slackoff/internal/rules"
 	"github.com/vossforge/slackoff/internal/runner"
 )
@@ -158,5 +161,124 @@ func TestAPullRequestPushedFromElsewhereIsNotCalledUnpublished(t *testing.T) {
 	reading(t, f, github.Pulls{Mine: []github.Pull{p}})
 	if pr := pull(f); pr.Unpublished != "" || pr.State != model.PRApproved {
 		t.Errorf("%+v", pr)
+	}
+}
+
+func threadOf(f *fixture) model.ReviewerThread {
+	if threads := f.Facts().ReviewerThreads; len(threads) == 1 {
+		return threads[0]
+	}
+	return model.ReviewerThread{}
+}
+
+func TestAFixThatLeavesNothingCommittedDraftsNoReply(t *testing.T) {
+	for name, answer := range map[string]func(t *testing.T) answer{
+		"no commit": func(*testing.T) answer { return said(fixed) },
+		"not committed": func(t *testing.T) answer {
+			return func(_ context.Context, req runner.Request, _ func(string)) (runner.Result, error) {
+				os.WriteFile(filepath.Join(req.Dir, "tax.txt"), []byte("rate 20, rounded once\n"), 0o644)
+				return runner.Result{Answer: fixed, Session: "s-1"}, nil
+			}
+		},
+	} {
+		for _, mode := range []string{action.WorkQuick, action.WorkFull} {
+			t.Run(name+" "+mode, func(t *testing.T) {
+				f, agent, _ := published(t)
+				before := len(agent.requests())
+				agent.answers = append(agent.answers, answer(t))
+				c := do(t, f, action.Action{Type: "thread.work", ID: "T1", Mode: mode})
+				if n := len(agent.requests()) - before; n != 1 {
+					t.Errorf("%d requests: nothing committed is reviewed or described", n)
+				}
+				if th := threadOf(f); th.DraftReply != "" || th.FixPending {
+					t.Errorf("a reply that claims a fix the code does not have: %+v", th)
+				}
+				if task := theTask(f); !strings.Contains(task.Problem, "not committed") {
+					t.Errorf("the task does not say the change is not committed: %q", task.Problem)
+				}
+				if said := events(c); !strings.Contains(said, "not committed") || strings.Contains(said, "Fixed without the second review") {
+					t.Errorf("the chat:\n%s", said)
+				}
+				refused(t, f.do(t, action.Action{Type: "thread.pushReply", ID: "T1", Text: "Fixed."}), "no fix to push")
+			})
+		}
+	}
+}
+
+func TestTalkingItOverSuggestsNoReply(t *testing.T) {
+	f, agent, _ := published(t)
+	before := len(agent.requests())
+	agent.answers = append(agent.answers, said("They are right.\n\n## Reply\nFixed: rounded once."))
+	do(t, f, action.Action{Type: "thread.work", ID: "T1", Mode: action.WorkDiscuss})
+	if q := agent.requests()[before]; strings.Contains(q.Prompt, replyHeading) {
+		t.Errorf("talking it over asks for a reply to post: %s", q.Prompt)
+	}
+	if th := threadOf(f); th.DraftReply != "" || th.FixPending {
+		t.Errorf("talking it over drafted a reply: %+v", th)
+	}
+	refused(t, f.do(t, action.Action{Type: "thread.pushReply", ID: "T1", Text: "Fixed."}), "no fix to push")
+}
+
+func TestTheOwnerPushesTheFixAndPostsTheReplyWithOneClick(t *testing.T) {
+	f, agent, _ := published(t)
+	folder := filepath.Join(f.o.TasksDir, taskKey)
+	there := t.TempDir()
+	remote := filepath.Join(there, "shop.git")
+	git(t, there, "init", "-q", "--bare", "-b", "main", remote)
+	git(t, folder, "push", "-q", remote, "HEAD:refs/heads/"+branch)
+	was := fixRemote
+	fixRemote = func(siteID, _, _, tok string) repo.Remote {
+		if siteID != githubID || tok != token {
+			t.Errorf("pushed to %s with another token", siteID)
+		}
+		return repo.Remote{URL: remote}
+	}
+	t.Cleanup(func() { fixRemote = was })
+	head := git(t, remote, "rev-parse", branch)
+
+	agent.answers = append(agent.answers, commits(t, "round once", fixed))
+	do(t, f, action.Action{Type: "thread.work", ID: "T1", Mode: action.WorkQuick})
+	th := threadOf(f)
+	if th.DraftReply == "" || !th.FixPending {
+		t.Fatalf("the drafted reply does not wait for its fix: %+v", th)
+	}
+	if git(t, remote, "rev-parse", branch) != head || len(f.gh.changes) != 0 {
+		t.Fatal("something was pushed or posted before the owner pressed")
+	}
+
+	if err := f.do(t, action.Action{Type: "thread.pushReply", ID: "T1", Text: th.DraftReply}); err != nil {
+		t.Fatal(err)
+	}
+	if tip := git(t, folder, "rev-parse", "HEAD"); git(t, remote, "rev-parse", branch) != tip {
+		t.Error("the fix was not pushed")
+	}
+	if refs := git(t, remote, "for-each-ref", "--format=%(refname)"); refs != "refs/heads/"+branch {
+		t.Errorf("other refs were pushed: %s", refs)
+	}
+	if len(f.gh.changes) != 1 || !strings.HasPrefix(f.gh.changes[0], "reply on "+prices+" in T1") {
+		t.Errorf("what was posted: %v", f.gh.changes)
+	}
+	if pr := pull(f); pr.Unpublished != "" {
+		t.Errorf("after the push: %+v", pr)
+	}
+	if _, kept := f.suggestedReplies()["T1"]; kept {
+		t.Error("the suggested reply outlived the owner's answer")
+	}
+}
+
+func TestTheReplyWaitsWhenThePushIsRefused(t *testing.T) {
+	f, agent, _ := published(t)
+	was := fixRemote
+	fixRemote = func(_, _, _, _ string) repo.Remote { return repo.Remote{URL: filepath.Join(t.TempDir(), "none.git")} }
+	t.Cleanup(func() { fixRemote = was })
+	agent.answers = append(agent.answers, commits(t, "round once", fixed))
+	do(t, f, action.Action{Type: "thread.work", ID: "T1", Mode: action.WorkQuick})
+
+	refused(t, f.do(t, action.Action{Type: "thread.pushReply", ID: "T1", Text: "Rounded once."}), "the reply was not posted")
+	if len(f.gh.changes) != 0 {
+		t.Errorf("the reply was posted without its fix: %v", f.gh.changes)
+	}
+	if th := threadOf(f); th.DraftReply == "" || !th.FixPending {
+		t.Errorf("the reply and its state are gone: %+v", th)
 	}
 }

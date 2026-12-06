@@ -32,6 +32,7 @@ import com.vossforge.slackoff.model.changesPage
 import com.vossforge.slackoff.model.reason
 import com.vossforge.slackoff.model.taskPage
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -121,6 +122,19 @@ class ChangesPageTest {
         assertEquals("Reply", box.replyLabel)
         assertTrue("the comment can go to the assistant of the task", box.canHand)
         assertTrue("the test data offers what one's own data offers", box.canSkip)
+    }
+
+    @Test
+    fun `a reply whose fix is not pushed goes out only with the push`() {
+        val pending = checkNotNull(page("lantern/web#388", Fixture.changed { tree -> tree.at("reviewerThreads", 0) { it.with("fixPending", JsonPrimitive(true)) } }))
+        val box = pending.threads[0]
+        assertTrue(box.pushFix)
+        assertEquals("The assistant drafted this reply · fix not pushed yet", box.draftNote)
+        assertTrue(box.publishLines.single(), box.publishLines.single().startsWith("The fix is pushed to ") && box.publishLines.single().contains("then the reply is posted"))
+
+        val pushed = checkNotNull(page("lantern/web#388")).threads[0]
+        assertFalse("the state shows only while it is true", pushed.pushFix)
+        assertFalse(pushed.draftNote.contains("not pushed"))
     }
 
     @Test

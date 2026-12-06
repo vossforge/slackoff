@@ -546,13 +546,17 @@ type NoteMessage struct {
 }
 
 type ReviewerThread struct {
-	ID         string    `json:"id"`
-	PR         string    `json:"pr"`
-	Person     string    `json:"person"`
-	Text       string    `json:"text"`
-	File       string    `json:"file"`
-	Line       int       `json:"line"`
-	DraftReply string    `json:"draftReply"`
+	ID         string `json:"id"`
+	PR         string `json:"pr"`
+	Person     string `json:"person"`
+	Text       string `json:"text"`
+	File       string `json:"file"`
+	Line       int    `json:"line"`
+	DraftReply string `json:"draftReply"`
+	// FixPending says the drafted reply speaks of a fix committed in the
+	// task's folder that the pull request does not have yet: the reply is
+	// posted together with the push, never before it.
+	FixPending bool      `json:"fixPending,omitempty"`
 	OwnerReply string    `json:"ownerReply"`
 	Status     string    `json:"status"`
 	Time       time.Time `json:"time"`

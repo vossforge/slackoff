@@ -113,7 +113,7 @@ data class Snapshot(
             reviewerThreads = o.list("reviewerThreads") {
                 ReviewerThread(
                     it.text("id"), it.text("pr"), it.text("person"), it.text("text"), file = it.text("file"), line = it.number("line"),
-                    draftReply = it.text("draftReply"), ownerReply = it.text("ownerReply"), status = it.text("status"), time = it.text("time"),
+                    draftReply = it.text("draftReply"), fixPending = it.flag("fixPending"), ownerReply = it.text("ownerReply"), status = it.text("status"), time = it.text("time"),
                     earlier = it.list("earlier") { c -> AskComment(c.text("person"), c.text("text"), c.text("time"), c.text("link")) }, link = it.text("link"),
                 )
             },
@@ -957,6 +957,7 @@ data class Reviewer(val person: String, val verdict: String)
 
 /**
  * @property draftReply the reply the assistant drafted; nothing is posted before the owner says so.
+ * @property fixPending the drafted reply speaks of a fix the pull request does not have yet: it goes out only with the push of that fix.
  * @property status open, published, answered or skipped.
  */
 data class ReviewerThread(
@@ -967,6 +968,7 @@ data class ReviewerThread(
     val file: String = "",
     val line: Int = 0,
     val draftReply: String = "",
+    val fixPending: Boolean = false,
     val ownerReply: String = "",
     val status: String = "",
     val time: String = "",

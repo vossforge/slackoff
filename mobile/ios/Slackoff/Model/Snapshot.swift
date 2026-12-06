@@ -1599,6 +1599,8 @@ struct ReviewerThread: Decodable, Equatable, Sendable {
     var line = 0
     /// The reply the assistant drafted; nothing is posted before the owner says so.
     var draftReply = ""
+    /// The drafted reply speaks of a fix the pull request does not have yet: it goes out only with the push of that fix.
+    var fixPending = false
     var ownerReply = ""
     var status = "" // open, published, answered, skipped
     var time = ""
@@ -1615,6 +1617,7 @@ struct ReviewerThread: Decodable, Equatable, Sendable {
         file = c.read("file", or: "")
         line = c.read("line", or: 0)
         draftReply = c.read("draftReply", or: "")
+        fixPending = c.read("fixPending", or: false)
         ownerReply = c.read("ownerReply", or: "")
         status = c.read("status", or: "")
         time = c.read("time", or: "")

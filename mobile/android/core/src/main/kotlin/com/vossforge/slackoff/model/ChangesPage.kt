@@ -420,6 +420,7 @@ data class ThreadLine(val id: String, val file: String, val text: String, val li
  * @property replyLabel the label of the button that opens a box for the owner's own reply.
  * @property canHand the comment can be handed to the assistant of the pull request's task.
  * @property publishLines said before a reply is posted; [publishDone] after.
+ * @property pushFix the drafted reply speaks of a fix not pushed yet: its one button pushes the fix and posts the reply together.
  */
 data class ThreadBox(
     val id: String,
@@ -442,6 +443,7 @@ data class ThreadBox(
     val skipDone: String? = null,
     val publishLines: List<String> = emptyList(),
     val publishDone: String? = null,
+    val pushFix: Boolean = false,
 )
 
 /**
@@ -707,8 +709,14 @@ private fun threadBox(th: ReviewerThread, s: Snapshot, p: PullRequest, there: St
     }
     val open = box.copy(open = true, placeholder = "Your reply to $who")
     if (th.draftReply.isNotEmpty()) {
-        val note = "The assistant drafted this reply:" + if (p.unpublished.isEmpty()) "" else " The change it speaks of is not published yet."
-        return open.copy(draft = th.draftReply, draftNote = note, canSkip = true)
+        if (th.fixPending) {
+            return open.copy(
+                draft = th.draftReply, draftNote = "The assistant drafted this reply · fix not pushed yet", canSkip = true, pushFix = true,
+                publishLines = listOf("The fix is pushed to ${p.head.ifEmpty { "the pull request's branch" }}, then the reply is posted on $there, under your name."),
+                publishDone = if (own) "The fix is pushed and your reply is posted" else null,
+            )
+        }
+        return open.copy(draft = th.draftReply, draftNote = "The assistant drafted this reply:", canSkip = true)
     }
     return open.copy(
         replyLabel = "Reply", canHand = p.task.isNotEmpty(), canSkip = true,

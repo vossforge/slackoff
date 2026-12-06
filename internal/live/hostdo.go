@@ -244,6 +244,11 @@ func (l *Live) replyThread(a action.Action) error {
 	if !ok || th.Resolved || at.pull.Merged {
 		return refuse(threadGone)
 	}
+	return l.postReply(at, th, text)
+}
+
+// postReply posts the owner's reply in a conversation; l.wmu is held.
+func (l *Live) postReply(at found, th host.Thread, text string) error {
 	if err := l.change(at, hostTimeout, func(ctx context.Context, c host.Client, token string) error {
 		return c.Reply(ctx, token, at.pull, th.ID, text)
 	}); err != nil {

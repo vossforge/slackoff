@@ -392,6 +392,25 @@ func (r Repo) Sent(branch string) string {
 	return strings.TrimSpace(sent)
 }
 
+// MarkSent records that branch was pushed to the code host at commit, as a
+// push from this folder would have.
+func (r Repo) MarkSent(branch, commit string) error {
+	if !ValidBranch(branch) {
+		return errors.New("not a branch the app pushes")
+	}
+	_, err := git(r.Dir, "update-ref", "refs/remotes/origin/"+branch, commit)
+	return err
+}
+
+// Contains says whether commit is tip or one of its ancestors in dir.
+func Contains(dir, tip, commit string) bool {
+	if tip == "" || commit == "" {
+		return false
+	}
+	_, err := git(dir, "merge-base", "--is-ancestor", commit, tip)
+	return err == nil
+}
+
 // Active is when the newest commit of any branch the folder knows was made,
 // its own or one fetched from the code host; zero when it has none.
 func (r Repo) Active() time.Time {

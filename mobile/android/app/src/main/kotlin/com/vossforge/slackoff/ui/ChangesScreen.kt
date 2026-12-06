@@ -493,8 +493,11 @@ private fun ThreadView(page: ChangesPage, box: ThreadBox) {
 
     fun send(action: Action, done: String?, then: () -> Unit = {}) = phone.send(busy, action, done) { if (it) then() }
     fun publish(reply: String) {
-        asking.ask(Confirm("Publish this reply?", box.publishLines, quote = reply, yes = "Publish the reply")) {
-            act(Action("thread.publish", id = box.id, text = reply), box.publishDone)
+        // a reply that speaks of a fix not pushed yet goes out only with that push
+        val ask = if (box.pushFix) Confirm("Push the fix and publish this reply?", box.publishLines, quote = reply, yes = "Push and reply")
+        else Confirm("Publish this reply?", box.publishLines, quote = reply, yes = "Publish the reply")
+        asking.ask(ask) {
+            act(Action(if (box.pushFix) "thread.pushReply" else "thread.publish", id = box.id, text = reply), box.publishDone)
         }
     }
     fun work(mode: String, said: String) = send(Action("thread.work", id = box.id, mode = mode), said) {
@@ -513,10 +516,10 @@ private fun ThreadView(page: ChangesPage, box: ThreadBox) {
             }
             Flow {
                 if (writing) {
-                    PrimaryButton("Publish my version", enabled = !busy.on && text.typed.isNotEmpty()) { publish(text.typed) }
+                    PrimaryButton(if (box.pushFix) "Push fix and reply" else "Publish my version", enabled = !busy.on && text.typed.isNotEmpty()) { publish(text.typed) }
                     PlainButton("Cancel editing", enabled = !busy.on) { writing = false; text.clearText() }
                 } else {
-                    PrimaryButton("Publish as it is", enabled = !busy.on) { publish(box.draft) }
+                    PrimaryButton(if (box.pushFix) "Push fix and reply" else "Publish as it is", enabled = !busy.on) { publish(box.draft) }
                     PlainButton("Edit first", enabled = !busy.on) { writing = true }
                 }
                 PlainButton("Do not reply", enabled = !busy.on) { send(Action("thread.skip", id = box.id), null) }

@@ -205,6 +205,22 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertTrue(box.canSkip, "the test data offers what one's own data offers")
     }
 
+    func testAReplyWhoseFixIsNotPushedGoesOutOnlyWithThePush() throws {
+        let pending = try XCTUnwrap(page("lantern/web#388", Fixture.changed { tree in
+            var threads = tree["reviewerThreads"] as! [[String: Any]]
+            threads[0]["fixPending"] = true
+            tree["reviewerThreads"] = threads
+        }))
+        let box = pending.threads[0]
+        XCTAssertTrue(box.pushFix)
+        XCTAssertEqual(box.draftNote, "The assistant drafted this reply · fix not pushed yet")
+        XCTAssertTrue(box.publishLines.first?.hasPrefix("The fix is pushed to ") == true && box.publishLines.first?.contains("then the reply is posted") == true, "\(box.publishLines)")
+
+        let pushed = try XCTUnwrap(page("lantern/web#388")).threads[0]
+        XCTAssertFalse(pushed.pushFix, "the state shows only while it is true")
+        XCTAssertFalse(pushed.draftNote.contains("not pushed"))
+    }
+
     func testALocalBranchIsTalkedOverWithTheAssistantAndApproved() throws {
         let p = try XCTUnwrap(page("lantern/api@agent/LAN-204-saved-cards"))
         XCTAssertTrue(p.onlyLocal)

@@ -461,9 +461,9 @@ private struct ThreadView: View {
             if writing { InputBox(placeholder: "Your reply", text: $text) } else { Quote(text: box.draft) }
             Flow {
                 if writing {
-                    Button("Publish my version") { publish(text.trimmed) }.buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
+                    Button(box.pushFix ? "Push fix and reply" : "Publish my version") { publish(text.trimmed) }.buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
                 } else {
-                    Button("Publish as it is") { publish(box.draft) }.buttonStyle(PrimaryButton())
+                    Button(box.pushFix ? "Push fix and reply" : "Publish as it is") { publish(box.draft) }.buttonStyle(PrimaryButton())
                 }
                 Button(writing ? "Cancel editing" : "Edit first") {
                     if !writing { text = box.draft }
@@ -501,9 +501,12 @@ private struct ThreadView: View {
     /// A reply goes to the code host under the owner's name, so it is asked about once more.
     private func publish(_ reply: String) {
         guard !reply.isEmpty else { return }
-        let (id, done) = (box.id, box.publishDone)
-        ask(Asked(confirm: Confirm(title: "Publish this reply?", lines: box.publishLines, quote: reply, yes: "Publish the reply")) { [store] in
-            await store.act(Action(type: "thread.publish", id: id, text: reply), done: done)
+        let (id, done, push) = (box.id, box.publishDone, box.pushFix)
+        // a reply that speaks of a fix not pushed yet goes out only with that push
+        let confirm = push ? Confirm(title: "Push the fix and publish this reply?", lines: box.publishLines, quote: reply, yes: "Push and reply")
+            : Confirm(title: "Publish this reply?", lines: box.publishLines, quote: reply, yes: "Publish the reply")
+        ask(Asked(confirm: confirm) { [store] in
+            await store.act(Action(type: push ? "thread.pushReply" : "thread.publish", id: id, text: reply), done: done)
         })
     }
 
