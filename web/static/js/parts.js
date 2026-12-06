@@ -342,7 +342,32 @@ export function writeDocument(project, taskKey = "") {
       h("span", { class: "muted small" }, "Saved in this project's notes on this machine. Nothing is published.")));
 }
 
-/** A small pop-up next to its button. One is open at a time; Escape and a click outside close it (app.js). */
+/**
+ * How far a pop-up moves sideways to stand wholly in the window: none when it fits where it opened; else lined up with
+ * its button's right edge, when that fits; else pushed in from whichever edge it crosses, a gutter away from it.
+ */
+export function popupShift(left, width, buttonRight, viewport, gutter = 8) {
+  const fits = (x) => x >= gutter && x + width <= viewport - gutter;
+  if (fits(left)) return 0;
+  if (fits(buttonRight - width)) return buttonRight - width - left;
+  return Math.max(gutter, Math.min(left, viewport - gutter - width)) - left;
+}
+
+/** After each drawing and on resize (app.js): every open pop-up is moved into the window, and one with no room above opens below. */
+export function fitPopups() {
+  const viewport = document.documentElement.clientWidth;
+  for (const el of document.querySelectorAll(".popup")) {
+    el.style.removeProperty("--popup-shift");
+    el.classList.remove("below");
+    const r = el.getBoundingClientRect(), button = el.parentElement.querySelector("button").getBoundingClientRect();
+    if (!r.width) continue; // not laid out: nothing to measure
+    const dx = popupShift(r.left, r.width, button.right, viewport);
+    if (dx) el.style.setProperty("--popup-shift", Math.round(dx) + "px"); // CSSOM, which the page's rules allow; a style attribute they do not
+    if (r.top < 8 && r.bottom <= button.top) el.classList.add("below");
+  }
+}
+
+/** A small pop-up next to its button. One is open at a time; Escape and a click outside close it (app.js); it always stands wholly in the window (fitPopups). */
 export function popup(key, attrs, face, body) {
   const open = state.open.popup === key;
   return h("span", { class: "popup-anchor", data: { popup: key } },

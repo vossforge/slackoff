@@ -48,6 +48,8 @@ function chatCard(c) {
   const cannot = s.chat?.cannot || []; // what the app cannot do with these messages: its button is not shown
   const wantsWork = c.kind === "wants_work" && !c.task && !cannot.includes("task");
   const canReply = !cannot.includes("reply");
+  // A reaction the connector cannot take off stays: no Remove, and no picker once one is on, since another would replace it.
+  const canUnreact = !cannot.includes("unreact"), canReact = !cannot.includes("react") && (canUnreact || !c.reaction);
   const makeTask = async () => {
     const title = (state.drafts[taskKey] ?? c.taskTitle ?? "").trim();
     if (title && await act({ type: "chat.task", id: c.id, text: title }, demo ? "The task is created in the test data" : "The task is created")) closeReply(taskKey);
@@ -71,10 +73,10 @@ function chatCard(c) {
   const react = popup("react:" + c.id, { class: "icon-button round" + (busy !== undefined ? " pending" : ""), disabled: busy !== undefined, "aria-busy": busy !== undefined ? "true" : null,
     title: busy !== undefined ? "Sending…" : c.reaction ? "Change or remove your reaction" : "Put a reaction on the message", "aria-label": "React to the message" },
   busy !== undefined ? busy || c.reaction || "☺" : c.reaction || "☺",
-  () => h("div", { class: "reactions" }, REACTIONS.map((r) => r === c.reaction
+  () => h("div", { class: "reactions" }, REACTIONS.map((r) => r === c.reaction && canUnreact
     ? h("button", { class: "reaction chosen", "aria-pressed": "true", "aria-label": "Remove " + r, onclick: () => reactWith("") }, r)
     : h("button", { class: "reaction", "aria-label": "React with " + r, onclick: () => reactWith(r) }, r)),
-  c.reaction ? h("button", { class: "subtle", onclick: () => reactWith("") }, "Remove") : null));
+  c.reaction && canUnreact ? h("button", { class: "subtle", onclick: () => reactWith("") }, "Remove") : null));
   const hide = async () => { // put away: nothing is needed, or it is dealt with elsewhere; a new message brings the card back
     if (await act({ type: "chat.hide", id: c.id })) notice("Hidden. It comes back if " + c.who.split(" ")[0] + " writes again", "info", { label: "Undo", run: () => act({ type: "chat.unhide", id: c.id }) });
   };
@@ -105,7 +107,7 @@ function chatCard(c) {
       : h("div", { class: "row" },
         wantsWork ? h("button", { class: "primary", onclick: () => { state.open[taskKey] = true; changed(); } }, "Create a task") : null,
         canReply ? replyButton(key, c.reply ? "Reply again" : "Reply", c.kind === "wants_reply" ? "button" : "quiet") : null,
-        canReply ? magic() : null, cannot.includes("react") ? null : react,
+        canReply ? magic() : null, canReact ? react : null,
         // the card holds the person's words alone; the pull request they are about opens beside them,
         // at the place of the review the message belongs to when that is known
         ownPR ? h("a", { class: "button icon-button round", href: changesOf(ownPR.id, thread && thread.id), title: "Open the pull request", "aria-label": "Open the pull request" }, icon("pr")) : null));

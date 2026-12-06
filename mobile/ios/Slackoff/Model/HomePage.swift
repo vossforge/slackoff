@@ -183,9 +183,12 @@ struct Talk: Equatable, Sendable {
     var pull: Place?
     /// The pull request the message asks the owner to look at, on the code host, and its ticket.
     var look: Look?
-    /// Whether a reply and a reaction can be sent: not where the agent has no tool that sends them.
+    /// Whether a reply and a reaction can be sent: not where the agent has no tool that sends them,
+    /// nor another reaction once one is on that the connector cannot take off.
     var canReply = true
     var canReact = true
+    /// Whether the owner's reaction can be taken off: without the tool, there is no Remove.
+    var canUnreact = true
     /// Said under the box for a new task.
     var taskNote = "A new task in your tracker, with this message as its description."
 
@@ -597,7 +600,8 @@ private struct Builder {
                          draft: c.draft, drafting: c.drafting, reaction: c.reaction, first: first,
                          hidden: "Hidden. It comes back if \(first) writes again",
                          pull: pull, look: look(c, own: pull != nil),
-                         canReply: !cannot.contains("reply"), canReact: !cannot.contains("react"),
+                         canReply: !cannot.contains("reply"), canReact: !cannot.contains("react") && (!cannot.contains("unreact") || c.reaction.isEmpty),
+                         canUnreact: !cannot.contains("unreact"),
                          taskNote: demo ? "A new task in your tracker, with this message as its description." : "A new task, with this message as its description.")
         if !c.task.isEmpty { card.key = Lead(label: c.task, to: .task(c.task)) }
         // the ticket of the pull request, when it is the owner's task, opens there

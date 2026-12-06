@@ -227,7 +227,7 @@ func TestWithoutAToolThatRemovesAReactionNothingIsRemoved(t *testing.T) {
 
 func TestWithoutToolsThatSendTheButtonsAreNotThereAndNothingIsSent(t *testing.T) {
 	f, agent := readChatOnce(t, []string{"mcp__claude_ai_Slack__slack_read_channel"})
-	if c := f.Facts().Chat.Cannot; !slices.Equal(c, []string{"reply", "react", "task"}) {
+	if c := f.Facts().Chat.Cannot; !slices.Equal(c, []string{"reply", "react", "unreact", "task"}) {
 		t.Errorf("cannot = %v", c)
 	}
 	before := len(agent.requests())

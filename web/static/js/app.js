@@ -6,7 +6,7 @@ import { h, ago, span, icon, flash } from "./dom.js";
 import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, changed, needsLogin, notice, act, followConversation, isOwn } from "./store.js";
 import { home, homeColumns, pulls, projects, project, note, assistant, assistantNotes, errors, accessButton } from "./pages.js";
 import { taskPage, taskChatPage, changesPage, reviewPage } from "./work.js";
-import { logo, themeSwitch, chat, chatTools, radios, newDrawing } from "./parts.js";
+import { logo, themeSwitch, chat, chatTools, radios, newDrawing, fitPopups } from "./parts.js";
 import { flowScreen, loginScreen, firstFlow, openTour, openOwnData, isCodeHost } from "./setup.js";
 import { shown, can, ownHome } from "./own.js";
 import { searchButton, listenForPalette } from "./palette.js";
@@ -274,6 +274,7 @@ function render() {
   if (lit) { lit.scrollIntoView({ block: "start" }); flash(lit); }
   lastHash = location.hash;
   document.title = s_title(current);
+  fitPopups();
 }
 
 function s_title(current) {
@@ -328,6 +329,7 @@ window.addEventListener("hashchange", render);
 window.addEventListener("resize", () => {
   const phone = window.innerWidth <= PHONE, columns = homeColumns(window.innerWidth);
   if (phone !== state.phone || (state.homeColumns && columns !== state.homeColumns)) { state.phone = phone; render(); }
+  else fitPopups();
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !(state.open.live || state.open.popup)) return;

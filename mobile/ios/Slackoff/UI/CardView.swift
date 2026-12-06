@@ -188,7 +188,7 @@ private struct TalkView: View {
                         Button(reaction) { choose(reaction) }
                             .buttonStyle(PlainButton()).accessibilityLabel(reaction == talk.reaction ? "Remove " + reaction : "React with " + reaction)
                     }
-                    if !talk.reaction.isEmpty { Button("Remove") { choose(talk.reaction) }.buttonStyle(PlainButton()) }
+                    if !talk.reaction.isEmpty && talk.canUnreact { Button("Remove") { choose(talk.reaction) }.buttonStyle(PlainButton()) }
                     Button("Cancel") { close() }.buttonStyle(PlainButton())
                 }
             case .nothing:

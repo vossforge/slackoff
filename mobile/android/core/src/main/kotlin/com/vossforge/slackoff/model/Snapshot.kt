@@ -985,7 +985,7 @@ data class Reading(val code: Boolean = false, val tracker: Boolean = false, val 
 
 /**
  * @property note [error] with its link, and whether something the owner set up is broken; only a broken one is a warning.
- * @property cannot what the app cannot do with these messages, so its button is not shown: "reply", "react", "task".
+ * @property cannot what the app cannot do with these messages, so its button is not shown: "reply", "react", "unreact", "task".
  */
 data class Chat(
     val lookedAt: String = "",
