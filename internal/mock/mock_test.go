@@ -1060,3 +1060,41 @@ func TestSeedHasAnAskToReviewAPullRequestWhoseTicketIsNotTheOwners(t *testing.T)
 		}
 	}
 }
+
+// Every review Home leads to is an open request of the test data, and one
+// the owner gave a verdict on is no longer listed, nor counted.
+func TestEveryReviewOnHomeIsOneThatWaits(t *testing.T) {
+	h := newHarness(t, "")
+	waits := func() []string {
+		f, d := h.derived()
+		open := map[string]bool{}
+		for _, r := range f.ReviewRequests {
+			open[r.ID] = r.Verdict == nil
+		}
+		ids := slices.Clone(d.Home.Reviews)
+		for _, r := range d.Home.Order {
+			if r.Kind == "review" {
+				ids = append(ids, r.ID)
+			}
+		}
+		for _, id := range ids {
+			if !open[id] {
+				t.Errorf("Home leads to the review %q, which no open request has", id)
+			}
+		}
+		return d.Home.Reviews
+	}
+	before := waits()
+	if !slices.Contains(before, "rr2") {
+		t.Fatalf("reviews = %v, want rr2 among them", before)
+	}
+	_, d := h.derived()
+	count := d.Home.Count
+	h.mustDo(action.Action{Type: "review.submit", ID: "rr2", Verdict: "approve"})
+	if after := waits(); slices.Contains(after, "rr2") {
+		t.Errorf("a review given is still listed: %v", after)
+	}
+	if _, d := h.derived(); d.Home.Count != count-1 {
+		t.Errorf("count = %d, want %d", d.Home.Count, count-1)
+	}
+}

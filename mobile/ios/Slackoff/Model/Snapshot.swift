@@ -1235,6 +1235,8 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
     var explanation = ""
     var time = ""
     var host = ""
+    /// The pull request on its code host.
+    var link = ""
     /// The owner has said approve or changes.
     var judged = false
     /// What the owner said ("approve" or "changes") and when; empty before that.
@@ -1302,6 +1304,7 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
         stale = c.read("stale", or: false)
         summaryForAuthor = c.read("summaryForAuthor", or: "")
         tickets = c.read("tickets", or: [])
+        link = c.read("link", or: "")
         id = c.read("id", or: "")
         repo = c.read("repo", or: "")
         number = c.read("number", or: 0)

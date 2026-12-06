@@ -89,7 +89,10 @@ private fun PullRowView(row: PullRow, open: (() -> Unit)?) {
                 if (row.checks.isNotEmpty()) Text(row.checks, style = Type.small, color = if (row.checksFail) palette.warn else palette.soft)
             }
         }
-        Text(row.facts.joinToString(" · "), style = Type.small, color = palette.soft)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(row.facts.joinToString(" · "), Modifier.weight(1f, fill = false), style = Type.small, color = palette.soft)
+            OutMark(row.out)
+        }
         for (w in row.warnings) Text(w, style = Type.small, color = palette.warn)
         Text(row.next, Modifier.padding(top = 2.dp), style = Type.body, color = if (row.wrong) palette.warn else palette.ink)
     }

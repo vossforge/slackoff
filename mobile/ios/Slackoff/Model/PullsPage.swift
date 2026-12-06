@@ -41,6 +41,8 @@ struct PullRow: Equatable, Identifiable, Sendable {
     var next = ""
     var wrong = false
     var to: Place?
+    /// The pull request on its code host, a small "↗" after the facts; empty when there is none.
+    var out = ""
 }
 
 extension Names {
@@ -96,6 +98,7 @@ extension PullsPage {
         let v = s.derived.prs[p.id] ?? TurnView()
         let checks = Names.checkStates[p.checksState] != nil ? p.checksState : "none"
         var row = PullRow(id: p.id, title: p.title, badge: p.number == 0 ? "Local" : Names.states[p.state] ?? "", to: .changes(p.id))
+        row.out = HomePage.secure(p.link)
         if p.number != 0 {
             row.checks = (Names.checkGlyphs[checks] ?? "") + " " + (Names.checkStates[checks] ?? "")
             row.checksFail = checks == "fail"
@@ -111,6 +114,7 @@ extension PullsPage {
 
     private static func row(_ r: ReviewRequest, _ s: Snapshot, _ now: Date) -> PullRow {
         var row = PullRow(id: "review:" + r.id, title: r.title, to: .review(r.id))
+        row.out = HomePage.secure(r.link)
         row.facts = [s.person(r.author), Names.pullRequest(repo: r.repo, number: r.number, host: r.host), Names.branches(base: r.base, head: r.head),
                      "asked " + Words.ago(r.time, now: now)]
         row.next = r.judged ? (r.verdict == "approve" ? "You approved it " : "You asked for changes ") + Words.ago(r.verdictTime, now: now)

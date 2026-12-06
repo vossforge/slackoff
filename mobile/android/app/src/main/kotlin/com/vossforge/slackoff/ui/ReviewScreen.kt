@@ -82,7 +82,12 @@ fun ReviewScreen(id: String) {
         ) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = 32.dp), Arrangement.spacedBy(14.dp)) {
                 if (page == null) {
-                    Text("This review request no longer exists.", Modifier.padding(horizontal = 16.dp), style = Type.body, color = palette.soft)
+                    // answered or closed since the way here was shown: no dead end, the way to the code host stays
+                    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                    Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(6.dp)) {
+                        Text(ReviewPage.GONE, style = Type.body, color = palette.soft)
+                        shown.reviewsSeen[id]?.let { link -> LeadLink(link.label + " ↗") { runCatching { uri.openUri(link.url) } } }
+                    }
                 } else {
                     Head(page)
                     Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
@@ -132,6 +137,8 @@ private fun Head(page: ReviewPage) {
             Text(page.title, Modifier.semantics { heading() }, style = Type.heading)
             if (page.explanation.isNotEmpty()) Text(page.explanation, style = Type.body)
         }
+        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+        page.hostLink?.let { link -> LeadLink(link.label) { runCatching { uri.openUri(link.url) } } }
         if (page.description.isNotEmpty()) Fold("Description") { Text(marked(page.description, palette.raised), style = Type.body) }
         val verdict = page.verdict
         if (verdict != null) {

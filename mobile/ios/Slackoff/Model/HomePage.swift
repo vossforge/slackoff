@@ -9,6 +9,9 @@
 import Foundation
 
 struct HomePage: Equatable, Sendable {
+    /// An address the app opens outside itself: only a secure one.
+    static func secure(_ link: String) -> String { link.hasPrefix("https://") ? link : "" }
+
     /// Every block named in one line; empty when nothing waits.
     var summary = ""
     /// What is said instead of the cards when nothing waits.
@@ -106,9 +109,10 @@ struct HomeCard: Equatable, Identifiable, Sendable {
     var key: Lead?
     /// The message where it was written, opened outside the app; empty when there is none.
     var link = ""
+    /// The pull request on its code host, a small "↗" among the facts; empty when there is none.
+    var out = ""
 }
 
-/// What the owner can do about a colleague's message, right on its card.
 /// A pull request someone asks the owner to look at, and the ticket it is for: one quiet line on the message.
 struct Look: Equatable, Sendable {
     /// The pull request's short name (lantern/web#392), opened at `link`; empty when it is the owner's own, which opens in the app.
@@ -129,6 +133,7 @@ struct Look: Equatable, Sendable {
     }
 }
 
+/// What the owner can do about a colleague's message, right on its card.
 struct Talk: Equatable, Sendable {
     var id: String
     /// "Reply", or "Reply again" after a reply was sent.
@@ -349,7 +354,7 @@ private struct Builder {
         // a task of the same tracker key is the same piece of work: its key leads there
         return HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
                         facts: [name(p)], pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)),
-                        key: p.key.isEmpty ? nil : Lead(label: p.key, to: .task(p.key)))
+                        key: p.key.isEmpty ? nil : Lead(label: p.key, to: .task(p.key)), out: HomePage.secure(p.link))
     }
 
     func question(_ id: String) -> HomeCard? {
@@ -413,6 +418,7 @@ private struct Builder {
         }
         card.add(s.fixingConflict(p, now: now))
         card.leads = Lead(label: "Open the pull request", to: .changes(id))
+        card.out = HomePage.secure(p.link)
         return card
     }
 
@@ -425,6 +431,7 @@ private struct Builder {
         card.pieces += threads.prefix(2).map { .said(who: person($0.person), text: $0.text) }
         if n > 2 { card.pieces.append(.muted("and \(n - 2) more \(Words.plural(n - 2, "comment", "comments"))")) }
         card.leads = Lead(label: n == 1 ? "Open the reply" : "Open the replies", to: .changes(id, thread: threads.first?.id))
+        card.out = HomePage.secure(p.link)
         return card
     }
 
@@ -438,6 +445,7 @@ private struct Builder {
         card.add(s.merging(p)) // merging is asked once more, with what merges into what
         card.add(s.fixingConflict(p, now: now))
         card.leads = Lead(label: "Open the pull request", to: .changes(id))
+        card.out = HomePage.secure(p.link)
         return card
     }
 
@@ -448,6 +456,7 @@ private struct Builder {
                             pieces: [.title(r.title)])
         if !r.explanation.isEmpty { card.pieces.append(.muted(r.explanation)) }
         card.leads = Lead(label: "Open the review", to: .review(id))
+        card.out = HomePage.secure(r.link)
         return card
     }
 

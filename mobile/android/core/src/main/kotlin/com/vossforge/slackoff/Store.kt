@@ -15,6 +15,7 @@ import com.vossforge.slackoff.model.CodeAnswer
 import com.vossforge.slackoff.model.CodeView
 import com.vossforge.slackoff.model.CodeWords
 import com.vossforge.slackoff.model.Files
+import com.vossforge.slackoff.model.HostLink
 import com.vossforge.slackoff.model.SettingsPage
 import com.vossforge.slackoff.model.settingsPage
 import com.vossforge.slackoff.model.AssistantPage
@@ -140,6 +141,8 @@ data class Shown(
     val knowledgeOpen: Boolean = false,
     /** Why notifications could not be turned on, or why they went off; null when nothing went wrong. */
     val notifyProblem: String? = null,
+    /** The review requests seen, with the way to each on its code host: one answered or closed meanwhile still has its way there. */
+    val reviewsSeen: Map<String, HostLink> = emptyMap(),
 ) {
     val needsLogin get() = session?.needsLogin ?: false
 
@@ -779,7 +782,10 @@ class Store(
         if (isLate(snap, shown.value.snapshot)) return
         val at = clock()
         lastHeard = at
-        change { copy(snapshot = snap, session = session?.copy(mode = snap.app.mode), offline = false, loaded = true, now = at) }
+        change {
+            val seen = snap.reviewRequests.mapNotNull { r -> HostLink.of(r.link, "")?.let { r.id to HostLink("The pull request on " + r.host.ifEmpty { "the code host" }, it.url) } }
+            copy(snapshot = snap, session = session?.copy(mode = snap.app.mode), offline = false, loaded = true, now = at, reviewsSeen = reviewsSeen + seen)
+        }
         rereadChanges()
     }
 

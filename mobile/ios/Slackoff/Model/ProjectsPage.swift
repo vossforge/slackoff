@@ -287,7 +287,7 @@ struct ProjectPage: Equatable, Sendable {
         switch parts[1] {
         case "task": return parts.count > 3 && parts[3] == "chat" ? .chat(task: parts[2]) : .task(parts[2])
         case "changes": return .changes(parts[2].removingPercentEncoding ?? parts[2])
-        case "review": return .review(parts[2])
+        case "review": return .review(parts[2].removingPercentEncoding ?? parts[2])
         case "project": return .project(parts[2])
         default: return nil
         }

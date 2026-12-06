@@ -63,6 +63,8 @@ data class HomeCard(
     val also: Lead? = null,
     /** The message's original in the chat, opened outside the app; empty for none. */
     val link: String = "",
+    /** The pull request on its code host, a small "↗" among the facts; empty for none. */
+    val out: String = "",
 ) {
     /** The accessible label of [link]. */
     val linkLabel get() = LINK
@@ -311,7 +313,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
         return HomeCard(
             "pull:$id", CardSource.CodeHost(p.host), s.derived.prs[id]?.text ?: "", facts = listOf(name(p)), pieces = listOf(CardPiece.Title(p.title)),
             // a task of the same tracker key is the same piece of work: its key leads there
-            leads = toChanges(id), also = task(p.key, "Open ${p.key}"),
+            leads = toChanges(id), also = task(p.key, "Open ${p.key}"), out = codeHostLink(p.link),
         )
     }
 
@@ -375,7 +377,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 if (failed.isEmpty()) null else CardPiece.Muted("Failed: " + failed.joinToString(", ")),
                 threads?.let { CardPiece.Muted(if (it.size == 1) "1 comment from a reviewer also waits for your reply." else "${it.size} comments from reviewers also wait for your reply.") },
             ),
-            leads = toChanges(id),
+            leads = toChanges(id), out = codeHostLink(p.link),
         ).add(s.fixingConflict(p, now))
     }
 
@@ -387,7 +389,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
             facts = listOf(if (n == 1) "1 comment from a reviewer" else "$n comments from reviewers", if (n == 1) "a reply is drafted" else "replies are drafted"),
             pieces = listOf(CardPiece.Title(p.title)) + threads.take(2).map { CardPiece.Said(person(it.person), it.text) } +
                 if (n > 2) listOf(CardPiece.Muted("and ${n - 2} more ${Words.plural(n - 2, "comment", "comments")}")) else emptyList(),
-            leads = Lead(if (n == 1) "Open the reply" else "Open the replies", Place.Changes(id, thread = threads.firstOrNull()?.id)),
+            leads = Lead(if (n == 1) "Open the reply" else "Open the replies", Place.Changes(id, thread = threads.firstOrNull()?.id)), out = codeHostLink(p.link),
         )
     }
 
@@ -397,7 +399,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
         return HomeCard(
             "merge:$id", CardSource.CodeHost(p.host), "Ready to merge",
             facts = listOf(p.task, name(p)).filter { it.isNotEmpty() }, pieces = listOfNotNull(CardPiece.Title(p.title), reviewers),
-            leads = toChanges(id),
+            leads = toChanges(id), out = codeHostLink(p.link),
         ).add(s.merging(p)).add(s.fixingConflict(p, now)) // merging is asked once more, with what merges into what
     }
 
@@ -407,7 +409,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
             "review:$id", CardSource.CodeHost(r.host), person(r.author) + " asks for your review",
             facts = listOf(name(r.repo, r.number, r.host), Words.ago(r.time, now)).filter { it.isNotEmpty() },
             pieces = listOfNotNull(CardPiece.Title(r.title), r.explanation.takeIf { it.isNotEmpty() }?.let(CardPiece::Muted)),
-            leads = toReview(id),
+            leads = toReview(id), out = codeHostLink(r.link),
         )
     }
 
@@ -450,3 +452,6 @@ private class Builder(val s: Snapshot, val now: Instant) {
         return Look(if (link.isEmpty()) "" else Look.nameOf(link), link, c.ticket, c.ticketLink.takeIf { it.startsWith("https://") }.orEmpty(), c.ticketMine)
     }
 }
+
+/** An address the app opens outside itself: only a secure one. */
+fun codeHostLink(link: String) = if (link.startsWith("https://")) link else ""

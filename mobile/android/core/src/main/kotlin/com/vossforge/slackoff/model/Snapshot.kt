@@ -123,7 +123,7 @@ data class Snapshot(
                     status = r.text("status"),
                     drafts = r.list("drafts") { Draft(it.text("id"), it.text("file"), it.number("line"), it.text("side"), it.text("text"), it.flag("mine")) },
                     description = r.text("description"), headCommit = r.text("headCommit"), stale = r.flag("stale"),
-                    summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"),
+                    summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"), link = r.text("link"),
                 )
             },
             chat = o.part("chat").let { c ->
@@ -794,6 +794,8 @@ data class ReviewRequest(
     val stale: Boolean = false,
     val summaryForAuthor: String = "",
     val tickets: List<String> = emptyList(),
+    /** The pull request on its code host; empty when not known. */
+    val link: String = "",
 )
 
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */

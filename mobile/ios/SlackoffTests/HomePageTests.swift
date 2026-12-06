@@ -85,18 +85,18 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(cards[0], HomeCard(id: "problem:lantern/api#398", source: .codeHost(""), what: "Checks are failing", facts: ["LAN-176", "lantern/api #398"], wrong: true, pieces: [
             .title("Order confirmation, sent only once"),
             .muted("Failed: integration tests"),
-        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398"))))
+        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398")), out: "https://code.example.test/lantern/api/pull/398"))
         XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["1 comment from a reviewer", "a reply is drafted"], pieces: [
             .title("Autocomplete that knows where you live"),
             .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
-        ], leads: Lead(label: "Open the reply", to: .changes("lantern/web#388", thread: "t1"))))
+        ], leads: Lead(label: "Open the reply", to: .changes("lantern/web#388", thread: "t1")), out: "https://code.example.test/lantern/web/pull/388"))
         XCTAssertEqual(cards[2], HomeCard(id: "merge:lantern/api#405", source: .codeHost(""), what: "Ready to merge", facts: ["LAN-187", "lantern/api #405"], pieces: [
             .title("Fix the one-cent bug accounting found"),
             .muted("Mira Okafor approved"),
         ], buttons: [CardButton(label: "Merge into main", primary: true, does: .send(Action(type: "pr.merge", pr: "lantern/api#405")), confirm: Confirm(
             title: "Merge this pull request?",
             lines: ["Fix the one-cent bug accounting found — lantern/api #405", "It merges agent/LAN-187-tax-rounding into main, under your name."],
-            yes: "Merge into main"), done: "Merged into main")], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#405"))))
+            yes: "Merge into main"), done: "Merged into main")], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#405")), out: "https://code.example.test/lantern/api/pull/405"))
     }
 
     func testAPullRequestThatCannotMergeSaysWhyAndAConflictCanBeHandedToTheAssistant() {
@@ -136,7 +136,7 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(page.sections[2].cards, [HomeCard(id: "review:rr2", source: .codeHost(""), what: "Elif Kaya asks for your review", facts: ["lantern/web #392", "3 hours ago"], pieces: [
             .title("Skeleton loaders instead of the eternal spinner"),
             .muted("Shows grey placeholders while products load, so the page at least looks fast."),
-        ], leads: Lead(label: "Open the review", to: .review("rr2")))])
+        ], leads: Lead(label: "Open the review", to: .review("rr2")), out: "https://code.example.test/lantern/web/pull/392")])
         let colleagues = page.sections[3].cards
         XCTAssertEqual(colleagues[1].what, "Jonas Weber wrote to you")
         XCTAssertEqual(colleagues[1].facts, ["#platform", "3 hours ago"])
@@ -339,7 +339,7 @@ final class HomePageTests: XCTestCase {
         let p = s.pullRequests.first { $0.id == id }!
         let card = page.sections.flatMap(\.cards).first { $0.id == "pull:" + id }
         XCTAssertEqual(card, HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: "Checks are failing", facts: [Names.pullRequest(p)],
-                                      pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id))))
+                                      pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)), out: p.link))
         XCTAssertNil(blocks(Fixture.snapshot, now: Fixture.now).sections.flatMap(\.cards).first { $0.id.hasPrefix("pull:") }, "none when the server lists none")
     }
 
@@ -460,5 +460,18 @@ final class HomePageTests: XCTestCase {
         let odd = #"{"fetchedAt": 7, "tasks": null, "people": "nobody", "derived": {"home": {"questions": ["gone"]}}, "somethingNew": [1, 2]}"#
         let s = try JSONDecoder().decode(Snapshot.self, from: Data(odd.utf8))
         XCTAssertEqual(blocks(s, now: Fixture.now).sections, [], "what the lists name and the facts do not hold is left out")
+    }
+
+    /// Every pull request and review request has its small way to the code host; a review whose id holds "/" and "#" still opens.
+    func testEveryPullRequestHasItsWayToTheCodeHost() throws {
+        let cards = HomePage(Fixture.snapshot, now: Fixture.now).sections.flatMap(\.cards)
+        XCTAssertEqual(cards.first { $0.id == "review:rr2" }?.out, "https://code.example.test/lantern/web/pull/392")
+        XCTAssertTrue(cards.filter { ["replies", "problem", "merge", "review"].contains($0.id.split(separator: ":").first ?? "") }.allSatisfy { !$0.out.isEmpty })
+        XCTAssertEqual(ReviewPage(Fixture.snapshot, id: "rr2", changes: .loading, now: Fixture.now)?.hostLink?.link, "https://code.example.test/lantern/web/pull/392")
+        let rows = PullsPage(Fixture.snapshot, now: Fixture.now).groups.flatMap(\.rows)
+        XCTAssertEqual(rows.first { $0.id == "lantern/api@agent/LAN-204-saved-cards" }?.out, "", "a local branch has no address: no arrow")
+        XCTAssertEqual(HomePage.secure("javascript:alert(1)"), "")
+
+        XCTAssertEqual(ProjectPage.place("#/review/" + "acme/web#392".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!), .review("acme/web#392"))
     }
 }

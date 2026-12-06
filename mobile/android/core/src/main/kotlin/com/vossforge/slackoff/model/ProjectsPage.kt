@@ -176,7 +176,7 @@ data class ProjectPage(
             return when (parts[1]) {
                 "task" -> if (parts.getOrNull(3) == "chat") Place.Chat(parts[2]) else Place.Task(parts[2])
                 "changes" -> Place.Changes(unescaped(parts[2]))
-                "review" -> Place.Review(parts[2])
+                "review" -> Place.Review(unescaped(parts[2]))
                 "project" -> Place.Project(parts[2])
                 else -> null
             }

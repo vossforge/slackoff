@@ -31,6 +31,8 @@ struct ReviewPage: Equatable, Sendable {
     var writing: Writing?
     /// What the owner can say about all of it, least first; the last one is the one the page expects.
     var verdicts: [Verdict] = []
+    /// The way to the pull request on its code host; nil without a secure address.
+    var hostLink: OutLink?
 
     struct Asks: Equatable, Sendable {
         var who: String
@@ -96,6 +98,7 @@ struct ReviewPage: Equatable, Sendable {
     static let lay = "Lay the remarks out by line"
     static let layText = "Lay your remarks out as comments on the lines of the code."
     static let again = "Review again"
+    static let gone = "It no longer waits for your review."
 
     /// Nil when the review request is not there any more.
     init?(_ s: Snapshot, id: String, changes: Changes?, now: Date) {
@@ -106,6 +109,7 @@ struct ReviewPage: Equatable, Sendable {
         name = ([pr, "by " + s.person(r.author), Names.branches(base: r.base, head: r.head)] + (r.tickets.isEmpty ? [] : [r.tickets.joined(separator: ", ")])).joined(separator: " · ")
         title = r.title
         explanation = r.explanation
+        if r.link.hasPrefix("https://") { hostLink = OutLink(label: "Open on " + there, link: r.link) }
         description = s.isOwn ? r.description : ""
 
         if r.judged {

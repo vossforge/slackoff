@@ -85,7 +85,12 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
         SourceMark(card.source)
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Text(card.what, style = Type.what, color = if (card.wrong) palette.warn else palette.ink)
-            if (card.facts.isNotEmpty()) Text(card.facts.joinToString(" · "), style = Type.small, color = palette.soft)
+            if (card.facts.isNotEmpty() || card.out.isNotEmpty()) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(card.facts.joinToString(" · "), Modifier.weight(1f, fill = false), style = Type.small, color = palette.soft)
+                    OutMark(card.out)
+                }
+            }
             for (piece in card.pieces) Piece(piece)
             // the message's original, opened outside the app: under a colleague's words, before the ways to answer
             val original = @Composable { if (card.link.startsWith("https://")) LeadLink(card.linkLabel) { runCatching { uri.openUri(card.link) } } }
@@ -323,4 +328,12 @@ private fun DrawScope.bubble(colour: Color) {
         lineTo(w * 0.52f, h * 0.72f)
     }
     drawPath(tail, colour, style = stroke(1.4f))
+}
+
+/** A small "↗" to a pull request on its code host, among the facts; nothing without an address. */
+@Composable
+fun OutMark(link: String) {
+    if (link.isEmpty()) return
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    LeadLink("↗", small = true, modifier = Modifier.padding(start = 6.dp).semantics { contentDescription = "Open on the code host" }) { runCatching { uri.openUri(link) } }
 }

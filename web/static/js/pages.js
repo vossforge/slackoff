@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -170,15 +170,16 @@ function messageCard(m) {
 }
 
 function reviewCard(r) {
-  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [h("span", {}, prName(r)), h("span", {}, ago(r.time))],
-    h("a", { class: "title", href: "#/review/" + r.id }, r.title), h("p", { class: "muted" }, r.explanation)),
-  "#/review/" + r.id, "Open the review");
+  const to = reviewHref(r);
+  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [h("span", {}, prName(r)), h("span", {}, ago(r.time)), outLink(r.link, r.host)],
+    h("a", { class: "title", href: to }, r.title), h("p", { class: "muted" }, r.explanation)),
+  to, "Open the review");
 }
 
 // One card for a pull request, however many comments wait on it.
 function repliesCard(p, threads) {
   const n = threads.length, first = changesOf(p.id, threads[0].id);
-  return leading(card(source("pr", p.host), "Needs your reply", [h("span", {}, n === 1 ? "1 comment from a reviewer" : `${n} comments from reviewers`), h("span", {}, n === 1 ? "a reply is drafted" : "replies are drafted")],
+  return leading(card(source("pr", p.host), "Needs your reply", [h("span", {}, n === 1 ? "1 comment from a reviewer" : `${n} comments from reviewers`), h("span", {}, n === 1 ? "a reply is drafted" : "replies are drafted"), outLink(p.link, p.host)],
     h("a", { class: "title", href: first }, p.title),
     threads.slice(0, 2).map((th) => h("p", { class: "one-line" }, h("strong", {}, person(th.person)), ": ", th.text)),
     n > 2 ? h("p", { class: "muted small" }, `and ${n - 2} more ${n - 2 === 1 ? "comment" : "comments"}`) : null),
@@ -188,7 +189,7 @@ function repliesCard(p, threads) {
 // A pull request that cannot go on as it is: failing checks or a conflict.
 function problemCard(p, threads) {
   const failed = (p.ci?.checks || []).filter((c) => c.state === "fail"), fix = conflictControl(p);
-  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), h("span", {}, prName(p))],
+  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), h("span", {}, prName(p)), outLink(p.link, p.host)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     failed.length ? h("p", { class: "muted" }, "Failed: ", failed.map((c, i) => [i ? ", " : "", link(c.link, c.name)])) : null,
     threads ? h("p", { class: "muted" }, threads.length === 1 ? "1 comment from a reviewer also waits for your reply." : `${threads.length} comments from reviewers also wait for your reply.`) : null,
@@ -198,7 +199,7 @@ function problemCard(p, threads) {
 }
 
 function mergeCard(p) {
-  return card(source("pr", p.host), "Ready to merge", [taskLink(p), h("span", {}, prName(p))],
+  return card(source("pr", p.host), "Ready to merge", [taskLink(p), h("span", {}, prName(p)), outLink(p.link, p.host)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     reviewersLine(p),
     h("div", { class: "row" }, mergeControl(p), conflictControl(p)));
@@ -210,7 +211,7 @@ const taskLink = (p) => (p.task ? h("a", { href: "#/task/" + p.task }, p.task) :
 // A pull request no task holds that waits for the owner: what it needs, and the way to it.
 function pullCard(p) {
   // a task of the same tracker key is the same piece of work: its key leads there
-  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), p.key ? h("a", { href: "#/task/" + p.key }, p.key) : null],
+  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), p.key ? h("a", { href: "#/task/" + p.key }, p.key) : null, outLink(p.link, p.host)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title)), changesOf(p.id), "Open the pull request");
 }
 
@@ -284,11 +285,11 @@ const REVIEW_STATE = { new: "not started", starting: "the assistant is starting"
 function requestRow(r) {
   return h("article", { class: "pr-row" }, source("pr", r.host),
     h("div", { class: "grow" },
-      h("a", { class: "title", href: "#/review/" + r.id }, r.title),
-      h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time))),
+      h("a", { class: "title", href: reviewHref(r) }, r.title),
+      h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time)), outLink(r.link, r.host)),
       h("p", { class: "next" }, r.verdict ? (r.verdict.kind === "approve" ? "You approved it " : "You asked for changes ") + ago(r.verdict.time)
         : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : isOwn() ? "Waits for your review" : REVIEW_STATE[r.status] || r.status)),
-    r.verdict ? null : way("#/review/" + r.id, "Open the review"));
+    r.verdict ? null : way(reviewHref(r), "Open the review"));
 }
 
 export function pulls() {

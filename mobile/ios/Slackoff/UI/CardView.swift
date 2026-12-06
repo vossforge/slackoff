@@ -20,8 +20,11 @@ struct CardView: View {
             SourceMark(source: card.source)
             VStack(alignment: .leading, spacing: 4) {
                 Text(card.what).font(Type.what).foregroundStyle(card.wrong ? Palette.warn : Palette.ink)
-                if !card.facts.isEmpty {
-                    Text(card.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft)
+                if !card.facts.isEmpty || !card.out.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(card.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft)
+                        OutMark(link: card.out)
+                    }
                 }
                 // the task of the same tracker key: a quiet word among the facts, not one more button
                 if let key = card.key {
@@ -333,5 +336,18 @@ struct LeadLabel: View {
         .foregroundStyle(Palette.accent)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+    }
+}
+
+/// A small "↗" to a pull request on its code host, among the facts; nothing without an address.
+struct OutMark: View {
+    var link: String
+
+    var body: some View {
+        if !link.isEmpty, let url = URL(string: link) {
+            Link("↗", destination: url).font(Type.small.weight(.semibold)).tint(Palette.accent)
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                .accessibilityLabel("Open on the code host")
+        }
     }
 }

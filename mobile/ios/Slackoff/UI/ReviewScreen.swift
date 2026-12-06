@@ -25,7 +25,12 @@ struct ReviewScreen: View {
                     head(page)
                     code(page)
                 } else {
-                    Text("This review request no longer exists.").font(Type.body).foregroundStyle(Palette.soft).padding(.horizontal, 16)
+                    // answered or closed since the way here was shown: no dead end, the way to the code host stays
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(ReviewPage.gone).font(Type.body).foregroundStyle(Palette.soft)
+                        if let out = store.reviewsSeen[id], let url = URL(string: out.link) { Link(out.label + " ↗", destination: url).font(Type.body).frame(minHeight: 44) }
+                    }
+                    .padding(.horizontal, 16)
                 }
             }
             .padding(.top, 10).padding(.bottom, 32)
@@ -56,6 +61,10 @@ struct ReviewScreen: View {
                 Text(page.name).font(Type.small).foregroundStyle(Palette.soft)
                 Text(page.title).font(Type.heading).accessibilityAddTraits(.isHeader)
                 if !page.explanation.isEmpty { Text(page.explanation).font(Type.body) }
+                if let out = page.hostLink, let url = URL(string: out.link) {
+                    Link(destination: url) { Label(out.label, systemImage: "arrow.up.right.square") }
+                        .font(Type.small.weight(.medium)).tint(Palette.accent).frame(minHeight: 44)
+                }
             }
             if !page.description.isEmpty {
                 Fold("Description") { Text(page.description.marked).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }

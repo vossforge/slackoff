@@ -173,7 +173,7 @@ class HomePageTest {
             HomeCard(
                 "problem:lantern/api#398", CodeHost(""), "Checks are failing", facts = listOf("LAN-176", "lantern/api #398"), wrong = true,
                 pieces = listOf(Title("Order confirmation, sent only once"), Muted("Failed: integration tests")),
-                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")),
+                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")), out = "https://code.example.test/lantern/api/pull/398",
             ),
             cards[0],
         )
@@ -184,7 +184,7 @@ class HomePageTest {
                     Title("Autocomplete that knows where you live"),
                     Said("Priya Raman", "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
                 ),
-                leads = Lead("Open the reply", Place.Changes("lantern/web#388", thread = "t1")),
+                leads = Lead("Open the reply", Place.Changes("lantern/web#388", thread = "t1")), out = "https://code.example.test/lantern/web/pull/388",
             ),
             cards[1],
         )
@@ -203,7 +203,7 @@ class HomePageTest {
                         done = "Merged into main",
                     ),
                 ),
-                leads = Lead("Open the pull request", Place.Changes("lantern/api#405")),
+                leads = Lead("Open the pull request", Place.Changes("lantern/api#405")), out = "https://code.example.test/lantern/api/pull/405",
             ),
             cards[2],
         )
@@ -247,7 +247,7 @@ class HomePageTest {
                         Title("Skeleton loaders instead of the eternal spinner"),
                         Muted("Shows grey placeholders while products load, so the page at least looks fast."),
                     ),
-                    leads = Lead("Open the review", Place.Review("rr2")),
+                    leads = Lead("Open the review", Place.Review("rr2")), out = "https://code.example.test/lantern/web/pull/392",
                 ),
             ),
             page.sections[2].cards,
@@ -425,7 +425,7 @@ class HomePageTest {
             HomeCard(
                 "pull:lantern/api#398", CodeHost(""), "Checks are failing", facts = listOf("lantern/api #398"),
                 pieces = listOf(Title("Order confirmation, sent only once")),
-                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")),
+                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")), out = "https://code.example.test/lantern/api/pull/398",
             ),
             page.sections.first { it.title == "My pull requests" }.cards.first { it.id.startsWith("pull:") },
         )
@@ -464,5 +464,17 @@ class HomePageTest {
         assertEquals("https://chat.example.test/archives/dm-viktor/p3003", card.link)
         assertEquals("Open in the chat", card.linkLabel)
         assertEquals("", page.sections.flatMap { it.cards }.first { it.id == "question:q1" }.link)
+    }
+
+    @Test
+    fun `every pull request has its way to the code host, and a review named with a slash still opens`() {
+        val cards = homePage(Fixture.snapshot, Fixture.now).sections.flatMap { it.cards }
+        assertEquals("https://code.example.test/lantern/web/pull/392", cards.first { it.id == "review:rr2" }.out)
+        assertTrue(cards.filter { it.id.substringBefore(":") in setOf("replies", "problem", "merge", "review") }.all { it.out.isNotEmpty() })
+        assertEquals("https://code.example.test/lantern/web/pull/392", com.vossforge.slackoff.model.reviewPage(Fixture.snapshot, "rr2", null, Fixture.now)?.hostLink?.url)
+        val rows = com.vossforge.slackoff.model.pullsPage(Fixture.snapshot, Fixture.now).groups.flatMap { it.rows }
+        assertEquals("a local branch has no address: no arrow", "", rows.first { it.id == "lantern/api@agent/LAN-204-saved-cards" }.out)
+        assertEquals("", com.vossforge.slackoff.model.codeHostLink("javascript:alert(1)"))
+        assertEquals(Place.Review("acme/web#392"), com.vossforge.slackoff.model.ProjectPage.place("#/review/acme%2Fweb%23392"))
     }
 }

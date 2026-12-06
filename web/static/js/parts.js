@@ -156,6 +156,26 @@ export function source(kind, host) {
   return h("span", { class: "src src-" + kind, role: "img", "aria-label": from, title: from }, drawn ? mark(drawn) : icon(kind));
 }
 
+/** A small "↗" to the same pull request on its code host, among a card's facts. */
+export function outLink(href, host) {
+  if (typeof href !== "string" || !href.startsWith("https://")) return null;
+  const where = "Open on " + (host || "the code host");
+  return link(href, "↗", { title: where, "aria-label": where });
+}
+
+// The review requests a link was made to, with where they live on the code
+// host: a request answered or closed meanwhile still has its way there.
+const reviewsSeen = new Map();
+
+/** The address of the review page; an id is a pull request's name (acme/web#12), so it is written escaped. */
+export function reviewHref(r) {
+  if (r.link) reviewsSeen.set(r.id, { link: r.link, host: r.host, name: prName(r) });
+  return "#/review/" + encodeURIComponent(r.id);
+}
+
+/** What was last known of a review request the snapshot no longer has. */
+export const reviewSeen = (id) => reviewsSeen.get(id);
+
 /** The way to the same thing on its code host: the host's own mark, with the words kept for a screen reader and the pointer. */
 export function hostLink(href, host) {
   if (typeof href !== "string" || !href.startsWith("https://")) return null;
@@ -353,7 +373,7 @@ export function prRow(p) {
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("a", { class: "title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title), stateBadge(p), p.number ? ciBadge(p) : null),
       h("div", { class: "meta" },
-        p.task ? h("a", { class: "key", href: "#/task/" + p.task }, p.task) : null, h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)),
+        p.task ? h("a", { class: "key", href: "#/task/" + p.task }, p.task) : null, h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
         p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null),
       h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),
