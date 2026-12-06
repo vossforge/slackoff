@@ -114,7 +114,7 @@ func TestTheAssistantReadsTheArchivesAndItsSummaryGoesAlong(t *testing.T) {
 	settled(t, f, scopeKnowledge)
 
 	req := agent.requests()[0]
-	if req.Dir != shelf.Dir() || req.Access != runner.ReadOnly || req.Session != "" || req.Model != playbook.For("claude-code", playbook.Bulk).Model || !strings.Contains(req.Prompt, "INDEX.md") {
+	if req.Dir != shelf.Dir() || req.Access != runner.ReadOnly || req.Session != "" || req.Model != playbook.Adapt("claude-code", playbook.Bulk, playbook.Signs{Long: true}).Model || !strings.Contains(req.Prompt, "INDEX.md") {
 		t.Errorf("how the archives were read: %+v", req)
 	}
 	k := f.Facts().Knowledge

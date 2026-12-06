@@ -119,7 +119,10 @@ type job struct {
 	prompt  string
 	model   string
 	effort  string
-	shorten bool // long conversations may be made shorter
+	note    string // why the model is a lower one, shown with each step
+	owned   bool   // the owner named the model: it is never swapped
+	lang    string // the language the owner writes in, when its letters tell
+	shorten bool   // long conversations may be made shorter
 	// The agent the owner talks to only reads and answers fast; what takes
 	// longer it hands to a background agent, which gets these instead.
 	talker     bool
@@ -364,10 +367,14 @@ func (l *Live) ask(a action.Action) error {
 		prompt += "\n\n(The owner is looking at the page “" + a.Page + "” of the app.)"
 	}
 	// The right model for the job, unless the owner named one for this message.
-	use := playbook.Pick(engine.ID, workFor(kind), name, effortFor(engine.ID, a.Effort))
+	// A lookup keeps the agent's default; a question that needs reasoning,
+	// or one asked again after a failed answer, gets a stronger model.
+	conv, _, _ := l.o.Store.Conversation(a.Scope)
+	use, note := l.choose(engine.ID, workFor(kind), playbook.Signs{Text: a.Text, Failed: conv.State == model.ConvError},
+		playbook.Choice{Model: name, Effort: effortFor(engine.ID, a.Effort)})
 	j := job{scope: a.Scope, engine: engine, program: program, kind: kind, dir: dir, access: runner.ReadOnly, work: workFor(kind), also: also,
 		rules: rules, talker: true, asked: a.Text, workRules: workRules, workAccess: access,
-		prompt: prompt, model: use.Model, effort: use.Effort, shorten: !set.Schedule.NoCleanup, files: files, skill: skillRules}
+		prompt: prompt, model: use.Model, effort: use.Effort, note: note, owned: name != "", shorten: !set.Schedule.NoCleanup, files: files, skill: skillRules}
 
 	return l.put(j)
 }
@@ -495,8 +502,8 @@ func (l *Live) doing(t *talk, text string) {
 
 func (l *Live) run(ctx context.Context, t *talk, j job, session, prompt string) (runner.Result, error) {
 	res, err := l.o.Run(ctx, runner.Request{Engine: j.engine.ID, Program: j.program, Dir: j.dir, Session: session, Prompt: prompt,
-		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Access: j.access, Tools: l.readTools(j.engine.ID), Env: append(l.agentEnv(j.engine.ID), j.env...),
-		Push: j.push, Protected: j.protected}, func(step string) { l.doing(t, step) })
+		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Language: j.lang, Access: j.access, Commands: readCommands(j), Tools: l.readTools(j.engine.ID), Env: append(l.agentEnv(j.engine.ID), j.env...),
+		Push: j.push, Protected: j.protected}, func(step string) { l.doing(t, stepLine(step, j.note)) })
 	l.spend(j.engine.ID, res)
 	if line := runner.BlockedLine(res.Blocked); line != "" && err == nil && j.access == runner.ReadOnly {
 		res.Answer = strings.TrimSpace(res.Answer) + "\n\n" + line
@@ -549,8 +556,24 @@ func (l *Live) say(ctx context.Context, t *talk, j job) (runner.Result, bool) {
 	// What happened in the background since the agent was last asked goes
 	// along, so it knows what the owner has already read.
 	news, _ := l.o.Store.News(j.scope)
-	request := func() string { return withNews(news, withNote(conv.Handover, j.prompt)) }
+	// The app's own words go along in English: the agent is told which
+	// language the owner writes in, so it does not drift into English.
+	j.lang = l.ownerLanguage(j.scope)
+	request := func() string { return withNews(news, withNote(conv.Handover, j.prompt)) + runner.AnswerIn(j.lang) }
+	if j.note != "" {
+		l.doing(t, j.note)
+	}
 	res, err := l.run(ctx, t, j, conv.Session, request())
+	if errors.Is(err, runner.ErrNoModel) && ctx.Err() == nil && j.model != "" && !j.owned {
+		// The account cannot use the model: once more, one tier lower or
+		// with the agent's own default, and not that model again.
+		l.lacks(j.engine.ID, j.model)
+		gone := j.model
+		j.model = playbook.Below(gone)
+		j.note = playbook.Instead(j.model, gone)
+		l.doing(t, j.note)
+		res, err = l.run(ctx, t, j, conv.Session, request())
+	}
 	if err != nil && conv.Session != "" && ctx.Err() == nil && !errors.Is(err, runner.ErrSignIn) && len(res.Steps) == 0 && res.Answer == "" {
 		// The agent could not continue its own conversation (it may have
 		// tidied it away): start a new one from a summary, once.

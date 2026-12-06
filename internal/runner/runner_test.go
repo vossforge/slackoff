@@ -237,6 +237,22 @@ func TestAnAgentThatIsNotSignedIn(t *testing.T) {
 	}
 }
 
+func TestAModelTheAccountCannotUseIsSaidApart(t *testing.T) {
+	lacks := `{"type":"system","subtype":"init","session_id":"s-1"}` + "\n" + `{"type":"result","subtype":"success","is_error":true,"result":"There's an issue with the selected model (fable). It may not exist or you may not have access to it."}` + "\n"
+	claude := newFake(t, "claude", lacks, 1, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: claude.path, Dir: t.TempDir(), Prompt: "Hi", Model: "fable"}, nil); !errors.Is(err, ErrNoModel) {
+		t.Errorf("a model the account lacks: got %v", err)
+	}
+	// With no model named, the agent's own default failed: nothing lower to try.
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: claude.path, Dir: t.TempDir(), Prompt: "Hi"}, nil); err == nil || errors.Is(err, ErrNoModel) {
+		t.Errorf("no model named: got %v", err)
+	}
+	other := newFake(t, "claude", `{"type":"system","subtype":"init","session_id":"s-1"}`+"\n"+`{"type":"result","subtype":"success","is_error":true,"result":"The tool failed"}`+"\n", 1, false)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: other.path, Dir: t.TempDir(), Prompt: "Hi", Model: "fable"}, nil); err == nil || errors.Is(err, ErrNoModel) {
+		t.Errorf("another failure: got %v", err)
+	}
+}
+
 func TestAFailureNamesTheProgramAndNeverItsArguments(t *testing.T) {
 	f := newFake(t, "claude", "", 3, false)
 	_, err := Run(context.Background(), Request{Engine: "claude-code", Program: f.path, Dir: t.TempDir(), Prompt: "Hi", Rules: "private rules"}, nil)

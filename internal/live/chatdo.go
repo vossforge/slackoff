@@ -254,7 +254,7 @@ func (l *Live) chatRun(ctx context.Context, at chatPlace, kind playbook.Kind, ru
 			return nil, refuse("the assistant's rules could not be read")
 		}
 	}
-	choice := playbook.For(at.engine.ID, playbook.Bulk)
+	choice, _ := l.choose(at.engine.ID, playbook.Bulk, playbook.Signs{}, playbook.Choice{})
 	res, err := l.o.Run(ctx, runner.Request{Engine: at.engine.ID, Program: at.program, Dir: l.o.WorkDir, Prompt: prompt, Rules: rules, Model: choice.Model, Effort: choice.Effort,
 		Access: runner.ReadOnly, Connectors: at.use, Tools: at.tools, Send: send, Timeout: timeout, Env: l.agentEnv(at.engine.ID)}, func(string) {})
 	l.spend(at.engine.ID, res)

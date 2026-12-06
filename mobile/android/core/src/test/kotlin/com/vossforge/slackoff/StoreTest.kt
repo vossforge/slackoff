@@ -85,9 +85,12 @@ class PretendServer : Backend {
 
     /** While set, the server takes its time to answer what the owner did. */
     var actWaits: CompletableDeferred<Unit>? = null
+    /** Runs while the server has the action and has not answered yet. */
+    var whileActing: () -> Unit = {}
 
     override suspend fun act(action: Action): Snapshot {
         acted += action
+        whileActing()
         actWaits?.await()
         return actAnswer.getOrThrow()
     }
@@ -489,6 +492,22 @@ class StoreTest {
         advanceTimeBy(31.seconds) // the clock on the screen moves on
         assertFalse("three minutes at most", store.shown.refreshing)
         stuck.cancel()
+        store.pause()
+    }
+
+    @Test
+    fun `a mark on an error shows at once and a refusal takes it back`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        fun mark() = store.shown.snapshot?.errors?.groups?.first { it.id == "payment-timeout" }?.mark
+        var meanwhile: String? = null
+        server.whileActing = { meanwhile = mark() }
+
+        server.actAnswer = Result.failure(ServerProblem.Refused("This error is not there anymore"))
+        assertFalse(store.act(Action("error.mark", id = "payment-timeout", mark = "on_it")))
+        assertEquals("pressed before the server answered", "on_it", meanwhile)
+        assertEquals("the refusal took it back", "", mark())
+        assertEquals(Notice("This error is not there anymore", wrong = true), store.shown.notice)
         store.pause()
     }
 

@@ -1407,10 +1407,7 @@ func (m *Mock) do(a action.Action) error {
 	case "error.mark":
 		for i := range m.st.Errors.Groups {
 			if g := &m.st.Errors.Groups[i]; g.ID == a.ID {
-				g.Mark = a.Mark
-				if a.Mark == "on_it" || a.Mark == "checked" {
-					g.Reacted = true
-				}
+				g.Mark = a.Mark // the owner's own mark, not a reaction in the channel: the row keeps its place
 				return nil
 			}
 		}

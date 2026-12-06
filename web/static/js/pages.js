@@ -633,6 +633,22 @@ const errorState = (g) => g.mark === "fine" ? "hidden" : g.mark ? "mine" : g.rea
 export const reactedWords = (g) => g.reaction?.text || "Taken";
 
 /**
+ * Set the owner's mark at once, before the server answers: the press shows
+ * on the button right away. A refusal puts the mark back, and its notice
+ * says why.
+ */
+export async function markError(g, mark) {
+  const before = g.mark;
+  g.mark = mark;
+  changed();
+  if (!(await act({ type: "error.mark", id: g.id, mark }))) {
+    const now = (state.snap?.errors?.groups || []).find((x) => x.id === g.id);
+    if (now && now.mark === mark) now.mark = before;
+    changed();
+  }
+}
+
+/**
  * The message and the stack, each said once: the message is left out where
  * it is the error's line already shown, and a stack that starts with the
  * message, or with that line, starts after it.
@@ -682,10 +698,10 @@ export function errors() {
       h("span", { class: "muted" }, ago(new Date(latest(g)).toISOString())),
       h("span", {}, h("span", { class: cls }, st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : st === "reacted" ? reactedWords(g) : word)),
       h("span", { class: "err-links" }, link(g.logs, "Logs"), link(g.alerts[0]?.link, "Alert")),
-      g.mark === "fine" ? h("button", { class: "quiet", onclick: () => act({ type: "error.mark", id: g.id, mark: "" }) }, "Show again")
+      g.mark === "fine" ? h("button", { class: "quiet", onclick: () => markError(g, "") }, "Show again")
         // one press sets a mark, pressing the same one again takes it off
         : h("span", { class: "mark-buttons", role: "group", "aria-label": "Your mark for " + g.title }, MARK_BUTTONS.map(([v, text, tip]) =>
-          h("button", { class: g.mark === v ? "tab on" : "tab", "aria-pressed": String(g.mark === v), title: tip, data: { key: `mark:${g.id}:${v}` }, onclick: () => act({ type: "error.mark", id: g.id, mark: g.mark === v ? "" : v }) }, text))));
+          h("button", { class: g.mark === v ? "tab on" : "tab", "aria-pressed": String(g.mark === v), title: tip, data: { key: `mark:${g.id}:${v}` }, onclick: () => markError(g, g.mark === v ? "" : v) }, text))));
   };
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Errors"),

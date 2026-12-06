@@ -465,10 +465,13 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 			o.title, o.reacted = words(oneLine(a.Title, 200), 12), a.Reacted || handled(a.Status, a.Assigned)
 			o.reaction = errorReaction(a.By, a.How, a.Emoji, a.ByMe)
 			o.reacted = o.reacted || o.reaction != nil
-			if seen[key] || o.at.Before(since) || o.at.After(now.Add(time.Hour)) || o.title == "" || strings.TrimSpace(a.Signature) == "" {
+			if seen[key] || o.at.Before(since) || o.at.After(now.Add(maxAhead)) || o.title == "" || strings.TrimSpace(a.Signature) == "" {
 				continue
 			}
 			seen[key] = true
+			// A time from ahead is a local time read as UTC: it is now at
+			// the latest, or it would outlast every mark made before it.
+			o.at = notAfter(o.at, now)
 			o.signature = a.Signature
 			o.detail = errorDetail(a.Message, a.Stack, a.Where, a.Service, a.Env, a.FirstSeen, a.LastSeen, a.Count)
 			if src.Kind == "chat" || src.Kind == "other" {
@@ -646,6 +649,26 @@ func block(text string, n int) string {
 	return cut(strings.Trim(text, "\n "), n)
 }
 
+// maxAhead is how far ahead of now an alert's time may be and still be
+// read: as far as a local time read as UTC can be. It is read as now.
+const maxAhead = 14 * time.Hour
+
+func notAfter(at, now time.Time) time.Time {
+	if now = now.UTC(); at.After(now) {
+		return now
+	}
+	return at
+}
+
+// clampAlerts reads the alert times ahead of now as now.
+func clampAlerts(groups []model.ErrorGroup, now time.Time) {
+	for i := range groups {
+		for j := range groups[i].Alerts {
+			groups[i].Alerts[j].Time = notAfter(groups[i].Alerts[j].Time, now)
+		}
+	}
+}
+
 // seenAt reads a time the source gave, or nil.
 func seenAt(text string) *time.Time {
 	at, err := time.Parse(time.RFC3339, strings.TrimSpace(text))
@@ -696,6 +719,7 @@ func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	}
 	f.Errors.Error, f.Errors.Detail = strings.Join(notes, " · "), strings.Join(details, " ")
 	f.Errors.Groups = mergeGroups(reads)
+	clampAlerts(f.Errors.Groups, l.o.Now()) // a read kept from before the times were checked
 	l.markGroups(f.Errors.Groups)
 }
 
