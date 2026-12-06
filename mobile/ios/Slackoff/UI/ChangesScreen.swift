@@ -108,7 +108,17 @@ struct ChangesScreen: View {
     @ViewBuilder
     private func head(_ page: ChangesPage) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let task = page.task {
+            // the ticket it is for, quietly: its key to the task and the tracker, and the task's title
+            if let ticket = page.ticket {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    KeyLinks(keys: [ticket.key])
+                    if !ticket.title.isEmpty { Text(verbatim: "· " + ticket.title).font(Type.small).foregroundStyle(Palette.soft).lineLimit(2) }
+                    if !ticket.also.isEmpty {
+                        Text("also").font(Type.small).foregroundStyle(Palette.soft)
+                        KeyLinks(keys: ticket.also)
+                    }
+                }
+            } else if let task = page.task {
                 NavigationLink(value: task.to) { Text(task.label).font(Type.small).multilineTextAlignment(.leading) }.foregroundStyle(Palette.accent)
             }
             Text(page.title).font(Type.heading).accessibilityAddTraits(.isHeader)
@@ -233,14 +243,22 @@ struct ChangesScreen: View {
                 Fold("Description") { Text(page.description.marked).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
             }
             if !page.commits.isEmpty {
-                Fold("Commits · \(page.commits.count)" + (page.commitsNote.isEmpty ? "" : " · " + page.commitsNote), open: !page.commitsNote.isEmpty) {
+                Fold(page.commitsTitle + (page.commitsNote.isEmpty ? "" : " · " + page.commitsNote), open: !page.commitsNote.isEmpty) {
                     ForEach(page.commits) { c in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.title).font(Type.body)
-                            Text(c.hash + " · " + c.note).font(Type.small).foregroundStyle(Palette.soft)
+                            HStack(spacing: 6) {
+                                if let url = URL(string: c.link), !c.link.isEmpty {
+                                    Link(c.hash, destination: url).font(Type.small).tint(Palette.accent).accessibilityHint("Opens the commit")
+                                } else {
+                                    Text(c.hash).font(Type.small).foregroundStyle(Palette.soft)
+                                }
+                                Text(c.note).font(Type.small).foregroundStyle(Palette.soft)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    if !page.commitsMore.isEmpty { Text(page.commitsMore).font(Type.small).foregroundStyle(Palette.soft) }
                 }
             }
             Fold("Checks · " + page.checksNote, open: page.checksWrong || page.testing?.report != nil, wrong: page.checksWrong, busy: page.checksRunning) {
@@ -265,8 +283,8 @@ struct ChangesScreen: View {
         Task { thread = line.id; open[line.file] = true }
     }
 
-    /// One quiet line above the code in place of a list: how many comments wait, and "next ›" going through them in the order of the code.
-    /// A comment on no line shown here is named under it, with the way to it on the code host.
+    /// Above the code: how many comments wait for the owner's reply, and each named with who wrote it, in the order of the code.
+    /// "see" and "next ›" go to those under a line shown here; one on no line shown here keeps its file and the way to it on the code host.
     @ViewBuilder
     private func threads(_ page: ChangesPage) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -285,10 +303,16 @@ struct ChangesScreen: View {
                         .accessibilityHint("Shows the next open comment in the code")
                     }
                 }
-                ForEach(page.openThreads.filter { !$0.placed }) { line in
-                    Text(verbatim: (line.file.isEmpty ? "" : line.file + " · ") + line.text).font(Type.small).foregroundStyle(Palette.soft).lineLimit(2)
-                    if let out = line.link, let url = URL(string: out.link) {
-                        Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
+                ForEach(placed + page.openThreads.filter { !$0.placed }) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: (line.placed || line.file.isEmpty ? "" : line.file + " · ") + line.text).font(Type.small).lineLimit(2)
+                        if line.placed {
+                            Button("see") { lastNext = line.id; show(line) }
+                                .font(Type.small.weight(.medium)).tint(Palette.accent).buttonStyle(.borderless)
+                                .accessibilityHint("Shows this comment in the code")
+                        } else if let out = line.link, let url = URL(string: out.link) {
+                            Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
+                        }
                     }
                 }
             }

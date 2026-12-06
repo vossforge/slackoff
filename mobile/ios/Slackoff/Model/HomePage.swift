@@ -112,6 +112,8 @@ struct HomeSection: Equatable, Identifiable, Sendable {
     var cards: [HomeCard]
     /// Its new read has not landed yet: what was read before is shown, with a quiet "reading…".
     var reading = false
+    /// One quiet line under the cards, e.g. "1 asked of your team"; empty for none.
+    var quiet = ""
     var id: String { title }
 }
 
@@ -433,9 +435,16 @@ extension HomePage {
         sections = [
             HomeSection(title: "The assistant asks", cards: marked(assistant)),
             HomeSection(title: "My pull requests", cards: byTicket(marked(mine)), reading: code),
-            HomeSection(title: "Your review is asked", cards: marked(reviews), reading: code),
+            HomeSection(title: "Your review is asked", cards: marked(reviews), reading: code, quiet: Self.askedLine(s)),
             HomeSection(title: "Colleagues ask", cards: marked(colleagues), reading: talk),
-        ].filter { !$0.cards.isEmpty || $0.reading && $0.title != "Your review is asked" }
+        ].filter { !$0.cards.isEmpty || !$0.quiet.isEmpty || $0.reading && $0.title != "Your review is asked" }
+    }
+
+    /// Home's quiet word under the reviews asked of the owner: the ones asked of a team the owner is in, which wait
+    /// for nobody in particular, and the reviews that could not be read, so none is not taken for nothing.
+    static func askedLine(_ s: Snapshot) -> String {
+        let team = s.reviewRequests.filter { $0.forTeam && !$0.judged }.count
+        return [team == 0 ? "" : "\(team) asked of your team", s.askedMissing].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

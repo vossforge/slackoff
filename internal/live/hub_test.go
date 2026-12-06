@@ -4,11 +4,13 @@
 package live
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/github"
+	"github.com/vossforge/slackoff/internal/host"
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/rules"
 )
@@ -124,6 +126,25 @@ func TestPullRequestsAndReviewRequestsAreReadFromGitHub(t *testing.T) {
 	}
 	if len(d.Home.Reviews) != 1 {
 		t.Errorf("the review request does not wait on Home: %+v", d.Home)
+	}
+}
+
+// A review asked of a team the owner is in is shown, marked so, and does
+// not wait on Home; reviews GitHub did not let be read are said to be
+// missing, not shown as none.
+func TestAReviewAskedOfTheOwnersTeamIsQuietAndAMissingReadIsSaid(t *testing.T) {
+	f := newLive(t)
+	team := giftCards()
+	team.Number, team.Asked, team.ForTeam = 31, []github.Asked{{Login: "Shop core"}}, true
+	facts := reading(t, f, github.Pulls{Mine: []github.Pull{rounding()}, Asked: []github.Pull{giftCards(), team}, AskedMissing: true})
+	if len(facts.ReviewRequests) != 2 || facts.ReviewRequests[0].ForTeam || !facts.ReviewRequests[1].ForTeam {
+		t.Fatalf("review requests: %+v", facts.ReviewRequests)
+	}
+	if d := rules.Derive(&facts, f.clock); len(d.Home.Reviews) != 1 || d.Home.Reviews[0] != facts.ReviewRequests[0].ID {
+		t.Errorf("only the one asked in person waits on Home: %+v", d.Home.Reviews)
+	}
+	if facts.CodeHost == nil || !strings.Contains(facts.CodeHost.Asked, "could not be read from GitHub") || facts.CodeHost.Problem != "" {
+		t.Errorf("the reviews not read are said to be missing: %+v", facts.CodeHost)
 	}
 }
 
@@ -357,5 +378,20 @@ func TestAnOldReadingIsRenewedInTheBackground(t *testing.T) {
 	f.gh.mu.Unlock()
 	if n != 1 {
 		t.Errorf("a fresh reading was asked for again: GitHub was asked %d times", n)
+	}
+}
+
+func TestAPullRequestCarriesItsCommitsNewestFirstWithLinks(t *testing.T) {
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	p := host.Pull{Repo: "example-org/shop", Number: 12, Title: "Round prices once", HistoryCount: 42,
+		History: []host.Commit{{Hash: "4567def", Title: "tidy", Author: "example-login", Time: at, Link: "https://github.com/example-org/shop/commit/4567def"},
+			{Hash: "0123abc", Title: "KITE-12 round once", Author: "Example Owner", Time: at.Add(-time.Hour)}}}
+	pr := hostedPull(sites[0], p, "example-login")
+	if pr.HistoryCount != 42 || len(pr.History) != 2 || pr.History[0].Hash != "4567def" || pr.History[0].Link == "" || pr.History[0].Author != "example-login" {
+		t.Fatalf("the commits: %d %+v", pr.HistoryCount, pr.History)
+	}
+	local := linked([]model.Commit{{Hash: "beef001", Title: "not pushed", Unpushed: true}, {Hash: "4567d", Title: "tidy"}}, pr.History)
+	if local[0].Link != "" || local[1].Link != pr.History[0].Link || local[1].Author != "example-login" {
+		t.Errorf("the folder's commits get the code host's links: %+v", local)
 	}
 }

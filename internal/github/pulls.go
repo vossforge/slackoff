@@ -31,7 +31,7 @@ const (
 )
 
 // pullsQuery is the one question; the limits above are written into it.
-var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked), "MAX_SAID", strconv.Itoa(host.MaxComments), "MAX_COMMITS", strconv.Itoa(MaxCommits)).Replace(pullsText)
+var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked), "MAX_SAID", strconv.Itoa(host.MaxComments), "MAX_COMMITS", strconv.Itoa(MaxCommits), "MAX_HISTORY", strconv.Itoa(host.MaxHistory)).Replace(pullsText)
 
 const pullsText = `query($mine: String!, $merged: String!, $asked: String!) {
   mine: search(query: $mine, type: ISSUE, first: MAX_MINE) { nodes { ...pull ...review } }
@@ -46,14 +46,15 @@ fragment pull on PullRequest {
 }
 fragment asked on PullRequest {
   timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ...on ReviewRequestedEvent { createdAt requestedReviewer { ...on User { login } } } } }
+  reviewRequests(first: 30) { nodes { requestedReviewer { __typename ...on User { login } ...on Team { name } ...on Bot { login } ...on Mannequin { login } } } }
 }
 fragment review on PullRequest {
   reviewDecision mergeStateStatus
   repository { viewerPermission }
   ...asked
-  reviewRequests(first: 30) { nodes { requestedReviewer { __typename ...on User { login } ...on Team { name } ...on Bot { login } ...on Mannequin { login } } } }
   latestReviews(first: 30) { nodes { state submittedAt body url author { __typename login } } }
   named: commits(first: MAX_COMMITS) { nodes { commit { messageHeadline } } }
+  history: commits(last: MAX_HISTORY) { totalCount nodes { commit { abbreviatedOid messageHeadline committedDate url author { name user { login } } } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 60) { nodes {
     __typename
     ...on CheckRun { name status conclusion detailsUrl title }
@@ -140,6 +141,21 @@ type gqlPull struct {
 			} `json:"commit"`
 		} `json:"nodes"`
 	} `json:"named"`
+	History struct {
+		Total int `json:"totalCount"`
+		Nodes []struct {
+			Commit struct {
+				Hash     string    `json:"abbreviatedOid"`
+				Headline string    `json:"messageHeadline"`
+				Time     time.Time `json:"committedDate"`
+				URL      string    `json:"url"`
+				Author   *struct {
+					Name string    `json:"name"`
+					User *gqlActor `json:"user"`
+				} `json:"author"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"history"`
 }
 
 type gqlCheck struct {
@@ -188,8 +204,9 @@ type gqlThread struct {
 }
 
 // Pulls reads the owner's open pull requests, the ones merged since a day,
-// and the open ones whose review is asked of the owner in person: one asked
-// only of a team the owner is in is not waiting for the owner. It is one question to GitHub. No error it returns contains the token.
+// and the open ones whose review is asked of the owner or of a team the
+// owner is in; the ones asked only of a team say so. It is one question to
+// GitHub. No error it returns contains the token.
 func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time.Time) (Pulls, error) {
 	if !validLogin(login) {
 		return Pulls{}, ErrUnreachable
@@ -197,7 +214,7 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 	question, err := json.Marshal(map[string]any{"query": pullsQuery, "variables": map[string]string{
 		"mine":   "is:pr is:open archived:false sort:updated-desc author:" + login,
 		"merged": "is:pr is:merged sort:updated-desc author:" + login + " merged:>=" + mergedSince.UTC().Format("2006-01-02"),
-		"asked":  "is:pr is:open archived:false sort:updated-desc user-review-requested:" + login, // the owner in person, not a team of the owner's
+		"asked":  "is:pr is:open archived:false sort:updated-desc review-requested:" + login, // the owner, or a team of the owner's
 	}})
 	if err != nil {
 		return Pulls{}, ErrUnreachable
@@ -242,7 +259,14 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 		out.Merged = pulls(answer.Data.Merged.Nodes, false)
 	}
 	if answer.Data.Asked != nil {
-		out.Asked = pulls(askedInPerson(answer.Data.Asked.Nodes, login), true)
+		for _, n := range answer.Data.Asked.Nodes {
+			if p, ok := pull(n, true); ok {
+				p.ForTeam = !askedInPerson(n, login)
+				out.Asked = append(out.Asked, p)
+			}
+		}
+	} else { // the rest was read: the reviews asked of the owner were not, and the page says so
+		out.AskedMissing = true
 	}
 	switch {
 	case res.Header.Get("X-GitHub-SSO") != "": // GitHub left out what single sign-on hides
@@ -253,19 +277,16 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 	return out, nil
 }
 
-// askedInPerson keeps the pull requests whose open review requests name the
-// owner's login, not only a team the owner is in.
-func askedInPerson(nodes []gqlPull, login string) []gqlPull {
-	out := []gqlPull{}
-	for _, n := range nodes {
-		for _, r := range n.Requests.Nodes {
-			if r.Reviewer != nil && r.Reviewer.Type == "User" && strings.EqualFold(r.Reviewer.Login, login) {
-				out = append(out, n)
-				break
-			}
+// askedInPerson says whether an open review request of the pull request
+// names the owner's login; GitHub also finds the ones asked only of a team
+// the owner is in, and a team named like the owner is still a team.
+func askedInPerson(n gqlPull, login string) bool {
+	for _, r := range n.Requests.Nodes {
+		if r.Reviewer != nil && r.Reviewer.Type == "User" && strings.EqualFold(r.Reviewer.Login, login) {
+			return true
 		}
 	}
-	return out
+	return false
 }
 
 func pulls(nodes []gqlPull, asked bool) []Pull {
@@ -366,6 +387,21 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 			p.Commits = append(p.Commits, host.Clip(c.Commit.Headline, 200))
 		}
 	}
+	for i := len(n.History.Nodes) - 1; i >= 0; i-- { // GitHub gives the last ones oldest first
+		c := n.History.Nodes[i].Commit
+		hash := host.ShortHash(c.Hash)
+		if hash == "" {
+			continue
+		}
+		who := ""
+		if a := c.Author; a != nil {
+			if who = a.Name; a.User != nil && a.User.Login != "" {
+				who = a.User.Login
+			}
+		}
+		p.History = append(p.History, host.Commit{Hash: hash, Title: host.Clip(host.Plain(c.Headline), 200), Author: host.Clip(host.Plain(who), 80), Time: c.Time, Link: host.WebLink(c.URL)})
+	}
+	p.HistoryCount = max(n.History.Total, len(p.History))
 	p.ChecksHidden = n.checksHidden && p.CI == "" // an overall result that did arrive is enough to go by
 	p.Hold = hold(n, p.CI)
 	for _, t := range n.Threads.Nodes {

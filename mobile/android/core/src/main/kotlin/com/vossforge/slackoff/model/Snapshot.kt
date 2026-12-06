@@ -30,6 +30,8 @@ data class Snapshot(
     val questions: List<Question> = emptyList(),
     val outgoingMessages: List<OutgoingMessage> = emptyList(),
     val reviewRequests: List<ReviewRequest> = emptyList(),
+    /** The reviews asked of the owner could not be read this time, in words; empty when they were. */
+    val askedMissing: String = "",
     val chat: Chat = Chat(),
     val settings: Settings = Settings(),
     val capabilities: List<Capability> = emptyList(),
@@ -66,6 +68,8 @@ data class Snapshot(
     val uiScenarios: Map<String, List<UiScenario>> = emptyMap(),
     /** Which blocks the server is reading again now; each fills by itself when its read lands. */
     val reading: Reading = Reading(),
+    /** The tracker's address of each ticket a pull request is for that is no task (a task has its own link). */
+    val ticketLinks: Map<String, String> = emptyMap(),
 ) {
     /** The invented data of the demo, not the owner's own. */
     val isDemo get() = app.mode == "demo"
@@ -126,9 +130,10 @@ data class Snapshot(
                     drafts = r.list("drafts") { Draft(it.text("id"), it.text("file"), it.number("line"), it.text("side"), it.text("text"), it.flag("mine")) },
                     description = r.text("description"), headCommit = r.text("headCommit"), stale = r.flag("stale"),
                     summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"), link = r.text("link"),
-                    testing = r.flag("testing"), tested = testReport(r["tested"]),
+                    testing = r.flag("testing"), tested = testReport(r["tested"]), forTeam = r.flag("forTeam"),
                 )
             },
+            askedMissing = o.part("codeHost").text("asked"),
             chat = o.part("chat").let { c ->
                 Chat(
                     lookedAt = c.text("lookedAt"), looking = c.flag("looking"), error = c.text("error"),
@@ -278,6 +283,7 @@ data class Snapshot(
                     )
                 } ?: emptyList()
             },
+            ticketLinks = o.part("ticketLinks").mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.let { k to it.content } }.toMap(),
         )
     }
 }
@@ -788,12 +794,25 @@ data class PullRequest(
     val commits: List<Commit> = emptyList(),
     /** How many of [commits] the code host does not have yet. */
     val toPush: Int = 0,
+    /** Its latest commits as the code host keeps them, newest first; [historyCount] is how many it has in all. */
+    val history: List<Commit> = emptyList(),
+    val historyCount: Int = 0,
     /** What the latest reviewer who asked for changes asked; null when nobody asks. */
     val changesAsked: ChangesAsk? = null,
 )
 
-/** One commit of a branch: [hash] shortened, [unpushed] while only the local folder has it. */
-data class Commit(val hash: String, val title: String, val time: String = "", val unpushed: Boolean = false)
+/** One commit of a branch: [hash] shortened, [unpushed] while only the local folder has it, [link] the commit on the code host. */
+data class Commit(val hash: String, val title: String, val time: String = "", val unpushed: Boolean = false, val author: String = "", val link: String = "")
+
+/** "12 commits": how many a pull request has, the folder's when it holds the branch, else the code host's; empty with none. */
+fun commitCount(p: PullRequest): String {
+    val n = if (p.commits.isNotEmpty()) p.commits.size else maxOf(p.historyCount, p.history.size)
+    return when (n) {
+        0 -> ""
+        1 -> "1 commit"
+        else -> "$n commits"
+    }
+}
 
 /** "3 commits to push", or empty when nothing waits to be pushed. */
 fun toPushLine(n: Int): String = when {
@@ -984,6 +1003,8 @@ data class ReviewRequest(
     val testing: Boolean = false,
     /** The assistant's last report on its tests. */
     val tested: TestReport? = null,
+    /** Asked of a team the owner is in, not in person: shown quietly, it waits for nobody in particular. */
+    val forTeam: Boolean = false,
 )
 
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */
@@ -1251,7 +1272,10 @@ private fun pullRequest(p: JsonObject) = PullRequest(
     },
     checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),
     testing = p.flag("testing"), tested = testReport(p["tested"]),
-    commits = p.list("commits") { Commit(it.text("hash"), it.text("title"), it.text("time"), it.flag("unpushed")) }, toPush = p.number("toPush"),
+    commits = p.list("commits") { commit(it) }, toPush = p.number("toPush"),
+    history = p.list("history") { commit(it) }, historyCount = p.number("historyCount"),
     changesAsked = changesAsk(p["changesAsked"]),
     closeReason = p.text("closeReason"), closedAt = p.text("closedAt"),
 )
+
+private fun commit(o: JsonObject) = Commit(o.text("hash"), o.text("title"), o.text("time"), o.flag("unpushed"), o.text("author"), o.text("link").takeIf { it.startsWith("https://") } ?: "")

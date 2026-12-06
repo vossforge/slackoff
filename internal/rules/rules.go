@@ -673,7 +673,7 @@ func Derive(f *model.Facts, now time.Time) Derived {
 	// the review asked longest ago waits longest, and comes first
 	asked := make([]*model.ReviewRequest, 0, len(f.ReviewRequests))
 	for i := range f.ReviewRequests {
-		if f.ReviewRequests[i].Verdict == nil {
+		if f.ReviewRequests[i].Verdict == nil && !f.ReviewRequests[i].ForTeam { // one asked of a team is shown, quietly, and waits for nobody in particular
 			asked = append(asked, &f.ReviewRequests[i])
 		}
 	}

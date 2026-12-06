@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 // A reviewer's open comments stand in the code at their lines, each with
-// what was said before it; above the code one quiet line counts them in the
-// order of the code, and the file tree gets a count for each path. The
-// comments are made up.
+// what was said before it; above the code a quiet list names each with who
+// wrote it and says it waits for the owner's reply, in the order of the code,
+// and the file tree gets a count for each path. The comments are made up.
 
 package com.vossforge.slackoff
 
@@ -42,8 +42,10 @@ class ThreadsInlineTest {
     private val page = checkNotNull(changesPage(s, id, diff, now = Fixture.now))
 
     @Test
-    fun `one quiet line counts them in the order of the code`() {
-        assertEquals("4 open comments", page.commentsLine)
+    fun `above the code each is named with who wrote it, in the order of the code`() {
+        assertEquals("4 open comments · waiting for your reply", page.commentsLine)
+        // lost once, when the list above the code became a bare count
+        assertEquals(listOf("sam-okoro: Name this better", "sam-okoro: Still zero?", "sam-okoro: And here?", "sam-okoro: This went away"), page.openThreads.map { it.text })
         assertEquals(listOf("t-a1", "t-a2", "t-b", "t-old"), page.openThreads.map { it.id })
         assertEquals(listOf(true, true, true, false), page.openThreads.map { it.placed })
         assertEquals("https://example.com/c/t-old", page.openThreads.last().link?.url)

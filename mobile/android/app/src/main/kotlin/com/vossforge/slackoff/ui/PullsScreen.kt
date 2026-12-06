@@ -68,6 +68,7 @@ fun PullsScreen() {
     val page = remember(shown.snapshot, shown.now) { shown.pulls }
     TopPage {
         Head("My pull requests", page.summary, ask = "pulls")
+        if (page.asked.isNotEmpty()) Text(page.asked, style = Type.small, color = palette.soft)
         page.nothing?.let { Text(it, Modifier.padding(vertical = 18.dp), style = Type.body, color = palette.soft) }
         for (group in page.groups) {
             Box(Modifier.padding(top = 4.dp)) {

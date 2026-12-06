@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 // A reviewer's open comments stand in the code, at their line, each with
-// what was said before it; above the code one quiet line counts them and
-// goes from one to the next in the order of the code. A comment on no line
-// shown here is named under that line. The file tree gets a count for each
+// what was said before it; above the code a quiet list says who wrote what
+// and that it waits for the owner's reply, and "next" goes from one to the
+// next in the order of the code. A comment on no line shown here keeps its
+// file and its link. The file tree gets a count for each
 // path. Run by threadsinline_test.go: node web/testdata/threadsinline.mjs.
 
 import { check, done, snapshot, settle, serving } from "./page.mjs";
@@ -33,10 +34,13 @@ await settle();
 await settle();
 
 const text = document.body.textContent;
-check(!text.includes("Open reviewer threads"), "no list of the comments apart from the code");
 const line = document.querySelector(".comments-line");
-check(line?.textContent.includes("4 open comments"), "one line counts them: " + line?.textContent);
-check(line?.textContent.includes("src/gone.go · sam-okoro: This went away"), "a comment on no shown line is named: " + line?.textContent);
+check(line?.textContent.includes("4 open comments · waiting for your reply"), "it says how many and who waits: " + line?.textContent);
+const said = line?.querySelectorAll(".said").map((li) => li.textContent) || [];
+check(said.length === 4 && said[0].startsWith("sam-okoro: Name this better") && said[1].startsWith("sam-okoro: Still zero?") && said[2].startsWith("sam-okoro: And here?"),
+  "each comment is listed with who wrote it, in the order of the code (lost once, when the list became a count): " + said);
+check(line?.querySelectorAll(".said a").some((a) => a.textContent === "see" && a.getAttribute("href") === "#/changes/pr-4?thread=t-a1"), "see goes to the comment in the code");
+check(said[3]?.includes("sam-okoro: This went away") && said[3]?.includes("src/gone.go"), "a comment on no shown line keeps its file: " + said[3]);
 const boxes = document.querySelectorAll(".under.thread").map((b) => b.getAttribute("id"));
 check(["thread-t-a1", "thread-t-a2", "thread-t-b"].every((id) => boxes.includes(id)) && !boxes.includes("thread-t-old"), "each comment under its line: " + boxes);
 const a2 = document.querySelectorAll(".under.thread").find((b) => b.getAttribute("id") === "thread-t-a2");

@@ -68,11 +68,51 @@ final class PullsPageTests: XCTestCase {
         let own = PullsPage(Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] }, now: Fixture.now)
         XCTAssertEqual(own, PullsPage(), "pull requests that were not read are not shown")
     }
+
+    func testAReviewAskedOfTheOwnersTeamWaitsApartAndAFailedReadIsSaid() throws {
+        let s = Fixture.changed { tree in
+            var asked = tree["reviewRequests"] as! [[String: Any]]
+            asked[0]["forTeam"] = true
+            tree["reviewRequests"] = asked
+            tree["codeHost"] = ["asked": "The reviews asked of you could not be read from GitHub this time."]
+        }
+        XCTAssertTrue(s.reviewRequests[0].forTeam)
+        let page = PullsPage(s, now: Fixture.now)
+        let team = try XCTUnwrap(page.groups.first { $0.title == "Asked of your team" })
+        XCTAssertEqual(team.note, "your team")
+        XCTAssertFalse(team.open, "it waits for nobody in particular")
+        XCTAssertTrue(team.rows[0].facts.contains { $0.hasPrefix("asked of your team ") })
+        XCTAssertFalse(page.groups.contains { g in g.title == "Asked for your review" && g.rows.contains { $0.id == team.rows[0].id } })
+        XCTAssertEqual(page.asked, "The reviews asked of you could not be read from GitHub this time.")
+        XCTAssertEqual(HomePage.askedLine(s), "1 asked of your team · The reviews asked of you could not be read from GitHub this time.")
+        XCTAssertEqual(HomePage.askedLine(Fixture.snapshot), "")
+    }
 }
 
 final class ChangesPageTests: XCTestCase {
     private func page(_ id: String, _ s: Snapshot = Fixture.snapshot, changes: Changes? = .files(Fixture.files), showSettled: Bool = false, thread: String? = nil) -> ChangesPage? {
         ChangesPage(s, id: id, changes: changes, showSettled: showSettled, thread: thread, now: Fixture.now)
+    }
+
+    func testWithoutAFolderTheCodeHostsCommitsAreListedNewestFirstEachOpeningTheCommit() throws {
+        let saved = "lantern/api@agent/LAN-204-saved-cards"
+        let s = Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            pulls[0]["history"] = [
+                ["hash": "4567def", "title": "Tidy the card form", "author": "example-login", "time": "2026-12-04T12:57:46Z", "link": "https://code.example.test/lantern/api/commit/4567def"],
+                ["hash": "0123abc", "title": "Save a card after paying", "author": "Example Owner", "time": "2026-12-03T13:57:46Z", "link": "javascript:alert(1)"],
+            ]
+            pulls[0]["historyCount"] = 42
+            tree["pullRequests"] = pulls
+        }
+        let p = try XCTUnwrap(page(saved, s))
+        XCTAssertEqual(p.commits, [
+            CommitLine(hash: "4567def", title: "Tidy the card form", note: "example-login · " + Words.ago("2026-12-04T12:57:46Z", now: Fixture.now), link: "https://code.example.test/lantern/api/commit/4567def"),
+            CommitLine(hash: "0123abc", title: "Save a card after paying", note: "Example Owner · " + Words.ago("2026-12-03T13:57:46Z", now: Fixture.now)),
+        ])
+        XCTAssertEqual(p.commitsTitle, "42 commits")
+        XCTAssertEqual(p.commitsMore, "The latest 2 are shown.")
+        XCTAssertEqual(p.commitsNote, "")
     }
 
     func testTheCommitsNotPushedYetComeFirstAndAreCounted() throws {
@@ -93,6 +133,7 @@ final class ChangesPageTests: XCTestCase {
             CommitLine(hash: "b2b2b2b", title: "Ask before saving a card", note: "not pushed · " + Words.ago("2026-12-04T11:57:46Z", now: Fixture.now), unpushed: true),
             CommitLine(hash: "a1a1a1a", title: "Save a card after paying", note: Words.ago("2026-12-03T13:57:46Z", now: Fixture.now)),
         ])
+        XCTAssertEqual(p.commitsTitle, "3 commits")
         XCTAssertEqual(p.commitsNote, "2 commits to push")
         XCTAssertTrue(p.bottomNotes.contains("2 commits to push"), "\(p.bottomNotes)")
 
@@ -121,7 +162,7 @@ final class ChangesPageTests: XCTestCase {
                                                  text: "Priya Raman: Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life.",
                                                  line: 14, placed: true,
                                                  link: OutLink(label: "Open on the code host", link: "https://code.example.test/lantern/web/pull/388#discussion-1"))])
-        XCTAssertEqual(p.commentsLine, "1 open comment")
+        XCTAssertEqual(p.commentsLine, "1 open comment · waiting for your reply")
         XCTAssertEqual(p.files.map(\.name), ["checkout/address-form.ts", "checkout/checkout-page.ts"])
         XCTAssertNil(p.noCode)
         XCTAssertNil(p.hint)
@@ -644,7 +685,9 @@ final class ByTicketTests: XCTestCase {
         var task = (tree["tasks"] as! [[String: Any]])[0]
         task["key"] = "KITE-12"
         task["title"] = "Seeking in the player"
+        task["link"] = "https://tracker.example.com/browse/KITE-12"
         tree["tasks"] = [task]
+        tree["ticketLinks"] = ["KITE-14": "https://tracker.example.com/browse/KITE-14"]
         tree["reviewRequests"] = [[String: Any]]()
         tree["pullRequests"] = [pr("acme/web#1", "Scrubber keeps its place"), pr("acme/api#2", "One seek bar for both"), pr("acme/web#3", "Bump a decoder"),
                                 pr("acme/docs#4", "Document the seek bar", "draft"), pr("acme/api#5", "Offline queue")]
@@ -689,6 +732,16 @@ final class ByTicketTests: XCTestCase {
         XCTAssertFalse(page.groups.contains { $0.title == "Drafts" }, "the draft went with its ticket")
         XCTAssertNil(page.groups.first { $0.title == "Needs you" }?.rows.first?.ticket)
         XCTAssertTrue(page.summary.hasPrefix("2 of 5 wait for you."), page.summary)
+    }
+
+    func testAPullRequestOpenedFromTheListNamesItsTicketAtItsTop() throws {
+        let line = try XCTUnwrap(ChangesPage(s, id: "acme/api#2", changes: .files([]), now: Fixture.now)?.ticket)
+        XCTAssertEqual(line.key, KeyLink(key: "KITE-12", to: .task("KITE-12"), tracker: "https://tracker.example.com/browse/KITE-12"))
+        XCTAssertEqual(line.title, "Seeking in the player")
+        XCTAssertEqual(line.also, [KeyLink(key: "KITE-14", tracker: "https://tracker.example.com/browse/KITE-14")], "a ticket that is no task opens in the tracker")
+        let other = try XCTUnwrap(ChangesPage(s, id: "acme/api#5", changes: .files([]), now: Fixture.now)?.ticket)
+        XCTAssertEqual([other.key.key, other.title, other.key.tracker], ["LOOM-3", "", ""])
+        XCTAssertNil(ChangesPage(s, id: "acme/web#3", changes: .files([]), now: Fixture.now)?.ticket)
     }
 
     func testATasksPullRequestNamesTheOtherTicketsItIsFor() {

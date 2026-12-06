@@ -18,6 +18,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var questions: [Question] = []
     var outgoingMessages: [OutgoingMessage] = []
     var reviewRequests: [ReviewRequest] = []
+    /// The reviews asked of the owner could not be read this time, in words; empty when they were.
+    var askedMissing = ""
     var chat = Chat()
     var settings = Settings()
     var capabilities: [Capability] = []
@@ -56,6 +58,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var uiScenarios: [String: [Scenario]] = [:]
     /// Which blocks the server is reading again now; each fills by itself when its read lands.
     var reading = Reading()
+    /// The tracker's address of each ticket a pull request is for that is no task (a task has its own link).
+    var ticketLinks: [String: String] = [:]
 
     init() {}
 
@@ -70,6 +74,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         questions = c.read("questions", or: [])
         outgoingMessages = c.read("outgoingMessages", or: [])
         reviewRequests = c.read("reviewRequests", or: [])
+        askedMissing = c.read("codeHost", or: CodeHostRead()).asked
         chat = c.read("chat", or: Chat())
         settings = c.read("settings", or: Settings())
         capabilities = c.read("capabilities", or: [])
@@ -95,6 +100,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         learned = c.read("learned", or: nil)
         uiScenarios = c.read("uiScenarios", or: [:])
         reading = c.read("reading", or: Reading())
+        ticketLinks = c.read("ticketLinks", or: [:])
     }
 
     private struct Assistant: Decodable {
@@ -1186,6 +1192,9 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var commits: [Commit] = []
     /// How many of them the code host does not have yet.
     var toPush = 0
+    /// Its latest commits as the code host keeps them, newest first; historyCount is how many it has in all.
+    var history: [Commit] = []
+    var historyCount = 0
     /// What the latest reviewer who asked for changes asked; nil when nobody asks.
     var changesAsked: ChangesAsk?
 
@@ -1228,6 +1237,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
         closedAt = c.read("closedAt", or: "")
         commits = c.read("commits", or: [])
         toPush = c.read("toPush", or: 0)
+        history = c.read("history", or: [])
+        historyCount = c.read("historyCount", or: 0)
     }
 
     private struct CI: Decodable {
@@ -1330,18 +1341,22 @@ struct TestReport: Decodable, Equatable, Sendable {
     }
 }
 
-/// One commit of a branch: its hash shortened, unpushed while only the local folder has it.
+/// One commit of a branch: its hash shortened, unpushed while only the local folder has it, link the commit on the code host.
 struct Commit: Decodable, Equatable, Sendable {
     var hash = ""
     var title = ""
     var time = ""
     var unpushed = false
+    var author = ""
+    var link = ""
 
-    init(hash: String = "", title: String = "", time: String = "", unpushed: Bool = false) {
+    init(hash: String = "", title: String = "", time: String = "", unpushed: Bool = false, author: String = "", link: String = "") {
         self.hash = hash
         self.title = title
         self.time = time
         self.unpushed = unpushed
+        self.author = author
+        self.link = link
     }
 
     init(from decoder: Decoder) throws {
@@ -1350,7 +1365,16 @@ struct Commit: Decodable, Equatable, Sendable {
         title = c.read("title", or: "")
         time = c.read("time", or: "")
         unpushed = c.read("unpushed", or: false)
+        author = c.read("author", or: "")
+        let l: String = c.read("link", or: "")
+        link = l.hasPrefix("https://") ? l : ""
     }
+}
+
+/// "12 commits": how many a pull request has, the folder's when it holds the branch, else the code host's; empty with none.
+func commitCount(_ p: PullRequest) -> String {
+    let n = p.commits.isEmpty ? max(p.historyCount, p.history.count) : p.commits.count
+    return n == 0 ? "" : n == 1 ? "1 commit" : "\(n) commits"
 }
 
 /// "3 commits to push", or empty when nothing waits to be pushed.
@@ -1629,6 +1653,8 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
     var testing = false
     /// The assistant's last report on its tests; nil when there is none.
     var tested: TestReport?
+    /// Asked of a team the owner is in, not in person: shown quietly, it waits for nobody in particular.
+    var forTeam = false
 
     struct Draft: Decodable, Equatable, Identifiable, Sendable {
         var id = ""
@@ -1681,6 +1707,7 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
         link = c.read("link", or: "")
         testing = c.read("testing", or: false)
         tested = c.read("tested", or: nil)
+        forTeam = c.read("forTeam", or: false)
         id = c.read("id", or: "")
         repo = c.read("repo", or: "")
         number = c.read("number", or: 0)
@@ -2012,6 +2039,18 @@ struct TurnView: Decodable, Equatable, Sendable {
 
 /// Something that is there, whatever it holds.
 struct Empty: Decodable {}
+
+/// What the snapshot says of reading the code host that the pages use.
+struct CodeHostRead: Decodable {
+    var asked = ""
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        asked = c.read("asked", or: "")
+    }
+}
 
 /// A field by its name, so that each type reads its fields without a list of its own.
 struct Field: CodingKey {

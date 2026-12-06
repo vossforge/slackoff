@@ -68,7 +68,24 @@ data class KeyLink(val key: String, val to: Place? = null, val tracker: String =
 fun keyLink(s: Snapshot, key: String, known: Boolean = false): KeyLink? {
     if (key.isEmpty()) return null
     val t = s.tasks.firstOrNull { it.key == key }
-    return KeyLink(key, if (t != null || known) Place.Task(key) else null, codeHostLink(t?.link.orEmpty()))
+    return KeyLink(key, if (t != null || known) Place.Task(key) else null, codeHostLink(t?.link?.takeIf { it.isNotEmpty() } ?: s.ticketLinks[key].orEmpty()))
+}
+
+/**
+ * One quiet line atop a pull request: the ticket it is for ([key] to its task, and to the tracker), the task's
+ * [title], and "also" any other ticket.
+ */
+data class TicketLine(val key: KeyLink, val title: String = "", val also: List<KeyLink> = emptyList())
+
+/** The ticket a pull request is for, or the task that holds it; null for neither. */
+fun ticketLine(s: Snapshot, id: String, task: String): TicketLine? {
+    val keys = s.ticketsOf(id)
+    val k = keys.firstOrNull() ?: task.takeIf { it.isNotEmpty() } ?: return null
+    return TicketLine(
+        keyLink(s, k, known = k == task) ?: KeyLink(k),
+        s.tasks.firstOrNull { it.key == k }?.title.orEmpty(),
+        keys.filter { it != k }.mapNotNull { keyLink(s, it) },
+    )
 }
 
 /**

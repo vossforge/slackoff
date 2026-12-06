@@ -278,7 +278,8 @@ fun fixed(fix: ConflictFix): String {
  * @property bare nothing is written yet: the plaque is the whole page.
  * @property checksNote "2 failing", "all passed": the checks in two words.
  * @property openThreads comments of reviewers that wait for a reply, in the order of the code: file by file, line by line.
- * @property commentsLine "4 open comments": the one quiet line above the code, with "next ›" going through the [ThreadLine.placed] ones.
+ * @property commentsLine "4 open comments · waiting for your reply": above the [openThreads], each named with who wrote it; "next ›" goes through the [ThreadLine.placed] ones.
+ * @property ticket at the top: the ticket it is for, to its task and the tracker, with the task's title.
  * @property commentCounts how many open comments each file has; [commentsIn] counts a folder too.
  * @property hint said above the code: how to comment, on a branch nobody has commented yet.
  * @property settled "1 answered comment is hidden." with [settledButton], which shows or hides it.
@@ -289,6 +290,7 @@ fun fixed(fix: ConflictFix): String {
 data class ChangesPage(
     val id: String = "",
     val task: Lead? = null,
+    val ticket: TicketLine? = null,
     val title: String = "",
     val badge: String = "",
     val name: String = "",
@@ -308,9 +310,12 @@ data class ChangesPage(
     val askFix: Offer? = null,
     val bare: Boolean = false,
     val description: String = "",
-    /** The branch's commits as the local folder holds them, the ones not pushed yet first; [commitsNote] says how many wait to be pushed. */
+    /** The commits, newest first: the folder's, the ones not pushed yet first, or without a folder the code host's.
+     * [commitsTitle] is "12 commits"; [commitsNote] says how many wait to be pushed; [commitsMore] says only the latest are shown. */
     val commits: List<CommitLine> = emptyList(),
+    val commitsTitle: String = "",
     val commitsNote: String = "",
+    val commitsMore: String = "",
     val checks: List<CheckRow> = emptyList(),
     val checksEmpty: String = "",
     val checksNote: String = "",
@@ -352,8 +357,9 @@ data class ChangesPage(
     }
 }
 
-/** One commit of the branch; [note] is "not pushed · 5 min ago" while only the local folder has it, else just when. */
-data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false)
+/** One commit, newest first; [note] is "not pushed · 5 min ago" while only the local folder has it, else who and when.
+ * [link] opens the commit on the code host; empty when it has none. */
+data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false, val link: String = "")
 
 /** What a reviewer asked to change, as plain text: who and when, the review's words, and each open conversation. */
 data class Asked(val person: String, val time: String, val summary: String, val link: HostLink?, val threads: List<AskedThread>) {
@@ -503,6 +509,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     val head = ChangesPage(
         id = id,
         task = if (p.task.isEmpty()) null else Lead(p.task + t?.let { " · " + it.title }.orEmpty(), Place.Task(p.task)),
+        ticket = ticketLine(s, p.id, p.task),
         title = p.title,
         badge = Names.badge(p),
         name = name + " · " + Names.branches(p.base, p.head),
@@ -557,8 +564,12 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         testing = testing,
         checksRunning = p.rerunning || p.checksState == "running",
         description = p.description,
-        commits = p.commits.map { CommitLine(it.hash, it.title, (if (it.unpushed) "not pushed · " else "") + Words.ago(it.time, now), it.unpushed) },
+        commits = p.commits.ifEmpty { p.history }.map {
+            CommitLine(it.hash, it.title, (if (it.unpushed) "not pushed · " else "") + listOf(it.author, if (it.time.isEmpty()) "" else Words.ago(it.time, now)).filter { w -> w.isNotEmpty() }.joinToString(" · "), it.unpushed, it.link)
+        },
+        commitsTitle = commitCount(p),
         commitsNote = toPushLine(p.toPush),
+        commitsMore = if (p.commits.isEmpty() && p.historyCount > p.history.size) "The latest ${p.history.size} are shown." else "",
         asked = Asked.of(s, p, now),
         checks = p.checks.map {
             CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")
@@ -583,8 +594,8 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         openThreads = open.map { ThreadLine(it.id, it.file, s.person(it.person) + ": " + it.text, it.line, onShownLine(it), HostLink.of(it.link, p.host)) },
         commentsLine = when (open.size) {
             0 -> ""
-            1 -> "1 open comment"
-            else -> "${open.size} open comments"
+            1 -> "1 open comment · waiting for your reply"
+            else -> "${open.size} open comments · waiting for your reply"
         },
         commentCounts = open.groupingBy { it.file }.eachCount(),
         hint = "Tap any line to comment on it. The assistant answers under the line.".takeIf { !files.isNullOrEmpty() && onlyLocal && notes.isEmpty() },

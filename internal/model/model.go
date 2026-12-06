@@ -402,6 +402,10 @@ type PullRequest struct {
 	// CommitTitles are the headlines of its first commits, as the code host
 	// gives them: the tracker keys they name join it to its tickets.
 	CommitTitles []string `json:"commitTitles,omitempty"`
+	// History is its latest commits as the code host keeps them, newest
+	// first, and HistoryCount how many it has in all.
+	History      []Commit `json:"history,omitempty"`
+	HistoryCount int      `json:"historyCount,omitempty"`
 }
 
 // ChangesAsk is what a reviewer asked to change, as the code host keeps
@@ -441,6 +445,8 @@ type Commit struct {
 	Title    string    `json:"title"`
 	Time     time.Time `json:"time"`
 	Unpushed bool      `json:"unpushed,omitempty"` // only in the local folder yet
+	Author   string    `json:"author,omitempty"`
+	Link     string    `json:"link,omitempty"` // the commit on the code host
 }
 
 // PRClosed is the state of a pull request the owner closed from the app.
@@ -605,6 +611,9 @@ type ReviewRequest struct {
 	Tickets          []string       `json:"tickets"`
 	Testing          bool           `json:"testing,omitempty"` // the assistant runs its tests and lint right now
 	Tested           *TestReport    `json:"tested,omitempty"`  // its last report
+	// ForTeam: asked of a team the owner is in, not of the owner in person;
+	// it is shown, quietly, and does not wait for the owner.
+	ForTeam bool `json:"forTeam,omitempty"`
 }
 
 type Access struct {
@@ -1398,6 +1407,10 @@ type Facts struct {
 	Capabilities []Capability `json:"capabilities,omitempty"`
 	// Backup is filled by the owner's own data source only (package backup).
 	Backup *Backup `json:"backup,omitempty"`
+	// TicketLinks opens in the tracker the tickets pull requests are for that
+	// are no task of the owner's (a task has its own link), where the
+	// tracker's address is known.
+	TicketLinks map[string]string `json:"ticketLinks,omitempty"`
 }
 
 // Ticket is the tracker text of one task, read on demand.
@@ -1547,6 +1560,9 @@ type CodeHost struct {
 	Reading bool       `json:"reading,omitempty"` // the first reading is under way
 	Problem string     `json:"problem,omitempty"` // why the last reading gave nothing new
 	Names   string     `json:"names,omitempty"`   // the code hosts that are read, in words
+	// Asked says the reviews asked of the owner could not be read, though
+	// the rest was; empty when they were.
+	Asked string `json:"asked,omitempty"`
 }
 
 // Knowledge is what the owner gave the assistant to know: archives of

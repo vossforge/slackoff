@@ -273,6 +273,8 @@ struct ChangesPage: Equatable, Sendable {
     var id = ""
     /// "LAN-198 · Address autocomplete": the task it belongs to, and the way there.
     var task: Lead?
+    /// At the top: the ticket it is for, to its task and the tracker, with the task's title; nil for none.
+    var ticket: TicketLine?
     var title = ""
     var badge = ""
     /// "lantern/web #388 · main ← agent/LAN-198"
@@ -301,9 +303,12 @@ struct ChangesPage: Equatable, Sendable {
     var bare = false
 
     var description = ""
-    /// The branch's commits as the local folder holds them, the ones not pushed yet first; commitsNote says how many wait to be pushed.
+    /// The commits, newest first: the folder's, the ones not pushed yet first, or without a folder the code host's.
+    /// commitsTitle is "12 commits"; commitsNote says how many wait to be pushed; commitsMore says only the latest are shown.
     var commits: [CommitLine] = []
+    var commitsTitle = ""
     var commitsNote = ""
+    var commitsMore = ""
     var checks: [CheckRow] = []
     var checksEmpty = ""
     /// "2 failing", "all passed": the checks in two words.
@@ -319,7 +324,7 @@ struct ChangesPage: Equatable, Sendable {
     /// Comments of reviewers that wait for a reply, named in one line each.
     /// Comments of reviewers that wait for a reply, in the order of the code: file by file, line by line.
     var openThreads: [ThreadLine] = []
-    /// "4 open comments": the one quiet line above the code, with "next ›" going through the placed ones.
+    /// "4 open comments · waiting for your reply": above the `openThreads`, each named with who wrote it; "next ›" goes through the placed ones.
     var commentsLine = ""
     /// How many open comments each file has; `commentsIn` counts a folder too.
     var commentCounts: [String: Int] = [:]
@@ -460,12 +465,14 @@ struct TestsTab: Equatable, Sendable {
     }
 }
 
-/// One commit of the branch; note is "not pushed · 5 min ago" while only the local folder has it, else just when.
+/// One commit, newest first; note is "not pushed · 5 min ago" while only the local folder has it, else who and when.
+/// link opens the commit on the code host; empty when it has none.
 struct CommitLine: Equatable, Identifiable, Sendable {
     var hash: String
     var title: String
     var note: String
     var unpushed = false
+    var link = ""
     var id: String { hash }
 }
 
@@ -614,6 +621,7 @@ extension ChangesPage {
 
         self.id = id
         if !p.task.isEmpty { task = Lead(label: p.task + (t.map { " · " + $0.title } ?? ""), to: .task(p.task)) }
+        ticket = TicketLine(s, id: p.id, task: p.task)
         title = p.title
         self.badge = badge(p)
         self.name = name + " · " + Names.branches(base: p.base, head: p.head)
@@ -660,8 +668,14 @@ extension ChangesPage {
         if v.turn == "assistant", files?.isEmpty ?? true { bare = true; return }
 
         description = p.description
-        commits = p.commits.map { CommitLine(hash: $0.hash, title: $0.title, note: ($0.unpushed ? "not pushed · " : "") + Words.ago($0.time, now: now), unpushed: $0.unpushed) }
+        commits = (p.commits.isEmpty ? p.history : p.commits).map {
+            CommitLine(hash: $0.hash, title: $0.title,
+                       note: ($0.unpushed ? "not pushed · " : "") + [$0.author, $0.time.isEmpty ? "" : Words.ago($0.time, now: now)].filter { !$0.isEmpty }.joined(separator: " · "),
+                       unpushed: $0.unpushed, link: $0.link)
+        }
+        commitsTitle = commitCount(p)
         commitsNote = toPushLine(p.toPush)
+        commitsMore = p.commits.isEmpty && p.historyCount > p.history.count ? "The latest \(p.history.count) are shown." : ""
         checks = p.checks.map { CheckRow(glyph: Names.checkGlyphs[$0.state] ?? "○", name: $0.name, state: Self.checkWords[$0.state] ?? $0.state,
                                          failed: $0.state == "fail", why: $0.state == "fail" ? $0.detail : "") }
         checksEmpty = !checks.isEmpty ? "" : local ? "They start when it is published." : "No checks ran on the code host."
@@ -686,7 +700,7 @@ extension ChangesPage {
             ThreadLine(id: $0.id, file: $0.file, text: s.person($0.person) + ": " + $0.text, line: $0.line, placed: onShownLine($0),
                        link: $0.link.hasPrefix("https://") ? OutLink(label: "Open on " + there, link: $0.link) : nil)
         }
-        commentsLine = open.isEmpty ? "" : open.count == 1 ? "1 open comment" : "\(open.count) open comments"
+        commentsLine = open.isEmpty ? "" : (open.count == 1 ? "1 open comment" : "\(open.count) open comments") + " · waiting for your reply"
         commentCounts = Dictionary(open.map { ($0.file, 1) }, uniquingKeysWith: +)
 
         // What is settled (a resolved note, a reviewer's comment that got its answer) stays out of the code until the owner asks for it.

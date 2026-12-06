@@ -116,5 +116,25 @@ class PullsPageTest {
         assertEquals("https://code.example.test/lantern/api/pull/401", row.out)
         assertTrue("none closed, no group", pullsPage(Fixture.snapshot, Fixture.now).groups.none { it.title == "Closed lately" })
     }
-}
 
+    @Test
+    fun `a review asked of the owner's team waits apart and quietly, and a failed read says so`() {
+        val asked = Fixture.changed { tree ->
+            val requests = tree["reviewRequests"] as kotlinx.serialization.json.JsonArray
+            val first = requests[0] as kotlinx.serialization.json.JsonObject
+            tree.with("reviewRequests", kotlinx.serialization.json.JsonArray(listOf(first.with("forTeam", kotlinx.serialization.json.JsonPrimitive(true))) + requests.drop(1)))
+                .with("codeHost", json("""{"asked":"The reviews asked of you could not be read from GitHub this time."}"""))
+        }
+        assertTrue(asked.reviewRequests[0].forTeam)
+        val page = pullsPage(asked, Fixture.now)
+        val team = page.groups.single { it.title == "Asked of your team" }
+        assertEquals("your team", team.note)
+        assertFalse("it waits for nobody in particular", team.open)
+        val row = team.rows.single()
+        assertTrue(row.facts.toString(), row.facts.any { it.startsWith("asked of your team ") })
+        assertTrue(page.groups.none { g -> g.title == "Asked for your review" && g.rows.any { it.id == row.id } })
+        assertEquals("The reviews asked of you could not be read from GitHub this time.", page.asked)
+        assertEquals("1 asked of your team · The reviews asked of you could not be read from GitHub this time.", com.vossforge.slackoff.model.askedLine(asked))
+        assertEquals("", com.vossforge.slackoff.model.askedLine(Fixture.snapshot))
+    }
+}

@@ -54,7 +54,8 @@ data class ChatLook(val text: String, val warn: Boolean, val looking: Boolean, v
 }
 
 /** @property reading its new read has not landed yet: what was read before is shown, with a quiet "reading…". */
-data class HomeSection(val title: String, val cards: List<HomeCard>, val reading: Boolean = false)
+/** [quiet]: one quiet line under the cards, e.g. "1 asked of your team"; empty for none. */
+data class HomeSection(val title: String, val cards: List<HomeCard>, val reading: Boolean = false, val quiet: String = "")
 
 /**
  * One thing that waits: what it is in words first, then the thing itself. `wrong` is the only place a card turns red.
@@ -343,9 +344,20 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
         ).let { all ->
             // the one ranked card shown first of all
             val top = all.flatMap { it.second }.filter { it.first < rank.size }.minByOrNull { it.first }?.second
-            all.map { (title, cards, reading) -> HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }, reading) }
-        }.filter { it.cards.isNotEmpty() || it.reading && it.title != "Your review is asked" },
+            all.map { (title, cards, reading) ->
+                HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }, reading, if (title == "Your review is asked") askedLine(s) else "")
+            }
+        }.filter { it.cards.isNotEmpty() || it.quiet.isNotEmpty() || it.reading && it.title != "Your review is asked" },
     )
+}
+
+/**
+ * Home's quiet word under the reviews asked of the owner: the ones asked of a team the owner is in, which wait
+ * for nobody in particular, and the reviews that could not be read, so none is not taken for nothing.
+ */
+fun askedLine(s: Snapshot): String {
+    val team = s.reviewRequests.count { it.forTeam && !it.judged }
+    return listOf(if (team == 0) "" else "$team asked of your team", s.askedMissing).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 private class Builder(val s: Snapshot, val now: Instant) {

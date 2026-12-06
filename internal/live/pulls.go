@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/rules"
 )
 
 // Someone in the team chat asks the owner to look at a pull request: the
@@ -228,6 +229,31 @@ func linkPulls(f *model.Facts, pulls, keys map[string][]string, system string, t
 			break
 		}
 	}
+}
+
+// ticketLinks opens in the tracker each ticket a pull request is for that is
+// no task of the owner's; nil when there is none it knows the address of.
+func ticketLinks(f *model.Facts, ticket func(key string) (link string, mine bool)) map[string]string {
+	var out map[string]string
+	add := func(k string) {
+		if link, mine := ticket(k); !mine && strings.HasPrefix(link, "https://") {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[k] = link
+		}
+	}
+	for _, keys := range rules.PullTickets(f) {
+		for _, k := range keys {
+			add(k)
+		}
+	}
+	for _, r := range f.ReviewRequests {
+		for _, k := range r.Tickets {
+			add(k)
+		}
+	}
+	return out
 }
 
 // ticketWhere says of a tracker key where it is read and whether it is the

@@ -130,6 +130,9 @@ func readingWith(t *testing.T, changed map[string]string) (*fake, Client) {
 				 "position":{"head_sha":"older0","old_path":"old.txt","new_path":"new.txt","old_line":8,"new_line":null}}]},
 			{"id":"cccccccc33333333","individual_note":true,"notes":[{"id":504,"type":null,"body":"Thanks!","author":{"username":"kim-park"}}]},
 			{"id":"dddddddd44444444","individual_note":false,"notes":[{"id":505,"type":"DiscussionNote","body":"In general…","author":{"username":"kim-park"},"resolvable":true}]}]`,
+		"GET " + mr + "/commits": `[{"short_id":"abc12345","title":"Round prices once","author_name":"Example Owner","committed_date":"2026-03-01T10:50:00.000Z","web_url":"https://gitlab.example.com/example-org/shop/-/commit/abc12345"},
+			{"short_id":"not a hash","title":"Odd"},
+			{"short_id":"0123abcd","title":"Start\tthe rounding","author_name":"Example Owner","committed_date":"2026-03-01T09:10:00.000Z","web_url":"javascript:alert(1)"}]`,
 		"GET /projects/example-org/shop/merge_requests/30":           `{"iid":30,"sha":"fff000"}`,
 		"GET /projects/example-org/shop/merge_requests/30/reviewers": `[{"user":{"id":1,"username":"example-login"},"state":"unreviewed","created_at":"2026-03-01T07:00:00.000Z"}]`,
 		"GET /projects/example-org/shop/merge_requests/30/approvals": `{}`,
@@ -217,6 +220,13 @@ func TestOneReadingTellsEverythingAboutAMergeRequest(t *testing.T) {
 	}
 	if th := p.Threads[1]; !th.Resolved || !th.Old || th.File != "old.txt" || th.Line != 8 || !th.Outdated {
 		t.Errorf("the settled conversation: %+v", th)
+	}
+	if h := p.History; p.HistoryCount != 2 || len(h) != 2 || h[0].Hash != "abc12345" || h[0].Author != "Example Owner" || h[0].Time.IsZero() ||
+		!strings.HasSuffix(h[0].Link, "/commit/abc12345") || h[1].Title != "Start the rounding" || h[1].Link != "" {
+		t.Errorf("the commits, newest first: %d %+v", p.HistoryCount, h)
+	}
+	if f.did("GET /projects/example-org/shop/merge_requests/30/commits") != 0 {
+		t.Error("the commits of somebody else's merge request were read")
 	}
 	if len(got.Asked) != 1 || got.Asked[0].Number != 30 || got.Asked[0].Asked[0].Since.IsZero() {
 		t.Errorf("a review already given is still asked for: %+v", got.Asked)

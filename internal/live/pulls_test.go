@@ -104,3 +104,28 @@ func TestAChatAskToLookAtAPullRequestShowsItAndItsTicket(t *testing.T) {
 		t.Errorf("work = %v: the ask to review left Home", home.Work)
 	}
 }
+
+// A pull request for a ticket that is no task of the owner's opens that
+// ticket in the tracker; a task's ticket keeps the task's own link.
+func TestTicketsThatAreNoTaskAreLinkedInTheTracker(t *testing.T) {
+	f := &model.Facts{
+		Tasks: []model.Task{{Key: "PAY-12", Title: "Round the tax", Link: "https://acme.atlassian.net/browse/PAY-12"}},
+		PullRequests: []model.PullRequest{
+			{ID: "pr-77", Repo: "acme/api", Number: 77, Title: "PAY-12, PAY-40: round the tax", Link: "https://github.com/acme/api/pull/77"},
+			{ID: "pr-78", Repo: "acme/api", Number: 78, Title: "Tidy up", Link: "https://github.com/acme/api/pull/78"},
+		},
+	}
+	site := tracked{System: "jira", Site: "acme.atlassian.net"}
+	got := ticketLinks(f, func(key string) (string, bool) {
+		if key == "PAY-12" {
+			return f.Tasks[0].Link, true
+		}
+		return issueLink(site, key), false
+	})
+	if len(got) != 1 || got["PAY-40"] != "https://acme.atlassian.net/browse/PAY-40" {
+		t.Errorf("links = %v", got)
+	}
+	if got := ticketLinks(f, func(key string) (string, bool) { return issueLink(tracked{System: "jira"}, key), false }); got != nil {
+		t.Errorf("with no tracker address = %v", got)
+	}
+}
