@@ -17,6 +17,7 @@ export const state = {
   diffs: {},    // id -> files | "loading" | "failed"
   convs: {},    // scope -> conversation
   notes: {},    // "project/note" -> note | "failed"
+  chats: {},    // chat message id -> the messages around it, as last read; only in memory
   team: null,   // the team lead's view as last read, or { failed }
   drafts: {},   // input key -> text being typed
   open: {},     // what is unfolded or opened on the current page
@@ -395,6 +396,33 @@ export async function loadNote(project, note) {
   }
   changed();
 }
+
+/**
+ * The messages around a waiting chat message, read when the owner opens it.
+ * The server reads them from the chat in the background: ask again every two
+ * seconds while it says it is reading. A failure is one short line.
+ */
+export async function loadChat(id, fresh = false) {
+  if (state.chats[id]?.loading) return;
+  state.chats[id] = { id, reading: true, loading: true, messages: [] };
+  const url = "api/chat?id=" + encodeURIComponent(id);
+  let got;
+  try {
+    got = await getJSON(url + (fresh ? "&fresh=1" : ""));
+    for (let i = 0; got.reading && i < 120; i++) {
+      await new Promise((r) => setTimeout(r, chatPoll));
+      got = await getJSON(url);
+    }
+    if (got.reading) got = { id, error: "Reading took too long", messages: [] };
+  } catch (e) {
+    got = { id, error: e.message, messages: [] };
+  }
+  state.chats[id] = got;
+  changed();
+}
+let chatPoll = 2000;
+/** For the tests: how long to wait between two asks. */
+export function setChatPoll(ms) { chatPoll = ms; }
 
 /** Keep the team lead's view fresh while it is open: read now, then every five minutes. */
 export function watchTeam() {

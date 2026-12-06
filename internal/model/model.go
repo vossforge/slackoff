@@ -836,6 +836,30 @@ type ChatLine struct {
 	Text string `json:"text"`
 }
 
+// ChatContext is one waiting message as it was written and the messages
+// around it, read from the team chat when the owner opens the message. It
+// is never stored: the app keeps it in memory for a few minutes at most.
+type ChatContext struct {
+	ID string `json:"id"`
+	// Reading says the messages are being read now: ask again shortly.
+	Reading bool `json:"reading,omitempty"`
+	// Error is one short sentence when the read failed.
+	Error string `json:"error,omitempty"`
+	// Thread says the messages are the message's thread; otherwise they are
+	// the latest of its conversation.
+	Thread   bool          `json:"thread,omitempty"`
+	Messages []ChatMessage `json:"messages"`
+}
+
+// ChatMessage is one message of a ChatContext, its text exactly as written.
+type ChatMessage struct {
+	Who  string    `json:"who"`
+	Mine bool      `json:"mine,omitempty"` // the owner wrote it
+	This bool      `json:"this,omitempty"` // the message that waits for the owner
+	Time time.Time `json:"time"`
+	Text string    `json:"text"`
+}
+
 type Discussion struct {
 	Channel string    `json:"channel"`
 	Who     string    `json:"who"`

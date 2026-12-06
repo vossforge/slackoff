@@ -129,6 +129,7 @@ type Live struct {
 	rlook    repoLook            // the last list of repositories on GitHub
 	copies   copyState           // the copies of picked repositories being made
 	drafting map[string]bool     // the chat messages the assistant writes a reply to right now
+	contexts chatContexts        // the messages around a chat message, read when the owner opens it
 	reruns   map[string]rerun    // the pull requests whose checks the owner asked to run again
 
 	// tested is the assistant's last test report per pull request.

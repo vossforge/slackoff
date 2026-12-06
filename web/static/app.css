@@ -1073,3 +1073,10 @@ details.why > p { margin: 4px 0 0; }
 .before { margin: 2px 0 0; }
 .before summary { cursor: pointer; }
 .before-thread p { margin: 2px 0 0 12px; }
+.chat-context { display: grid; gap: 8px; margin: 6px 0 2px; }
+.chat-line { padding-left: 10px; border-left: 2px solid transparent; }
+.chat-line p { margin: 0; }
+
+.chat-line.this { border-left-color: var(--clay); }
+.chat-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.chat-line.mine { border-left-color: var(--line-strong); }

@@ -8,6 +8,9 @@
 package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.ChatContext
+import com.vossforge.slackoff.model.ChatMessage
+import com.vossforge.slackoff.model.ChatRead
 import com.vossforge.slackoff.model.Attached
 import com.vossforge.slackoff.model.Attention
 import com.vossforge.slackoff.model.AttentionItem
@@ -120,6 +123,15 @@ class PretendServer : Backend {
     override suspend fun note(project: String, note: String): NoteText {
         notesAsked += "$project/$note"
         return noteAnswer.getOrThrow()
+    }
+
+    /** Which chat messages were opened, in order ("!" when asked fresh), and what the server says each time. */
+    val chatsAsked = mutableListOf<String>()
+    val chatAnswers = ArrayDeque<Result<ChatContext>>()
+
+    override suspend fun chat(id: String, fresh: Boolean): ChatContext {
+        chatsAsked += id + if (fresh) "!" else ""
+        return chatAnswers.removeFirst().getOrThrow()
     }
 
     /** What was asked of the code, in order, and what the server says to it. */
@@ -665,6 +677,34 @@ class StoreTest {
         assertEquals(listOf("checkout/guest-checkout-rules", "checkout/guest-checkout-rules"), server.notesAsked)
         store.forget()
         assertEquals("what was read belongs to the server it was read from", emptyMap<String, NoteRead>(), store.shown.notes)
+    }
+
+    @Test
+    fun `an opened chat message is read while the server reads it, once, and again on Try again`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        val id = "C0123ABCD/1772358000.000100"
+        val read = ChatContext(id, false, "", true, listOf(ChatMessage("Mia Example", false, true, "2026-03-01T09:40:00Z", "Does it go out today?")))
+        val reading = ChatContext(id, true, "", false, emptyList())
+        assertEquals(ChatRead.Reading, store.shown.around(id))
+        server.chatAnswers += listOf(Result.success(reading), Result.success(reading), Result.success(read))
+        store.loadChat(id)
+        assertEquals(ChatRead.Read(read), store.shown.around(id))
+        store.loadChat(id) // kept in memory: not read again
+        assertEquals(listOf(id, id, id), server.chatsAsked)
+
+        server.chatAnswers += Result.success(ChatContext(id, false, "The messages could not be read", false, emptyList()))
+        store.loadChat(id, fresh = true)
+        assertEquals(ChatRead.Failed, store.shown.around(id))
+        server.chatAnswers += Result.failure(ServerProblem.Unreachable())
+        store.loadChat(id, fresh = true)
+        assertEquals(ChatRead.Failed, store.shown.around(id))
+        server.chatAnswers += Result.success(read)
+        store.loadChat(id, fresh = true)
+        assertEquals(ChatRead.Read(read), store.shown.around(id))
+        assertEquals(listOf(id, id, id, "$id!", "$id!", "$id!"), server.chatsAsked)
+        store.forget()
+        assertEquals("nothing of the messages is kept", emptyMap<String, ChatRead>(), store.shown.chats)
     }
 
     @Test

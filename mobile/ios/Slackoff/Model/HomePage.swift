@@ -229,6 +229,67 @@ enum CardPiece: Equatable, Sendable {
     case said(who: String, text: String)
     /// A line that opens to say more.
     case more(summary: String, detail: String)
+    /// The conversation around a chat message: it opens to the messages, read from the chat when it is opened.
+    case conversation(id: String)
+}
+
+/// One message of the conversation around a waiting chat message, its text exactly as written.
+/// `isThis` is the message that waits for the owner.
+struct ChatMessage: Decodable, Equatable, Sendable {
+    var who = ""
+    var mine = false
+    var isThis = false
+    var time = ""
+    var text = ""
+
+    init(who: String, mine: Bool = false, isThis: Bool = false, time: String, text: String) {
+        self.who = who; self.mine = mine; self.isThis = isThis; self.time = time; self.text = text
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        who = c.read("who", or: "")
+        mine = c.read("mine", or: false)
+        isThis = c.read("this", or: false)
+        time = c.read("time", or: "")
+        text = c.read("text", or: "")
+    }
+}
+
+/// The messages around one waiting chat message, oldest first: its thread, or the latest of its conversation.
+/// Read from the chat when the owner opens the message, and kept only while the app runs. `reading` while the server still reads them.
+struct ChatContext: Decodable, Equatable, Sendable {
+    var id = ""
+    var reading = false
+    var error = ""
+    var thread = false
+    var messages: [ChatMessage] = []
+
+    init(id: String, reading: Bool = false, error: String = "", thread: Bool = false, messages: [ChatMessage] = []) {
+        self.id = id; self.reading = reading; self.error = error; self.thread = thread; self.messages = messages
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        guard c.contains(Field("messages")) else { throw ServerError.notSlackoff }
+        id = c.read("id", or: "")
+        reading = c.read("reading", or: false)
+        error = c.read("error", or: "")
+        thread = c.read("thread", or: false)
+        messages = c.read("messages", or: [])
+    }
+}
+
+/// The conversation around a message, as far as the phone has it.
+enum ChatRead: Equatable, Sendable {
+    case reading
+    case failed
+    case read(ChatContext)
+
+    static let title = "The conversation"
+    static let readingLine = "Reading…"
+    static let failedLine = "Could not read the conversation."
+    static let again = "Try again"
 }
 
 extension HomePage {
@@ -467,6 +528,7 @@ private struct Builder {
                             pieces: [c.quote.isEmpty ? .text(c.text) : .quote(c.quote)])
         // what was said with them just before: one quiet line, the thread behind it
         if !c.before.isEmpty { card.pieces.append(c.beforeThread.isEmpty ? .muted(c.before) : .more(summary: c.before, detail: c.beforeThread)) }
+        card.pieces.append(.conversation(id: c.id))
         if !c.reply.isEmpty { card.pieces.append(.muted("You replied: " + c.reply)) }
         if !c.reaction.isEmpty { card.pieces.append(.muted("You reacted " + c.reaction)) }
         let first = c.who.split(separator: " ").first.map(String.init) ?? c.who, demo = s.isDemo

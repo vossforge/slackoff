@@ -5,7 +5,7 @@
 import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
-import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
+import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, loadChat, signOut, isOwn } from "./store.js";
 import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
@@ -89,6 +89,7 @@ function chatCard(c) {
     // The message is also the way to the original: a click opens it in the chat.
     link(c.link, c.quote ? h("blockquote", {}, c.quote) : h("p", {}, c.text), { class: "message-link", title: "Open in the chat" }),
     before(c),
+    conversation(c),
     c.reply ? h("p", { class: "muted" }, "You replied: " + c.reply) : null,
     c.reaction ? h("p", { class: "muted" }, "You reacted " + c.reaction) : null,
     state.open[key] ? replyBox(key, {
@@ -106,6 +107,25 @@ function chatCard(c) {
         // the card holds the person's words alone; the pull request they are about opens beside them,
         // at the place of the review the message belongs to when that is known
         ownPR ? h("a", { class: "button icon-button round", href: changesOf(ownPR.id, thread && thread.id), title: "Open the pull request", "aria-label": "Open the pull request" }, icon("pr")) : null));
+}
+
+/**
+ * The message as written and the messages around it: its thread, or the
+ * latest of its conversation. Read from the chat when the fold is opened and
+ * shown as plain text; the owner's own are marked, the message itself stands out.
+ */
+export function conversation(c) {
+  return fold("chat-context:" + c.id, "The conversation", () => {
+    const got = state.chats[c.id];
+    if (!got) { loadChat(c.id); return h("p", { class: "muted small" }, "Reading…"); }
+    if (got.reading) return h("p", { class: "muted small" }, "Reading…");
+    if (got.error) return h("p", { class: "muted small" }, "Could not read the conversation. ",
+      h("button", { class: "subtle", onclick: () => { loadChat(c.id, true); changed(); } }, "Try again"));
+    return h("div", { class: "chat-context" }, got.messages.map((m) =>
+      h("div", { class: "chat-line" + (m.mine ? " mine" : "") + (m.this ? " this" : "") },
+        h("p", { class: "muted small" }, h("strong", {}, m.mine ? "You" : m.who), " · ", ago(m.time)),
+        h("p", { class: "chat-text" }, m.text))));
+  }, "muted small before");
 }
 
 /** What was said with the person just before the message: one quiet line, the thread behind it. Nothing when nothing was. */

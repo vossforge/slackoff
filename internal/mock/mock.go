@@ -1697,3 +1697,46 @@ const demoFixDiff = `diff --cc src/footer.tsx
 ++	"home", "about", "help",
   ];
 `
+
+// ChatContext is the demo's stand-in for the messages around a chat
+// message: what came before it in the demo, then the message as written.
+func (m *Mock) ChatContext(id string, _ bool) (model.ChatContext, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := m.chatItem(id)
+	if c == nil {
+		return model.ChatContext{}, fmt.Errorf("no message %q", id)
+	}
+	text := c.Quote
+	if text == "" {
+		text = c.Text
+	}
+	out := model.ChatContext{ID: id, Messages: []model.ChatMessage{}}
+	var lines []model.ChatLine
+	if b := c.Before; b != nil {
+		out.Thread = len(b.Thread) > 0
+		lines = append(lines, b.Thread...)
+		if len(lines) == 0 && b.You != "" {
+			lines = append(lines, model.ChatLine{Mine: true, Text: b.You})
+			if b.Them != "" {
+				lines = append(lines, model.ChatLine{Who: c.Who, Text: b.Them})
+			}
+		}
+	}
+	if len(lines) == 0 {
+		lines = []model.ChatLine{{Who: c.Who, Text: "Morning! Quick one when you have a minute."}, {Mine: true, Text: "Sure, go ahead."}}
+	}
+	at := c.Time.Add(-time.Duration(len(lines)) * 4 * time.Minute)
+	for _, l := range lines {
+		who := l.Who
+		if l.Mine {
+			who = "You"
+		} else if who == "" {
+			who = c.Who
+		}
+		out.Messages = append(out.Messages, model.ChatMessage{Who: who, Mine: l.Mine, Time: at, Text: l.Text})
+		at = at.Add(4 * time.Minute)
+	}
+	out.Messages = append(out.Messages, model.ChatMessage{Who: c.Who, This: true, Time: c.Time, Text: text})
+	return out, nil
+}

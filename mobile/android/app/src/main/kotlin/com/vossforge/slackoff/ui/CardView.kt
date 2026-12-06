@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,12 +59,15 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.CardPiece
+import com.vossforge.slackoff.model.ChatRead
+import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.KeyLink
 import com.vossforge.slackoff.model.TaskPullList
 import com.vossforge.slackoff.model.Talk
 import com.vossforge.slackoff.model.CardSource
 import com.vossforge.slackoff.model.HomeCard
+import kotlinx.coroutines.launch
 
 @Composable
 fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
@@ -276,6 +280,7 @@ private fun Piece(piece: CardPiece) {
             )
         }
         is CardPiece.More -> More(piece)
+        is CardPiece.Conversation -> Conversation(piece.id)
     }
 }
 
@@ -283,6 +288,40 @@ private fun Piece(piece: CardPiece) {
 @Composable
 private fun More(piece: CardPiece.More) {
     Fold(piece.summary) { Text(piece.detail, style = Type.body, color = palette.soft) }
+}
+
+/**
+ * The conversation around a chat message, read from the chat when it is opened: the messages as plain text,
+ * the owner's own marked, the message itself standing out. A quiet line while it is read, one if it fails.
+ */
+@Composable
+private fun Conversation(id: String) {
+    Fold(ChatRead.TITLE) {
+        val phone = LocalPhone.current
+        val shown = LocalShown.current
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(id) { phone.store.loadChat(id) }
+        when (val read = shown.around(id)) {
+            ChatRead.Reading -> Text(ChatRead.READING, style = Type.small, color = palette.soft)
+            ChatRead.Failed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(ChatRead.FAILED, style = Type.small, color = palette.soft)
+                PlainButton(ChatRead.AGAIN) { scope.launch { phone.store.loadChat(id, fresh = true) } }
+            }
+            is ChatRead.Read -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (m in read.context.messages) {
+                    val bar = if (m.isThis) palette.clay else if (m.mine) palette.lineStrong else Color.Transparent
+                    Column(
+                        Modifier
+                            .drawBehind { drawRect(bar, size = Size(2.dp.toPx(), size.height)) }
+                            .padding(start = 10.dp),
+                    ) {
+                        Text((if (m.mine) "You" else m.who) + " · " + Words.ago(m.time, shown.now), style = Type.small, color = palette.soft)
+                        Text(m.text, style = Type.body, color = palette.ink)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** A small mark saying where a card came from. */

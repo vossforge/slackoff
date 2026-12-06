@@ -84,6 +84,8 @@ struct CardView: View {
                 .font(Type.body).foregroundStyle(Palette.soft).lineLimit(1)
         case .more(let summary, let detail):
             Fold(summary) { Text(detail).font(Type.body).foregroundStyle(Palette.soft) }
+        case .conversation(let id):
+            Fold(ChatRead.title) { ConversationView(id: id) }
         }
     }
 
@@ -396,5 +398,38 @@ struct TaskPullsView: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// The conversation around a chat message, read from the chat when it is opened: the messages as plain text,
+/// the owner's own marked, the message itself standing out. A quiet line while it is read, one if it fails.
+private struct ConversationView: View {
+    let id: String
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        Group {
+            switch store.around(id) {
+            case .reading:
+                Text(ChatRead.readingLine).font(Type.small).foregroundStyle(Palette.soft)
+            case .failed:
+                HStack(spacing: 8) {
+                    Text(ChatRead.failedLine).font(Type.small).foregroundStyle(Palette.soft)
+                    Button(ChatRead.again) { Task { await store.loadChat(id, fresh: true) } }.buttonStyle(PlainButton())
+                }
+            case .read(let context):
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(context.messages.enumerated()), id: \.offset) { _, m in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text((m.mine ? "You" : m.who) + " · " + Words.ago(m.time, now: store.now)).font(Type.small).foregroundStyle(Palette.soft)
+                            Text(verbatim: m.text).font(Type.body).foregroundStyle(Palette.ink).textSelection(.enabled)
+                        }
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) { Rectangle().fill(m.isThis ? Palette.clay : m.mine ? Palette.lineStrong : .clear).frame(width: 2) }
+                    }
+                }
+            }
+        }
+        .task(id: id) { await store.loadChat(id) }
     }
 }
