@@ -106,6 +106,44 @@ func TestMergingNeedsTheRulesAndThenTheCodeHost(t *testing.T) {
 	}
 }
 
+// Closing asks the code host under the owner's name and nothing else: the
+// branch is not touched. Until the next reading the pull request is no
+// longer among her open ones; a refusal is one line.
+func TestClosingAPullRequestAsksTheCodeHostAndKeepsTheBranch(t *testing.T) {
+	f := newLive(t)
+	reading(t, f, github.Pulls{Mine: []github.Pull{rounding()}})
+	refused(t, f.do(t, action.Action{Type: "pr.close", PR: "example-org/shop#99"}), "no longer among")
+
+	f.gh.changeErr = host.Refused{Reason: "Resource not accessible by integration"}
+	err := f.do(t, action.Action{Type: "pr.close", PR: prices})
+	refused(t, err, "Resource not accessible by integration")
+	if err != nil && strings.Contains(err.Error(), "\n") {
+		t.Errorf("a refusal is not one line: %q", err)
+	}
+	if hosted(f.Facts(), prices) == nil {
+		t.Errorf("a refused close took it off the list")
+	}
+
+	f.gh.changeErr = nil
+	if err := f.do(t, action.Action{Type: "pr.close", PR: prices}); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.gh.changes) != 1 || f.gh.changes[0] != "close "+prices {
+		t.Errorf("what was asked of GitHub: %v", f.gh.changes)
+	}
+	if pr := hosted(f.Facts(), prices); pr != nil {
+		t.Errorf("a closed pull request is still shown: %+v", pr)
+	}
+
+	someone := rounding()
+	someone.Author = "sam-okoro"
+	reading(t, f, github.Pulls{Mine: []github.Pull{someone}})
+	refused(t, f.do(t, action.Action{Type: "pr.close", PR: prices}), "Only its author")
+	if len(f.gh.changes) != 1 {
+		t.Errorf("closed what she did not open: %v", f.gh.changes)
+	}
+}
+
 func TestATasksPullRequestIsMergedByItsTaskName(t *testing.T) {
 	f, agent, shop := working(t)
 	readyTask(t, f, agent)

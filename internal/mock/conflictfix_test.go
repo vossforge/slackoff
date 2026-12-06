@@ -50,6 +50,26 @@ func TestTheDemoFixesTheConflictOfAnOwnPullRequestAndPushesItWhenAsked(t *testin
 	h.refused(action.Action{Type: "pr.fixConflicts", PR: ownConflicted}, "no longer conflicts")
 }
 
+// The demo closes one of her own open pull requests and keeps nothing else
+// of it; a merged one is refused.
+func TestTheDemoClosesAnOwnPullRequest(t *testing.T) {
+	h := newHarness(t, "")
+	h.refused(action.Action{Type: "pr.close", PR: "lantern/web#9999"}, "")
+	h.mustDo(action.Action{Type: "pr.close", PR: ownConflicted})
+	f, _ := h.derived()
+	for _, p := range f.PullRequests {
+		if p.ID == ownConflicted {
+			t.Fatalf("still shown after the close: %+v", p)
+		}
+	}
+	for _, p := range f.PullRequests {
+		if p.State == model.PRMerged {
+			h.refused(action.Action{Type: "pr.close", PR: p.ID}, "already merged")
+			break
+		}
+	}
+}
+
 func TestTheDemoFixOfATasksPullRequestIsTheTasksFix(t *testing.T) {
 	h := newHarness(t, "")
 	const id = "lantern/api#412"

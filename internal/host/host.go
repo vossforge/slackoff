@@ -203,6 +203,9 @@ type Client interface {
 	Merge(ctx context.Context, token string, p Pull) error
 	// AskReviewers asks these people for a review.
 	AskReviewers(ctx context.Context, token string, p Pull, logins []string) error
+	// Close closes the pull request and keeps its branch; it can be
+	// reopened on the code host.
+	Close(ctx context.Context, token string, p Pull) error
 }
 
 // Clip keeps at most max characters and never cuts one in half.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -344,6 +345,36 @@ func (l *Live) mergePull(a action.Action) error {
 		return err
 	}
 	l.seen(at, func(p *host.Pull) { p.Merged = true })
+	return nil
+}
+
+// closePull closes one of the owner's pull requests on its code host. The
+// branch stays, and the pull request can be reopened there; until the next
+// reading it is simply no longer among her open ones.
+func (l *Live) closePull(a action.Action) error {
+	l.wmu.Lock()
+	defer l.wmu.Unlock()
+	at, err := l.ownPull(a.PR)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(at.pull.Author, at.owner) && at.pull.Author != "" {
+		return refuse("Only its author can close it from here; it was opened by %s", at.pull.Author)
+	}
+	if err := l.change(at, hostTimeout, func(ctx context.Context, c host.Client, token string) error {
+		return c.Close(ctx, token, at.pull)
+	}); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	h := l.hubs[at.site.id]
+	h.pulls.Mine = slices.DeleteFunc(append([]host.Pull(nil), h.pulls.Mine...), func(p host.Pull) bool {
+		return p.Repo == at.pull.Repo && p.Number == at.pull.Number
+	})
+	h.turn++
+	h.loading, h.tried = false, time.Now().Add(hubSettle-HubEvery)
+	l.hubs[at.site.id] = h
 	return nil
 }
 

@@ -1244,6 +1244,19 @@ func (m *Mock) do(a action.Action) error {
 		}
 		pr.Conflict, pr.Fix, pr.Updated = false, nil, now
 
+	case "pr.close":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		switch {
+		case pr.Number == 0:
+			return refuse("This branch is not published yet")
+		case pr.State == model.PRMerged:
+			return refuse("It is already merged")
+		}
+		m.st.PullRequests = slices.DeleteFunc(m.st.PullRequests, func(p model.PullRequest) bool { return p.ID == a.PR })
+
 	case "task.release":
 		t := m.task(a.Task)
 		if t == nil {

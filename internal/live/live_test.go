@@ -100,6 +100,10 @@ func (f *fakeGitHub) AskReviewers(_ context.Context, _ string, p host.Pull, logi
 	return f.changed(fmt.Sprintf("ask %s on %s", strings.Join(logins, " "), hubID(p.Repo, p.Number)))
 }
 
+func (f *fakeGitHub) Close(_ context.Context, _ string, p host.Pull) error {
+	return f.changed("close " + hubID(p.Repo, p.Number))
+}
+
 func (f *fakeGitHub) Whoami(_ context.Context, t string) (github.Account, error) {
 	f.asked = append(f.asked, t)
 	return f.account, f.err

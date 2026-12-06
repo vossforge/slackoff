@@ -272,3 +272,13 @@ func (c Client) AskReviewers(ctx context.Context, token string, p host.Pull, log
 	}
 	return c.change(ctx, http.MethodPost, path+"/requested_reviewers", token, map[string]any{"reviewers": logins}, nil)
 }
+
+// Close closes a pull request. Its branch stays: nothing is deleted, and the
+// pull request can be reopened on GitHub.
+func (c Client) Close(ctx context.Context, token string, p host.Pull) error {
+	path, ok := pullPath(p)
+	if !ok {
+		return ErrUnreachable
+	}
+	return c.change(ctx, http.MethodPatch, path, token, map[string]any{"state": "closed"}, nil)
+}

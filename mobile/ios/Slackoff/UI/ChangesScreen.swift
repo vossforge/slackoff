@@ -103,6 +103,20 @@ struct ChangesScreen: View {
             Text(page.name).font(Type.small).foregroundStyle(Palette.soft)
             if !page.baseWarning.isEmpty { Text(page.baseWarning).font(Type.small).foregroundStyle(Palette.warn) }
             if !page.reviewers.isEmpty { Text(page.reviewers).font(Type.small).foregroundStyle(Palette.soft) }
+            // merge, fix, push and close in one row under the title; why it cannot be merged said calmly
+            ForEach(page.actionNotes, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.soft) }
+            if !page.actions.isEmpty {
+                Flow {
+                    ForEach(page.actions, id: \.label) { offer in
+                        if offer.primary {
+                            Button(offer.label) { take(offer) }.buttonStyle(PrimaryButton())
+                        } else {
+                            Button(offer.label) { take(offer) }.buttonStyle(PlainButton())
+                        }
+                    }
+                }
+                .disabled(busy)
+            }
             if page.hostLink != nil || page.askReview != nil {
                 Flow {
                     if let ask = page.askReview { Button(ask.button) { askingReview = true }.buttonStyle(PlainButton()) }

@@ -50,3 +50,5 @@ func (Silent) Merge(context.Context, string, host.Pull) error { return host.ErrU
 func (Silent) AskReviewers(context.Context, string, host.Pull, []string) error {
 	return host.ErrUnreachable
 }
+
+func (Silent) Close(context.Context, string, host.Pull) error { return host.ErrUnreachable }

@@ -251,6 +251,8 @@ var specs = map[string]spec{
 	// the merge conflict of a pull request no task holds: the assistant fixes it in a folder of its own, the owner pushes the fix
 	"pr.fixConflicts": {need: []string{"pr"}, picker: true},
 	"pr.pushFix":      {need: []string{"pr"}},
+	// the owner closes one of the owner's own pull requests on the code host; the branch stays
+	"pr.close": {need: []string{"pr"}},
 
 	"mode.set":               {need: []string{"mode"}, special: checkMode},
 	"setup.engine":           {need: []string{"id"}},

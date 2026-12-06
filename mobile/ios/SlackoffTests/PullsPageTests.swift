@@ -230,15 +230,15 @@ final class ChangesPageTests: XCTestCase {
     func testTheOwnersOwnConflictedPullRequestIsFixedByTheAssistantAndPushedAfterOneMoreYes() throws {
         let id = "lantern/web#388", asked = "2026-12-04T18:54:50Z"
         let ask = try XCTUnwrap(page(id, ownConflict()))
-        XCTAssertEqual(ask.offers, [Offer(label: "Fix the conflict", primary: false, action: Action(type: "pr.fixConflicts", pr: id))])
+        XCTAssertEqual(Array(ask.actions.dropLast()), [Offer(label: "Fix the conflict", primary: false, action: Action(type: "pr.fixConflicts", pr: id))])
 
         let running = try XCTUnwrap(page(id, ownConflict(["asked": asked, "running": true, "step": "Merging main into mia/footer"])))
-        XCTAssertEqual(running.offers, [])
-        XCTAssertTrue(running.bottomNotes.contains("The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer"), "\(running.bottomNotes)")
+        XCTAssertEqual(Array(running.actions.dropLast()), [])
+        XCTAssertTrue(running.actionNotes.contains("The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer"), "\(running.actionNotes)")
 
         let ready = try XCTUnwrap(page(id, ownConflict(["asked": asked, "ready": true, "files": ["footer.txt"], "tests": "passed", "diff": "+links"])))
-        XCTAssertTrue(ready.bottomNotes.contains("Fixed: 1 file resolved, the tests passed"), "\(ready.bottomNotes)")
-        XCTAssertEqual(ready.offers, [Offer(label: "Push the fix", confirm: Confirm(title: "Push the fix?", lines: [
+        XCTAssertTrue(ready.actionNotes.contains("Fixed: 1 file resolved, the tests passed"), "\(ready.actionNotes)")
+        XCTAssertEqual(Array(ready.actions.dropLast()), [Offer(label: "Push the fix", confirm: Confirm(title: "Push the fix?", lines: [
             "Autocomplete that knows where you live — lantern/web #388",
             "Fixed: 1 file resolved, the tests passed.",
             "• footer.txt",
@@ -247,25 +247,47 @@ final class ChangesPageTests: XCTestCase {
 
         let refused = "The push was refused: Permission to lantern/web.git denied to mia-example"
         let again = try XCTUnwrap(page(id, ownConflict(["asked": asked, "ready": true, "files": ["footer.txt"], "tests": "failed", "pushNote": refused])))
-        XCTAssertEqual(again.bottomNotes.filter { $0.contains("refused") }, [refused], "the refusal is one line")
-        XCTAssertEqual(again.offers.first?.confirm?.warning, "The tests failed.")
+        XCTAssertEqual(again.actionNotes.filter { $0.contains("refused") }, [refused], "the refusal is one line")
+        XCTAssertEqual(Array(again.actions.dropLast()).first?.confirm?.warning, "The tests failed.")
 
         let failed = try XCTUnwrap(page(id, ownConflict(["asked": asked, "problem": "The assistant did not finish the merge."])))
-        XCTAssertTrue(failed.bottomNotes.contains("The assistant did not finish the merge."), "\(failed.bottomNotes)")
-        XCTAssertEqual(failed.offers.map(\.label), ["Try again"])
+        XCTAssertTrue(failed.actionNotes.contains("The assistant did not finish the merge."), "\(failed.actionNotes)")
+        XCTAssertEqual(Array(failed.actions.dropLast()).map(\.label), ["Try again"])
+    }
+
+    func testAnOpenPullRequestHasAQuietCloseAtTheEndOfTheRowUnderItsTitleAskedFirst() throws {
+        let p = try XCTUnwrap(page("lantern/api#405"))
+        XCTAssertEqual(p.actions.map(\.label), ["Merge into main", "Close"])
+        let close = try XCTUnwrap(p.actions.last)
+        XCTAssertFalse(close.primary)
+        XCTAssertEqual(close.action, Action(type: "pr.close", pr: "lantern/api#405"))
+        let asks = try XCTUnwrap(close.confirm, "Close does not ask first")
+        XCTAssertEqual(asks.title, "Close this pull request?")
+        XCTAssertEqual(asks.lines.first, "Fix the one-cent bug accounting found — lantern/api #405")
+        XCTAssertTrue(asks.lines[1].contains("can be reopened there") && asks.lines[1].contains("is kept"), asks.lines[1])
+        XCTAssertEqual(asks.yes, "Close it")
+        XCTAssertEqual(p.offers, [], "the bottom holds no pull request action")
+
+        let merged = try XCTUnwrap(page("lantern/api#405", Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            pulls[3]["state"] = "merged"
+            tree["pullRequests"] = pulls
+        }))
+        XCTAssertEqual(merged.actions, [])
+        XCTAssertEqual(merged.actionNotes, [])
     }
 
     func testAnApprovedPullRequestIsMergedAfterOneMoreYes() throws {
         let p = try XCTUnwrap(page("lantern/api#405"))
         XCTAssertEqual(p.turnText, "Approved; ready to merge")
-        XCTAssertEqual(p.offers, [Offer(label: "Merge into main", confirm: Confirm(title: "Merge this pull request?", lines: [
+        XCTAssertEqual(Array(p.actions.dropLast()), [Offer(label: "Merge into main", confirm: Confirm(title: "Merge this pull request?", lines: [
             "Fix the one-cent bug accounting found — lantern/api #405",
             "It merges agent/LAN-187-tax-rounding into main, under your name.",
         ], yes: "Merge into main"), action: Action(type: "pr.merge", pr: "lantern/api#405"), done: "Merged into main")])
 
         let waits = try XCTUnwrap(page("lantern/docs#77"))
-        XCTAssertEqual(waits.offers, [])
-        XCTAssertEqual(waits.bottomNotes, ["“Fix the one-cent bug accounting found” must merge first"])
+        XCTAssertEqual(Array(waits.actions.dropLast()), [])
+        XCTAssertEqual(waits.actionNotes, ["Not ready to merge: “Fix the one-cent bug accounting found” must merge first"])
         XCTAssertEqual(waits.turnText, "Approved; “Fix the one-cent bug accounting found” must merge first · “Fix the one-cent bug accounting found” must merge first")
 
         let elsewhere = try XCTUnwrap(page("lantern/api#405", Fixture.changed { tree in
@@ -274,8 +296,8 @@ final class ChangesPageTests: XCTestCase {
             pulls[3]["host"] = "GitLab"
             tree["pullRequests"] = pulls
         }))
-        XCTAssertEqual(elsewhere.offers[0].confirm?.lines[1], "It merges agent/LAN-187-tax-rounding into release on GitLab, under your name.")
-        XCTAssertEqual(elsewhere.offers[0].confirm?.warning, "Careful: release is not the repository's default branch (main).")
+        XCTAssertEqual(Array(elsewhere.actions.dropLast())[0].confirm?.lines[1], "It merges agent/LAN-187-tax-rounding into release on GitLab, under your name.")
+        XCTAssertEqual(Array(elsewhere.actions.dropLast())[0].confirm?.warning, "Careful: release is not the repository's default branch (main).")
     }
 
     func testFailingChecksCanBeHandedToTheAssistant() throws {

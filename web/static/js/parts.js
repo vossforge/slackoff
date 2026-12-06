@@ -357,7 +357,49 @@ export function prRow(p) {
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
         p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null),
       h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),
-    h("div", { class: "actions" }, mergeControl(p), conflictControl(p)));
+    h("div", { class: "actions" }, mergeControl(p), conflictControl(p), prMenu(p)));
+}
+
+/** Whether she may close it from here: one of her own pull requests, published and still open. */
+export const canClose = (p) => !!p.number && p.state !== "merged" && p.state !== "closed";
+
+/** Asks first, then closes the pull request on its code host under her name. The branch stays. */
+export function closePull(p) {
+  dialog("Close this pull request?",
+    h("div", {},
+      h("p", {}, h("strong", {}, p.title), " — ", prName(p)),
+      h("p", { class: "muted" }, `It stays on ${p.host || "the code host"} and can be reopened there. The branch `, h("code", {}, p.head), " is kept.")),
+    "Close it",
+    () => act({ type: "pr.close", pr: p.id }, "Closed " + prName(p)));
+}
+
+/** A quiet Close, the way the pull request page shows it. */
+export function closeControl(p) {
+  return canClose(p) ? h("button", { class: "quiet", onclick: () => closePull(p) }, "Close") : null;
+}
+
+/** Why it cannot be merged yet, in one calm line; nothing when it can, or is merged. */
+export function mergeReason(p) {
+  if (!p.number || p.state === "merged" || p.state === "closed") return null;
+  const v = prView(p.id);
+  if (p.state === "approved" && v.mergeable) return null;
+  const why = p.conflict ? `It conflicts with ${p.base}` : p.ci?.state === "fail" ? "Checks are failing" : v.mergeBlock ? v.mergeBlock
+    : p.state === "draft" ? "It is a draft" : p.state === "changes" ? "Changes were asked for" : "It is not approved yet";
+  return h("span", { class: "muted merge-reason" }, "Not ready to merge: " + why[0].toLowerCase() + why.slice(1));
+}
+
+/** Everything done to one pull request, in one row under its title: merge, fix and push, close. */
+export function prActions(p, more = []) {
+  if (!p.number) return null;
+  const items = [p.state === "approved" && prView(p.id).mergeable ? mergeControl(p) : mergeReason(p), conflictControl(p), ...more, closeControl(p)].flat().filter(Boolean);
+  return items.length ? h("div", { class: "row pr-actions" }, items) : null;
+}
+
+/** The row's small menu: what is done to a pull request less often. */
+function prMenu(p) {
+  if (!canClose(p)) return null;
+  return popup("pr-menu:" + p.id, { class: "icon-button", title: "More", "aria-label": "More for " + prName(p) }, "⋯",
+    () => h("button", { class: "quiet", onclick: () => { state.open.popup = null; closePull(p); } }, "Close…"));
 }
 
 /** The merge button, or the reason there is none. */

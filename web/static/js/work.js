@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command } from "./parts.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
 const STEP = { working: "working", done: "done", waiting: "waiting", failed: "failed" };
@@ -410,6 +410,7 @@ export function changesPage(id, query) {
       p.task ? h("p", { class: "muted" }, h("a", { href: "#/task/" + p.task }, p.task), t ? " · " + t.title : "") : null,
       h("div", { class: "title-row" }, h("h1", {}, p.title), stateBadge(p), hostLink(p.link, p.host)),
       h("p", { class: "muted" }, prName(p), " · " + branches(p), p.baseWarning ? h("span", { class: "warn" }, " · " + p.baseWarning) : null),
+      prActions(p),
       p.reviewers?.length || canAsk(p) ? h("p", { class: "muted small row" }, p.reviewers?.length ? h("span", {}, "Reviewers: ", reviewersLine(p)) : null, canAsk(p) ? askReview(p) : null) : null),
     siblings.length > 1 ? h("nav", { class: "pr-tabs", "aria-label": "Pull requests of this task" }, siblings.map(other)) : null,
     v.turn === "assistant" ? workingPlaque(p, t) : h("div", { class: "banner with-action turn-" + v.turn },
@@ -434,7 +435,7 @@ export function changesPage(id, query) {
       unfixed ? h("span", { class: "muted" }, unfixed === 1 ? "The assistant is still fixing one note." : `The assistant is still fixing ${unfixed} notes.`) : null,
       toApprove(p) && p.approved ? h("span", { class: "muted" }, "You approved this; the command to publish it is above.") : null,
       toApprove(p) && !p.approved ? h("button", { class: "primary", disabled: unfixed > 0, onclick: approve }, "Approve") : null,
-      mergeControl(p), conflictControl(p))]);
+      local ? conflictControl(p) : null)]);
 }
 
 // --- the tests of a pull request: on the code host, the assistant's own, and clicked through ---

@@ -55,6 +55,58 @@ fun Snapshot.merging(p: PullRequest): WayOn? {
     )
 }
 
+/** Whether she may close it from here: one of her own pull requests, published and still open. */
+fun canClose(p: PullRequest): Boolean = p.number > 0 && p.state != "merged" && p.state != "closed"
+
+/** A quiet Close, asked first: it stays on the code host and can be reopened there; the branch is kept. Null when it cannot be closed. */
+fun closing(p: PullRequest): Offer? {
+    if (!canClose(p)) return null
+    val there = p.host.ifEmpty { "the code host" }
+    return Offer(
+        "Close",
+        primary = false,
+        confirm = Confirm(
+            "Close this pull request?",
+            listOf("${p.title} — ${Names.pullRequest(p)}", "It stays on $there and can be reopened there. The branch ${p.head} is kept."),
+            yes = "Close it",
+        ),
+        action = Action("pr.close", pr = p.id),
+        done = "Closed " + Names.pullRequest(p),
+    )
+}
+
+/** Why it cannot be merged yet, in one calm line; null when it can, or is merged. */
+fun Snapshot.mergeReason(p: PullRequest): String? {
+    if (p.number == 0 || p.state == "merged" || p.state == "closed") return null
+    val view = derived.prs[p.id] ?: TurnView()
+    if (p.state == "approved" && view.mergeable) return null
+    val why = when {
+        p.conflict -> "It conflicts with ${p.base}"
+        p.checksState == "fail" -> "Checks are failing"
+        view.mergeBlock.isNotEmpty() -> view.mergeBlock
+        p.state == "draft" -> "It is a draft"
+        p.state == "changes" -> "Changes were asked for"
+        else -> "It is not approved yet"
+    }
+    return "Not ready to merge: " + why.replaceFirstChar { it.lowercase() }
+}
+
+/**
+ * Everything done to a published pull request, in one row under its title: merge, fix and push, close.
+ * The notes are the calm reasons and states said in that row.
+ */
+data class PullActions(val notes: List<String> = emptyList(), val offers: List<Offer> = emptyList())
+
+fun Snapshot.pullActions(p: PullRequest, now: Instant, more: List<Offer> = emptyList()): PullActions {
+    if (p.number == 0) return PullActions()
+    val merge = if (p.state == "approved" && (derived.prs[p.id] ?: TurnView()).mergeable) merging(p) else null
+    val ways = listOfNotNull(merge) + fixingConflict(p, now)
+    return PullActions(
+        notes = listOfNotNull(mergeReason(p)) + ways.filterIsInstance<WayOn.Note>().map { it.text },
+        offers = ways.filterIsInstance<WayOn.Button>().map { it.offer } + more + listOfNotNull(closing(p)),
+    )
+}
+
 /**
  * The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
  * a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
@@ -134,6 +186,10 @@ data class ChangesPage(
     val name: String = "",
     val baseWarning: String = "",
     val reviewers: String = "",
+    /** Under the title: why it cannot be merged yet, and what the fix of a conflict is doing, said calmly. */
+    val actionNotes: List<String> = emptyList(),
+    /** Under the title, in one row: merge, fix the conflict, push the fix, close. */
+    val actions: List<Offer> = emptyList(),
     val siblings: List<Sibling> = emptyList(),
     val publish: Publish? = null,
     val plaque: Plaque? = null,
@@ -330,9 +386,13 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     val ready = siblings.filter(::toApprove)
     val unfixed = siblings.sumOf { s.derived.prs[it.id]?.unfixedNotes ?: 0 }
     val approves = toApprove(p) && !p.approved && p.task.isNotEmpty()
-    val ways = listOfNotNull(s.merging(p)) + s.fixingConflict(p, now)
+    // a published pull request has its actions in one row under the title; a local branch keeps its ways at the bottom
+    val top = s.pullActions(p, now)
+    val ways = if (p.number == 0) listOfNotNull(s.merging(p)) + s.fixingConflict(p, now) else emptyList()
 
     return head.copy(
+        actionNotes = top.notes,
+        actions = top.offers,
         description = p.description,
         checks = p.checks.map {
             CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")

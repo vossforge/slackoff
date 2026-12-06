@@ -407,3 +407,13 @@ func (c Client) AskReviewers(ctx context.Context, token string, p host.Pull, log
 	}
 	return nil
 }
+
+// Close closes a merge request. Its source branch stays: nothing is
+// deleted, and the merge request can be reopened on GitLab.
+func (c Client) Close(ctx context.Context, token string, p host.Pull) error {
+	path, ok := mrPath(p.Repo, p.Number)
+	if !ok {
+		return host.ErrUnreachable
+	}
+	return c.change(ctx, http.MethodPut, path, token, map[string]any{"state_event": "close"}, nil)
+}

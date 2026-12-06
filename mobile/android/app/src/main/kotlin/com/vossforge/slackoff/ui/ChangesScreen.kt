@@ -168,6 +168,9 @@ private fun ColumnScope.Head(page: ChangesPage, switch: (String) -> Unit) {
         Text(page.name, style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft)
         if (page.baseWarning.isNotEmpty()) Text(page.baseWarning, style = Type.small, color = palette.warn)
         if (page.reviewers.isNotEmpty()) Text(page.reviewers, style = Type.small, color = palette.soft)
+        // merge, fix, push and close in one row under the title; why it cannot be merged said calmly
+        for (n in page.actionNotes) Text(n, style = Type.small, color = palette.soft)
+        if (page.actions.isNotEmpty()) Offers(page.actions)
         page.askReview?.let { ask ->
             Flow { PlainButton(ask.button) { asking = true } }
             if (asking) ReviewAskSheet(ask) { asking = false }
@@ -346,6 +349,29 @@ private fun Bottom(page: ChangesPage) {
                     if (offer.primary) PrimaryButton(offer.label, enabled) { take(offer) } else PlainButton(offer.label, enabled) { take(offer) }
                 }
             }
+        }
+    }
+}
+
+/** A row of buttons for the pull request as a whole; one that asks first asks before anything is sent. */
+@Composable
+private fun Offers(offers: List<Offer>) {
+    val phone = LocalPhone.current
+    val ways = LocalWays.current
+    val busy = rememberBusy()
+    val asking = rememberAsking()
+    Flow {
+        for (offer in offers) {
+            val take = {
+                val run: suspend com.vossforge.slackoff.Store.() -> Boolean = {
+                    val done = act(offer.action, offer.done)
+                    if (done) offer.then?.let { ways.go(it) }
+                    done
+                }
+                val confirm = offer.confirm
+                if (confirm != null) asking.ask(confirm, run) else phone.run(busy, run)
+            }
+            if (offer.primary) PrimaryButton(offer.label, !busy.on) { take() } else PlainButton(offer.label, !busy.on) { take() }
         }
     }
 }

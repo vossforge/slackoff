@@ -68,6 +68,49 @@ extension Snapshot {
         return ways
     }
 
+    /// Why it cannot be merged yet, in one calm line; nil when it can, or is merged.
+    func mergeReason(_ p: PullRequest) -> String? {
+        guard p.number > 0, p.state != "merged", p.state != "closed" else { return nil }
+        let view = derived.prs[p.id] ?? TurnView()
+        if p.state == "approved", view.mergeable { return nil }
+        let why: String
+        if p.conflict { why = "It conflicts with \(p.base)" }
+        else if p.checksState == "fail" { why = "Checks are failing" }
+        else if !view.mergeBlock.isEmpty { why = view.mergeBlock }
+        else if p.state == "draft" { why = "It is a draft" }
+        else if p.state == "changes" { why = "Changes were asked for" }
+        else { why = "It is not approved yet" }
+        return "Not ready to merge: " + why.prefix(1).lowercased() + why.dropFirst()
+    }
+
+    /// Everything done to a published pull request, in one row under its title: merge, fix and push, close.
+    func pullActions(_ p: PullRequest, now: Date, more: [Offer] = []) -> (notes: [String], offers: [Offer]) {
+        guard p.number > 0 else { return ([], []) }
+        let mergeable = p.state == "approved" && (derived.prs[p.id] ?? TurnView()).mergeable
+        var notes = mergeReason(p).map { [$0] } ?? []
+        var offers: [Offer] = []
+        for way in (mergeable ? [merging(p)].compactMap { $0 } : []) + fixingConflict(p, now: now) {
+            switch way {
+            case .offer(let offer): offers.append(offer)
+            case .note(let note): notes.append(note)
+            }
+        }
+        return (notes, offers + more + (Self.closing(p).map { [$0] } ?? []))
+    }
+
+    /// Whether she may close it from here: one of her own pull requests, published and still open.
+    static func canClose(_ p: PullRequest) -> Bool { p.number > 0 && p.state != "merged" && p.state != "closed" }
+
+    /// A quiet Close, asked first: it stays on the code host and can be reopened there; the branch is kept.
+    static func closing(_ p: PullRequest) -> Offer? {
+        guard canClose(p) else { return nil }
+        let there = p.host.isEmpty ? "the code host" : p.host
+        return Offer(label: "Close", primary: false, confirm: Confirm(
+            title: "Close this pull request?",
+            lines: ["\(p.title) — \(Names.pullRequest(p))", "It stays on \(there) and can be reopened there. The branch \(p.head) is kept."],
+            yes: "Close it"), action: Action(type: "pr.close", pr: p.id), done: "Closed " + Names.pullRequest(p))
+    }
+
     /// "Fixed: 1 file resolved, the tests passed"
     static func fixed(_ fix: ConflictFix) -> String {
         let files = fix.files.isEmpty ? "merged without conflicts" : fix.files.count == 1 ? "1 file resolved" : "\(fix.files.count) files resolved"
@@ -99,6 +142,10 @@ struct ChangesPage: Equatable, Sendable {
     var baseWarning = ""
     /// "Reviewers: Priya Raman commented"
     var reviewers = ""
+    /// Under the title: why it cannot be merged yet, and what the fix of a conflict is doing, said calmly.
+    var actionNotes: [String] = []
+    /// Under the title, in one row: merge, fix the conflict, push the fix, close.
+    var actions: [Offer] = []
     /// The other pull requests of the same task; empty when this is the only one.
     var siblings: [Sibling] = []
 
@@ -509,6 +556,13 @@ extension ChangesPage {
                 if s.isDemo { lines.append("With the test data nothing is really pushed.") }
                 offers.append(Offer(label: "Approve", confirm: Confirm(title: "Approve and publish?", lines: lines, yes: "Approve and publish"), action: approve))
             }
+        }
+        // a published pull request has its actions in one row under the title; a local branch keeps its ways at the bottom
+        if p.number > 0 {
+            let top = s.pullActions(p, now: now)
+            actionNotes = top.notes
+            actions = top.offers
+            return
         }
         for way in [s.merging(p)] + s.fixingConflict(p, now: now).map(Optional.some) {
             switch way {
