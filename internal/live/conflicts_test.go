@@ -199,3 +199,16 @@ func TestAnAgentThatLeavesTheMergeUnfinishedGivesNoFix(t *testing.T) {
 	}
 	refused(t, f.do(t, action.Action{Type: "pr.pushFix", PR: prices}), "no fix to push")
 }
+
+func TestAConflictIsResolvedByTheStrongestModel(t *testing.T) {
+	f, agent, _, _ := ownConflict(t)
+	var req runner.Request
+	agent.answers = append(agent.answers, resolves(t, &req))
+	if err := f.do(t, action.Action{Type: "pr.fixConflicts", PR: prices}); err != nil {
+		t.Fatal(err)
+	}
+	fixOf(t, f)
+	if req.Model != "fable" || req.Effort != "high" {
+		t.Errorf("the conflict was resolved with %q at %q", req.Model, req.Effort)
+	}
+}

@@ -176,10 +176,13 @@ func (l *Live) fixPull(a action.Action) error {
 		return err
 	}
 	rules += l.learnedRules(playbook.Task, r.Name, false)
-	use := playbook.Pick(engine.ID, playbook.Build, name, effortFor(engine.ID, a.Effort))
+	// A merge is a change made with nobody watching, where a wrong choice
+	// loses someone's work: it gets the strongest model, like a change to
+	// the app, unless the owner named one.
+	use, note := l.choose(engine.ID, playbook.Change, playbook.Signs{}, playbook.Choice{Model: name, Effort: effortFor(engine.ID, a.Effort)})
 	folder := filepath.Join(l.o.TasksDir, "fix-"+strings.Trim(fixFolderName.ReplaceAllString(strings.ToLower(a.PR), "-"), "-"))
-	j := job{scope: scope, engine: engine, program: program, kind: playbook.Task, dir: folder, access: runner.Write, work: playbook.Build,
-		rules: rules, model: use.Model, effort: use.Effort} // no push, no token: the run pushes nothing
+	j := job{scope: scope, engine: engine, program: program, kind: playbook.Task, dir: folder, access: runner.Write, work: playbook.Change,
+		rules: rules, model: use.Model, effort: use.Effort, note: note, owned: name != ""} // no push, no token: the run pushes nothing
 
 	ctx, tk, err := l.begin(scope, "Fetching "+p.Head+" and "+p.Base)
 	if err != nil {
