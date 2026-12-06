@@ -460,6 +460,7 @@ fun TaskPullsView(list: TaskPullList) {
                     }
                     OutMark(r.out)
                 }
+                r.merge?.let { Offers(listOf(it)) }
             }
         }
     }

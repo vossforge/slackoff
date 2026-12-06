@@ -44,6 +44,8 @@ data class PullRow(
     val keys: List<KeyLink> = emptyList(),
     /** The ticket it shows under, with the others of that ticket next to it; null for none. */
     val ticket: TicketHead? = null,
+    /** The Merge button, with its confirm, when it can merge now; null otherwise. */
+    val merge: Offer? = null,
 )
 
 private val groups = listOf(
@@ -98,6 +100,7 @@ private fun row(p: PullRequest, s: Snapshot, now: Instant): PullRow {
         wrong = v.turn == "problem",
         to = Place.Changes(p.id),
         out = codeHostLink(p.link),
+        merge = s.mergeOffer(p),
     )
 }
 

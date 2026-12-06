@@ -47,6 +47,8 @@ struct PullRow: Equatable, Identifiable, Sendable {
     var keys: [KeyLink] = []
     /// The ticket it shows under, with the others of that ticket next to it; nil for none.
     var ticket: TicketHead?
+    /// The Merge button, with its confirm, when it can merge now; nil otherwise.
+    var merge: Offer?
 }
 
 extension Names {
@@ -128,6 +130,7 @@ extension PullsPage {
         let who = s.reviewers(p)
         row.next = v.text + (v.since.isEmpty ? "" : " · " + Words.span(v.since, now: now)) + (who.isEmpty ? "" : " · " + who)
         row.wrong = v.turn == "problem"
+        row.merge = s.mergeOffer(p)
         return row
     }
 

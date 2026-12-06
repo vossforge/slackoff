@@ -59,6 +59,8 @@ private struct PullRowView: View {
             }
             ForEach(row.warnings, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.warn) }
             Text(row.next).font(Type.body).foregroundStyle(row.wrong ? Palette.warn : Palette.ink).multilineTextAlignment(.leading).padding(.top, 2)
+            // ready to merge: the button is on the row, not only on the pull request's page
+            if let merge = row.merge { MergeButton(offer: merge).padding(.top, 4) }
         }
     }
 }

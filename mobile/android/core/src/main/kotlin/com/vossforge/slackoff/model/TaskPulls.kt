@@ -30,7 +30,7 @@ data class TaskPullList(val count: String, val off: String = "", val groups: Lis
     data class Group(val repo: String, val rows: List<Row>)
 
     /** [to] opens the changes in the app when the pull request is there; [out] opens it on its code host. */
-    data class Row(val title: String, val facts: String, val to: Place? = null, val out: String = "")
+    data class Row(val title: String, val facts: String, val to: Place? = null, val out: String = "", val merge: Offer? = null)
 }
 
 /** A task's pull requests, or null when it has none. */
@@ -43,6 +43,7 @@ fun taskPulls(s: Snapshot, key: String): TaskPullList? {
         listOf(if (several) "" else p.repo, p.state, p.review, toPushLine(s.pullRequests.firstOrNull { it.id == p.id }?.toPush ?: 0), alsoLine(p.also)).filter { it.isNotEmpty() }.joinToString(" · "),
         to = if (s.pullRequests.any { it.id == p.id }) Place.Changes(p.id) else null,
         out = codeHostLink(p.link),
+        merge = s.pullRequests.firstOrNull { it.id == p.id }?.let { s.mergeOffer(it) },
     )
     val n = v.pulls.size
     return TaskPullList(

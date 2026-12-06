@@ -584,6 +584,7 @@ a.go-row:hover { background: var(--raised); }
 .commit code { color: var(--soft); flex: none; }
 .commit .grow { min-width: 0; overflow-wrap: anywhere; }
 .commit > .small { flex: none; white-space: nowrap; }
+.task-pulls .line-item button { margin-left: 8px; padding: 2px 10px; font-size: 12.5px; }
 .small-card .task-pulls .line-item { font-size: 12.5px; padding: 3px 0; }
 .pull-repo > .small { margin: 6px 0 0; }
 .key-link .out, .key-link a:not(.key) { text-decoration: none; }

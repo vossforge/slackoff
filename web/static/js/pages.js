@@ -250,7 +250,8 @@ function pullCard(p) {
   // a task of the same tracker key is the same piece of work: its key leads there
   const a = p.changesAsked;
   return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), a ? h("span", {}, ago(a.time)) : null, keyLink(p.key, true), outLink(p.link, p.host)],
-    h("a", { class: "title", href: changesOf(p.id) }, p.title), asksShort(a)), changesOf(p.id), "Open the pull request");
+    h("a", { class: "title", href: changesOf(p.id) }, p.title), asksShort(a),
+    prView(p.id).mergeable ? h("div", { class: "row" }, mergeControl(p)) : null), changesOf(p.id), "Open the pull request");
 }
 
 // What people talked about in the owner's channels: for reading, nothing to answer.

@@ -60,6 +60,16 @@ const (
 	ReviewRequired = "required"
 )
 
+// Holds: what the code host says keeps a pull request from merging when
+// the reviews and checks the app reads would let it.
+const (
+	HoldRights  = "rights"  // the token's account may not merge in this repository
+	HoldChecks  = "checks"  // a check the branch's rules require has not passed yet
+	HoldBehind  = "behind"  // the branch's rules want it up to date with its base first
+	HoldBlocked = "blocked" // the branch's rules block it for another reason
+	HoldPending = "pending" // the code host has not worked out yet whether it can merge
+)
+
 // MaxText is how much of a description or a comment is kept.
 const MaxText = 20_000
 
@@ -141,7 +151,10 @@ type Pull struct {
 	StartCommit   string // the same, for a host that tells the two apart
 	DefaultBranch string
 	Conflict      bool
-	Decision      string // ReviewApproved, ReviewChanges, ReviewRequired, or empty
+	// Hold is what the code host says keeps it from merging, one of the
+	// Hold values; empty when it says nothing does or did not say.
+	Hold     string
+	Decision string // ReviewApproved, ReviewChanges, ReviewRequired, or empty
 	// Ruled: Decision is what the branch's rules say, so an empty one means
 	// no rule wants a review. Without it an empty Decision is not known.
 	Ruled bool
