@@ -147,6 +147,7 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                         ByTicket(section.cards, { it.ticket }) { c ->
                             CardView(c, Modifier.onGloballyPositioned { places[c.id] = it.positionInRoot().y - top + scroll.value })
                         }
+                        if (section.quiet.isNotEmpty()) Text(section.quiet, style = Type.small, color = palette.soft)
                     }
                 }
 

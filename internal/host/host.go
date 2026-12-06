@@ -171,13 +171,18 @@ type Pull struct {
 	// Commits are the headlines of its first commits, where the code host
 	// gives them with the list.
 	Commits []string
+	// ForTeam: asked to review only as one of a team, not in person.
+	ForTeam bool
 }
 
 // Pulls is everything one reading returns.
 type Pulls struct {
 	Mine   []Pull // open, written by the owner
 	Merged []Pull // written by the owner, merged lately
-	Asked  []Pull // open, the owner is personally asked to review
+	Asked  []Pull // open, the owner or a team of the owner's is asked to review
+	// AskedMissing: the reviews asked of the owner could not be read, though
+	// the rest was.
+	AskedMissing bool
 	// Note says, in the owner's words, what the reading may not have seen
 	// and why; empty when nothing is known to be missing.
 	Note string

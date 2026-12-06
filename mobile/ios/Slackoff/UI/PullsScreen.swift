@@ -16,6 +16,7 @@ struct PullsScreen: View {
                 VStack(alignment: .leading, spacing: 6) {
                     PageHeading("My pull requests", ask: "pulls")
                     if !page.summary.isEmpty { Text(page.summary).font(Type.body).foregroundStyle(Palette.soft) }
+                    if !page.asked.isEmpty { Text(page.asked).font(Type.small).foregroundStyle(Palette.soft) }
                 }
                 if let nothing = page.nothing { EmptyLine(nothing) }
                 ForEach(page.groups) { group in

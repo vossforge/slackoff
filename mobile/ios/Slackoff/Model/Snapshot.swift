@@ -18,6 +18,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var questions: [Question] = []
     var outgoingMessages: [OutgoingMessage] = []
     var reviewRequests: [ReviewRequest] = []
+    /// The reviews asked of the owner could not be read this time, in words; empty when they were.
+    var askedMissing = ""
     var chat = Chat()
     var settings = Settings()
     var capabilities: [Capability] = []
@@ -72,6 +74,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         questions = c.read("questions", or: [])
         outgoingMessages = c.read("outgoingMessages", or: [])
         reviewRequests = c.read("reviewRequests", or: [])
+        askedMissing = c.read("codeHost", or: CodeHostRead()).asked
         chat = c.read("chat", or: Chat())
         settings = c.read("settings", or: Settings())
         capabilities = c.read("capabilities", or: [])
@@ -1600,6 +1603,8 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
     var testing = false
     /// The assistant's last report on its tests; nil when there is none.
     var tested: TestReport?
+    /// Asked of a team the owner is in, not in person: shown quietly, it waits for nobody in particular.
+    var forTeam = false
 
     struct Draft: Decodable, Equatable, Identifiable, Sendable {
         var id = ""
@@ -1652,6 +1657,7 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
         link = c.read("link", or: "")
         testing = c.read("testing", or: false)
         tested = c.read("tested", or: nil)
+        forTeam = c.read("forTeam", or: false)
         id = c.read("id", or: "")
         repo = c.read("repo", or: "")
         number = c.read("number", or: 0)
@@ -1983,6 +1989,18 @@ struct TurnView: Decodable, Equatable, Sendable {
 
 /// Something that is there, whatever it holds.
 struct Empty: Decodable {}
+
+/// What the snapshot says of reading the code host that the pages use.
+struct CodeHostRead: Decodable {
+    var asked = ""
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        asked = c.read("asked", or: "")
+    }
+}
 
 /// A field by its name, so that each type reads its fields without a list of its own.
 struct Field: CodingKey {

@@ -44,6 +44,8 @@ const (
 
 	noAnswer    = "%s could not be reached; this is the last reading."
 	noAnswerYet = "%s could not be reached yet."
+	// askedMissing: the rest was read, the reviews asked of the owner were not
+	askedMissing = "The reviews asked of you could not be read from %s this time."
 )
 
 // site is one code host the app can be connected to.
@@ -490,6 +492,9 @@ func (l *Live) codeHost(f *model.Facts, in *Inputs) {
 			noRead = strings.TrimSpace(noRead + " " + h.problem)
 		}
 		state := model.CodeHost{Problem: h.problem, Reading: h.loading && h.read.IsZero()}
+		if h.pulls.AskedMissing {
+			state.Asked = fmt.Sprintf(askedMissing, s.name)
+		}
 		if !h.read.IsZero() {
 			state.ReadAt = &h.read
 		}
@@ -502,6 +507,9 @@ func (l *Live) codeHost(f *model.Facts, in *Inputs) {
 			}
 			if state.Problem != "" {
 				f.CodeHost.Problem = strings.TrimSpace(f.CodeHost.Problem + " " + state.Problem)
+			}
+			if state.Asked != "" {
+				f.CodeHost.Asked = strings.TrimSpace(f.CodeHost.Asked + " " + state.Asked)
 			}
 		}
 		l.lay(f, s, h, owner)
@@ -631,7 +639,7 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 		}
 		r := model.ReviewRequest{ID: s.pullID(p.Repo, p.Number), Repo: p.Repo, Number: p.Number, Author: p.Author,
 			Title: p.Title, Description: p.Body, Head: p.Head, Base: p.Base, HeadCommit: p.HeadCommit, Status: "new", Time: asked,
-			Drafts: []model.DraftComment{}, Link: p.Link, Host: s.name, Tickets: []string{}}
+			Drafts: []model.DraftComment{}, Link: p.Link, Host: s.name, Tickets: []string{}, ForTeam: p.ForTeam}
 		notes[r.ID].lay(&r, l.answering(reviewScope(r.ID)))
 		f.ReviewRequests = append(f.ReviewRequests, r)
 	}

@@ -377,6 +377,7 @@ export function home() {
   const errors = (s.errors?.groups || []).filter((g) => !g.reacted && !g.mark).length; // only what nobody took
   // each block shows what was read before at once; one still being read says so quietly, and fills when it lands
   const code = readingNow("code"), talk = readingNow("chat");
+  const askedQuiet = askedLine(s);
 
   return h("div", {},
     h("header", { class: "page-head" },
@@ -387,7 +388,7 @@ export function home() {
     summary || code || talk ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
     homeGrid([ // by where it comes from: the assistant, the code host, the chat
       [{ title: "The assistant asks" }, ...assistant.map((card) => ({ card }))],
-      [{ title: ["My pull requests", readingMark("code")], keep: !!code }, ...mineCards.map((card) => ({ card })), ...(reviews.length ? [{ title: ["Your review is asked", readingMark("code")] }] : []), ...reviews.map((card) => ({ card }))],
+      [{ title: ["My pull requests", readingMark("code")], keep: !!code }, ...mineCards.map((card) => ({ card })), ...(reviews.length || askedQuiet ? [{ title: ["Your review is asked", readingMark("code")] }] : []), ...reviews.map((card) => ({ card })), ...(askedQuiet ? [{ card: askedQuiet }] : [])],
       [{ title: ["Colleagues ask", readingMark("chat")], keep: !!talk }, ...colleagues.map((card) => ({ card }))],
     ]));
 }
@@ -418,13 +419,24 @@ const GROUPS = [["problem", "Failing checks or a conflict"], ["mine", "Needs you
 const NEEDS_ME = new Set(["problem", "mine", "merge"]); // these groups are open from the start
 const REVIEW_STATE = { new: "not started", starting: "the assistant is starting", working: "the assistant is working", ready: "the assistant's review is ready", error: "stopped with an error" };
 
+// askedLine is Home's quiet word under the reviews asked of the owner: the
+// ones asked of a team the owner is in, which wait for nobody in particular,
+// and the reviews that could not be read, so none is not taken for nothing.
+function askedLine(s) {
+  const team = (s.reviewRequests || []).filter((r) => r.forTeam && !r.verdict).length, missing = s.codeHost?.asked;
+  if (!team && !missing) return null;
+  return h("p", { class: "muted small asked-line" },
+    team ? h("a", { href: "#/prs" }, team === 1 ? "1 asked of your team" : `${team} asked of your team`) : null,
+    team && missing ? " · " : null, missing || null);
+}
+
 function requestRow(r) {
   return h("article", { class: "pr-row" }, source("pr", r.host),
     h("div", { class: "grow" },
       h("a", { class: "title", href: reviewHref(r) }, r.title),
-      h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time)), outLink(r.link, r.host)),
+      h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, (r.forTeam ? "asked of your team " : "asked ") + ago(r.time)), outLink(r.link, r.host)),
       h("p", { class: "next" }, r.verdict ? (r.verdict.kind === "approve" ? "You approved it " : "You asked for changes ") + ago(r.verdict.time)
-        : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : isOwn() ? "Waits for your review" : REVIEW_STATE[r.status] || r.status)),
+        : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : r.forTeam && r.status === "new" ? "Your team's review" : isOwn() ? "Waits for your review" : REVIEW_STATE[r.status] || r.status)),
     r.verdict ? null : way(reviewHref(r), "Open the review"));
 }
 
@@ -442,16 +454,19 @@ export function pulls() {
     const rows = here.map((g) => g.key ? ticketGroup(g.key, g.items.sort((a, b) => at(a) - at(b)).map((p) => prRow(p, { ticket: g.key })), g.items.length) : prRow(g.items[0]));
     return box(label, rows, { key: "prs:" + group, open: needsMe, count, tone: group === "problem" ? "warn" : needsMe ? "mine" : "", note: needsMe ? "waits for you" : "" });
   });
-  const requests = s.reviewRequests, asked = requests.filter((r) => !r.verdict).length, closed = s.closedPulls || [];
+  const all = s.reviewRequests, requests = all.filter((r) => !r.forTeam), team = all.filter((r) => r.forTeam);
+  const asked = requests.filter((r) => !r.verdict).length, closed = s.closedPulls || [];
   const host = s.codeHost, from = host?.names || "the code host"; // one's own data: how fresh the reading of the code host is
   return h("div", {},
     h("header", { class: "page-head" }, h("div", { class: "head-line" }, h("h1", {}, "My pull requests"),
       host ? h("div", { class: "head-side" }, h("span", { class: "small muted" }, host.reading || readingNow("code") ? `Reading ${from}…` : host.readAt ? `Read from ${from} ` + ago(host.readAt) : ""), refreshButton("", `Read ${from} again`)) : null),
       host?.problem ? h("p", { class: "warn" }, host.problem) : null,
+      host?.asked ? h("p", { class: "muted" }, host.asked) : null,
       open.length ? h("p", { class: "muted" }, mine ? `${mine} of ${open.length} wait for you.` : "None of them waits for you.", " The rest is with reviewers or the assistant.") : null),
-    !open.length && !requests.length ? empty(host?.reading ? `Reading your pull requests from ${from}…` : "No open pull requests and nobody is asking for your review.") : null,
+    !open.length && !all.length ? empty(host?.reading ? `Reading your pull requests from ${from}…` : host?.asked ? "No open pull requests." : "No open pull requests and nobody is asking for your review.") : null,
     blocks,
     requests.length ? box("Asked for your review", requests.map(requestRow), { key: "prs:requests", open: true, count: requests.length, tone: asked ? "mine" : "", note: asked ? "waits for you" : "" }) : null,
+    team.length ? box("Asked of your team", team.map(requestRow), { key: "prs:team", open: false, count: team.length, note: "your team" }) : null,
     closed.length ? box("Closed lately", closed.map(closedRow), { key: "prs:closed", open: false, count: closed.length }) : null);
 }
 

@@ -68,6 +68,25 @@ final class PullsPageTests: XCTestCase {
         let own = PullsPage(Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] }, now: Fixture.now)
         XCTAssertEqual(own, PullsPage(), "pull requests that were not read are not shown")
     }
+
+    func testAReviewAskedOfTheOwnersTeamWaitsApartAndAFailedReadIsSaid() throws {
+        let s = Fixture.changed { tree in
+            var asked = tree["reviewRequests"] as! [[String: Any]]
+            asked[0]["forTeam"] = true
+            tree["reviewRequests"] = asked
+            tree["codeHost"] = ["asked": "The reviews asked of you could not be read from GitHub this time."]
+        }
+        XCTAssertTrue(s.reviewRequests[0].forTeam)
+        let page = PullsPage(s, now: Fixture.now)
+        let team = try XCTUnwrap(page.groups.first { $0.title == "Asked of your team" })
+        XCTAssertEqual(team.note, "your team")
+        XCTAssertFalse(team.open, "it waits for nobody in particular")
+        XCTAssertTrue(team.rows[0].facts.contains { $0.hasPrefix("asked of your team ") })
+        XCTAssertFalse(page.groups.contains { g in g.title == "Asked for your review" && g.rows.contains { $0.id == team.rows[0].id } })
+        XCTAssertEqual(page.asked, "The reviews asked of you could not be read from GitHub this time.")
+        XCTAssertEqual(HomePage.askedLine(s), "1 asked of your team · The reviews asked of you could not be read from GitHub this time.")
+        XCTAssertEqual(HomePage.askedLine(Fixture.snapshot), "")
+    }
 }
 
 final class ChangesPageTests: XCTestCase {

@@ -4,6 +4,7 @@
 package live
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -124,6 +125,25 @@ func TestPullRequestsAndReviewRequestsAreReadFromGitHub(t *testing.T) {
 	}
 	if len(d.Home.Reviews) != 1 {
 		t.Errorf("the review request does not wait on Home: %+v", d.Home)
+	}
+}
+
+// A review asked of a team the owner is in is shown, marked so, and does
+// not wait on Home; reviews GitHub did not let be read are said to be
+// missing, not shown as none.
+func TestAReviewAskedOfTheOwnersTeamIsQuietAndAMissingReadIsSaid(t *testing.T) {
+	f := newLive(t)
+	team := giftCards()
+	team.Number, team.Asked, team.ForTeam = 31, []github.Asked{{Login: "Shop core"}}, true
+	facts := reading(t, f, github.Pulls{Mine: []github.Pull{rounding()}, Asked: []github.Pull{giftCards(), team}, AskedMissing: true})
+	if len(facts.ReviewRequests) != 2 || facts.ReviewRequests[0].ForTeam || !facts.ReviewRequests[1].ForTeam {
+		t.Fatalf("review requests: %+v", facts.ReviewRequests)
+	}
+	if d := rules.Derive(&facts, f.clock); len(d.Home.Reviews) != 1 || d.Home.Reviews[0] != facts.ReviewRequests[0].ID {
+		t.Errorf("only the one asked in person waits on Home: %+v", d.Home.Reviews)
+	}
+	if facts.CodeHost == nil || !strings.Contains(facts.CodeHost.Asked, "could not be read from GitHub") || facts.CodeHost.Problem != "" {
+		t.Errorf("the reviews not read are said to be missing: %+v", facts.CodeHost)
 	}
 }
 

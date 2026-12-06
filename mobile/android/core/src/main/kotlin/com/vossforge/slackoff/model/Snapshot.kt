@@ -30,6 +30,8 @@ data class Snapshot(
     val questions: List<Question> = emptyList(),
     val outgoingMessages: List<OutgoingMessage> = emptyList(),
     val reviewRequests: List<ReviewRequest> = emptyList(),
+    /** The reviews asked of the owner could not be read this time, in words; empty when they were. */
+    val askedMissing: String = "",
     val chat: Chat = Chat(),
     val settings: Settings = Settings(),
     val capabilities: List<Capability> = emptyList(),
@@ -128,9 +130,10 @@ data class Snapshot(
                     drafts = r.list("drafts") { Draft(it.text("id"), it.text("file"), it.number("line"), it.text("side"), it.text("text"), it.flag("mine")) },
                     description = r.text("description"), headCommit = r.text("headCommit"), stale = r.flag("stale"),
                     summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"), link = r.text("link"),
-                    testing = r.flag("testing"), tested = testReport(r["tested"]),
+                    testing = r.flag("testing"), tested = testReport(r["tested"]), forTeam = r.flag("forTeam"),
                 )
             },
+            askedMissing = o.part("codeHost").text("asked"),
             chat = o.part("chat").let { c ->
                 Chat(
                     lookedAt = c.text("lookedAt"), looking = c.flag("looking"), error = c.text("error"),
@@ -968,6 +971,8 @@ data class ReviewRequest(
     val testing: Boolean = false,
     /** The assistant's last report on its tests. */
     val tested: TestReport? = null,
+    /** Asked of a team the owner is in, not in person: shown quietly, it waits for nobody in particular. */
+    val forTeam: Boolean = false,
 )
 
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */

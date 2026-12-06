@@ -589,6 +589,9 @@ type ReviewRequest struct {
 	Tickets          []string       `json:"tickets"`
 	Testing          bool           `json:"testing,omitempty"` // the assistant runs its tests and lint right now
 	Tested           *TestReport    `json:"tested,omitempty"`  // its last report
+	// ForTeam: asked of a team the owner is in, not of the owner in person;
+	// it is shown, quietly, and does not wait for the owner.
+	ForTeam bool `json:"forTeam,omitempty"`
 }
 
 type Access struct {
@@ -1507,6 +1510,9 @@ type CodeHost struct {
 	Reading bool       `json:"reading,omitempty"` // the first reading is under way
 	Problem string     `json:"problem,omitempty"` // why the last reading gave nothing new
 	Names   string     `json:"names,omitempty"`   // the code hosts that are read, in words
+	// Asked says the reviews asked of the owner could not be read, though
+	// the rest was; empty when they were.
+	Asked string `json:"asked,omitempty"`
 }
 
 // Knowledge is what the owner gave the assistant to know: archives of

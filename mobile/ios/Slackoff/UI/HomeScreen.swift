@@ -84,6 +84,7 @@ struct HomeScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         if !section.title.isEmpty { Text(section.title + (section.reading ? Reading.mark : "")).font(Type.section).accessibilityAddTraits(.isHeader).padding(.bottom, 2) }
                         ByTicket(items: section.cards, ticket: \.ticket) { CardView(card: $0).id($0.id) }
+                        if !section.quiet.isEmpty { Text(section.quiet).font(Type.small).foregroundStyle(Palette.soft) }
                     }
                     .padding(.top, 10)
                 }
