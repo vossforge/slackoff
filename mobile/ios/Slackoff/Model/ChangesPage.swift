@@ -280,9 +280,12 @@ struct ChangesPage: Equatable, Sendable {
     var bare = false
 
     var description = ""
-    /// The branch's commits as the local folder holds them, the ones not pushed yet first; commitsNote says how many wait to be pushed.
+    /// The commits, newest first: the folder's, the ones not pushed yet first, or without a folder the code host's.
+    /// commitsTitle is "12 commits"; commitsNote says how many wait to be pushed; commitsMore says only the latest are shown.
     var commits: [CommitLine] = []
+    var commitsTitle = ""
     var commitsNote = ""
+    var commitsMore = ""
     var checks: [CheckRow] = []
     var checksEmpty = ""
     /// "2 failing", "all passed": the checks in two words.
@@ -439,12 +442,14 @@ struct TestsTab: Equatable, Sendable {
     }
 }
 
-/// One commit of the branch; note is "not pushed · 5 min ago" while only the local folder has it, else just when.
+/// One commit, newest first; note is "not pushed · 5 min ago" while only the local folder has it, else who and when.
+/// link opens the commit on the code host; empty when it has none.
 struct CommitLine: Equatable, Identifiable, Sendable {
     var hash: String
     var title: String
     var note: String
     var unpushed = false
+    var link = ""
     var id: String { hash }
 }
 
@@ -639,8 +644,14 @@ extension ChangesPage {
         if v.turn == "assistant", files?.isEmpty ?? true { bare = true; return }
 
         description = p.description
-        commits = p.commits.map { CommitLine(hash: $0.hash, title: $0.title, note: ($0.unpushed ? "not pushed · " : "") + Words.ago($0.time, now: now), unpushed: $0.unpushed) }
+        commits = (p.commits.isEmpty ? p.history : p.commits).map {
+            CommitLine(hash: $0.hash, title: $0.title,
+                       note: ($0.unpushed ? "not pushed · " : "") + [$0.author, $0.time.isEmpty ? "" : Words.ago($0.time, now: now)].filter { !$0.isEmpty }.joined(separator: " · "),
+                       unpushed: $0.unpushed, link: $0.link)
+        }
+        commitsTitle = commitCount(p)
         commitsNote = toPushLine(p.toPush)
+        commitsMore = p.commits.isEmpty && p.historyCount > p.history.count ? "The latest \(p.history.count) are shown." : ""
         checks = p.checks.map { CheckRow(glyph: Names.checkGlyphs[$0.state] ?? "○", name: $0.name, state: Self.checkWords[$0.state] ?? $0.state,
                                          failed: $0.state == "fail", why: $0.state == "fail" ? $0.detail : "") }
         checksEmpty = !checks.isEmpty ? "" : local ? "They start when it is published." : "No checks ran on the code host."

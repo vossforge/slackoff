@@ -315,8 +315,35 @@ func (c Client) one(ctx context.Context, token string, m mergeRequest, full bool
 			return host.Pull{}, err
 		}
 		p.Threads = threads
+		if p.History, p.HistoryCount, err = c.history(ctx, token, path); err != nil {
+			return host.Pull{}, err
+		}
 	}
 	return p, nil
+}
+
+// history reads a merge request's latest commits, newest first as GitLab
+// gives them, and how many it has in all.
+func (c Client) history(ctx context.Context, token, path string) ([]host.Commit, int, error) {
+	var commits []struct {
+		ID        string    `json:"short_id"`
+		Title     string    `json:"title"`
+		Author    string    `json:"author_name"`
+		Committed time.Time `json:"committed_date"`
+		WebURL    string    `json:"web_url"`
+	}
+	head, err := c.get(ctx, path+"/commits?per_page="+strconv.Itoa(host.MaxHistory), token, &commits)
+	if err != nil {
+		return nil, 0, softly(err)
+	}
+	var out []host.Commit
+	for _, m := range commits {
+		if hash := host.ShortHash(m.ID); hash != "" {
+			out = append(out, host.Commit{Hash: hash, Title: host.Clip(host.Plain(m.Title), 200), Author: host.Clip(host.Plain(m.Author), 80), Time: m.Committed, Link: host.WebLink(m.WebURL)})
+		}
+	}
+	total, _ := strconv.Atoi(head.Get("X-Total"))
+	return out, max(total, len(out)), nil
 }
 
 // pipelineState says what a pipeline's state means for the merge request.

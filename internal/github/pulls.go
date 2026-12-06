@@ -31,7 +31,7 @@ const (
 )
 
 // pullsQuery is the one question; the limits above are written into it.
-var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked), "MAX_SAID", strconv.Itoa(host.MaxComments), "MAX_COMMITS", strconv.Itoa(MaxCommits)).Replace(pullsText)
+var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked), "MAX_SAID", strconv.Itoa(host.MaxComments), "MAX_COMMITS", strconv.Itoa(MaxCommits), "MAX_HISTORY", strconv.Itoa(host.MaxHistory)).Replace(pullsText)
 
 const pullsText = `query($mine: String!, $merged: String!, $asked: String!) {
   mine: search(query: $mine, type: ISSUE, first: MAX_MINE) { nodes { ...pull ...review } }
@@ -54,6 +54,7 @@ fragment review on PullRequest {
   ...asked
   latestReviews(first: 30) { nodes { state submittedAt body url author { __typename login } } }
   named: commits(first: MAX_COMMITS) { nodes { commit { messageHeadline } } }
+  history: commits(last: MAX_HISTORY) { totalCount nodes { commit { abbreviatedOid messageHeadline committedDate url author { name user { login } } } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 60) { nodes {
     __typename
     ...on CheckRun { name status conclusion detailsUrl title }
@@ -140,6 +141,21 @@ type gqlPull struct {
 			} `json:"commit"`
 		} `json:"nodes"`
 	} `json:"named"`
+	History struct {
+		Total int `json:"totalCount"`
+		Nodes []struct {
+			Commit struct {
+				Hash     string    `json:"abbreviatedOid"`
+				Headline string    `json:"messageHeadline"`
+				Time     time.Time `json:"committedDate"`
+				URL      string    `json:"url"`
+				Author   *struct {
+					Name string    `json:"name"`
+					User *gqlActor `json:"user"`
+				} `json:"author"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"history"`
 }
 
 type gqlCheck struct {
@@ -371,6 +387,21 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 			p.Commits = append(p.Commits, host.Clip(c.Commit.Headline, 200))
 		}
 	}
+	for i := len(n.History.Nodes) - 1; i >= 0; i-- { // GitHub gives the last ones oldest first
+		c := n.History.Nodes[i].Commit
+		hash := host.ShortHash(c.Hash)
+		if hash == "" {
+			continue
+		}
+		who := ""
+		if a := c.Author; a != nil {
+			if who = a.Name; a.User != nil && a.User.Login != "" {
+				who = a.User.Login
+			}
+		}
+		p.History = append(p.History, host.Commit{Hash: hash, Title: host.Clip(host.Plain(c.Headline), 200), Author: host.Clip(host.Plain(who), 80), Time: c.Time, Link: host.WebLink(c.URL)})
+	}
+	p.HistoryCount = max(n.History.Total, len(p.History))
 	p.ChecksHidden = n.checksHidden && p.CI == "" // an overall result that did arrive is enough to go by
 	p.Hold = hold(n, p.CI)
 	for _, t := range n.Threads.Nodes {

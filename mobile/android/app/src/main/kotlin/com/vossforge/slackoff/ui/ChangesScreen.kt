@@ -274,13 +274,22 @@ private fun Code(
             Fold("Description") { Text(marked(page.description, palette.raised), style = Type.body) }
         }
         if (page.commits.isNotEmpty()) {
-            Fold("Commits · ${page.commits.size}" + if (page.commitsNote.isNotEmpty()) " · " + page.commitsNote else "", open = page.commitsNote.isNotEmpty()) {
+            val uri = LocalUriHandler.current
+            Fold(page.commitsTitle + if (page.commitsNote.isNotEmpty()) " · " + page.commitsNote else "", open = page.commitsNote.isNotEmpty()) {
                 for (c in page.commits) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(c.title, style = Type.body)
-                        Text(c.hash + " · " + c.note, style = Type.small, color = palette.soft)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (c.link.isNotEmpty()) {
+                                Text(c.hash, Modifier.clickable(role = Role.Button, onClickLabel = "Open the commit") { runCatching { uri.openUri(c.link) } }, style = Type.small, color = palette.accent)
+                            } else {
+                                Text(c.hash, style = Type.small, color = palette.soft)
+                            }
+                            Text(c.note, style = Type.small, color = palette.soft)
+                        }
                     }
                 }
+                if (page.commitsMore.isNotEmpty()) Text(page.commitsMore, style = Type.small, color = palette.soft)
             }
         }
         val report = page.testing?.report

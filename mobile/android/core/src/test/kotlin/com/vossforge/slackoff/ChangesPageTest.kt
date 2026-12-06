@@ -505,6 +505,23 @@ class ChangesPageTest {
     }
 
     @Test
+    fun `without a folder the code host's commits are listed newest first, each opening the commit`() {
+        val history = json("""[{"hash":"4567def","title":"Tidy the card form","author":"example-login","time":"2026-12-04T12:57:46Z","link":"https://code.example.test/lantern/api/commit/4567def"},{"hash":"0123abc","title":"Save a card after paying","author":"Example Owner","time":"2026-12-03T13:57:46Z","link":"javascript:alert(1)"}]""")
+        val s = Fixture.changed { tree -> tree.having("pullRequests", savedCards) { it.with("history", history).with("historyCount", json("42")) } }
+        val p = checkNotNull(page(savedCards, s))
+        assertEquals(
+            listOf(
+                CommitLine("4567def", "Tidy the card form", "example-login · " + Words.ago("2026-12-04T12:57:46Z", Fixture.now), link = "https://code.example.test/lantern/api/commit/4567def"),
+                CommitLine("0123abc", "Save a card after paying", "Example Owner · " + Words.ago("2026-12-03T13:57:46Z", Fixture.now)),
+            ),
+            p.commits,
+        )
+        assertEquals("42 commits", p.commitsTitle)
+        assertEquals("The latest 2 are shown.", p.commitsMore)
+        assertEquals("", p.commitsNote)
+    }
+
+    @Test
     fun `the commits not pushed yet come first and are counted`() {
         val commits = json("""[{"hash":"c3c3c3c","title":"Keep the card's last four digits","time":"2026-12-04T12:57:46Z","unpushed":true},{"hash":"b2b2b2b","title":"Ask before saving a card","time":"2026-12-04T11:57:46Z","unpushed":true},{"hash":"a1a1a1a","title":"Save a card after paying","time":"2026-12-03T13:57:46Z"}]""")
         val s = Fixture.changed { tree -> tree.having("pullRequests", savedCards) { it.with("commits", commits).with("toPush", json("2")) } }
@@ -517,6 +534,7 @@ class ChangesPageTest {
             ),
             p.commits,
         )
+        assertEquals("3 commits", p.commitsTitle)
         assertEquals("2 commits to push", p.commitsNote)
         assertTrue(p.bottomNotes.toString(), "2 commits to push" in p.bottomNotes)
 

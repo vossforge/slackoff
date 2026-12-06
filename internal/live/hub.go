@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -377,7 +378,30 @@ func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
 func hostedPull(s site, p host.Pull, owner string) model.PullRequest {
 	return model.PullRequest{ID: s.pullID(p.Repo, p.Number), Number: p.Number, Kind: "code", Title: p.Title, Repo: p.Repo, State: prState(p, owner),
 		CI: prChecks(p), Reviewers: prReviewers(p, owner), Conflict: p.Conflict && !p.Merged, Hold: p.Hold, Review: prRules(p), Link: p.Link, Head: p.Head, Base: p.Base,
-		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated, Changes: changesAsked(p, owner), CommitTitles: p.Commits}
+		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated, Changes: changesAsked(p, owner), CommitTitles: p.Commits,
+		History: hostedCommits(p.History), HistoryCount: p.HistoryCount}
+}
+
+func hostedCommits(cs []host.Commit) []model.Commit {
+	var out []model.Commit
+	for _, c := range cs {
+		out = append(out, model.Commit{Hash: c.Hash, Title: c.Title, Time: c.Time, Author: c.Author, Link: c.Link})
+	}
+	return out
+}
+
+// linked gives the folder's commits the code host's links and authors,
+// where the code host has them.
+func linked(cs, hosted []model.Commit) []model.Commit {
+	for i, c := range cs {
+		for _, o := range hosted {
+			if len(c.Hash) >= 4 && len(o.Hash) >= 4 && (strings.HasPrefix(o.Hash, c.Hash) || strings.HasPrefix(c.Hash, o.Hash)) {
+				cs[i].Link, cs[i].Author = o.Link, o.Author
+				break
+			}
+		}
+	}
+	return cs
 }
 
 // maxAskThreads is how many open conversations a request for changes lists.
@@ -566,12 +590,13 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 		if at < 0 {
 			if r, ok := l.localRepo(found{site: s, pull: p}); ok && pr.State != model.PRMerged {
 				pr.Commits, pr.ToPush = shownCommits(l.ownCommits(r, p.Head, p.Base))
+				pr.Commits = linked(pr.Commits, pr.History)
 			}
 			f.PullRequests = append(f.PullRequests, pr)
 		} else {
 			local := f.PullRequests[at]
 			pr.Tip = local.Tip // the changes shown are the ones in the task's folder
-			pr.Commits, pr.ToPush = local.Commits, local.ToPush
+			pr.Commits, pr.ToPush = linked(slices.Clone(local.Commits), pr.History), local.ToPush
 			if pr.Description == "" {
 				pr.Description = local.Description
 			}

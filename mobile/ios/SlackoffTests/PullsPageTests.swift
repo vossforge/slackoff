@@ -94,6 +94,27 @@ final class ChangesPageTests: XCTestCase {
         ChangesPage(s, id: id, changes: changes, showSettled: showSettled, thread: thread, now: Fixture.now)
     }
 
+    func testWithoutAFolderTheCodeHostsCommitsAreListedNewestFirstEachOpeningTheCommit() throws {
+        let saved = "lantern/api@agent/LAN-204-saved-cards"
+        let s = Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            pulls[0]["history"] = [
+                ["hash": "4567def", "title": "Tidy the card form", "author": "example-login", "time": "2026-12-04T12:57:46Z", "link": "https://code.example.test/lantern/api/commit/4567def"],
+                ["hash": "0123abc", "title": "Save a card after paying", "author": "Example Owner", "time": "2026-12-03T13:57:46Z", "link": "javascript:alert(1)"],
+            ]
+            pulls[0]["historyCount"] = 42
+            tree["pullRequests"] = pulls
+        }
+        let p = try XCTUnwrap(page(saved, s))
+        XCTAssertEqual(p.commits, [
+            CommitLine(hash: "4567def", title: "Tidy the card form", note: "example-login · " + Words.ago("2026-12-04T12:57:46Z", now: Fixture.now), link: "https://code.example.test/lantern/api/commit/4567def"),
+            CommitLine(hash: "0123abc", title: "Save a card after paying", note: "Example Owner · " + Words.ago("2026-12-03T13:57:46Z", now: Fixture.now)),
+        ])
+        XCTAssertEqual(p.commitsTitle, "42 commits")
+        XCTAssertEqual(p.commitsMore, "The latest 2 are shown.")
+        XCTAssertEqual(p.commitsNote, "")
+    }
+
     func testTheCommitsNotPushedYetComeFirstAndAreCounted() throws {
         let saved = "lantern/api@agent/LAN-204-saved-cards"
         let s = Fixture.changed { tree in
@@ -112,6 +133,7 @@ final class ChangesPageTests: XCTestCase {
             CommitLine(hash: "b2b2b2b", title: "Ask before saving a card", note: "not pushed · " + Words.ago("2026-12-04T11:57:46Z", now: Fixture.now), unpushed: true),
             CommitLine(hash: "a1a1a1a", title: "Save a card after paying", note: Words.ago("2026-12-03T13:57:46Z", now: Fixture.now)),
         ])
+        XCTAssertEqual(p.commitsTitle, "3 commits")
         XCTAssertEqual(p.commitsNote, "2 commits to push")
         XCTAssertTrue(p.bottomNotes.contains("2 commits to push"), "\(p.bottomNotes)")
 

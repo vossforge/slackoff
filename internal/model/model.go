@@ -399,6 +399,10 @@ type PullRequest struct {
 	// CommitTitles are the headlines of its first commits, as the code host
 	// gives them: the tracker keys they name join it to its tickets.
 	CommitTitles []string `json:"commitTitles,omitempty"`
+	// History is its latest commits as the code host keeps them, newest
+	// first, and HistoryCount how many it has in all.
+	History      []Commit `json:"history,omitempty"`
+	HistoryCount int      `json:"historyCount,omitempty"`
 }
 
 // ChangesAsk is what a reviewer asked to change, as the code host keeps
@@ -438,6 +442,8 @@ type Commit struct {
 	Title    string    `json:"title"`
 	Time     time.Time `json:"time"`
 	Unpushed bool      `json:"unpushed,omitempty"` // only in the local folder yet
+	Author   string    `json:"author,omitempty"`
+	Link     string    `json:"link,omitempty"` // the commit on the code host
 }
 
 // PRClosed is the state of a pull request the owner closed from the app.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/github"
+	"github.com/vossforge/slackoff/internal/host"
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/rules"
 )
@@ -377,5 +378,20 @@ func TestAnOldReadingIsRenewedInTheBackground(t *testing.T) {
 	f.gh.mu.Unlock()
 	if n != 1 {
 		t.Errorf("a fresh reading was asked for again: GitHub was asked %d times", n)
+	}
+}
+
+func TestAPullRequestCarriesItsCommitsNewestFirstWithLinks(t *testing.T) {
+	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
+	p := host.Pull{Repo: "example-org/shop", Number: 12, Title: "Round prices once", HistoryCount: 42,
+		History: []host.Commit{{Hash: "4567def", Title: "tidy", Author: "example-login", Time: at, Link: "https://github.com/example-org/shop/commit/4567def"},
+			{Hash: "0123abc", Title: "KITE-12 round once", Author: "Example Owner", Time: at.Add(-time.Hour)}}}
+	pr := hostedPull(sites[0], p, "example-login")
+	if pr.HistoryCount != 42 || len(pr.History) != 2 || pr.History[0].Hash != "4567def" || pr.History[0].Link == "" || pr.History[0].Author != "example-login" {
+		t.Fatalf("the commits: %d %+v", pr.HistoryCount, pr.History)
+	}
+	local := linked([]model.Commit{{Hash: "beef001", Title: "not pushed", Unpushed: true}, {Hash: "4567d", Title: "tidy"}}, pr.History)
+	if local[0].Link != "" || local[1].Link != pr.History[0].Link || local[1].Author != "example-login" {
+		t.Errorf("the folder's commits get the code host's links: %+v", local)
 	}
 }

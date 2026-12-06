@@ -103,6 +103,18 @@ type Comment struct {
 	Link  string
 }
 
+// Commit is one commit of a pull request as the code host keeps it.
+type Commit struct {
+	Hash   string // shortened
+	Title  string
+	Author string
+	Time   time.Time
+	Link   string
+}
+
+// MaxHistory is how many of a pull request's latest commits are read.
+const MaxHistory = 30
+
 // MaxComments is how many comments of one conversation are read.
 const MaxComments = 6
 
@@ -171,6 +183,10 @@ type Pull struct {
 	// Commits are the headlines of its first commits, where the code host
 	// gives them with the list.
 	Commits []string
+	// History is its latest commits, newest first, where the code host
+	// gives them; HistoryCount is how many it has in all.
+	History      []Commit
+	HistoryCount int
 	// ForTeam: asked to review only as one of a team, not in person.
 	ForTeam bool
 }
@@ -337,4 +353,18 @@ func ValidCommit(s string) bool {
 		return false
 	}
 	return strings.Trim(s, "0123456789abcdef") == ""
+}
+
+// ShortHash is a commit's hash as a code host gives it, shortened to what
+// is shown, or "" when it is not one.
+func ShortHash(h string) string {
+	if len(h) < 4 || len(h) > 64 {
+		return ""
+	}
+	for _, r := range h {
+		if !('0' <= r && r <= '9' || 'a' <= r && r <= 'f') {
+			return ""
+		}
+	}
+	return h[:min(len(h), 8)]
 }

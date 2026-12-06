@@ -316,7 +316,7 @@ timelineItems requestedReviewer reviewRequests __typename
 reviewDecision mergeStateStatus latestReviews state submittedAt
 commits commit messageHeadline statusCheckRollup contexts status conclusion detailsUrl context description targetUrl
 reviewThreads id isResolved isOutdated path line originalLine diffSide comments diffHunk
-oid abbreviatedOid committedDate user`)
+oid abbreviatedOid committedDate user totalCount`)
 
 func TestThePullsQuestionIsWhole(t *testing.T) {
 	for _, l := range []string{"MAX_", "$mine", "$merged", "$asked"} {

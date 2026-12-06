@@ -26,6 +26,10 @@ const pullsAnswer = `{"data":{
    "author":{"login":"example-login"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
    "reviewDecision":"CHANGES_REQUESTED",
    "named":{"nodes":[{"commit":{"messageHeadline":"KITE-12 round once"}},{"commit":{"messageHeadline":"tidy"}}]},
+   "history":{"totalCount":42,"nodes":[
+     {"commit":{"abbreviatedOid":"0123abc","messageHeadline":"KITE-12 round once","committedDate":"2026-03-01T09:00:00Z","url":"https://github.com/example-org/shop/commit/0123abcdef","author":{"name":"Example Owner","user":null}}},
+     {"commit":{"abbreviatedOid":"zz","messageHeadline":"broken"}},
+     {"commit":{"abbreviatedOid":"4567def","messageHeadline":"tidy","committedDate":"2026-03-01T10:00:00Z","url":"https://github.com/example-org/shop/commit/4567defabc","author":{"name":"Someone","user":{"login":"example-login"}}}}]},
    "timelineItems":{"nodes":[
      {"createdAt":"2026-03-01T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
      {"createdAt":"2026-03-02T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
@@ -116,6 +120,10 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 	p := got.Mine[0]
 	if p.Repo != "example-org/shop" || p.Number != 12 || p.Author != "example-login" || p.Head != "agent/t-1-round-prices" || p.Base != "main" || p.DefaultBranch != "main" || p.HeadCommit != "abc123" {
 		t.Errorf("the pull request: %+v", p)
+	}
+	if h := p.History; p.HistoryCount != 42 || len(h) != 2 || h[0].Hash != "4567def" || h[0].Author != "example-login" || h[1].Author != "Example Owner" ||
+		h[0].Link != "https://github.com/example-org/shop/commit/4567defabc" || h[1].Title != "KITE-12 round once" || h[1].Time.IsZero() {
+		t.Errorf("the latest commits, newest first: %d %+v", p.HistoryCount, h)
 	}
 	if !slices.Equal(p.Commits, []string{"KITE-12 round once", "tidy"}) {
 		t.Errorf("its commit messages, where a ticket may be named: %q", p.Commits)

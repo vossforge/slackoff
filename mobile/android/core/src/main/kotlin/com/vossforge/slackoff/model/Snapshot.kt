@@ -784,12 +784,25 @@ data class PullRequest(
     val commits: List<Commit> = emptyList(),
     /** How many of [commits] the code host does not have yet. */
     val toPush: Int = 0,
+    /** Its latest commits as the code host keeps them, newest first; [historyCount] is how many it has in all. */
+    val history: List<Commit> = emptyList(),
+    val historyCount: Int = 0,
     /** What the latest reviewer who asked for changes asked; null when nobody asks. */
     val changesAsked: ChangesAsk? = null,
 )
 
-/** One commit of a branch: [hash] shortened, [unpushed] while only the local folder has it. */
-data class Commit(val hash: String, val title: String, val time: String = "", val unpushed: Boolean = false)
+/** One commit of a branch: [hash] shortened, [unpushed] while only the local folder has it, [link] the commit on the code host. */
+data class Commit(val hash: String, val title: String, val time: String = "", val unpushed: Boolean = false, val author: String = "", val link: String = "")
+
+/** "12 commits": how many a pull request has, the folder's when it holds the branch, else the code host's; empty with none. */
+fun commitCount(p: PullRequest): String {
+    val n = if (p.commits.isNotEmpty()) p.commits.size else maxOf(p.historyCount, p.history.size)
+    return when (n) {
+        0 -> ""
+        1 -> "1 commit"
+        else -> "$n commits"
+    }
+}
 
 /** "3 commits to push", or empty when nothing waits to be pushed. */
 fun toPushLine(n: Int): String = when {
@@ -1236,7 +1249,10 @@ private fun pullRequest(p: JsonObject) = PullRequest(
     },
     checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),
     testing = p.flag("testing"), tested = testReport(p["tested"]),
-    commits = p.list("commits") { Commit(it.text("hash"), it.text("title"), it.text("time"), it.flag("unpushed")) }, toPush = p.number("toPush"),
+    commits = p.list("commits") { commit(it) }, toPush = p.number("toPush"),
+    history = p.list("history") { commit(it) }, historyCount = p.number("historyCount"),
     changesAsked = changesAsk(p["changesAsked"]),
     closeReason = p.text("closeReason"), closedAt = p.text("closedAt"),
 )
+
+private fun commit(o: JsonObject) = Commit(o.text("hash"), o.text("title"), o.text("time"), o.flag("unpushed"), o.text("author"), o.text("link").takeIf { it.startsWith("https://") } ?: "")

@@ -1171,6 +1171,9 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var commits: [Commit] = []
     /// How many of them the code host does not have yet.
     var toPush = 0
+    /// Its latest commits as the code host keeps them, newest first; historyCount is how many it has in all.
+    var history: [Commit] = []
+    var historyCount = 0
     /// What the latest reviewer who asked for changes asked; nil when nobody asks.
     var changesAsked: ChangesAsk?
 
@@ -1212,6 +1215,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
         closedAt = c.read("closedAt", or: "")
         commits = c.read("commits", or: [])
         toPush = c.read("toPush", or: 0)
+        history = c.read("history", or: [])
+        historyCount = c.read("historyCount", or: 0)
     }
 
     private struct CI: Decodable {
@@ -1314,18 +1319,22 @@ struct TestReport: Decodable, Equatable, Sendable {
     }
 }
 
-/// One commit of a branch: its hash shortened, unpushed while only the local folder has it.
+/// One commit of a branch: its hash shortened, unpushed while only the local folder has it, link the commit on the code host.
 struct Commit: Decodable, Equatable, Sendable {
     var hash = ""
     var title = ""
     var time = ""
     var unpushed = false
+    var author = ""
+    var link = ""
 
-    init(hash: String = "", title: String = "", time: String = "", unpushed: Bool = false) {
+    init(hash: String = "", title: String = "", time: String = "", unpushed: Bool = false, author: String = "", link: String = "") {
         self.hash = hash
         self.title = title
         self.time = time
         self.unpushed = unpushed
+        self.author = author
+        self.link = link
     }
 
     init(from decoder: Decoder) throws {
@@ -1334,7 +1343,16 @@ struct Commit: Decodable, Equatable, Sendable {
         title = c.read("title", or: "")
         time = c.read("time", or: "")
         unpushed = c.read("unpushed", or: false)
+        author = c.read("author", or: "")
+        let l: String = c.read("link", or: "")
+        link = l.hasPrefix("https://") ? l : ""
     }
+}
+
+/// "12 commits": how many a pull request has, the folder's when it holds the branch, else the code host's; empty with none.
+func commitCount(_ p: PullRequest) -> String {
+    let n = p.commits.isEmpty ? max(p.historyCount, p.history.count) : p.commits.count
+    return n == 0 ? "" : n == 1 ? "1 commit" : "\(n) commits"
 }
 
 /// "3 commits to push", or empty when nothing waits to be pushed.

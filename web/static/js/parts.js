@@ -473,13 +473,23 @@ export function taskPulls(key) {
 /** "3 commits to push": what the local branch holds that the code host does not have yet. */
 export const toPushLine = (p) => (p?.toPush ? (p.toPush === 1 ? "1 commit to push" : p.toPush + " commits to push") : "");
 
-/** The branch's commits as the local folder holds them: the ones not pushed yet first, marked quietly. */
+/** "12 commits": how many the pull request has, the folder's when it holds the branch, else the code host's. */
+export function commitCount(p) {
+  const n = p?.commits?.length || Math.max(p?.historyCount || 0, p?.history?.length || 0);
+  return n ? (n === 1 ? "1 commit" : n + " commits") : "";
+}
+
+/** The pull request's commits, newest first: the folder's, the ones not pushed yet marked quietly, or without a
+ * folder the code host's. Each hash opens the commit on the code host. Folded unless some wait to be pushed. */
 export function commitList(p) {
-  const cs = p.commits || [];
+  const cs = p.commits?.length ? p.commits : p.history || [];
   if (!cs.length) return null;
-  return box("Commits", cs.map((c) => h("p", { class: c.unpushed ? "line-item commit unpushed" : "line-item commit" },
-    h("code", {}, c.hash), " ", h("span", { class: "grow" }, c.title), " ", h("span", { class: "muted small" }, (c.unpushed ? "not pushed · " : "") + ago(c.time)))),
-  { key: "commits:" + p.id, open: p.toPush > 0, count: cs.length, note: toPushLine(p), pad: true });
+  const shown = p.commits?.length ? cs.length : Math.max(p.historyCount || 0, cs.length);
+  return box(commitCount(p), [cs.map((c) => h("p", { class: c.unpushed ? "line-item commit unpushed" : "line-item commit" },
+    link(c.link, h("code", {}, c.hash), { class: "commit-hash", title: "Open the commit on " + (p.host || "the code host") }), " ", h("span", { class: "grow" }, c.title), " ",
+    h("span", { class: "muted small" }, (c.unpushed ? "not pushed · " : "") + [c.author, c.time ? ago(c.time) : ""].filter(Boolean).join(" · ")))),
+    shown > cs.length ? h("p", { class: "muted small" }, "The latest " + cs.length + " are shown.") : null],
+  { key: "commits:" + p.id, open: p.toPush > 0, note: toPushLine(p), pad: true });
 }
 
 /** One pull request as a line of a list: what it is, where it lives, what happens next. Under a ticket's card

@@ -284,9 +284,12 @@ data class ChangesPage(
     val askFix: Offer? = null,
     val bare: Boolean = false,
     val description: String = "",
-    /** The branch's commits as the local folder holds them, the ones not pushed yet first; [commitsNote] says how many wait to be pushed. */
+    /** The commits, newest first: the folder's, the ones not pushed yet first, or without a folder the code host's.
+     * [commitsTitle] is "12 commits"; [commitsNote] says how many wait to be pushed; [commitsMore] says only the latest are shown. */
     val commits: List<CommitLine> = emptyList(),
+    val commitsTitle: String = "",
     val commitsNote: String = "",
+    val commitsMore: String = "",
     val checks: List<CheckRow> = emptyList(),
     val checksEmpty: String = "",
     val checksNote: String = "",
@@ -328,8 +331,9 @@ data class ChangesPage(
     }
 }
 
-/** One commit of the branch; [note] is "not pushed · 5 min ago" while only the local folder has it, else just when. */
-data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false)
+/** One commit, newest first; [note] is "not pushed · 5 min ago" while only the local folder has it, else who and when.
+ * [link] opens the commit on the code host; empty when it has none. */
+data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false, val link: String = "")
 
 /** What a reviewer asked to change, as plain text: who and when, the review's words, and each open conversation. */
 data class Asked(val person: String, val time: String, val summary: String, val link: HostLink?, val threads: List<AskedThread>) {
@@ -534,8 +538,12 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         testing = testing,
         checksRunning = p.rerunning || p.checksState == "running",
         description = p.description,
-        commits = p.commits.map { CommitLine(it.hash, it.title, (if (it.unpushed) "not pushed · " else "") + Words.ago(it.time, now), it.unpushed) },
+        commits = p.commits.ifEmpty { p.history }.map {
+            CommitLine(it.hash, it.title, (if (it.unpushed) "not pushed · " else "") + listOf(it.author, if (it.time.isEmpty()) "" else Words.ago(it.time, now)).filter { w -> w.isNotEmpty() }.joinToString(" · "), it.unpushed, it.link)
+        },
+        commitsTitle = commitCount(p),
         commitsNote = toPushLine(p.toPush),
+        commitsMore = if (p.commits.isEmpty() && p.historyCount > p.history.size) "The latest ${p.history.size} are shown." else "",
         asked = Asked.of(s, p, now),
         checks = p.checks.map {
             CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")

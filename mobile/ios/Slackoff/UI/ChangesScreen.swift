@@ -242,14 +242,22 @@ struct ChangesScreen: View {
                 Fold("Description") { Text(page.description.marked).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
             }
             if !page.commits.isEmpty {
-                Fold("Commits · \(page.commits.count)" + (page.commitsNote.isEmpty ? "" : " · " + page.commitsNote), open: !page.commitsNote.isEmpty) {
+                Fold(page.commitsTitle + (page.commitsNote.isEmpty ? "" : " · " + page.commitsNote), open: !page.commitsNote.isEmpty) {
                     ForEach(page.commits) { c in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.title).font(Type.body)
-                            Text(c.hash + " · " + c.note).font(Type.small).foregroundStyle(Palette.soft)
+                            HStack(spacing: 6) {
+                                if let url = URL(string: c.link), !c.link.isEmpty {
+                                    Link(c.hash, destination: url).font(Type.small).tint(Palette.accent).accessibilityHint("Opens the commit")
+                                } else {
+                                    Text(c.hash).font(Type.small).foregroundStyle(Palette.soft)
+                                }
+                                Text(c.note).font(Type.small).foregroundStyle(Palette.soft)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    if !page.commitsMore.isEmpty { Text(page.commitsMore).font(Type.small).foregroundStyle(Palette.soft) }
                 }
             }
             Fold("Checks · " + page.checksNote, open: page.checksWrong || page.testing?.report != nil, wrong: page.checksWrong, busy: page.checksRunning) {
