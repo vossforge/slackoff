@@ -600,6 +600,19 @@ data class Project(
     val briefWriting: Boolean = false,
     /** Why the last overview asked for could not be written. */
     val briefError: String = "",
+    /** Where it was found: "tracker", "document", or both. */
+    val from: List<String> = emptyList(),
+    /** What a document of the owner's tells of it; null when none does. */
+    val known: KnownProject? = null,
+)
+
+/** A project as a document the owner gave the assistant tells of it. */
+data class KnownProject(
+    val name: String,
+    val goal: String = "",
+    val file: String = "",
+    val tickets: List<String> = emptyList(),
+    val people: List<String> = emptyList(),
 )
 
 /**
@@ -1189,6 +1202,8 @@ private fun JsonObject.project() = Project(
     notes = list("notes") { ProjectNote(it.text("id"), it.text("title"), it.text("updated"), it.text("task"), it.flag("writing")) },
     documents = list("documents") { it.document() },
     briefWriting = flag("briefWriting"), briefError = text("briefError"),
+    from = texts("from"),
+    known = (this["known"] as? JsonObject)?.let { KnownProject(it.text("name"), it.text("goal"), it.text("file"), it.texts("tickets"), it.texts("people")) },
     brief = (this["brief"] as? JsonObject)?.let { b ->
         Brief(
             generatedAt = b.text("generatedAt"), about = b.text("about"), ownerPart = b.text("ownerPart"), deadline = b.dated("deadline"),

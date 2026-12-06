@@ -754,6 +754,36 @@ struct Project: Decodable, Equatable, Sendable {
     var briefWriting = false
     /// Why the last overview asked for could not be written.
     var briefError = ""
+    /// Where it was found: "tracker", "document", or both.
+    var from: [String] = []
+    /// What a document of the owner's tells of it; nil when none does.
+    var known: Known?
+
+    /// A project as a document the owner gave the assistant tells of it.
+    struct Known: Decodable, Equatable, Sendable {
+        var name = ""
+        var goal = ""
+        var file = ""
+        var tickets: [String] = []
+        var people: [String] = []
+
+        init(name: String = "", goal: String = "", file: String = "", tickets: [String] = [], people: [String] = []) {
+            self.name = name
+            self.goal = goal
+            self.file = file
+            self.tickets = tickets
+            self.people = people
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            name = c.read("name", or: "")
+            goal = c.read("goal", or: "")
+            file = c.read("file", or: "")
+            tickets = c.read("tickets", or: [])
+            people = c.read("people", or: [])
+        }
+    }
 
     /// Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why).
     struct Dated: Decodable, Equatable, Sendable {
@@ -887,6 +917,8 @@ struct Project: Decodable, Equatable, Sendable {
         nextMeeting = c.read("nextMeeting", or: nil)
         briefWriting = c.read("briefWriting", or: false)
         briefError = c.read("briefError", or: "")
+        from = c.read("from", or: [])
+        known = c.read("known", or: nil)
         decisionsThisWeek = c.read("decisionsThisWeek", or: [])
         notes = c.read("notes", or: [])
         brief = c.read("brief", or: nil)

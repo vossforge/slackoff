@@ -204,3 +204,51 @@ func TestASkillAddsItsRulesToTheQuestion(t *testing.T) {
 		t.Error("the next question still carries the skill's rules")
 	}
 }
+
+func TestTheProjectsTheFilesDescribeAreProjects(t *testing.T) {
+	f, agent := talking(t)
+	shelved(t, f)
+	give(t, f, "plans.md", "Gift cards: sell them from next quarter. Ask Nell Hart.")
+	agent.answers = append(agent.answers, func(context.Context, runner.Request, func(string)) (runner.Result, error) {
+		return runner.Result{Answer: "The owner plans gift cards (plans.md).\n\nPROJECTS: " +
+			`[{"name": "Gift cards", "goal": "Sell gift cards from next quarter.", "tickets": ["GIFT-3", "not a key", "GIFT-3"], "people": ["Nell Hart"], "file": "plans.md"},` +
+			`{"name": "Sprint 14", "goal": "A sprint"}, {"name": "gift cards", "goal": "once more"}, {"name": "  "}]`}, nil
+	})
+	if err := f.do(t, action.Action{Type: "knowledge.read"}); err != nil {
+		t.Fatal(err)
+	}
+	settled(t, f, scopeKnowledge)
+
+	facts := f.Facts()
+	if k := facts.Knowledge; strings.Contains(k.Summary, "PROJECTS") || !strings.Contains(k.Summary, "gift cards") || k.Stale || len(k.Projects) != 1 {
+		t.Fatalf("after reading: %+v", k)
+	}
+	var gift *model.Project
+	for i, p := range facts.Projects {
+		if p.Name == "Gift cards" {
+			gift = &facts.Projects[i]
+		}
+	}
+	if gift == nil || gift.ID != "gift-cards" || gift.Focus != "Sell gift cards from next quarter." || len(gift.From) != 1 || gift.From[0] != model.FromDocument ||
+		gift.Known == nil || gift.Known.File != "plans.md" || len(gift.Known.Tickets) != 1 || gift.Known.Tickets[0] != "GIFT-3" || len(gift.Known.People) != 1 {
+		t.Fatalf("the project of the files: %+v", gift)
+	}
+
+	// A summary written before projects were asked for is to be read again.
+	f.o.Store.SetMeta(metaSummary, `{"text": "An old summary.", "at": "2026-12-01T10:00:00Z", "of": "`+strings.ReplaceAll(f.shelved(), `"`, `\"`)+`"}`)
+	if k := f.Facts().Knowledge; !k.Stale || len(k.Projects) != 0 {
+		t.Errorf("an old summary: %+v", k)
+	}
+}
+
+func TestAnAnswerWithNoProjectsGivesNone(t *testing.T) {
+	for _, answer := range []string{"Text only.", "Text.\nPROJECTS: not json", "Text.\nPROJECTS: []", "Text.\nPROJECTS:\n```json\n[]\n```"} {
+		text, known := splitKnown(answer)
+		if known == nil || len(known) != 0 || strings.Contains(text, "PROJECTS") || !strings.HasPrefix(text, "Text") {
+			t.Errorf("%q: %q %+v", answer, text, known)
+		}
+	}
+	if _, known := splitKnown("Text.\nPROJECTS:\n```json\n[{\"name\": \"Garden\"}]\n```"); len(known) != 1 || known[0].Name != "Garden" || known[0].Tickets == nil {
+		t.Errorf("in a code block: %+v", known)
+	}
+}

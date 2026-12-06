@@ -192,6 +192,9 @@ func (m *Mock) Facts() model.Facts {
 			f.Projects[i].Notes[j].Markdown = ""
 		}
 	}
+	if f.Knowledge != nil { // the projects the notes tell of are projects too
+		model.MergeKnown(&f, f.Knowledge.Projects)
+	}
 	for i := range f.LineNotes {
 		fillDialogue(&f.LineNotes[i])
 	}

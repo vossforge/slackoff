@@ -30,6 +30,18 @@ const demoSummary = "Mostly decisions and meeting notes about the checkout. Thre
 	"- Nobody remembers who owns the search synonyms.\n\n" +
 	"There are 31 things to do \"later\". The oldest is from last spring."
 
+// demoKnown are the projects the pretend assistant finds in the notes: one
+// the tracker has too, by the tickets the notes link to it, and one only
+// the notes tell of.
+func demoKnown() []model.KnownProject {
+	return []model.KnownProject{
+		{Name: "The checkout rewrite", Goal: "Pay in fewer steps, with every cent counted.", File: "notes/checkout-decisions.md",
+			Tickets: []string{"LAN-211", "LAN-187"}, People: []string{"Mira Okafor"}},
+		{Name: "Gift cards", Goal: "Sell gift cards and take them at the checkout, from next quarter.", File: "notes/planning-2027.md",
+			Tickets: []string{}, People: []string{"Jonas Weber", "Priya Raman"}},
+	}
+}
+
 // known returns the notes the demo was given so far.
 func (m *Mock) known() *model.Knowledge {
 	if m.st.Knowledge == nil {
@@ -59,7 +71,7 @@ func (m *Mock) removeKnowledge(id string) error {
 		if a.ID == id {
 			k.Archives = append(k.Archives[:i], k.Archives[i+1:]...)
 			if k.Stale = k.Summary != ""; len(k.Archives) == 0 {
-				k.Summary, k.SummaryAt, k.Stale = "", nil, false
+				k.Summary, k.SummaryAt, k.Stale, k.Projects = "", nil, false, nil
 			}
 			return nil
 		}
@@ -82,7 +94,7 @@ func (m *Mock) readKnowledge() error {
 			return
 		}
 		at := m.now().UTC()
-		k.Summary, k.SummaryAt, k.Stale = demoSummary, &at, false
+		k.Summary, k.SummaryAt, k.Stale, k.Projects = demoSummary, &at, false, demoKnown()
 		m.stopAgent(knowledgeAgent)
 	})
 	return nil

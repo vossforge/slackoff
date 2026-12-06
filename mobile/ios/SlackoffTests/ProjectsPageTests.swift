@@ -252,6 +252,37 @@ final class ProjectsPageTests: XCTestCase {
         ])
     }
 
+    func testWhereAProjectWasFoundIsSaidQuietlyAsTheBrowserClientSaysIt() throws {
+        let s = Fixture.changed { tree in
+            var settings = tree["settings"] as! [String: Any]
+            settings["favourites"] = [String]()
+            tree["settings"] = settings
+            tree["projects"] = (tree["projects"] as! [[String: Any]]).map { p in
+                guard p["id"] as? String == "search" else { return p }
+                var q = p
+                q["from"] = ["tracker", "document"]
+                q["known"] = ["name": "Search", "goal": "Find what people mean", "file": "notes/search.md"]
+                return q
+            } + [["id": "garden", "name": "Garden", "focus": "Grow beans by June.", "from": ["document"],
+                  "known": ["name": "Garden", "goal": "Grow beans by June.", "file": "notes/garden.md", "tickets": ["LAN-187", "OLD-9"], "people": ["Nell Hart"]]]]
+        }
+        let garden = try XCTUnwrap(s.projects.first { $0.id == "garden" })
+        XCTAssertEqual(garden.from, ["document"])
+        XCTAssertEqual(garden.known, Project.Known(name: "Garden", goal: "Grow beans by June.", file: "notes/garden.md", tickets: ["LAN-187", "OLD-9"], people: ["Nell Hart"]))
+        XCTAssertTrue(ProjectsPage(s, now: Fixture.now, zone: utc).cards.map(\.id).contains("garden"), "a project of the owner's documents is a card, not a quiet one")
+
+        let g = try XCTUnwrap(project("garden", in: s)?.source)
+        XCTAssertEqual(g.from, "From a document: notes/garden.md")
+        XCTAssertEqual(g.goal, "", "the goal the page says already is not said twice")
+        XCTAssertEqual(g.people, "People: Nell Hart")
+        XCTAssertEqual(g.tickets, [ProjectPage.Ticket(key: "LAN-187", to: .task("LAN-187")), ProjectPage.Ticket(key: "OLD-9")])
+        let both = try XCTUnwrap(project("search", in: s)?.source)
+        XCTAssertEqual(both.from, "From the tracker · a document: notes/search.md")
+        XCTAssertEqual(both.goal, "Find what people mean")
+        XCTAssertEqual(project("checkout")?.source?.from, "From the tracker")
+        XCTAssertNil(project("other")?.source, "a project nothing says of says nothing")
+    }
+
     func testAQuietProjectWaitsBehindAFoldAndAHiddenOneCanBeShownAgain() {
         let s = Fixture.changed { tree in
             var settings = tree["settings"] as! [String: Any]

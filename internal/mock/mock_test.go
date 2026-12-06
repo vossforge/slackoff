@@ -1015,6 +1015,26 @@ func TestAFileGivenToTheDemoIsListedAndNeverKept(t *testing.T) {
 	if k = h.Facts().Knowledge; k.Reading || k.Summary == "" || k.SummaryAt == nil || k.Stale {
 		t.Fatalf("after the reading: %+v", k)
 	}
+	// The projects the notes tell of: one the tracker has, by its tickets,
+	// and one of the notes alone.
+	f := h.Facts()
+	byID := map[string]model.Project{}
+	for _, p := range f.Projects {
+		byID[p.ID] = p
+	}
+	if c := byID["checkout"]; !slices.Equal(c.From, []string{model.FromTracker, model.FromDocument}) || c.Known == nil ||
+		c.Name != "Checkout rewrite, take 3" || c.Known.File != "notes/checkout-decisions.md" {
+		t.Fatalf("the tracker's project found in the notes: %+v", c)
+	}
+	if g := byID["gift-cards"]; !slices.Equal(g.From, []string{model.FromDocument}) || g.Known == nil || g.Focus == "" || len(g.Known.People) != 2 {
+		t.Fatalf("the project of the notes alone: %+v", g)
+	}
+	if s := byID["search"]; !slices.Equal(s.From, []string{model.FromTracker}) || s.Known != nil {
+		t.Fatalf("a project the notes do not tell of: %+v", s)
+	}
+	if n := len(f.Projects); n != len(newHarness(t, "").Facts().Projects)+1 {
+		t.Fatalf("%d projects: one more than before, none twice", n)
+	}
 	// Another file makes the summary an old one; with no file left there is none.
 	h.mustDo(action.Action{Type: "knowledge.try", Text: "more.md", Bytes: 10})
 	if k = h.Facts().Knowledge; !k.Stale || len(k.Archives) != 2 || k.Archives[0].ID == k.Archives[1].ID {
@@ -1026,6 +1046,9 @@ func TestAFileGivenToTheDemoIsListedAndNeverKept(t *testing.T) {
 	}
 	if k = h.Facts().Knowledge; len(k.Archives) != 0 || k.Summary != "" || k.Stale {
 		t.Fatalf("with every file removed: %+v", k)
+	}
+	if slices.ContainsFunc(h.Facts().Projects, func(p model.Project) bool { return p.ID == "gift-cards" }) {
+		t.Fatal("the notes' project stays with no notes")
 	}
 	// Stopped in the middle, nothing is written.
 	h.mustDo(action.Action{Type: "knowledge.try", Text: "notes.zip", Bytes: 1})

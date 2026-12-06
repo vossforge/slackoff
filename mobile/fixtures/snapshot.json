@@ -64,6 +64,9 @@
   {
    "id": "checkout",
    "name": "Checkout rewrite, take 3",
+   "from": [
+    "tracker"
+   ],
    "focus": "Saved cards and guest checkout, by a date the CEO announced on stage",
    "nextMeeting": {
     "title": "Sync that could be an e-mail",
@@ -292,6 +295,9 @@
   {
    "id": "search",
    "name": "Search that finds things",
+   "from": [
+    "tracker"
+   ],
    "focus": "Fewer “nothing found” for people who type like cats",
    "nextMeeting": {
     "title": "Search review",

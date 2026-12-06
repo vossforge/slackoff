@@ -23,6 +23,7 @@
     {
       "id": "checkout",
       "name": "Checkout rewrite, take 3",
+      "from": ["tracker"],
       "documents": [
         { "kind": "drive", "name": "Checkout funnel numbers", "link": "https://docs.example.test/s/checkout-funnel", "date": "@-1d" },
         { "kind": "drive", "name": "Guest checkout: the spec", "link": "https://docs.example.test/d/guest-checkout-spec", "date": "@-8d" },
@@ -75,6 +76,7 @@
     {
       "id": "search",
       "name": "Search that finds things",
+      "from": ["tracker"],
       "documents": [
         { "kind": "drive", "name": "Search terms people actually type", "link": "https://docs.example.test/s/search-terms", "date": "@-2d" },
         { "kind": "file", "name": "search/synonyms.txt", "link": "https://code.example.test/shop/blob/main/search/synonyms.txt", "date": "@-6d" }
@@ -116,7 +118,7 @@
       }
     },
     { "id": "other", "name": "Other", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
-    { "id": "receipts", "name": "Receipts", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
+    { "id": "receipts", "name": "Receipts", "from": ["tracker"], "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
     { "id": "docs", "name": "docs", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null }
   ],
 

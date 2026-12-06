@@ -123,6 +123,8 @@ input[type="radio"], input[type="range"], progress { accent-color: var(--clay); 
 
 .muted { color: var(--soft); }
 .small { font-size: 13px; }
+.known p { margin: 2px 0; }
+.known { margin: 4px 0 8px; }
 .warn { color: var(--warn); }
 .ok { color: var(--good); font-weight: 700; }
 .lead { font-size: 16px; }

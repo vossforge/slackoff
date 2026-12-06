@@ -69,4 +69,27 @@ store.changed();
 await settle();
 text = document.body.textContent;
 check(text.includes("A web shop.") && !!button("Refresh") && text.includes("Stopped before it was written."), "once written it is shown, with Refresh and why the last try failed");
+check(!document.querySelector(".known"), "a project with no source said says none");
+
+// Where a project was found is said quietly: the tracker, a document, or both.
+const known = { name: "Garden", goal: "Grow beans by June.", file: "notes/garden.md", tickets: ["ENG-1", "OLD-9"], people: ["Nell Hart"] };
+store.state.snap.projects.push(p("garden", "Garden", { focus: "Grow beans by June.", from: ["document"], known }));
+store.state.snap.projects[1] = p("receipts", "Receipts", { focus: "Print them", from: ["tracker", "document"], known: { ...known, name: "Receipts", goal: "Send them by mail" } });
+store.state.snap.derived.projects.garden = counts(0);
+location.hash = "#/projects";
+store.changed();
+await settle();
+check(document.querySelectorAll(".cards")[0]?.textContent.includes("Garden"), "a project of the owner's documents is a card, not a quiet one");
+location.hash = "#/project/garden";
+store.changed();
+await settle();
+let line = document.querySelector(".known")?.textContent || "";
+check(line.includes("From a document: notes/garden.md") && !line.includes("tracker") && !line.includes("Grow beans") && line.includes("Nell Hart"), "a project of a document says which: " + line);
+const links = document.querySelectorAll(".known a").map((a) => a.getAttribute("href"));
+check(links.length === 1 && links[0] === "#/task/ENG-1" && line.includes("OLD-9"), "a ticket the app has is a link, another only its key: " + links);
+location.hash = "#/project/receipts";
+store.changed();
+await settle();
+line = document.querySelector(".known")?.textContent || "";
+check(line.includes("From the tracker · a document: notes/garden.md") && line.includes("Send them by mail"), "one of both says both, and the document's goal: " + line);
 done();

@@ -358,6 +358,18 @@ func issueProject(t tracked, i trackedIssue, name string, names map[string]strin
 	return projectID(label), label
 }
 
+// pickedProject is the project a picked one is shown as, as issueProject
+// names the project of its issues.
+func pickedProject(kind, pick string) string {
+	switch kind {
+	case "jira", "linear", "youtrack":
+		return pick
+	case "github", "gitlab":
+		return pick[strings.LastIndex(pick, "/")+1:]
+	}
+	return projectID(pick)
+}
+
 // nameOr is the real name when there is one.
 func nameOr(name, id string) string {
 	if strings.TrimSpace(name) != "" {
@@ -530,15 +542,13 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		}
 		f.Tasks = append(f.Tasks, mt)
 	}
-	// a project the owner works on in a tracker the app reads itself was
-	// read whole: one with nothing of the owner's is shown, and empty; one
-	// whose issues all went to their parents is not shown as well
-	if direct(kind.id) {
-		for id := range picked {
-			if !projects[id] && !read[id] {
-				projects[id] = true
-				added[id] = nameOr(names[id], id)
-			}
+	// a project the owner picked is one the owner works in: one with
+	// nothing of the owner's is shown, and empty; one whose issues all went
+	// to their own projects (a parent, an epic) is not shown as well
+	for id := range picked {
+		if pid := pickedProject(kind.id, id); !projects[pid] && !read[id] {
+			projects[pid] = true
+			added[pid] = nameOr(names[id], id)
 		}
 	}
 	ids := make([]string, 0, len(added))
@@ -547,7 +557,7 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	}
 	sort.Strings(ids)
 	for _, p := range ids {
-		f.Projects = append(f.Projects, model.Project{ID: p, Name: added[p], DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})
+		f.Projects = append(f.Projects, model.Project{ID: p, Name: added[p], From: []string{model.FromTracker}, DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})
 	}
 }
 
