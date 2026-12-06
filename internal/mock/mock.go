@@ -1660,6 +1660,7 @@ func (m *Mock) do(a action.Action) error {
 			}
 		}
 		set(&s.AnswerStyle, p.AnswerStyle)
+		set(&s.MyRules, p.MyRules)
 		set(&s.Team.On, p.TeamOn)
 		set(&s.Team.People, p.TeamPeople)
 		set(&s.Team.StuckDays, p.TeamStuckDays)

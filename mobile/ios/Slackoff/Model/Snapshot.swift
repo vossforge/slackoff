@@ -209,6 +209,8 @@ struct Settings: Decodable, Equatable, Sendable {
     var noCleanup = false
     /// How the assistant should talk to the owner, in the owner's own words.
     var answerStyle = ""
+    /// The owner's own rules every agent gets with its work, like a CLAUDE.md of their own.
+    var myRules = ""
     /// Where tasks come from: none, github or agent.
     var tracker = ""
     /// The place alerts are read from; empty when they are not read.
@@ -266,6 +268,7 @@ struct Settings: Decodable, Equatable, Sendable {
         let schedule = c.read("schedule", or: Schedule())
         (trackerSync, overnight, noCleanup) = (schedule.trackerSync, schedule.overnight, schedule.noCleanup)
         answerStyle = c.read("answerStyle", or: "")
+        myRules = c.read("myRules", or: "")
         tracker = c.read("tracker", or: "")
         errorsFrom = c.read("errorsFrom", or: "")
         trackerAbout = c.read("trackerAbout", or: "")
@@ -526,6 +529,10 @@ struct Setup: Decodable, Equatable, Sendable {
     var picks: Picks?
     /// What the chosen agent says of its connectors; nil before it was asked.
     var plugs: Plugs?
+    /// The app runs in its container.
+    var container = false
+    /// No folder with the repositories is connected: tasks, conflict fixes and the study have nothing to work in.
+    var reposMissing = false
 
     /// How the agent is signed in, and each connector it lists with its state.
     struct Plugs: Decodable, Equatable, Sendable {
@@ -638,6 +645,8 @@ struct Setup: Decodable, Equatable, Sendable {
         alertKinds = c.read("alertKinds", or: [])
         picks = c.read("picks", or: nil)
         plugs = c.read("plugs", or: nil)
+        container = c.read("container", or: false)
+        reposMissing = c.read("reposMissing", or: false)
     }
 }
 

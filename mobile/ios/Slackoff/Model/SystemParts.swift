@@ -201,6 +201,8 @@ struct KnowledgeBox: Equatable, Sendable {
 
 /// What the assistant wrote down after studying the owner's repositories and reviews.
 struct LearnedBox: Equatable, Sendable {
+    /// Says that no folder with the repositories is connected, and how to connect it.
+    var missing: String?
     var lead = "From your code, the review comments on it and your own Slack messages: how the code is written, what reviewers ask for, what not to copy, and how you write. The assistant follows these notes in every task, review and message. Correct them where they are wrong. What it reads goes to its provider, like the rest of its work."
     var studying: String?
     /// "Study my repositories and reviews" or "Study everything again"; nil while it studies.
@@ -229,6 +231,17 @@ struct LearnedBox: Equatable, Sendable {
     static let cancel = "Cancel"
     static let saved = "Saved"
     static let emptyNote = "Leave it empty to remove the note."
+
+    init() {}
+
+    /// The study and its notes; with no folder of repositories, the warning first, even before anything was learned.
+    static func of(_ s: Snapshot, now: Date) -> LearnedBox? {
+        let missing = ReposNote.of(s, "Study my repositories")
+        guard s.learned != nil || missing != nil else { return nil }
+        var box = s.learned.map { LearnedBox($0, now: now) } ?? LearnedBox()
+        box.missing = missing
+        return box
+    }
 
     init(_ le: Learned, now: Date) {
         let all = le.notes, any = all.contains { !$0.text.isEmpty || !$0.problem.isEmpty }
@@ -320,5 +333,33 @@ struct ApplyLine: Equatable, Sendable {
             text = "The app's code changed"
             button = Press(label: "Apply", does: "apply")
         }
+    }
+}
+
+/// The warning where work needs the folder with the repositories and none is connected; the same words as on the web.
+enum ReposNote {
+    static func line(_ what: String) -> String { "No folder with your repositories is connected. \(what) won't work without it." }
+
+    static func how(container: Bool) -> String {
+        container
+            ? "In compose.yaml, uncomment the line under “The folder with your repositories”, put your folder before the colon, then run docker compose up -d."
+            : "Name the folder on the web, or start the app with -repos and the folder."
+    }
+
+    /// Nil while the folder is there.
+    static func of(_ s: Snapshot, _ what: String) -> String? {
+        s.setup.reposMissing ? line(what) + " " + how(container: s.setup.container) : nil
+    }
+}
+
+/// The owner's own rules for every agent: read here, changed on the web.
+enum MyRules {
+    static let title = "My rules"
+    static let none = "None yet · rules every agent follows. Written on the web."
+
+    /// "3 lines · every agent gets them with each task, review and answer"
+    static func line(_ rules: String) -> String {
+        let n = rules.split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        return n == 0 ? none : (n == 1 ? "1 line" : "\(n) lines") + " · every agent gets them with each task, review and answer"
     }
 }

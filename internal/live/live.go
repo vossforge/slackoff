@@ -25,6 +25,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -113,31 +114,34 @@ type Options struct {
 type Live struct {
 	o Options
 
-	mu       sync.Mutex
-	engines  []agents.Found
-	subs     []func()
-	talks    map[string]*talk // the conversations an agent is answering in right now, and the work in the background
-	waiting  map[string][]job // the owner's messages that arrived while an answer was being written
-	queued   []errand         // work for the background that waits for a free place
-	seq      int              // numbers the work in the background
-	repos    []repo.Repo      // the owner's repositories, as last found
-	reposAt  time.Time
-	looks    map[string]looked        // what was last seen in each task's folder
-	branches map[string]branchLook    // what was last seen in the branches of the owner's own checkouts
-	lacking  map[string]bool          // engine/model: the models the agent's account turned down
-	hubs     map[string]hub           // what was last read from each code host
-	feeds    map[string]bool          // the reads through a connector that run right now
-	fedSince map[string]time.Time     // when each read through an agent began
-	plugs    map[string]plugged       // the last list of each agent's connectors
-	listing  map[string]chan struct{} // a list of an agent's connectors under way; closed when it is kept
-	signs    map[string]signLook      // how each agent was last seen signed in
-	plans    map[string]planLook      // what last kept each agent from working: its plan, its limits, its sign-in
-	login    signInState              // the sign-in of an agent started from the page
-	rlook    repoLook                 // the last list of repositories on GitHub
-	copies   copyState                // the copies of picked repositories being made
-	drafting map[string]bool          // the chat messages the assistant writes a reply to right now
-	contexts chatContexts             // the messages around a chat message, read when the owner opens it
-	reruns   map[string]rerun         // the pull requests whose checks the owner asked to run again
+	mu      sync.Mutex
+	engines []agents.Found
+	subs    []func()
+	talks   map[string]*talk // the conversations an agent is answering in right now, and the work in the background
+	waiting map[string][]job // the owner's messages that arrived while an answer was being written
+	queued  []errand         // work for the background that waits for a free place
+	seq     int              // numbers the work in the background
+	repos   []repo.Repo      // the owner's repositories, as last found
+	reposAt time.Time
+	// namedRepos is the folder with the repositories the owner named while
+	// the app runs; it wins over ReposDir.
+	namedRepos atomic.Pointer[string]
+	looks      map[string]looked        // what was last seen in each task's folder
+	branches   map[string]branchLook    // what was last seen in the branches of the owner's own checkouts
+	lacking    map[string]bool          // engine/model: the models the agent's account turned down
+	hubs       map[string]hub           // what was last read from each code host
+	feeds      map[string]bool          // the reads through a connector that run right now
+	fedSince   map[string]time.Time     // when each read through an agent began
+	plugs      map[string]plugged       // the last list of each agent's connectors
+	listing    map[string]chan struct{} // a list of an agent's connectors under way; closed when it is kept
+	signs      map[string]signLook      // how each agent was last seen signed in
+	plans      map[string]planLook      // what last kept each agent from working: its plan, its limits, its sign-in
+	login      signInState              // the sign-in of an agent started from the page
+	rlook      repoLook                 // the last list of repositories on GitHub
+	copies     copyState                // the copies of picked repositories being made
+	drafting   map[string]bool          // the chat messages the assistant writes a reply to right now
+	contexts   chatContexts             // the messages around a chat message, read when the owner opens it
+	reruns     map[string]rerun         // the pull requests whose checks the owner asked to run again
 
 	// tested is the assistant's last test report per pull request.
 	tested map[string]model.TestReport
@@ -342,7 +346,7 @@ func (l *Live) Facts() model.Facts {
 		_, in.NoVoice = l.o.Media.Hears()
 		_, in.NoVideo = l.o.Media.Watches()
 	}
-	setup := &model.Setup{Engine: chosen, Engines: []model.EngineInfo{}, KeyPlace: l.o.KeyPlace, Models: []model.ModelUse{}, Container: l.o.Container, SignIn: l.signInFacts()}
+	setup := &model.Setup{Engine: chosen, Engines: []model.EngineInfo{}, KeyPlace: l.o.KeyPlace, Models: []model.ModelUse{}, Container: l.o.Container, SignIn: l.signInFacts(), ReposMissing: l.reposMissing()}
 	if chosen != "" {
 		setup.Plugs = l.setupPlugs(chosen)
 		for _, u := range playbook.Uses(chosen, installed(engines, "gemini")) {
@@ -479,6 +483,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.updateSettings(a.Settings)
 	case "setup.engine":
 		err = l.chooseEngine(a.ID)
+	case "setup.repos":
+		err = l.nameRepos(a.Text)
 	case "setup.connectors":
 		l.lookPlugsThen(true, true)
 	case "setup.signin":
@@ -675,6 +681,7 @@ func (l *Live) updateSettings(p *action.SettingsPatch) error {
 		s.TrackerStages = stages
 	}
 	put(&s.AnswerStyle, p.AnswerStyle)
+	put(&s.MyRules, p.MyRules)
 	put(&s.Team.On, p.TeamOn)
 	put(&s.Team.People, p.TeamPeople)
 	put(&s.Team.StuckDays, p.TeamStuckDays)

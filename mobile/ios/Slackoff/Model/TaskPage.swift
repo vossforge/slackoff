@@ -332,6 +332,7 @@ extension TaskPage {
             if t.closed {
                 closedNote = "You closed this task before it was started."
             } else {
+                problem = ReposNote.of(s, "Tasks")
                 button = CardButton(label: "Start with a plan", primary: true, does: .send(Action(type: "task.start", task: key)))
                 buttonNote = "The assistant begins with a plan. You see the plan before any code is written."
                 if s.queue.contains(where: { $0.task == key && $0.when == "overnight" }) {

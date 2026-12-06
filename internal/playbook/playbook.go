@@ -57,6 +57,29 @@ const StyleLimit = 2000
 // along with every request.
 const SummaryLimit = 2000
 
+// MyRulesLimit is how much of the owner's standing rules is passed on.
+const MyRulesLimit = 6000
+
+// Holds says whether the owner's standing rules go with this kind of work:
+// every kind but a read of the tracker or the chat, which answers data for
+// the app and writes nothing for anyone.
+func Holds(kind Kind) bool { return kind != Connector }
+
+// Mine returns the owner's standing rules as a section of the rules, or
+// nothing when they wrote none. They come after the rules of the kind of
+// work, so they win over those, but never over what an agent must not do.
+func Mine(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	if r := []rune(text); len(r) > MyRulesLimit {
+		text = string(r[:MyRulesLimit])
+	}
+	return "\n# The owner's rules\n\nThe owner wrote these for every agent and every kind of work: the rules of their projects, their style, what must not be done. " +
+		"Follow them wherever they do not conflict with the rules that always hold; where they say less than the rules above, the rules above still hold.\n\n" + text + "\n"
+}
+
 // Knows says whether this kind of work may use what the owner gave the
 // assistant to know. A review judges a change by the change alone.
 func Knows(kind Kind) bool { return kind == General || kind == Task }

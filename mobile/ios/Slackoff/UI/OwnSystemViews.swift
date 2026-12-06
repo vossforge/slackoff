@@ -225,6 +225,7 @@ struct LearnedView: View {
 
     var body: some View {
         RowCard {
+            if let missing = box.missing { Text("▲ " + missing).font(Type.body).foregroundStyle(Palette.warn) }
             Text(box.lead).font(Type.body)
             if let studying = box.studying {
                 Text(studying).font(Type.small).foregroundStyle(Palette.soft)
@@ -317,4 +318,23 @@ struct AnswersView: View {
     }
 
     private var changed: Bool { typed.map { $0.trimmed != saved } ?? false }
+}
+
+/// The owner's own rules for every agent: read here, written on the web.
+struct MyRulesView: View {
+    var rules: String
+    @State private var open = false
+
+    var body: some View {
+        let any = !rules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        RowCard {
+            HStack {
+                Text(MyRules.title).font(Type.title)
+                Spacer()
+                if any { Button(open ? "Done" : "Show") { open.toggle() }.buttonStyle(PlainButton()) }
+            }
+            Text(MyRules.line(rules)).font(Type.small).foregroundStyle(Palette.soft)
+            if open, any { Text(rules.trimmingCharacters(in: .whitespacesAndNewlines)).font(Type.body) }
+        }
+    }
 }

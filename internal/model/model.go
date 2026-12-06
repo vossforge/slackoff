@@ -671,6 +671,11 @@ type Setup struct {
 	// Container says the app runs in its container, where the agents are
 	// signed in with docker compose exec.
 	Container bool `json:"container,omitempty"`
+	// ReposMissing says the agents have no folder with the owner's
+	// repositories: tasks, conflict fixes and the study of the repositories
+	// have nothing to work in until it is given (-repos, or in the
+	// container a folder mounted at /repos).
+	ReposMissing bool `json:"reposMissing,omitempty"`
 	// Models says which model the chosen agent uses for which kind of work.
 	Models []ModelUse `json:"models"`
 	// Trackers and AlertKinds are what can be read, and how each one's
@@ -1230,6 +1235,11 @@ type Settings struct {
 	// AnswerStyle is the owner's own words on how the assistant should talk
 	// to them. It goes along with every request to an agent.
 	AnswerStyle string `json:"answerStyle"`
+	// MyRules are the owner's standing rules for every agent: the rules of
+	// their projects, their style, what must never be done. They go along
+	// with every task, review, draft and answer; the answer style above is
+	// only how the assistant talks to them.
+	MyRules string `json:"myRules"`
 	// Team is the team lead's view: off unless the owner turns it on.
 	Team TeamSettings `json:"team"`
 }

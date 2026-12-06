@@ -113,6 +113,8 @@ extension Snapshot {
     /// a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
     func fixingConflict(_ p: PullRequest, now: Date) -> [WayOn] {
         guard p.conflict else { return [] }
+        // without the folder of repositories there is nothing to fix the conflict in
+        if !(p.fix?.running ?? false), !(p.fix?.ready ?? false), let missing = ReposNote.of(self, "Conflict fixes") { return [.note(missing)] }
         if !p.task.isEmpty {
             guard let t = tasks.first(where: { $0.key == p.task }) else { return [] }
             let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: true, action: Action(type: "task.fixConflicts", task: t.key))) }

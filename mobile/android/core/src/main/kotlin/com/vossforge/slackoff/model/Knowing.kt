@@ -149,6 +149,8 @@ fun knowledgePart(s: Snapshot, now: Instant): KnowledgePart? {
  * @property notes shown once there is anything, while it studies, or where there is no repository to study.
  */
 data class LearnedPart(
+    /** Says that no folder with the repositories is connected, and how to connect it. */
+    val missing: String? = null,
     val studying: String? = null,
     val stop: Action? = null,
     val study: CardButton? = null,
@@ -191,13 +193,15 @@ data class LearnedRow(
 }
 
 fun learnedPart(s: Snapshot, now: Instant): LearnedPart? {
-    val le = s.learned ?: return null
+    val missing = ReposNote.of(s, "Study my repositories")
+    val le = s.learned ?: return missing?.let { LearnedPart(missing = it) }
     // the repositories, how the owner writes, and how they write in the team chat
     val notes = le.repos + listOfNotNull(le.voice, le.chat)
     val any = notes.any { it.text.isNotEmpty() || it.problem.isNotEmpty() }
     val studying = le.studying.isNotEmpty()
     val repos = le.repos.isNotEmpty()
     return LearnedPart(
+        missing = missing,
         studying = le.studying.ifEmpty { null },
         stop = if (studying) Action("assistant.stop", id = "learning") else null,
         // without a repository there is nothing to study: the notes stand alone, each with its own button
@@ -251,4 +255,30 @@ object Answers {
     }
 
     fun save(text: String) = Action("settings.update", settings = Action.Change(answerStyle = text.trim()))
+}
+
+/** The warning where work needs the folder with the repositories and none is connected; the same words as on the web. */
+object ReposNote {
+    fun line(what: String) = "No folder with your repositories is connected. $what won't work without it."
+
+    fun how(container: Boolean) = if (container) {
+        "In compose.yaml, uncomment the line under “The folder with your repositories”, put your folder before the colon, then run docker compose up -d."
+    } else {
+        "Name the folder on the web, or start the app with -repos and the folder."
+    }
+
+    /** Null while the folder is there. */
+    fun of(s: Snapshot, what: String): String? = if (!s.setup.reposMissing) null else line(what) + " " + how(s.setup.container)
+}
+
+/** The owner's own rules for every agent: read here, changed on the web. */
+object MyRules {
+    const val TITLE = "My rules"
+    const val NONE = "None yet · rules every agent follows. Written on the web."
+
+    /** "3 lines · every agent gets them with each task, review and answer" */
+    fun line(rules: String): String {
+        val n = rules.lines().count { it.isNotBlank() }
+        return if (n == 0) NONE else (if (n == 1) "1 line" else "$n lines") + " · every agent gets them with each task, review and answer"
+    }
 }

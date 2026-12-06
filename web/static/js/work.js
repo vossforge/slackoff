@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn, newest } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, botsLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, ticketLine, taskPulls, commitList, toPushLine, asksFull, jumpToFile } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, botsLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, ticketLine, taskPulls, commitList, toPushLine, asksFull, jumpToFile, reposNote } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -134,7 +134,7 @@ export function taskPage(key) {
 
   if (!t.started) {
     return h("div", { class: "task-layout no-chat" }, list, h("div", { class: "task-main" }, head, ticketCard(t, x), taskPulls(key),
-      t.closed ? h("div", { class: "banner" }, "You closed this task before it was started.") : section("Start", h("p", { class: "muted" }, "The assistant begins with a plan. You see the plan before any code is written."),
+      t.closed ? h("div", { class: "banner" }, "You closed this task before it was started.") : section("Start", reposNote("Tasks"), h("p", { class: "muted" }, "The assistant begins with a plan. You see the plan before any code is written."),
         h("div", { class: "row" }, withPicker("start:" + key,
           h("button", { class: "primary", onclick: () => act({ type: "task.start", task: key, ...picked("start:" + key) }) }, "Start with a plan")),
         s.queue.some((q) => q.task === key && q.when === "overnight") ? h("span", { class: "muted" }, "Queued for the night") :

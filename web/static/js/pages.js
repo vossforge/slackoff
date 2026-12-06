@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, loadChat, signOut, isOwn, newest } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, prTag, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark, byTicket, ticketGroup, alsoFor, closedRow } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, prTag, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark, byTicket, ticketGroup, alsoFor, closedRow, reposNote } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -650,6 +650,7 @@ export function project(id) {
         readingNow("tracker") ? h("span", { class: "muted small", role: "status" }, "Reading the tracker…") : null),
       h("div", { class: "tabs", role: "tablist", onkeydown: arrows }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
     view !== "overview" ? h("div", { class: "row new-task" }, newTask(id)) : null,
+    view !== "overview" ? reposNote("Tasks") : null,
     view !== "overview" && !tasks.length ? empty("No tasks yet. Write the first one: say what should be done, in your own words.") : null,
     body,
     view !== "overview" && waiting.length ? section("Waiting for answers", waiting.map((w) => waitRow(id, {
@@ -903,6 +904,28 @@ export function answerStyle(st) {
       changedText ? h("div", { class: "row" }, h("button", { class: "primary", onclick: save }, "Save ", sendKeys()), h("button", { onclick: () => { delete state.drafts[key]; changed(); } }, "Discard")) : null));
 }
 
+// The owner's standing rules for every agent, like a CLAUDE.md of their own: the rules of their projects, their style, what must
+// never be done. They go along with every task, review, draft and answer; the answer style above is only how the assistant talks to them.
+/** My rules: one line with how many there are, opened to a box to write them in. */
+export function myRules(st) {
+  const key = "myRules", saved = (st.myRules || "").trim(), typed = state.drafts[key], changedText = typed !== undefined && typed.trim() !== saved;
+  const save = async () => { if (await act({ type: "settings.update", settings: { myRules: (state.drafts[key] || "").trim() } }, "Saved")) delete state.drafts[key]; };
+  const toggle = () => { state.open.myRules = !state.open.myRules; changed(); };
+  if (!state.open.myRules && !changedText) {
+    const lines = saved ? saved.split("\n").filter((l) => l.trim()).length : 0;
+    return setting("My rules", lines ? (lines === 1 ? "1 line" : lines + " lines") + " · every agent gets them with each task, review and answer" : "None yet · rules every agent follows",
+      h("button", { "aria-expanded": "false", onclick: toggle }, "Change"));
+  }
+  return h("div", { class: "setting tall" },
+    h("div", { class: "grow" },
+      h("div", { class: "row between" }, h("p", { class: "setting-title" }, "My rules"), h("button", { class: "quiet", "aria-expanded": "true", onclick: toggle }, "Done")),
+      h("p", { class: "muted small" }, "Every agent gets them with each task, review, draft and answer, after the app's own rules."),
+      input(key, { rows: 8, value: st.myRules || "", maxlength: 6000, "aria-label": "My rules for every agent",
+        placeholder: "Your project rules, your style, what must never be done. For example: tests go next to the code. Never change the generated files.",
+        onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); save(); } } }),
+      changedText ? h("div", { class: "row" }, h("button", { class: "primary", onclick: save }, "Save ", sendKeys()), h("button", { onclick: () => { delete state.drafts[key]; changed(); } }, "Discard")) : null));
+}
+
 // The test data's Settings, tab by tab: the same four tabs as one's own data, with what the test data has.
 export const demoTabs = {
   connections(lit) {
@@ -928,7 +951,7 @@ export const demoTabs = {
         setting("Overnight work", "Plans only; nothing is built before your yes.", sw("overnight", st.schedule.overnight, "Overnight work")),
         setting("Nightly conversation cleanup", "", sw("cleanup", !st.schedule.noCleanup, "Nightly conversation cleanup")),
         s.backup ? setting("Backup", "", sw("backup", !st.schedule.noBackup, "Backup")) : null),
-      section("The assistant", answerStyle(st))];
+      section("The assistant", answerStyle(st), myRules(st))];
   },
   app(lit) {
     const s = state.snap, se = state.session;
@@ -974,7 +997,7 @@ export function knows(lit) {
   const s = state.snap;
   return [
     s.knowledge ? part("knowledge", lit, "", knowledgeFold(lit)) : null,
-    s.learned ? part("learned", lit, "What it learned from your repositories", learned()) : null];
+    s.learned || s.setup?.reposMissing ? part("learned", lit, "What it learned from your repositories", learned()) : null];
 }
 
 // backupRow says how the last backup went. A backup holds no key and no

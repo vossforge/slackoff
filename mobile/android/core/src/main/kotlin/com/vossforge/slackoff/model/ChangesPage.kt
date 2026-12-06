@@ -227,6 +227,8 @@ fun fixState(p: PullRequest, now: Instant, again: (String) -> WayOn): List<WayOn
  */
 fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
     if (!p.conflict) return emptyList()
+    // without the folder of repositories there is nothing to fix the conflict in
+    if (p.fix?.running != true && p.fix?.ready != true) ReposNote.of(this, "Conflict fixes")?.let { return listOf(WayOn.Note(it)) }
     if (p.task.isNotEmpty()) {
         val t = tasks.firstOrNull { it.key == p.task } ?: return emptyList()
         fun ask(label: String) = WayOn.Button(Offer(label, action = Action("task.fixConflicts", task = t.key)))
