@@ -456,7 +456,7 @@ func TestStoppingATaskLeavesItWhereItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-started
-	if agents := f.Facts().Assistant.Agents; len(agents) != 1 || agents[0].Task != taskKey || theTask(f).AssistantNow == nil {
+	if agents := f.Facts().Assistant.Agents; len(agents) != 1 || agents[0].Task != taskKey || theTask(f).AssistantNow == nil || agents[0].Place == nil || *agents[0].Place != (model.Place{Kind: "task", ID: taskKey, Name: taskKey}) {
 		t.Errorf("while planning: %+v", agents)
 	}
 	if err := f.do(t, action.Action{Type: "task.message", Task: taskKey, Text: "And?"}); err == nil {

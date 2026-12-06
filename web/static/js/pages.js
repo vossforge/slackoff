@@ -388,7 +388,7 @@ export function home() {
     homeGrid([ // by where it comes from: the assistant, the code host, the chat
       [{ title: "The assistant asks" }, ...assistant.map((card) => ({ card }))],
       [{ title: ["My pull requests", readingMark("code")], keep: !!code }, ...mineCards.map((card) => ({ card })), ...(reviews.length ? [{ title: ["Your review is asked", readingMark("code")] }] : []), ...reviews.map((card) => ({ card }))],
-      [{ title: ["Colleagues ask", readingMark("chat")], keep: !!talk }, ...colleagues.map((card) => ({ card }))],
+      [{ title: ["Colleagues ask", readingMark("chat")], keep: !!talk, at: "colleagues" }, ...colleagues.map((card) => ({ card }))],
     ]));
 }
 
@@ -404,11 +404,11 @@ function homeGrid(groups) {
     const blocks = [];
     for (const e of col) {
       if (e.card) blocks.at(-1).cards.push(e.card);
-      else blocks.push({ title: e.title, continued: e.continued, cards: [] });
+      else blocks.push({ title: e.title, continued: e.continued, at: e.at, cards: [] });
     }
     return h("div", { class: "home-column" }, blocks.map((b) => b.continued
       ? h("section", { class: "block" }, h("h2", { class: "continued", "aria-hidden": "true" }, b.title), b.cards)
-      : section(b.title, b.cards)));
+      : b.at ? part(b.at, false, b.title, b.cards) : section(b.title, b.cards)));
   }));
 }
 

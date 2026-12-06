@@ -20,6 +20,8 @@ data class HomePage(
     val lookFailed: Boolean = false,
     /** The line about the assistant; null while it has nothing to say. */
     val live: String? = null,
+    /** Where the assistant works now: the line leads straight to one, or lists several. */
+    val places: List<WorkPlace> = emptyList(),
     val sections: List<HomeSection> = emptyList(),
     /** "3 errors nobody took", and the way to them. */
     val errors: Lead? = null,
@@ -238,6 +240,7 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val live = s.derived.live
     // an idle assistant needs no line
     val liveLine = if (live.state == "working") "${live.text} · ${Words.span(live.since, now)}" + (if (live.count > 1) " · ${live.count} agents running" else "") else null
+    val places = if (liveLine != null) WorkPlaces.of(s.agents) else emptyList()
     val idle = "Nothing needs you right now. " + when (live.state) {
         "working" -> "The assistant is busy: ${live.text}."
         "paused" -> "The assistant is paused."
@@ -245,7 +248,7 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     }
 
     // one's own data, nothing read yet: one line to set up, and the test data to look around meanwhile
-    if (s.isOwn && !Own.reading(s)) return HomePage(live = liveLine, act = Own.line(s, fresh = true), setup = true)
+    if (s.isOwn && !Own.reading(s)) return HomePage(live = liveLine, places = places, act = Own.line(s, fresh = true), setup = true)
 
     // One card for a pull request, however many comments wait on it.
     val waiting = LinkedHashMap<String, MutableList<ReviewerThread>>()
@@ -325,6 +328,7 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
         chatLook = ChatLook(looked, warns, looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh)),
             why = if (warns) chat.note?.detail.orEmpty() else ""),
         live = liveLine,
+        places = places,
         errors = s.errorsLead,
         // something is read: the same Home as the test data's, and one line when the owner must act
         act = if (s.isOwn) Own.line(s, fresh = false) else null,

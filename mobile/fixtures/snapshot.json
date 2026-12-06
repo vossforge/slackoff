@@ -1654,13 +1654,23 @@
     "id": "task:LAN-211",
     "text": "Testing the guest form with emoji in every field",
     "task": "LAN-211",
-    "since": "2026-12-04T18:43:46Z"
+    "since": "2026-12-04T18:43:46Z",
+    "place": {
+     "kind": "task",
+     "id": "LAN-211",
+     "name": "LAN-211"
+    }
    },
    {
     "id": "task:LAN-219",
     "text": "Fixing your note in the tokenizer",
     "task": "LAN-219",
-    "since": "2026-12-04T18:53:46Z"
+    "since": "2026-12-04T18:53:46Z",
+    "place": {
+     "kind": "task",
+     "id": "LAN-219",
+     "name": "LAN-219"
+    }
    }
   ]
  },

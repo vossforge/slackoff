@@ -150,7 +150,7 @@ func (l *Live) working() []model.Agent {
 	defer l.mu.Unlock()
 	out := make([]model.Agent, 0, len(l.talks))
 	for name, t := range l.talks {
-		a := model.Agent{ID: name, Text: t.text, Since: t.since, About: t.title}
+		a := model.Agent{ID: name, Text: t.text, Since: t.since, About: t.title, Place: l.placeOf(name)}
 		if key, ok := strings.CutPrefix(name, taskPrefix); ok {
 			a.Task = key
 		}

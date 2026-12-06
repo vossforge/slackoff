@@ -231,12 +231,14 @@ func (l *Live) readFeed(k feed, r feedRead, fresh bool) {
 		return
 	}
 	l.feeds[k.id] = true
+	l.fedSince[k.id] = l.o.Now().UTC()
 	l.mu.Unlock()
 	go func() {
 		defer l.changed()
 		defer func() {
 			l.mu.Lock()
 			delete(l.feeds, k.id)
+			delete(l.fedSince, k.id)
 			l.mu.Unlock()
 		}()
 		l.feedOnce(k, r, fresh)
