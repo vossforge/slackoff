@@ -81,8 +81,8 @@ let row = draw(own);
 const ask = button(row, "Fix the conflict");
 check(!!ask, "own data: no Fix the conflict on the pull request: " + text(row));
 check(all(row).some((e) => e.className.startsWith("pick-button joined")), "own data: no model picker beside the button");
-// one split button: the picker has the outlined look of the button beside it, not a filled one of its own
-check(all(row).some((e) => e.className === "joined plain") && all(row).some((e) => e.className === "pick-button joined plain"), "the button and its picker do not share one look: " + all(row).map((e) => e.className).filter((c) => c.includes("joined")).join(" | "));
+// one split button, filled: the main action is orange as it was, and its picker shares that look
+check(all(row).some((e) => e.className === "joined primary") && all(row).some((e) => e.className === "pick-button joined primary"), "the button and its picker are not one filled button: " + all(row).map((e) => e.className).filter((c) => c.includes("joined")).join(" | "));
 {
   const { withPicker } = await import("../static/js/parts.js");
   const { h } = await import("../static/js/dom.js");

@@ -234,7 +234,7 @@ final class ReviewPageTests: XCTestCase {
 
     func testTheAssistantTestsAPullRequestUnderReviewAndReportsOnThisPage() throws {
         let fresh = try XCTUnwrap(ReviewPage(request({ _ in }, own: true), id: "rr2", changes: nil, now: Fixture.now))
-        XCTAssertEqual(fresh.testing?.offer, Offer(label: "Test it", primary: false, action: Action(type: "pr.test", pr: "rr2"), done: "The assistant is testing it", picks: true))
+        XCTAssertEqual(fresh.testing?.offer, Offer(label: "Test it", primary: true, action: Action(type: "pr.test", pr: "rr2"), done: "The assistant is testing it", picks: true))
 
         let running = try XCTUnwrap(ReviewPage(request({ $0["testing"] = true }, own: true), id: "rr2", changes: nil, now: Fixture.now))
         XCTAssertNil(running.testing?.offer)

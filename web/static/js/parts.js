@@ -568,7 +568,7 @@ export function testControl(p) {
   if (!p.number || p.state === "merged" || p.state === "closed") return null;
   if (p.testing) return h("span", { class: "muted row", role: "status" }, h("span", { class: "dot working", "aria-hidden": "true" }), "Testing…");
   const key = "test:" + p.id;
-  return withPicker(key, h("button", { title: "The assistant runs the tests and lint on its latest commit and reports here. It pushes and posts nothing.",
+  return withPicker(key, h("button", { class: "primary", title: "The assistant runs the tests and lint on its latest commit and reports here. It pushes and posts nothing.",
     onclick: () => act({ type: "pr.test", pr: p.id, ...picked(key) }) }, p.tested ? "Test it again" : "Test it"));
 }
 
@@ -637,7 +637,7 @@ const FIX_TESTS = { passed: "the tests passed", failed: "the tests failed", none
 
 function ownFix(p) {
   const f = p.fix, key = "fix:" + p.id;
-  const ask = (label) => withPicker(key, h("button", { onclick: () => act({ type: "pr.fixConflicts", pr: p.id, ...picked(key) }) }, label));
+  const ask = (label) => withPicker(key, h("button", { class: "primary", onclick: () => act({ type: "pr.fixConflicts", pr: p.id, ...picked(key) }) }, label));
   if (f?.running) return h("span", { class: "muted", role: "status" }, "The assistant was asked to fix the conflict " + ago(f.asked) + (f.step ? " · " + f.step : ""));
   if (!f?.ready) return [f?.problem ? h("span", { class: "warn" }, f.problem) : null, ask(f?.problem ? "Try again" : "Fix the conflict")];
   const files = f.files?.length ? (f.files.length === 1 ? "1 file resolved" : `${f.files.length} files resolved`) : "merged without conflicts";
@@ -660,7 +660,7 @@ export function fixConflicts(t) {
   if (!t) return null;
   if (t.conflictAskedAt && Date.now() - new Date(t.conflictAskedAt) < SIX_HOURS)
     return h("span", { class: "muted" }, "The assistant was asked to fix the conflict " + ago(t.conflictAskedAt));
-  return h("button", { onclick: () => act({ type: "task.fixConflicts", task: t.key }) }, "Fix the conflict");
+  return h("button", { class: "primary", onclick: () => act({ type: "task.fixConflicts", task: t.key }) }, "Fix the conflict");
 }
 
 export function checksLine(t) {

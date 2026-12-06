@@ -235,7 +235,7 @@ class HomePageTest {
         )
         val card = blocked.sections[1].cards.first { it.id == "merge:lantern/api#405" }
         assertEquals(Muted("Waits for a second approval"), card.pieces.last())
-        assertEquals(listOf(CardButton("Fix the conflict", does = Send(Action("task.fixConflicts", task = "LAN-187")))), card.buttons)
+        assertEquals(listOf(CardButton("Fix the conflict", primary = true, does = Send(Action("task.fixConflicts", task = "LAN-187")))), card.buttons)
 
         val asked = blocks(
             Fixture.changed { tree ->

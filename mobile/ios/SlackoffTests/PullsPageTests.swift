@@ -293,7 +293,7 @@ final class ChangesPageTests: XCTestCase {
     func testTheOwnersOwnConflictedPullRequestIsFixedByTheAssistantAndPushedAfterOneMoreYes() throws {
         let id = "lantern/web#388", asked = "2026-12-04T18:54:50Z"
         let ask = try XCTUnwrap(page(id, ownConflict()))
-        XCTAssertEqual(Array(ask.actions.dropLast(2)), [Offer(label: "Fix the conflict", primary: false, action: Action(type: "pr.fixConflicts", pr: id), picks: true)])
+        XCTAssertEqual(Array(ask.actions.dropLast(2)), [Offer(label: "Fix the conflict", primary: true, action: Action(type: "pr.fixConflicts", pr: id), picks: true)])
         XCTAssertTrue(CardButton(ask.actions[0]).picks, "the choice of who fixes it is on the Home card too")
 
         let running = try XCTUnwrap(page(id, ownConflict(["asked": asked, "running": true, "step": "Merging main into mia/footer"])))
@@ -435,7 +435,7 @@ final class ChangesPageTests: XCTestCase {
 
     func testTheAssistantTestsOnesOwnPullRequestAndItsReportStandsWithTheChecks() throws {
         let p = try XCTUnwrap(page("lantern/api#405"))
-        XCTAssertEqual(p.testing?.offer, Offer(label: "Test it", primary: false, action: Action(type: "pr.test", pr: "lantern/api#405"), done: "The assistant is testing it", picks: true))
+        XCTAssertEqual(p.testing?.offer, Offer(label: "Test it", primary: true, action: Action(type: "pr.test", pr: "lantern/api#405"), done: "The assistant is testing it", picks: true))
         XCTAssertNil(p.testing?.report)
 
         let running = try XCTUnwrap(page("lantern/api#405", ownPull { $0["testing"] = true }))

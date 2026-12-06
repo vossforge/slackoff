@@ -127,7 +127,7 @@ data class Testing(val offer: Offer? = null, val running: String = "", val repor
             }
             if (testing) return Testing(running = "Testing…", report = report)
             val label = if (tested == null) "Test it" else "Test it again"
-            return Testing(Offer(label, primary = false, action = Action("pr.test", pr = id), done = "The assistant is testing it", picks = true), report = report)
+            return Testing(Offer(label, action = Action("pr.test", pr = id), done = "The assistant is testing it", picks = true), report = report)
         }
     }
 }
@@ -201,11 +201,11 @@ fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
             if (asked != null) {
                 WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now))
             } else {
-                WayOn.Button(Offer("Fix the conflict", primary = false, action = Action("task.fixConflicts", task = t.key)))
+                WayOn.Button(Offer("Fix the conflict", action = Action("task.fixConflicts", task = t.key)))
             },
         )
     }
-    fun ask(label: String) = WayOn.Button(Offer(label, primary = false, action = Action("pr.fixConflicts", pr = p.id), picks = true))
+    fun ask(label: String) = WayOn.Button(Offer(label, action = Action("pr.fixConflicts", pr = p.id), picks = true))
     val fix = p.fix ?: return listOf(ask("Fix the conflict"))
     if (fix.running) {
         return listOf(WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now) + if (fix.step.isEmpty()) "" else " · " + fix.step))

@@ -130,7 +130,7 @@ final class HomePageTests: XCTestCase {
         }, now: Fixture.now)
         let card = blocked.sections[1].cards.first { $0.id == "merge:lantern/api#405" }
         XCTAssertEqual(card?.pieces.last, .muted("Waits for a second approval"))
-        XCTAssertEqual(card?.buttons, [CardButton(label: "Fix the conflict", does: .send(Action(type: "task.fixConflicts", task: "LAN-187")))])
+        XCTAssertEqual(card?.buttons, [CardButton(label: "Fix the conflict", primary: true, does: .send(Action(type: "task.fixConflicts", task: "LAN-187")))])
 
         let asked = blocks(Fixture.changed { tree in
             var pulls = tree["pullRequests"] as! [[String: Any]]
