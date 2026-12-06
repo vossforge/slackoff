@@ -255,6 +255,8 @@ function threadBox(th) {
     h("button", { onclick: hand("quick", "The assistant fixes it, without the second review") }, "Fix quickly"),
     h("button", { onclick: hand("full", "The assistant fixes it, tests it and has it reviewed") }, "Fix and check")] : null;
   return h("div", { class: "under thread", id: "thread-" + th.id, tabindex: "-1" },
+    (th.earlier || []).map((c) => h("div", { class: "said said-earlier" },
+      h("p", { class: "who" }, h("strong", {}, person(c.person)), h("span", { class: "muted" }, " · " + ago(c.time))), h("p", { class: "words" }, c.text))),
     h("p", {}, h("strong", {}, person(th.person)), h("span", { class: "muted" }, " · " + ago(th.time))), h("p", { class: "words" }, th.text),
     th.status === "open" && th.draftReply ? h("div", {},
       h("p", { class: "muted" }, "The assistant drafted this reply:", of?.unpublished ? " The change it speaks of is not published yet." : ""),
@@ -324,7 +326,13 @@ export function changesPage(id, query) {
   if (state.diffs[id] === undefined) loadDiff(id);
   const v = prView(id), t = task(p.task), siblings = p.task ? prsOf(p.task) : [p]; // without a task a pull request stands alone
   const notes = s.lineNotes.filter((n) => n.pr === id), threads = s.reviewerThreads.filter((x) => x.pr === id);
-  const openThreads = threads.filter((x) => x.status === "open");
+  const files = state.diffs[id], nothing = Array.isArray(files) && !files.length;
+  // Open comments in the order of the code: file by file as the changes list them, line by line. One that sits on no line shown here is listed on its own.
+  const order = Array.isArray(files) ? files.map((f) => f.name) : [];
+  const onShownLine = (x) => x.line > 0 && Array.isArray(files) && files.some((f) => f.name === x.file && f.lines.some((l) => l.new === x.line));
+  const openThreads = threads.filter((x) => x.status === "open")
+    .sort((a, b) => (order.indexOf(a.file) >>> 0) - (order.indexOf(b.file) >>> 0) || a.line - b.line);
+  const placed = openThreads.filter(onShownLine), unplaced = openThreads.filter((x) => !onShownLine(x));
   const local = p.number === 0;
   const there = p.host || "the code host";
 
@@ -399,7 +407,6 @@ export function changesPage(id, query) {
       h("ul", {}, ready.map((x) => h("li", {}, h("strong", {}, x.title), " — ", x.repo, ", ", branches(x))))),
     "Approve", async () => { const ok = await act({ type: "task.approve", task: p.task }); if (ok) location.hash = "#/task/" + p.task; return ok; }); // the command is at the top of the task
 
-  const files = state.diffs[id], nothing = Array.isArray(files) && !files.length;
   const tests = query.tab === "tests";
   const tab = (on, href, label) => h("a", { class: on ? "tab on" : "tab", href, "aria-current": on ? "page" : null }, label);
   const checks = checkList(p), states = (p.ci?.checks || []).map((c) => c.state), failed = (p.ci?.checks || []).filter((c) => c.state === "fail"), failing = failed.length;
@@ -428,12 +435,12 @@ export function changesPage(id, query) {
       { key: "checks:" + id, open: failing > 0 || !!p.tested, note: [checksRunning(p), checksRunning(p) ? " " : null, checksNote], tone: failing && !p.ci?.rerunning ? "warn" : checksNote === "all passed" ? "ok" : "", pad: true }),
     p.task ? h("div", { class: "tabs" }, tab(!tests, changesOf(id), "Changes"), tab(tests, changesOf(id) + "?tab=tests", "Tests")) : null,
     tests && p.task ? testsTab(p, t) : [
-      openThreads.length ? fold("threads:" + id, `Open reviewer threads (${openThreads.length})`, () => h("ul", {}, openThreads.map((x) =>
-        h("li", {}, person(x.person) + ": " + x.text + " ", h("a", { href: changesOf(id, x.id) }, "see"))))) : null,
+      openThreads.length ? commentsLine(id, openThreads.length, placed, unplaced) : null,
       nothing ? empty(p.state === "draft" && !p.yours ? "The assistant has not written anything here yet. The changes appear as soon as it has." : "This pull request has no changes to show.") : [
         local && !prefs.get("noteHintSeen", false) && Array.isArray(files) ? h("p", { class: "hint" }, "Select any line to comment on it. The assistant answers under the line.") : null,
         Array.isArray(files) ? aboveCode : null,
-        diffView(id, files, { under, editor, code: (ask) => openCode(id, ask), marked: (file) => shownNotes.some((n) => n.file === file) || shownThreads.some((x) => x.file === file) })],
+        diffView(id, files, { under, editor, code: (ask) => openCode(id, ask), marked: (file) => shownNotes.some((n) => n.file === file) || shownThreads.some((x) => x.file === file),
+          comments: commentsUnder(openThreads) })],
     ],
     h("footer", { class: "bottom-bar" },
       unfixed ? h("span", { class: "muted" }, unfixed === 1 ? "The assistant is still fixing one note." : `The assistant is still fixing ${unfixed} notes.`) : null,
@@ -471,9 +478,29 @@ function testsTab(p, t) {
     box("Clicked through in the app", scenarios.length ? scenarios.map(scenarioRow) : h("p", { class: "fact muted pad" }, "No scenarios for this task yet."), { count: scenarios.length || null }));
 }
 
+/** How many open comments sit at a path: on the file itself, or anywhere under a folder (a path ending in "/", or one that is no file). */
+export const commentsUnder = (threads) => (path) => threads.filter((x) => x.file === path || x.file.startsWith(path.endsWith("/") ? path : path + "/")).length;
+
+/**
+ * One quiet line above the code in place of a list: how many comments wait, and a way through them in the order of the code.
+ * A comment that sits on no line shown here (on a removed line, or a file not in the changes) is named under it, with its link.
+ */
+function commentsLine(id, n, placed, unplaced) {
+  const next = () => {
+    const at = placed.findIndex((x) => x.id === state.nextThread?.[id]);
+    const th = placed[(at + 1) % placed.length];
+    state.nextThread = { ...state.nextThread, [id]: th.id };
+    scrollToThread(id, th.id);
+  };
+  return h("div", { class: "comments-line" },
+    h("p", { class: "muted small row" }, h("span", {}, n === 1 ? "1 open comment" : `${n} open comments`),
+      placed.length ? h("button", { class: "quiet", onclick: next, "aria-label": "Go to the next open comment" }, "next ›") : null),
+    unplaced.map((x) => h("p", { class: "muted small" }, (x.file ? x.file + " · " : "") + person(x.person) + ": " + (x.text.length > 90 ? x.text.slice(0, 90) + "…" : x.text) + " ",
+      hostLink(x.link, pr(x.pr)?.host))));
+}
+
 function scrollToThread(id, thread) {
   state.scrolled = id + thread;
-  state.open[`threads:${id}`] = false;
   let tries = 0;
   const look = setInterval(() => { // looked for every 250 ms, up to about 5 seconds
     const el = document.getElementById("thread-" + thread);

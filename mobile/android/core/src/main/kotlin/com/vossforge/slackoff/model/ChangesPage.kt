@@ -206,7 +206,9 @@ fun fixed(fix: ConflictFix): String {
  * @property plaque while the assistant has it in its hands: what happens now. Then there is no turn line.
  * @property bare nothing is written yet: the plaque is the whole page.
  * @property checksNote "2 failing", "all passed": the checks in two words.
- * @property openThreads comments of reviewers that wait for a reply, named in one line each.
+ * @property openThreads comments of reviewers that wait for a reply, in the order of the code: file by file, line by line.
+ * @property commentsLine "4 open comments": the one quiet line above the code, with "next ›" going through the [ThreadLine.placed] ones.
+ * @property commentCounts how many open comments each file has; [commentsIn] counts a folder too.
  * @property hint said above the code: how to comment, on a branch nobody has commented yet.
  * @property settled "1 answered comment is hidden." with [settledButton], which shows or hides it.
  * @property noCode said in place of the code when there is none to show.
@@ -248,6 +250,8 @@ data class ChangesPage(
     val testsLine: String? = null,
     val testsFailed: Boolean = false,
     val openThreads: List<ThreadLine> = emptyList(),
+    val commentsLine: String = "",
+    val commentCounts: Map<String, Int> = emptyMap(),
     val onlyLocal: Boolean = false,
     val hint: String? = null,
     val settled: String = "",
@@ -268,7 +272,13 @@ data class ChangesPage(
     val tests: TestsTab? = null,
     /** What the latest reviewer who asked for changes asked, all of it; null when nobody asks. */
     val asked: Asked? = null,
-)
+) {
+    /** The open comments at a path: on the file itself, or anywhere under a folder. For the file tree's counts. */
+    fun commentsIn(path: String): Int {
+        val folder = path.trimEnd('/') + "/"
+        return commentCounts.entries.sumOf { (file, n) -> if (file == path || file.startsWith(folder)) n else 0 }
+    }
+}
 
 /** One commit of the branch; [note] is "not pushed · 5 min ago" while only the local folder has it, else just when. */
 data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false)
@@ -315,7 +325,11 @@ data class Plaque(val title: String, val text: String, val answer: Boolean = fal
  */
 data class CheckRow(val glyph: String, val name: String, val state: String, val failed: Boolean = false, val why: String = "")
 
-data class ThreadLine(val id: String, val file: String, val text: String)
+/**
+ * One open comment, named in one line.
+ * @property placed it stands under a line of the changes shown here; one that does not is named above the code with its [link].
+ */
+data class ThreadLine(val id: String, val file: String, val text: String, val line: Int = 0, val placed: Boolean = true, val link: HostLink? = null)
 
 /**
  * What a reviewer said under a line, and what can be answered.
@@ -334,6 +348,8 @@ data class ThreadBox(
     val who: String,
     val whenSaid: String,
     val text: String,
+    /** What was said before [text], from the start of the conversation. */
+    val earlier: List<AskedComment> = emptyList(),
     val open: Boolean = false,
     val draft: String = "",
     val draftNote: String = "",
@@ -444,6 +460,10 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     val tests = t?.let { Names.tests[it.tests] }
     val notes = s.lineNotes.filter { it.pr == id }
     val threads = s.reviewerThreads.filter { it.pr == id }
+    // open comments in the order of the code: file by file as the changes list them, line by line
+    val order = files.orEmpty().map { it.name }
+    fun onShownLine(th: ReviewerThread) = th.line > 0 && files.orEmpty().any { f -> f.name == th.file && f.lines.any { it.kind != "del" && it.new == th.line } }
+    val open = threads.filter { it.status == "open" }.sortedWith(compareBy({ order.indexOf(it.file).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.line }))
     // What is settled (a resolved note, a reviewer's comment that got its answer) stays out of the code until the owner asks for it.
     val settledNotes = notes.count { it.status == "resolved" }
     val settledThreads = threads.count { it.status != "open" }
@@ -488,7 +508,13 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         checksWrong = failed.isNotEmpty() && !p.rerunning,
         testsLine = tests,
         testsFailed = t?.tests == "failed",
-        openThreads = threads.filter { it.status == "open" }.map { ThreadLine(it.id, it.file, s.person(it.person) + ": " + it.text) },
+        openThreads = open.map { ThreadLine(it.id, it.file, s.person(it.person) + ": " + it.text, it.line, onShownLine(it), HostLink.of(it.link, p.host)) },
+        commentsLine = when (open.size) {
+            0 -> ""
+            1 -> "1 open comment"
+            else -> "${open.size} open comments"
+        },
+        commentCounts = open.groupingBy { it.file }.eachCount(),
         hint = "Tap any line to comment on it. The assistant answers under the line.".takeIf { !files.isNullOrEmpty() && onlyLocal && notes.isEmpty() },
         settled = if (settled == 0) {
             ""
@@ -582,6 +608,7 @@ private fun threadBox(th: ReviewerThread, s: Snapshot, p: PullRequest, there: St
     val who = s.person(th.person)
     val box = ThreadBox(
         th.id, th.file, th.line, who, Words.ago(th.time, now), th.text,
+        earlier = th.earlier.map { AskedComment(s.person(it.person), Words.ago(it.time, now), it.text.trim()) },
         publishLines = listOf("It will be posted in the thread on $there, under your name."), publishDone = if (own) "Your reply is posted" else null,
     )
     if (th.status != "open") {

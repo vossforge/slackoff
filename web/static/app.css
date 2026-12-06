@@ -626,6 +626,7 @@ a.go-row:hover { background: var(--raised); }
   white-space: normal; padding: 14px 16px 16px 112px; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); background: var(--surface); width: 100cqw; position: sticky; left: 0; }
 .under > * { max-width: 780px; } /* the lines of the box run the whole width, the words stay readable */
 .under.thread { border-left: 3px solid var(--clay); }
+.under.thread .said-earlier { padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .under.note { border-left: 3px solid var(--clay); }
 .test-report { border-left: 3px solid var(--clay); padding: 2px 0 2px 12px; margin-top: 10px; }
 .test-report.warn { border-left-color: var(--warn); }

@@ -15,6 +15,8 @@ struct ChangesScreen: View {
     @State private var id: String
     /// A comment the page was opened for (a reviewer's, or a note of the owner's): it is shown whatever its state, and scrolled to once.
     @State private var thread: String?
+    /// The comment "next ›" went to last.
+    @State private var lastNext: String?
     @State private var showSettled = false
     /// The files the owner folded or unfolded; the rest follow the rule of the page.
     @State private var open: [String: Bool] = [:]
@@ -256,21 +258,31 @@ struct ChangesScreen: View {
         .padding(.horizontal, 16)
     }
 
-    /// The reviewers' threads still open, each one press from its place in the code.
+    /// One quiet line above the code in place of a list: how many comments wait, and "next ›" going through them in the order of the code.
+    /// A comment on no line shown here is named under it, with the way to it on the code host.
     @ViewBuilder
     private func threads(_ page: ChangesPage) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             if !page.openThreads.isEmpty {
-                Fold("Open reviewer threads (\(page.openThreads.count))") {
-                    ForEach(page.openThreads) { line in
-                        Button {
+                let placed = page.openThreads.filter(\.placed)
+                HStack(spacing: 10) {
+                    Text(page.commentsLine).font(Type.small).foregroundStyle(Palette.soft)
+                    if !placed.isEmpty {
+                        Button("next ›") {
+                            let at = placed.firstIndex { $0.id == lastNext } ?? -1
+                            let line = placed[(at + 1) % placed.count]
+                            lastNext = line.id
                             thread = nil // so that the same comment can be asked for again
                             Task { thread = line.id; open[line.file] = true }
-                        } label: {
-                            Text(line.text).font(Type.body).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Shows the comment in the code")
+                        .font(Type.small.weight(.medium)).tint(Palette.accent)
+                        .accessibilityHint("Shows the next open comment in the code")
+                    }
+                }
+                ForEach(page.openThreads.filter { !$0.placed }) { line in
+                    Text(verbatim: (line.file.isEmpty ? "" : line.file + " · ") + line.text).font(Type.small).foregroundStyle(Palette.soft).lineLimit(2)
+                    if let out = line.link, let url = URL(string: out.link) {
+                        Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
                     }
                 }
             }
@@ -401,6 +413,11 @@ private struct ThreadView: View {
     @State private var busy = false
 
     var body: some View {
+        // what was said before, from the start of the conversation, then the last word with its buttons
+        ForEach(Array(box.earlier.enumerated()), id: \.offset) { _, c in
+            Text(verbatim: c.person + " · " + c.time).font(Type.small).foregroundStyle(Palette.soft)
+            Text(verbatim: c.text).font(Type.body)
+        }
         (Text(box.who).fontWeight(.semibold) + Text(box.when.isEmpty ? "" : " · " + box.when).foregroundStyle(Palette.soft)).font(Type.small)
         Text(box.text).font(Type.body)
         if !box.open {

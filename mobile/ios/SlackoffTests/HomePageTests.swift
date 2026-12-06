@@ -584,3 +584,51 @@ final class ChangesAskedTests: XCTestCase {
         XCTAssertNil(ChangesPage(Fixture.snapshot, id: id, changes: nil, now: Fixture.now)!.asked)
     }
 }
+
+/// A reviewer's open comments stand in the code at their lines, each with what was said before it; above the code one
+/// quiet line counts them in the order of the code, and the file tree gets a count for each path. The comments are made up.
+final class ThreadsInlineTests: XCTestCase {
+    private let id = "lantern/api#398"
+    private lazy var at = ISO8601DateFormatter().string(from: Fixture.now.addingTimeInterval(-2 * 3600))
+    private func thread(_ tid: String, _ file: String, _ line: Int, _ text: String, earlier: [[String: Any]] = []) -> [String: Any] {
+        ["id": tid, "pr": id, "person": "sam-okoro", "text": text, "file": file, "line": line, "status": "open", "time": at,
+         "link": "https://example.com/c/" + tid, "earlier": earlier]
+    }
+    private lazy var s = Fixture.changed { [self] tree in
+        tree["reviewerThreads"] = [
+            thread("t-b", "src/tax.go", 3, "And here?"),
+            thread("t-a2", "src/cart.go", 12, "Still zero?", earlier: [["person": "sam-okoro", "text": "Why start from zero?", "time": at],
+                                                                      ["person": "ada", "text": " The old total was wrong. ", "time": at]]),
+            thread("t-a1", "src/cart.go", 11, "Name this better"),
+            thread("t-old", "src/gone.go", 0, "This went away"),
+        ]
+    }
+    private let files = try! JSONDecoder().decode([DiffFile].self, from: Data("""
+        [{"name":"src/cart.go","added":2,"removed":0,"lines":[{"kind":"add","new":11,"text":"x"},{"kind":"add","new":12,"text":"y"}]},
+         {"name":"src/tax.go","added":1,"removed":0,"lines":[{"kind":"add","new":3,"text":"z"}]}]
+        """.utf8))
+    private lazy var page = ChangesPage(s, id: id, changes: .files(files), now: Fixture.now)!
+
+    func testOneQuietLineCountsThemInTheOrderOfTheCode() {
+        XCTAssertEqual(page.commentsLine, "4 open comments")
+        XCTAssertEqual(page.openThreads.map(\.id), ["t-a1", "t-a2", "t-b", "t-old"])
+        XCTAssertEqual(page.openThreads.map(\.placed), [true, true, true, false])
+        XCTAssertEqual(page.openThreads.last?.link?.link, "https://example.com/c/t-old")
+    }
+
+    func testEachCommentStandsUnderItsLineWithWhatWasSaidBefore() {
+        let a2 = page.threads.first { $0.id == "t-a2" }!
+        XCTAssertEqual(a2.line, 12)
+        XCTAssertEqual(a2.earlier, [AskedComment(person: "sam-okoro", time: "2 hours ago", text: "Why start from zero?"),
+                                    AskedComment(person: "ada", time: "2 hours ago", text: "The old total was wrong.")])
+        XCTAssertEqual(page.threads.first { $0.id == "t-a1" }?.earlier, [])
+    }
+
+    func testTheFileTreeGetsACountForAFileAndAFolder() {
+        XCTAssertEqual(page.commentCounts, ["src/cart.go": 2, "src/tax.go": 1, "src/gone.go": 1])
+        XCTAssertEqual(page.commentsIn("src/cart.go"), 2)
+        XCTAssertEqual(page.commentsIn("src"), 4)
+        XCTAssertEqual(page.commentsIn("src/"), 4)
+        XCTAssertEqual(page.commentsIn("lib"), 0)
+    }
+}

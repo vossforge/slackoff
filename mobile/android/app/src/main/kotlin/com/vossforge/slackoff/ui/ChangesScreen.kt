@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -308,17 +309,7 @@ private fun Code(
                 return@Column
             }
         }
-        if (page.openThreads.isNotEmpty()) {
-            Fold("Open reviewer threads (${page.openThreads.size})", open = true) {
-                for (t in page.openThreads) {
-                    Text(
-                        t.text,
-                        Modifier.fillMaxWidth().clickable(role = Role.Button) { goThread(t) }.padding(vertical = 6.dp),
-                        style = Type.body, color = palette.accent,
-                    )
-                }
-            }
-        }
+        if (page.openThreads.isNotEmpty()) CommentsLine(page, goThread)
         when {
             page.noCode != null -> Text(page.noCode!!, style = Type.body, color = palette.soft)
             page.files.isEmpty() -> Text("Loading the changes…", style = Type.body, color = palette.soft)
@@ -457,6 +448,11 @@ private fun ThreadView(page: ChangesPage, box: ThreadBox) {
     var writing by remember(box.id) { mutableStateOf(false) }
     val text = rememberTextFieldState()
     val soft = palette.soft
+    // what was said before, from the start of the conversation, then the last word with its buttons
+    for (c in box.earlier) {
+        Text(c.person + " · " + c.time, style = Type.small, color = palette.soft)
+        Text(c.text, style = Type.body)
+    }
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(box.who) }
@@ -767,6 +763,33 @@ private fun ScenarioView(sc: ScenarioRow) {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * One quiet line above the code in place of a list: how many comments wait, and "next ›" going through them in the order of the code.
+ * A comment on no line shown here is named under it, with the way to it on the code host.
+ */
+@Composable
+private fun CommentsLine(page: ChangesPage, goThread: (com.vossforge.slackoff.model.ThreadLine) -> Unit) {
+    val uri = LocalUriHandler.current
+    val placed = page.openThreads.filter { it.placed }
+    var last by rememberSaveable(page.id) { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(page.commentsLine, style = Type.small, color = palette.soft)
+            if (placed.isNotEmpty()) {
+                PlainButton("next ›") {
+                    val t = placed[(placed.indexOfFirst { it.id == last } + 1) % placed.size]
+                    last = t.id
+                    goThread(t)
+                }
+            }
+        }
+        for (t in page.openThreads.filter { !it.placed }) {
+            Text((if (t.file.isEmpty()) "" else t.file + " · ") + t.text, style = Type.small, color = palette.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            t.link?.let { link -> LeadLink(link.label, small = true) { runCatching { uri.openUri(link.url) } } }
         }
     }
 }

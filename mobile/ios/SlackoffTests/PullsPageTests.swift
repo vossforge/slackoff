@@ -116,7 +116,10 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertFalse(p.checksWrong)
         XCTAssertEqual(p.checks.first?.state, "passed")
         XCTAssertEqual(p.openThreads, [ThreadLine(id: "t1", file: "checkout/address-form.ts",
-                                                 text: "Priya Raman: Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life.")])
+                                                 text: "Priya Raman: Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life.",
+                                                 line: 14, placed: true,
+                                                 link: OutLink(label: "Open on the code host", link: "https://code.example.test/lantern/web/pull/388#discussion-1"))])
+        XCTAssertEqual(p.commentsLine, "1 open comment")
         XCTAssertEqual(p.files.map(\.name), ["checkout/address-form.ts", "checkout/checkout-page.ts"])
         XCTAssertNil(p.noCode)
         XCTAssertNil(p.hint)

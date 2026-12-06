@@ -123,6 +123,7 @@ data class Snapshot(
                 ReviewerThread(
                     it.text("id"), it.text("pr"), it.text("person"), it.text("text"), file = it.text("file"), line = it.number("line"),
                     draftReply = it.text("draftReply"), ownerReply = it.text("ownerReply"), status = it.text("status"), time = it.text("time"),
+                    earlier = it.list("earlier") { c -> AskComment(c.text("person"), c.text("text"), c.text("time"), c.text("link")) }, link = it.text("link"),
                 )
             },
             questions = o.list("questions") {
@@ -918,6 +919,9 @@ data class ReviewerThread(
     val ownerReply: String = "",
     val status: String = "",
     val time: String = "",
+    /** What was said in the conversation before [text], from its start. */
+    val earlier: List<AskComment> = emptyList(),
+    val link: String = "",
 )
 
 /** `status` is open or answered. */

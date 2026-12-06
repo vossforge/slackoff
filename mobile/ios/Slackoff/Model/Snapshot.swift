@@ -1466,6 +1466,9 @@ struct ReviewerThread: Decodable, Equatable, Sendable {
     var ownerReply = ""
     var status = "" // open, published, answered, skipped
     var time = ""
+    /// What was said in the conversation before `text`, from its start.
+    var earlier: [AskComment] = []
+    var link = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -1479,6 +1482,8 @@ struct ReviewerThread: Decodable, Equatable, Sendable {
         ownerReply = c.read("ownerReply", or: "")
         status = c.read("status", or: "")
         time = c.read("time", or: "")
+        earlier = c.read("earlier", or: [])
+        link = c.read("link", or: "")
     }
 }
 

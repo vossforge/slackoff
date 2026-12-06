@@ -63,7 +63,9 @@ class ChangesPageTest {
         assertEquals("passed", p.checks.firstOrNull()?.state)
         assertEquals(
             listOf(
-                ThreadLine("t1", "checkout/address-form.ts", "Priya Raman: Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
+                ThreadLine("t1", "checkout/address-form.ts", "Priya Raman: Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life.",
+                    14, placed = true, link = HostLink("Open on the code host", "https://code.example.test/lantern/web/pull/388#discussion-1"),
+                ),
             ),
             p.openThreads,
         )
