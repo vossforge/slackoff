@@ -559,6 +559,8 @@ struct ThreadBox: Equatable, Identifiable, Sendable {
     /// Said before a reply is posted, and after.
     var publishLines: [String] = []
     var publishDone: String?
+    /// The drafted reply speaks of a fix not pushed yet: its one button pushes the fix and posts the reply together.
+    var pushFix = false
 }
 
 /// What the owner wrote under a line.
@@ -818,8 +820,14 @@ extension ChangesPage {
         box.placeholder = "Your reply to " + who
         if !th.draftReply.isEmpty {
             box.draft = th.draftReply
-            box.draftNote = "The assistant drafted this reply:" + (p.unpublished.isEmpty ? "" : " The change it speaks of is not published yet.")
+            box.draftNote = "The assistant drafted this reply:"
             box.canSkip = true
+            if th.fixPending { // the reply goes out only with the push of its fix
+                box.pushFix = true
+                box.draftNote = "The assistant drafted this reply · fix not pushed yet"
+                box.publishLines = ["The fix is pushed to \(p.head.isEmpty ? "the pull request's branch" : p.head), then the reply is posted on \(there), under your name."]
+                box.publishDone = own ? "The fix is pushed and your reply is posted" : nil
+            }
         } else {
             box.replyLabel = "Reply"
             box.canHand = !p.task.isEmpty

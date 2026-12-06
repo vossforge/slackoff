@@ -222,8 +222,10 @@ var specs = map[string]spec{
 	"note.reopen":    {need: []string{"id"}},
 	"line.comment":   {need: []string{"pr", "file", "text"}, cut: CutThreadReply, max: MaxBody, special: checkLine},
 	"thread.publish": {need: []string{"id"}, cut: CutThreadReply, max: MaxBody},
-	"ticket.comment": {need: []string{"task", "text"}, cut: CutThreadReply, max: MaxBody},
-	"chat.reply":     {need: []string{"id", "text"}, max: CutMessage},
+	// the fix a drafted reply speaks of pushed to the pull request's branch, then the reply posted: one click of the owner's
+	"thread.pushReply": {need: []string{"id"}, cut: CutThreadReply, max: MaxBody},
+	"ticket.comment":   {need: []string{"task", "text"}, cut: CutThreadReply, max: MaxBody},
+	"chat.reply":       {need: []string{"id", "text"}, max: CutMessage},
 	// a reminder to someone the owner waits for: the project, the person, what it is about, the owner's words
 	"remind": {need: []string{"scope", "id", "about", "text"}, max: CutMessage},
 	// a document for a project, written by the assistant: the project, the kind, optionally the task and the owner's wishes

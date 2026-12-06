@@ -242,8 +242,20 @@ function threadBox(th) {
       });
     return false; // the box stays until the reply is confirmed
   };
-  const mine = () => { const text = (state.drafts[key] ?? th.draftReply).trim(); if (text) publish(text); };
   const of = pr(th.pr);
+  // A reply that speaks of a fix the pull request does not have yet goes out only with the push of that fix.
+  const pushAndPost = (text) => {
+    dialog("Push the fix and publish this reply?",
+      h("div", {}, h("p", {}, `The fix is pushed to ${of?.head || "the pull request's branch"}, then the reply is posted on ${of?.host || "the code host"}, under your name.`), h("blockquote", {}, text)),
+      "Push and reply", async () => {
+        const ok = await act({ type: "thread.pushReply", id: th.id, text }, isOwn() ? "The fix is pushed and your reply is posted" : undefined);
+        if (ok) closeReply(key);
+        return ok;
+      });
+    return false;
+  };
+  const send = th.fixPending ? pushAndPost : publish;
+  const mine = () => { const text = (state.drafts[key] ?? th.draftReply).trim(); if (text) send(text); };
   // The comment goes to the assistant of the task that holds the pull request: to talk it over, or to fix it one of two ways.
   const hand = (mode, said) => async () => {
     const ok = await act({ type: "thread.work", id: th.id, mode }, said);
@@ -258,11 +270,11 @@ function threadBox(th) {
       h("p", { class: "who" }, h("strong", {}, person(c.person)), h("span", { class: "muted" }, " · " + ago(c.time))), h("p", { class: "words" }, c.text))),
     h("p", {}, h("strong", {}, person(th.person)), h("span", { class: "muted" }, " · " + ago(th.time))), h("p", { class: "words" }, th.text),
     th.status === "open" && th.draftReply ? h("div", {},
-      h("p", { class: "muted" }, "The assistant drafted this reply:", of?.unpublished ? " The change it speaks of is not published yet." : ""),
+      h("p", { class: "muted" }, "The assistant drafted this reply", th.fixPending ? h("span", { class: "fix-pending" }, " · fix not pushed yet") : ":"),
       editing ? input(key, { rows: 4, value: th.draftReply, "aria-label": "Your reply", onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); mine(); } } }) : h("blockquote", {}, th.draftReply),
       h("div", { class: "row" },
-        editing ? h("button", { class: "primary", onclick: mine }, "Publish my version ", sendKeys())
-          : h("button", { class: "primary", onclick: () => publish(th.draftReply) }, "Publish as it is"),
+        editing ? h("button", { class: "primary", onclick: mine }, th.fixPending ? "Push fix and reply " : "Publish my version ", sendKeys())
+          : h("button", { class: "primary", onclick: () => send(th.draftReply) }, th.fixPending ? "Push fix and reply" : "Publish as it is"),
         h("button", { onclick: () => { state.open[key] = !editing; changed(); } }, editing ? "Cancel editing" : "Edit first"),
         h("button", { onclick: () => act({ type: "thread.skip", id: th.id }) }, "Do not reply")))
       : th.status === "open" ? (editing ? replyBox(key, { placeholder: "Your reply to " + person(th.person), label: "Publish my reply", onSend: publish })

@@ -18,6 +18,7 @@ import (
 	"github.com/vossforge/slackoff/internal/gitlab"
 	"github.com/vossforge/slackoff/internal/host"
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/repo"
 	"github.com/vossforge/slackoff/internal/store"
 )
 
@@ -642,6 +643,8 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 				}
 				if r, ok := replies[th.ID]; ok && !th.Time.After(r.At) { // the assistant suggested it for what was said last
 					th.DraftReply = r.Text
+					// the fix it speaks of is still only in the task's folder: the code host's head does not hold it
+					th.FixPending = mine && r.Commit != "" && !repo.Contains(l.folder(t.Key), p.HeadCommit, r.Commit)
 				}
 				f.ReviewerThreads = append(f.ReviewerThreads, th)
 			}

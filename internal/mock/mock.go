@@ -1112,7 +1112,7 @@ func (m *Mock) do(a action.Action) error {
 			}
 		})
 
-	case "thread.publish", "thread.skip":
+	case "thread.publish", "thread.skip", "thread.pushReply":
 		var th *model.ReviewerThread
 		for i := range m.st.ReviewerThreads {
 			if m.st.ReviewerThreads[i].ID == a.ID {
@@ -1136,7 +1136,10 @@ func (m *Mock) do(a action.Action) error {
 		if text == "" {
 			return refuse("The reply is empty")
 		}
-		th.OwnerReply, th.Status = text, model.ThreadPublished
+		if a.Type == "thread.pushReply" && !th.FixPending {
+			return refuse("There is no fix to push for this reply")
+		}
+		th.OwnerReply, th.Status, th.FixPending = text, model.ThreadPublished, false
 
 	case "pr.addReviewers":
 		pr := m.pr(a.PR)

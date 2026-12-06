@@ -568,6 +568,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		}
 	case "thread.publish":
 		err = l.replyThread(a)
+	case "thread.pushReply":
+		err = l.pushReply(a)
 	case "thread.skip":
 		err = l.skipThread(a)
 	case "thread.work":
