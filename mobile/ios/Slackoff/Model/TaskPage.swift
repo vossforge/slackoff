@@ -6,59 +6,73 @@
 
 import Foundation
 
-/// The pull requests of a task, on its page and on its card: "2 pull requests · 2 repos", grouped by repository when there are several.
+/// The pull requests of a task, one short line each: on its page, "2 pull requests" over them (or "1 more pull request"
+/// when the Code section shows the rest); on its board card only those that wait on the owner, with no count.
 struct TaskPullList: Equatable, Sendable {
     var count = ""
     /// One quiet line when the task and its pull requests disagree; empty otherwise.
     var off = ""
-    var groups: [Group] = []
+    var rows: [Row] = []
 
-    /// `repo` is empty when every pull request is in one repository: then each row names it.
-    struct Group: Equatable, Identifiable, Sendable {
-        var repo: String
-        var rows: [Row]
-        var id: String { repo }
-    }
-
-    /// `facts`: its name (the number only, under its repository), state, review, what is to push, why it was closed,
-    /// and the other tickets it is for, quietly last. `to` opens the changes in the app when the pull request is there;
-    /// `out` opens it on its code host, beside its name.
+    /// `repo` before the number when the task has several repositories, cut short with "…" when long; `name` the
+    /// number, or "local branch"; `state` short ("open", "approved", "merged", "Closed: why"), or on a board card
+    /// what is wanted (`wrong` when something is wrong); `about` its title, cut short last; `extra` what is to push
+    /// and the other tickets it is for. `to` opens the changes in the app when the pull request is there, `out` it
+    /// on its code host.
     struct Row: Equatable, Identifiable, Sendable {
         var id: String
-        var title: String
-        var facts: [String]
+        var repo = ""
+        var name: String
+        var state: String
+        var about = ""
+        var extra: [String] = []
         var to: Place?
         var out = ""
         /// The Merge button, with its confirm, when it can merge now; nil otherwise.
         var merge: Offer?
+        var wrong = false
     }
 
-    init(count: String, off: String = "", groups: [Group]) {
+    init(count: String, off: String = "", rows: [Row]) {
         self.count = count
         self.off = off
-        self.groups = groups
+        self.rows = rows
     }
 
-    /// Nil when the task has none.
-    init?(_ s: Snapshot, key: String) {
-        guard let v = s.derived.tasks[key], !v.pulls.isEmpty else { return nil }
-        let several = v.repos > 1
-        let row = { (p: TaskPull) in
-            Row(id: p.id, title: p.title, facts: [several ? Names.pullNumber(p.number, host: p.host) : Names.pullRequest(repo: p.repo, number: p.number, host: p.host), p.state, p.review,
-                                                     toPushLine(s.pullRequests.first { $0.id == p.id }?.toPush ?? 0), p.reason.isEmpty ? "" : "Closed: " + p.reason, TicketHead.also(p.also)].filter { !$0.isEmpty },
-                to: s.pullRequests.contains { $0.id == p.id } ? .changes(p.id) : nil, out: HomePage.secure(p.link),
-                merge: s.pullRequests.first { $0.id == p.id }.flatMap { s.mergeOffer($0) })
-        }
-        let n = v.pulls.count
-        count = (n == 1 ? "1 pull request" : "\(n) pull requests") + (several ? " · \(v.repos) repos" : "")
+    /// On its page: all but those in `skip` (the Code section shows them). Nil when none is left.
+    init?(_ s: Snapshot, key: String, skip: Set<String> = []) {
+        guard let v = s.derived.tasks[key] else { return nil }
+        let pulls = v.pulls.filter { !skip.contains($0.id) }
         off = v.pullsOff
-        if several {
-            var repos: [String] = []
-            for p in v.pulls where !repos.contains(p.repo) { repos.append(p.repo) }
-            groups = repos.map { r in Group(repo: r, rows: v.pulls.filter { $0.repo == r }.map(row)) }
-        } else {
-            groups = [Group(repo: "", rows: v.pulls.map(row))]
+        guard let first = pulls.first else {
+            if v.pullsOff.isEmpty { return nil }
+            return
         }
+        let several = v.repos > 1
+        rows = pulls.map { p in
+            let pr = s.pullRequests.first { $0.id == p.id }
+            return Row(id: p.id, repo: several ? p.repo : "", name: p.number > 0 ? Names.pullNumber(p.number, host: p.host) : several ? "" : "local branch",
+                       state: !p.reason.isEmpty ? "Closed: " + p.reason : p.state == "open" && !p.review.isEmpty ? p.review : p.state,
+                       about: p.title, extra: [toPushLine(pr?.toPush ?? 0), TicketHead.also(p.also)].filter { !$0.isEmpty },
+                       to: pr != nil ? .changes(p.id) : nil, out: HomePage.secure(p.link), merge: pr.flatMap { s.mergeOffer($0) })
+        }
+        let n = pulls.count
+        count = (pulls.count < v.pulls.count ? (n == 1 ? "1 more pull request" : "\(n) more pull requests") : (n == 1 ? "1 pull request" : "\(n) pull requests"))
+            + (several || first.repo.isEmpty ? "" : " in " + first.repo)
+    }
+
+    /// On its board card: only the pull requests that wait on the owner (to merge, to answer, something wrong), each as
+    /// its number and what is wanted. Nil when none does, so a calm card says nothing more.
+    init?(board s: Snapshot, key: String) {
+        guard let v = s.derived.tasks[key] else { return nil }
+        rows = v.pulls.compactMap { p in
+            guard let d = s.derived.prs[p.id], d.mergeable || d.turn == "mine" || d.turn == "problem" else { return nil }
+            return Row(id: p.id, repo: p.number == 0 && v.repos > 1 ? p.repo : "", name: p.number > 0 ? Names.pullNumber(p.number, host: p.host) : v.repos > 1 ? "" : "local branch",
+                       state: d.mergeable ? "ready to merge" : d.text.isEmpty ? p.state : d.text,
+                       to: s.pullRequests.contains { $0.id == p.id } ? .changes(p.id) : nil, wrong: d.turn == "problem")
+        }
+        off = v.pullsOff
+        if rows.isEmpty && off.isEmpty { return nil }
     }
 }
 
@@ -349,6 +363,7 @@ extension TaskPage {
             return CodeRow(id: p.id, title: p.title, badge: p.number == 0 ? "Local" : Names.states[p.state] ?? "", name: Names.pullRequest(p),
                            turn: Turn(v.turn), text: Turn.line(v, now: now), reviewers: s.reviewers(p))
         }
+        self.pulls = TaskPullList(s, key: key, skip: Set(pulls.map(\.id))) // the Code section shows these: only the others are listed over it
         everythingMerged = !pulls.isEmpty && pulls.allSatisfy { $0.state == "merged" }
 
         let blockers = t.openItems.filter { $0.kind == "blocker" }

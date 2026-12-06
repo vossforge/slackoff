@@ -519,30 +519,50 @@ struct ByTicket<Item: Identifiable, Content: View>: View {
     }
 }
 
-/// A task's pull requests, from every repository: "2 pull requests · 2 repos", grouped by repository when there are several.
+/// A task's pull requests, one short line each: the name, its state, the title cut short first. On a `board` card
+/// small, and only what waits on the owner.
 struct TaskPullsView: View {
     var list: TaskPullList
+    var board = false
     @Environment(\.ways) private var ways
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let font = board ? Type.small : Type.body
         VStack(alignment: .leading, spacing: 2) {
-            Text(list.count + (list.off.isEmpty ? "" : " · " + list.off)).font(Type.small).foregroundStyle(Palette.soft)
-            ForEach(list.groups) { g in
-                if !g.repo.isEmpty { Text(g.repo).font(Type.small).foregroundStyle(Palette.soft).padding(.top, 4) }
-                ForEach(g.rows) { r in
-                    VStack(alignment: .leading, spacing: 0) {
-                        if let to = r.to {
-                            Button(r.title) { ways.go(to) }.font(Type.body).tint(Palette.accent).buttonStyle(.borderless).multilineTextAlignment(.leading)
-                        } else {
-                            Text(r.title).font(Type.body).multilineTextAlignment(.leading)
-                        }
-                        Facts(facts: r.facts, out: r.out)
-                    }
-                    if let merge = r.merge { MergeButton(offer: merge).padding(.vertical, 2) }
+            if !list.count.isEmpty { Text(list.count).font(Type.small).foregroundStyle(Palette.soft) }
+            ForEach(list.rows) { r in
+                HStack(spacing: 8) {
+                    name(r, font: font)
+                    if r.to != nil && !board { OutMark(link: r.out) }
+                    Text(r.state).font(font).foregroundStyle(r.wrong ? Palette.warn : Palette.soft).lineLimit(1)
+                        .layoutPriority(board ? 0 : 2)
+                    ForEach(r.extra, id: \.self) { Text($0).font(font).foregroundStyle(Palette.soft).lineLimit(1).layoutPriority(1) }
+                    if !r.about.isEmpty { Text(r.about).font(font).foregroundStyle(Palette.soft).lineLimit(1) }
+                    Spacer(minLength: 0)
                 }
+                if let merge = r.merge { MergeButton(offer: merge).padding(.vertical, 2) }
             }
+            if !list.off.isEmpty { Text(list.off).font(Type.small).foregroundStyle(Palette.soft) }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, board ? 2 : 4)
+    }
+
+    /// Its repository (cut short) and number: to its changes in the app, else to its code host; plain on a board card.
+    @ViewBuilder private func name(_ r: TaskPullList.Row, font: Font) -> some View {
+        let label = HStack(spacing: 4) {
+            if !r.repo.isEmpty { Text(r.repo).foregroundStyle(Palette.soft).lineLimit(1).truncationMode(.tail).frame(maxWidth: 140, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+            if !r.name.isEmpty { Text(r.name).lineLimit(1).fixedSize() }
+        }.font(font)
+        if board {
+            label.layoutPriority(3)
+        } else if let to = r.to {
+            Button { ways.go(to) } label: { label.underline() }.buttonStyle(.borderless).tint(Palette.ink).layoutPriority(3)
+        } else if let url = URL(string: r.out), !r.out.isEmpty {
+            Button { openURL(url) } label: { label.underline() }.buttonStyle(.borderless).tint(Palette.ink).layoutPriority(3)
+        } else {
+            label.layoutPriority(3)
+        }
     }
 }
 

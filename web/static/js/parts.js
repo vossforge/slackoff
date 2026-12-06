@@ -448,26 +448,46 @@ export function alsoFor(id, but, others = null) {
   return rest.length ? h("span", { class: "muted small also" }, "also\u00a0", rest.map((k, i) => [i ? ", " : "", keyLink(k)])) : null;
 }
 
-/** The pull requests of a task, from every code host and repository: grouped by repository when there are several. */
-export function taskPulls(key) {
-  const v = taskView(key), pulls = v.pulls || [];
-  if (!pulls.length) return null;
-  // its title, and under it the facts in a row (.pull-facts): the name with its "↗" together, the dots between them
-  // never at a line's edge, the other tickets quietly last
-  const row = (p, repo) => h("div", { class: "line-item pull-line" }, h("div", { class: "grow" },
-    prById(p.id) ? h("a", { class: "pull-title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", { class: "pull-title" }, p.title),
-    h("p", { class: "pull-facts" }, prTag(p, { repo }),
-      h("span", { class: "muted" }, p.state), p.review ? h("span", { class: "muted" }, p.review) : null,
-      toPushLine(prById(p.id)) ? h("span", { class: "muted" }, toPushLine(prById(p.id))) : null,
-      p.reason ? h("span", { class: "muted close-reason" }, "Closed: " + p.reason) : null,
-      p.also?.length ? alsoFor(p.id, key, p.also) : null)),
-    prById(p.id) ? mergeControl(prById(p.id)) : null);
-  const repos = [...new Set(pulls.map((p) => p.repo))];
-  return h("div", { class: "task-pulls" },
-    h("p", { class: "muted small" }, pulls.length === 1 ? "1 pull request" : pulls.length + " pull requests", v.repos > 1 ? " · " + v.repos + " repos" : "",
-      v.pullsOff ? h("span", { class: "pulls-off", title: v.pullsOff }, " · " + v.pullsOff) : null),
-    v.repos > 1 ? repos.map((r) => h("div", { class: "pull-repo" }, h("p", { class: "small muted" }, r), pulls.filter((p) => p.repo === r).map((p) => row(p, false))))
-      : pulls.map((p) => row(p, true)));
+/**
+ * The pull requests of a task, from every code host and repository: one short line each, its name (the
+ * repository cut short when there are several, the number to its changes), a short state, and the button
+ * when there is something to do. On the board ({ board: true }) only those that wait on the owner, as the
+ * number and what is wanted; nothing when none does. On the task page ({ skip }) those the Code section
+ * already shows are left out.
+ */
+export function taskPulls(key, { board = false, skip = [] } = {}) {
+  const v = taskView(key), all = v.pulls || [];
+  const several = v.repos > 1;
+  const waits = (p) => { const d = prView(p.id); return d.mergeable || d.turn === "mine" || d.turn === "problem"; };
+  const pulls = all.filter((p) => !skip.includes(p.id) && (!board || waits(p)));
+  const off = v.pullsOff ? h("p", { class: "muted small pulls-off" }, v.pullsOff) : null;
+  if (!pulls.length) return off ? h("div", { class: "task-pulls" }, off) : null;
+  const name = (p, repo) => {
+    const known = prById(p.id), href = known ? "#/changes/" + encodeURIComponent(p.id) : p.link?.startsWith("https://") ? p.link : null;
+    const label = [repo ? h("span", { class: "pull-repo" }, p.repo) : null, h("span", { class: "pull-num" }, p.number ? numberOf(p) : repo ? "" : "local branch")];
+    const attrs = { class: "pull-name", title: prName(p) + (p.title ? " — " + p.title : "") };
+    return href ? h("a", { ...attrs, href, ...(known ? {} : { target: "_blank", rel: "noopener" }) }, label) : h("span", attrs, label);
+  };
+  const row = (p) => {
+    const known = prById(p.id), d = prView(p.id);
+    if (board) {
+      return h("div", { class: "pull-line" }, name(p, !p.number && several),
+        h("span", { class: "pull-state" + (d.turn === "problem" ? " wrong" : "") }, d.mergeable ? "ready to merge" : d.text || p.state));
+    }
+    const short = p.state === "open" && p.review ? p.review : p.state;
+    return h("div", { class: "pull-line" }, name(p, several), known ? outLink(p.link, p.host) : null,
+      p.reason ? h("span", { class: "pull-state close-reason" }, "Closed: " + p.reason) : h("span", { class: "pull-state" }, short),
+      toPushLine(known) ? h("span", { class: "muted" }, toPushLine(known)) : null,
+      h("span", { class: "pull-about" }, p.title),
+      p.also?.length ? alsoFor(p.id, key, p.also) : null,
+      known ? mergeControl(known) : null);
+  };
+  const n = pulls.length, more = skip.length && n < all.length;
+  return h("div", { class: "task-pulls" + (board ? " on-board" : "") },
+    board ? null : h("p", { class: "muted small" },
+      more ? (n === 1 ? "1 more pull request" : n + " more pull requests") : n === 1 ? "1 pull request" : n + " pull requests",
+      several || !pulls[0].repo ? "" : " in " + pulls[0].repo),
+    pulls.map(row), off);
 }
 
 /** "3 commits to push": what the local branch holds that the code host does not have yet. */

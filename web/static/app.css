@@ -589,19 +589,29 @@ a.go-row:hover { background: var(--raised); }
 .ticket-group .row-item { margin: 0 0 8px; box-shadow: none; }
 .group .ticket-group { margin: 8px; }
 .also .key { color: inherit; }
-.task-pulls .line-item { padding: 5px 0; font-size: 13.5px; }
-.pull-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.pull-line > .grow { flex: 1 1 12em; min-width: 0; }
-.pull-line .pull-facts { margin-top: 1px; margin-bottom: 0; font-size: 12.5px; }
-.pull-line .pull-title { display: block; overflow-wrap: anywhere; }
-.pull-facts > .pr-tag { color: var(--soft); }
+/* a task's pull requests: one short line each, nothing wraps; a long repository or title is cut with "…" */
+.task-pulls > .small { margin: 0 0 2px; }
+.pull-line { display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 2px 0; font-size: 13.5px; white-space: nowrap; }
+.pull-line > * { flex: none; }
+.pull-name { display: inline-flex; gap: 5px; min-width: 0; flex: 0 1 auto; color: inherit; }
+.pull-num { flex: none; }
+.pull-repo { min-width: 3em; max-width: 14em; overflow: hidden; text-overflow: ellipsis; color: var(--soft); }
+.pull-state { color: var(--soft); }
+.pull-about, .pull-line .also { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--soft); }
+.pull-about { flex: 1 1 0; } /* the title gives way first, then the repository */
+.pull-line button { margin-left: auto; padding: 2px 10px; font-size: 12.5px; }
+.pulls-off { margin: 2px 0 0; }
+/* on a board card: the number and what is wanted, small */
+.on-board { margin: 6px 0 4px; }
+.on-board .pull-line { min-height: 0; font-size: 12.5px; gap: 6px; }
+.on-board .pull-name { flex: none; }
+.on-board .pull-repo { max-width: 8em; }
+.on-board .pull-state { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.on-board .pull-state.wrong { color: var(--warn); }
 .commit { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; font-size: 13.5px; }
 .commit code { color: var(--soft); flex: none; }
 .commit .grow { min-width: 0; overflow-wrap: anywhere; }
 .commit > .small { flex: none; white-space: nowrap; }
-.task-pulls .line-item button { padding: 2px 10px; font-size: 12.5px; }
-.small-card .task-pulls .line-item { font-size: 12.5px; padding: 3px 0; }
-.pull-repo > .small { margin: 6px 0 0; }
 /* a key that opens the tracker: quietly underlined, plainly a link on hover */
 a.key.in-tracker { text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; }
 a.key.in-tracker:hover, a.key.in-tracker:focus-visible { color: var(--ink); text-decoration: underline solid; }

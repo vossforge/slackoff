@@ -188,6 +188,7 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
     val pulls = s.pullRequests.filter { it.task == key }
     val blockers = t.openItems.filter { it.kind == "blocker" }
     return page.copy(
+        pulls = taskPulls(s, key, skip = pulls.map { it.id }.toSet()), // the Code section shows these: only the others are listed over it
         turn = Turn.of(view.turn),
         lines = view.actions.ifEmpty { listOf(view.text + if (view.since.isEmpty()) "" else " · " + Words.span(view.since, now)) },
         problem = view.problem.takeIf { it.isNotEmpty() && it != view.text && it !in view.actions },

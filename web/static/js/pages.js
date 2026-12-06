@@ -544,7 +544,7 @@ function taskCard(t) {
     h("div", { class: "card-top" }, keyLink(t.key, true),
       wrong ? tip("wrong", "▲", wrong) : v.turn === "mine" ? tip("mine", "●", "Your turn: " + v.text) : null),
     h("a", { class: "title", href: to }, t.title),
-    taskPulls(t.key), // its pull requests, from every repository
+    taskPulls(t.key, { board: true }), // only the pull requests that wait on the owner: a calm card says nothing more
     v.latest ? h("p", { class: "muted small" }, ago(v.latest)) : null); // when something last happened: the newest stand on top
 }
 

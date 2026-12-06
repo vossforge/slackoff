@@ -613,10 +613,10 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertNotNil(rows.first { $0.id == "lantern/api#405" }?.merge, "approved and mergeable")
         XCTAssertNil(rows.first { $0.id == "lantern/docs#77" }?.merge, "approved, and the server says it cannot merge")
 
-        let lines = TaskPullList(ready, key: "LAN-176")!.groups.flatMap(\.rows)
-        XCTAssertEqual(lines.first { $0.title == "Order confirmation, sent only once" }?.merge?.action.type, "pr.merge")
-        XCTAssertNil(lines.first { $0.title == "Order confirmation page reads the sent flag" }?.merge, "only on the code host")
-        XCTAssertNil(TaskPullList(Fixture.snapshot, key: "LAN-176")!.groups.flatMap(\.rows).compactMap(\.merge).first)
+        let lines = TaskPullList(ready, key: "LAN-176")!.rows
+        XCTAssertEqual(lines.first { $0.about == "Order confirmation, sent only once" }?.merge?.action.type, "pr.merge")
+        XCTAssertNil(lines.first { $0.about == "Order confirmation page reads the sent flag" }?.merge, "only on the code host")
+        XCTAssertNil(TaskPullList(Fixture.snapshot, key: "LAN-176")!.rows.compactMap(\.merge).first)
     }
 }
 
@@ -683,6 +683,8 @@ final class ByTicketTests: XCTestCase {
     }
 
     func testATasksPullRequestNamesTheOtherTicketsItIsFor() {
-        XCTAssertEqual(TaskPullList(s, key: "KITE-12")?.groups.first?.rows.first?.facts, ["acme/api #2", "open", "also KITE-14"])
+        let row = TaskPullList(s, key: "KITE-12")?.rows.first
+        XCTAssertEqual([row?.name, row?.state], ["#2", "open"])
+        XCTAssertEqual(row?.extra, ["also KITE-14"])
     }
 }

@@ -49,6 +49,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.input.clearText
@@ -524,22 +526,38 @@ fun <T> ByTicket(items: List<T>, ticketOf: (T) -> TicketHead?, item: @Composable
     }
 }
 
-/** A task's pull requests, from every repository: "2 pull requests · 2 repos", grouped by repository when there are several. */
+/** A task's pull requests, one short line each; on a [board] card small, and only what waits on the owner. */
 @Composable
-fun TaskPullsView(list: TaskPullList) {
+fun TaskPullsView(list: TaskPullList, board: Boolean = false) {
     val ways = LocalWays.current
-    Column(Modifier.padding(vertical = 4.dp)) {
-        Text(list.count + if (list.off.isEmpty()) "" else " · " + list.off, style = Type.small, color = palette.soft)
-        for (g in list.groups) {
-            if (g.repo.isNotEmpty()) Text(g.repo, Modifier.padding(top = 4.dp), style = Type.small, color = palette.soft)
-            for (r in g.rows) {
-                val to = r.to
-                Column {
-                    if (to == null) Text(r.title, style = Type.body) else LeadLink(r.title, underline = true) { ways.go(to) }
-                    Facts(r.facts, r.out)
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val style = if (board) Type.small else Type.body
+    Column(Modifier.padding(vertical = if (board) 2.dp else 4.dp)) {
+        if (list.count.isNotEmpty()) Text(list.count, style = Type.small, color = palette.soft)
+        for (r in list.rows) {
+            // one line: the name, its state, then the title, which is cut short first
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val go: (() -> Unit)? = if (board) null else r.to?.let { to -> { ways.go(to) } } ?: r.out.takeIf { it.isNotEmpty() }?.let { { runCatching { uri.openUri(it) } } }
+                Row(
+                    (if (go == null) Modifier else Modifier.clickable(role = Role.Button, onClick = go).heightIn(min = 48.dp)).widthIn(max = 180.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (r.repo.isNotEmpty()) Text(r.repo, Modifier.weight(1f, fill = false), style = style, color = palette.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (r.name.isNotEmpty()) {
+                        Text(r.name, style = style, maxLines = 1, softWrap = false, textDecoration = if (go == null) null else TextDecoration.Underline)
+                    }
                 }
-                r.merge?.let { Offers(listOf(it)) }
+                if (r.to != null && !board) OutMark(r.out)
+                Text(
+                    r.state, if (board) Modifier.weight(1f) else Modifier, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (r.wrong) palette.warn else palette.soft,
+                )
+                for (e in r.extra) Text(e, style = style, color = palette.soft, maxLines = 1, softWrap = false)
+                if (r.about.isNotEmpty()) Text(r.about, Modifier.weight(1f), style = style, color = palette.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            r.merge?.let { Offers(listOf(it)) }
         }
+        if (list.off.isNotEmpty()) Text(list.off, style = Type.small, color = palette.soft)
     }
 }

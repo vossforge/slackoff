@@ -79,6 +79,7 @@ class ByTicketTest {
 
     @Test
     fun `a task's pull request names the other tickets it is for`() {
-        assertEquals(listOf("acme/api #2", "open", "also KITE-14"), taskPulls(s, "KITE-12")!!.groups.single().rows.single().facts)
+        val row = taskPulls(s, "KITE-12")!!.rows.single()
+        assertEquals(listOf("#2", "open", listOf("also KITE-14")), listOf(row.name, row.state, row.extra))
     }
 }

@@ -279,7 +279,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
                     wrong.isNotEmpty() -> ProjectPage.BoardCard(t.key, t.title, mark = "▲", says = wrong, wrong = true)
                     v.turn == "mine" -> ProjectPage.BoardCard(t.key, t.title, mark = "●", says = "Your turn: " + v.text)
                     else -> ProjectPage.BoardCard(t.key, t.title)
-                }.copy(pulls = taskPulls(s, t.key), age = if (v.latest.isEmpty()) "" else Words.ago(v.latest, now))
+                }.copy(pulls = boardPulls(s, t.key), age = if (v.latest.isEmpty()) "" else Words.ago(v.latest, now))
             }
             if (cards.isEmpty()) null else ProjectPage.Column(name, cards)
         },

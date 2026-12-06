@@ -236,7 +236,7 @@ struct ProjectScreen: View {
                             if card.wrong {
                                 Text(card.says).font(Type.small).foregroundStyle(Palette.warn).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             }
-                            if let pulls = card.pulls { TaskPullsView(list: pulls) }
+                            if let pulls = card.pulls { TaskPullsView(list: pulls, board: true) }
                             if !card.age.isEmpty { Text(card.age).font(Type.small).foregroundStyle(Palette.soft) }
                         }
                     }

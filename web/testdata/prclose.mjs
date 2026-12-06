@@ -189,6 +189,13 @@ state.snap.tasks = [{ key: "LAN-7", title: "Footer" }];
 state.snap.derived.tasks["LAN-7"] = { pulls: [{ id: gone.id, repo: gone.repo, number: 6, title: gone.title, state: "closed", reason: "Replaced by #7" }, { id: open.id, repo: open.repo, number: 7, title: open.title, state: "open" }], repos: 1 };
 const tp = text(taskPulls("LAN-7"));
 check(tp.includes("Closed: Replaced by #7") && tp.split("Closed:").length === 2, "the task's pull requests: " + tp);
+check(tp.includes("2 pull requests in " + gone.repo), "the one repository is said once: " + tp);
+const rest = text(taskPulls("LAN-7", { skip: [open.id] }));
+check(rest.includes("1 more pull request") && rest.includes("#6") && !rest.includes(open.title), "the task page leaves out what its Code section shows: " + rest);
+check(taskPulls("LAN-7", { board: true }) === null, "on the board, nothing when no pull request waits on the owner");
+state.snap.derived.prs = { ...state.snap.derived.prs, [open.id]: { turn: "mine", text: "Review and approve" } };
+const card = text(taskPulls("LAN-7", { board: true }));
+check(card.includes("#7") && card.includes("Review and approve") && !card.includes("#6") && !card.includes("pull request"), "on the board, only the one that waits, its number and what is wanted: " + card);
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("ok");

@@ -162,7 +162,7 @@ export function taskPage(key) {
     stageTrack(t),
     t.stage === 1 && drafts ? h("p", { class: "muted" }, "Still at “Assistant works” because some pull requests are drafts on the code host.") : null,
     ticketCard(t, x),
-    taskPulls(key),
+    taskPulls(key, { skip: prs.map((p) => p.id) }), // the ones the Code section below does not show already
     section("Code", !prs.length ? empty("No code yet.")
       : merged === prs.length ? fold("code:" + key, "Everything is merged", () => h("div", {}, prs.map(codeCard))) : prs.map(codeCard)),
     // the rest is one click away: it is read now and then, not every time
