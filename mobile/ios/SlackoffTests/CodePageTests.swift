@@ -159,4 +159,27 @@ final class CodePageTests: XCTestCase {
         XCTAssertEqual(search.rows.count, 400)
         XCTAssertGreaterThan(search.more, 0)
     }
+
+    func testOneFolderOverAllIsSaidOnceAndALongChainIsShortened() {
+        let deep = ["a.kt", "b.kt", "api/c.kt", "model/d.kt", "model/e.kt", "ui/f.kt"].map { DiffFile(name: "client/shared/src/" + $0, added: 1) }
+        let list = FileTree.changedList(deep)
+        XCTAssertEqual(list.prefix, "client/shared/src/")
+        XCTAssertEqual(list.rows.map(\.label), ["api", "model", "ui", "a.kt", "b.kt"])
+        XCTAssertEqual(list.rows.map(\.depth), [0, 0, 0, 0, 0])
+        XCTAssertNil(FileTree.changedList(changed).prefix)
+        XCTAssertEqual(FileTree.shortName("src/app"), "src/app")
+        XCTAssertEqual(FileTree.shortName("commonMain/kotlin/com/lantern/client"), "commonMain/…/lantern/client")
+    }
+
+    func testOpenCommentsAreCountedOnFilesAndTheFoldersOverThem() {
+        let talk = FileTree.talk(["src/app/ui/Card.tsx", "src/app/ui/Card.tsx", "src/server/main.go", "src/serverx/z.go"])
+        let opened = Set(["src", "src/app/ui"].map(FileTree.key))
+        let rows = FileTree.rows(changed) { opened.contains($0) ? true : nil }
+        let by = Dictionary(uniqueKeysWithValues: rows.map { ($0.path, FileTree.talkUnder($0, talk)) })
+        XCTAssertEqual(by["src"], 4)
+        XCTAssertEqual(by["src/app/ui"], 2)
+        XCTAssertEqual(by["src/app/ui/Card.tsx"], 2)
+        XCTAssertEqual(by["src/app/ui/Button.tsx"], 0)
+        XCTAssertEqual(by["src/server"], 1)
+    }
 }

@@ -74,9 +74,10 @@ struct CodeScreen: View {
             FileTreeRows(rows: page.files, label: CodePage.allFiles, toggle: { row in
                 if FileTree.words(filter).isEmpty { kept[row.path] = !row.open } else { searchKept[row.path] = !row.open }
             }, go: { ways.go(.code(id, view: .file($0))) }) { row in
-                if row.folder { TreeCount(row: row) }
-                Spacer(minLength: 8)
-                if !row.folder, row.changed > 0 { Pill(text: CodePage.changedTag) }
+                if row.folder, !row.open { TreeCount(row: row) }
+                if !row.folder, row.changed > 0 {
+                    Circle().fill(Palette.good).frame(width: 6, height: 6).accessibilityLabel(CodePage.changedTag)
+                }
             }
             if let more = page.moreFiles { Text(more).font(Type.small).foregroundStyle(Palette.soft) }
         }

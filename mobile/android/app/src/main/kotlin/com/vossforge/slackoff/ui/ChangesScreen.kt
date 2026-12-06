@@ -296,31 +296,26 @@ private fun Code(
                 return@Column
             }
         }
-        if (page.openThreads.isNotEmpty()) {
-            Fold("Open reviewer threads (${page.openThreads.size})", open = true) {
-                for (t in page.openThreads) {
-                    Text(
-                        t.text,
-                        Modifier.fillMaxWidth().clickable(role = Role.Button) { goThread(t) }.padding(vertical = 6.dp),
-                        style = Type.body, color = palette.accent,
-                    )
-                }
-            }
-        }
         when {
             page.noCode != null -> Text(page.noCode!!, style = Type.body, color = palette.soft)
             page.files.isEmpty() -> Text("Loading the changes…", style = Type.body, color = palette.soft)
         }
         page.hint?.let { Text(it, style = Type.small, color = palette.soft) }
         if (page.noCode == null && page.files.isNotEmpty()) {
-            Flow {
-                PlainButton(CodeWords.ALL) { ways.go(Place.Code(page.id)) }
-                if (page.settled.isNotEmpty()) {
+            if (page.settled.isNotEmpty()) {
+                Flow {
                     Text(page.settled, Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
                     PlainButton(page.settledButton, onClick = toggleSettled)
                 }
             }
-            if (!tests) ChangedFiles(page.files, open, goFile)
+            if (!tests) {
+                ChangedFiles(
+                    page.files, open, goFile,
+                    threads = page.openThreads.map { it.file },
+                    onTalk = { file -> page.openThreads.firstOrNull { it.file == file }?.let(goThread) },
+                    all = { ways.go(Place.Code(page.id)) },
+                )
+            }
         }
     }
     if (tests && page.tests != null) return

@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 
 class El {
-  constructor(tag) { this.tag = tag; this.attrs = new Map(); this.children = []; this.on = {}; this.dataset = {}; this.className = ""; this.style = {}; }
+  constructor(tag) { this.tag = tag; this.attrs = new Map(); this.children = []; this.on = {}; this.dataset = {}; this.className = ""; this.style = { setProperty(k, v) { this[k] = v; } }; }
   setAttribute(k, v) { this.attrs.set(k, String(v)); }
   removeAttribute(k) { this.attrs.delete(k); }
   getAttribute(k) { return this.attrs.get(k) ?? null; }
@@ -37,9 +37,10 @@ globalThis.sessionStorage = globalThis.localStorage;
 globalThis.location = { hash: "#/" };
 globalThis.navigator ||= { platform: "" };
 
-const { fileTree, asTree, treeRows, treeView, folderCount, searchWords } = await import("../static/js/filetree.js");
+const { fileTree, asTree, treeRows, treeView, folderCount, searchWords, loneFolder, shortName, talkUnder } = await import("../static/js/filetree.js");
 const { changedFiles: drawFiles, newDrawing } = await import("../static/js/parts.js");
 const { state } = await import("../static/js/store.js");
+const { h } = await import("../static/js/dom.js");
 const changedFiles = (...a) => { newDrawing(); return drawFiles(...a); };
 
 const f = (name, added = 1, removed = 0) => ({ name, added, removed, lines: [] });
@@ -134,13 +135,15 @@ const rowsOf = (el) => all(el, (n) => n.className?.includes("tree-row"));
 const key = (el, row, k) => { let stopped = false; for (const h of el.on.keydown) h({ key: k, target: row, preventDefault: () => { stopped = true; } }); return stopped; };
 
 const kept = new Map(), went = [];
-const view = treeView({ top: whole, label: "All files", kept: { get: (p) => kept.get(p), set: (p, v) => kept.set(p, v) }, go: (p) => went.push(p), folder: (r) => folderCount(r), empty: "No file has this in its name." });
-assert.equal(view.getAttribute("role"), "tree");
+const drawn = treeView({ top: whole, label: "All files", kept: { get: (p) => kept.get(p), set: (p, v) => kept.set(p, v) }, go: (p) => went.push(p), folder: (r) => folderCount(r), empty: "No file has this in its name." });
+const view = all(drawn, (n) => n.getAttribute?.("role") === "tree")[0]; // the rows, under the line above them
+assert.equal(view.getAttribute("aria-label"), "All files");
 let rows = rowsOf(view);
 assert.deepEqual(rows.map((r) => r.getAttribute("title")), ["cmd/tool", "docs", "lib", "go.mod"]);
 assert.equal(rows[2].getAttribute("aria-expanded"), "false");
 assert.equal(rows[0].getAttribute("tabindex"), "0", "one row is in the tab order");
-assert.match(text(rows[2]), /^▸lib\/4 files · 2 changed$/);
+assert.match(text(rows[2]), /^lib4 files · 2 changed$/);
+assert.equal(rows[2].style["--depth"], "0", "the indent is a property: the page's policy refuses a style attribute");
 
 key(view, rows[0], "ArrowDown");
 assert.equal(document.activeElement, rows[1], "down moves to the next row");
@@ -166,13 +169,13 @@ assert.equal(kept.get("lib/parse"), false);
 assert.equal(key(view, rows[0], "a"), false, "other keys are left alone");
 
 // a search: the matches in their opened folders, and back to what was kept
-view.draw("print");
+drawn.draw("print");
 assert.deepEqual(rowsOf(view).map((r) => r.getAttribute("title")), ["lib", "lib/print", "lib/print/print.go"]);
-assert.equal(view.firstFile(), "lib/print/print.go");
-view.draw("zzz");
+assert.equal(drawn.firstFile(), "lib/print/print.go");
+drawn.draw("zzz");
 assert.deepEqual(rowsOf(view), []);
 assert.equal(text(view), "No file has this in its name.");
-view.draw("");
+drawn.draw("");
 assert.deepEqual(rowsOf(view).map((r) => r.getAttribute("title")), ["cmd/tool", "docs", "lib", "lib/parse", "lib/print", "go.mod"], "the folders opened before the search are as they were");
 rowsOf(view)[0].click();
 assert.equal(kept.get("cmd/tool"), true, "a click opens a folder");
@@ -181,11 +184,11 @@ assert.equal(kept.get("cmd/tool"), true, "a click opens a folder");
 assert.equal(changedFiles("pr1", [f("one.go")]), null, "one file needs no list");
 const flat = changedFiles("pr1", files.slice(0, 3));
 assert.ok(flat.className.includes("flat"));
-assert.deepEqual(all(flat, (n) => n.tag === "button").map(text), ["README.md", "src/app/ui/Button.tsx", "src/app/ui/Card.tsx"]);
+assert.deepEqual(all(flat, (n) => n.tag === "button").map(text), ["README.md+2 −1", "src/app/ui/Button.tsx+10 −2", "src/app/ui/Card.tsx+5 −5"]);
 
 const tree = changedFiles("pr1", files);
 rows = rowsOf(tree);
-assert.deepEqual(rows.map(text), ["▸docs/guide/setup/1 file+4 −0", "▸src/4 files+19 −8", "README.md+2 −1"], "folders start closed");
+assert.deepEqual(rows.map(text), ["docs/guide/setup+4 −0", "src+19 −8", "README.md+2 −1"], "folders start closed");
 rows[1].click();
 assert.equal(state.open["tree:pr1:src"], true, "what is opened stays so on this page");
 const redrawn = changedFiles("pr1", files);
@@ -197,5 +200,36 @@ state.open["tree:pr1:src/server"] = true;
 const button = rowsOf(changedFiles("pr1", files)).find((r) => r.getAttribute("title") === "src/server/main.go");
 button.click();
 assert.equal(state.open["file:pr1:src/server/main.go"], true);
+assert.equal(state.open["at:pr1"], "src/server/main.go", "the file last opened is the one marked");
+const marked = rowsOf(changedFiles("pr1", files)).filter((r) => r.className.includes(" on"));
+assert.deepEqual(marked.map((r) => r.getAttribute("title")), ["src/server/main.go"]);
+assert.equal(marked[0].getAttribute("aria-current"), "true");
+
+// calm: a long chain is shortened in the middle, and one folder over all is said once above
+assert.equal(shortName("src/app"), "src/app");
+assert.equal(shortName("commonMain/kotlin/com/lantern/client"), "commonMain/…/lantern/client");
+const deep = fileTree(["a.kt", "b.kt", "api/c.kt", "model/d.kt", "model/e.kt", "ui/f.kt"].map((n) => f("client/shared/src/" + n)));
+assert.equal(loneFolder(deep).path, "client/shared/src");
+assert.equal(loneFolder(fileTree(files)), null, "files at the top: no one folder over all");
+state.open["tree:pr2:client/shared/src/api"] = true;
+const deepFiles = ["a.kt", "b.kt", "api/c.kt", "model/d.kt", "model/e.kt", "ui/f.kt"].map((n) => f("client/shared/src/" + n));
+const threads = [{ id: "t1", file: "client/shared/src/model/d.kt" }, { id: "t2", file: "client/shared/src/model/d.kt" }, { id: "t3", file: "client/shared/src/api/c.kt" }];
+const talked = [];
+const pr2 = changedFiles("pr2", deepFiles, { all: h("button", { class: "quiet tree-all" }, "All files"), threads, onTalk: (x) => talked.push(x.id) });
+const head = all(pr2, (n) => n.className === "tree-head")[0];
+assert.equal(text(head), "client/shared/src/All files", "the one folder and All files share the line above");
+rows = rowsOf(pr2);
+assert.deepEqual(rows.map((r) => r.getAttribute("title")), ["client/shared/src/api", "client/shared/src/api/c.kt", "client/shared/src/model", "client/shared/src/ui", "client/shared/src/a.kt", "client/shared/src/b.kt"]);
+assert.deepEqual(rows.map((r) => r.style["--depth"]), ["0", "1", "0", "0", "0", "0"], "the tree starts inside the one folder");
+const badges = (r) => all(r, (n) => n.className === "tree-talk").map(text);
+assert.deepEqual(rows.map(badges), [["1"], ["1"], ["2"], [], [], []], "open comments are counted on files and on the folders over them");
+assert.equal(talkUnder({ kind: "dir", path: "client/shared/src/model" }, new Map([["client/shared/src/model/d.kt", 2], ["client/shared/src/modelx/z.kt", 5]])), 2, "a folder counts only what is under it");
+const badge = all(rows[1], (n) => n.className === "tree-talk")[0];
+let stopped = false;
+for (const fn of badge.on.click) fn({ target: badge, stopPropagation: () => { stopped = true; } });
+assert.deepEqual(talked, ["t3"], "the count on a file opens its comment");
+assert.ok(stopped, "and does not also open the file");
+const flatTalk = changedFiles("pr3", files.slice(0, 3), { threads: [{ id: "t9", file: "README.md" }] });
+assert.deepEqual(rowsOf(flatTalk).map(badges), [["1"], [], []]);
 
 console.log("file tree: ok");

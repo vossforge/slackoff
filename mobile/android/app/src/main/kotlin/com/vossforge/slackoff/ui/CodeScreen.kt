@@ -121,7 +121,7 @@ private fun FilesView(files: List<String>, changed: Set<String>, open: (String) 
     Field(filter, list.placeholder, CodeWords.FILTER_LABEL, KeyboardType.Text) { list.first?.let(open) }
     list.empty?.let { Text(it, style = Type.body, color = palette.soft) }
     FileTreeRows(list.rows, CodeWords.ALL, toggle = { folders[it.path] = !it.open }, go = open) { r ->
-        if (r.folder) TreeCount(r) else if (r.changed > 0) Pill(CodeWords.CHANGED)
+        if (r.folder) { if (!r.open) TreeCount(r) } else if (r.changed > 0) ChangedDot()
     }
     list.more?.let { Text(it, style = Type.small, color = palette.soft) }
 }

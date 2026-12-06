@@ -52,7 +52,6 @@ struct ChangesScreen: View {
                             if let tests = page.tests, tab == "tests" {
                                 TestsView(tests: tests).padding(.horizontal, 16)
                             } else {
-                                threads(page)
                                 code(page)
                             }
                         }
@@ -208,26 +207,10 @@ struct ChangesScreen: View {
         .padding(.horizontal, 16)
     }
 
-    /// The reviewers' threads still open, each one press from its place in the code.
-    @ViewBuilder
-    private func threads(_ page: ChangesPage) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !page.openThreads.isEmpty {
-                Fold("Open reviewer threads (\(page.openThreads.count))") {
-                    ForEach(page.openThreads) { line in
-                        Button {
-                            thread = nil // so that the same comment can be asked for again
-                            Task { thread = line.id; open[line.file] = true }
-                        } label: {
-                            Text(line.text).font(Type.body).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Shows the comment in the code")
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 16)
+    /// Shows a reviewer's open comment in the code.
+    private func show(_ line: ThreadLine) {
+        thread = nil // so that the same comment can be asked for again
+        Task { thread = line.id; open[line.file] = true }
     }
 
     // MARK: the code
@@ -242,13 +225,15 @@ struct ChangesScreen: View {
             }
             if let hint = page.hint { Text(hint).font(Type.small).foregroundStyle(Palette.soft) }
             if !page.files.isEmpty {
-                Flow {
-                    Button(CodePage.allFiles) { ways.go(.code(page.id, view: .allFiles)) }.buttonStyle(PlainButton())
-                        .accessibilityHint(Self.allFilesTitle)
-                    if !page.settled.isEmpty { Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
-                    Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44) }
+                if !page.settled.isEmpty {
+                    Flow {
+                        Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
+                        Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44)
+                    }
                 }
-                ChangedFiles(files: page.files, open: $open) { goingTo = $0 }
+                ChangedFiles(files: page.files, open: $open, threads: page.openThreads.map(\.file),
+                             onTalk: { file in if let line = page.openThreads.first(where: { $0.file == file }) { show(line) } },
+                             all: { ways.go(.code(page.id, view: .allFiles)) }) { goingTo = $0 }
             }
         }
         .padding(.horizontal, 16)

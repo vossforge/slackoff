@@ -5,7 +5,7 @@
 // a diff and every file of a pull request in the code sheet. The grouping and
 // the rows are pure, so they are tested on their own
 // (web/testdata/filetree.mjs); treeView draws them and answers the keys.
-import { h } from "./dom.js";
+import { h, icon } from "./dom.js";
 
 /** At or under this many changed files the list above a diff stays flat: a tree would only add rows. */
 export const FLAT_UP_TO = 5;
@@ -114,6 +114,28 @@ export function treeRows(top, { open = () => undefined, words = [], most = Infin
   return { rows, found, more: Math.max(0, found - seen) };
 }
 
+/**
+ * The one folder everything is under, when there is one: its name is shown
+ * once above the tree ("client/shared/src/"), and the tree starts inside it.
+ */
+export function loneFolder(top) {
+  return !top.files.length && top.dirs.length === 1 ? top.dirs[0] : null;
+}
+
+/** A long chain of folders, shortened in the middle: "commonMain/…/lantern/client". The whole is the row's title. */
+export function shortName(name) {
+  const parts = name.split("/");
+  return parts.length > 3 ? `${parts[0]}/…/${parts.at(-2)}/${parts.at(-1)}` : name;
+}
+
+/** How many comments wait under a folder, from a count per file. */
+export function talkUnder(row, talk) {
+  if (row.kind !== "dir") return talk.get(row.path) || 0;
+  let n = 0;
+  for (const [file, k] of talk) if (file.startsWith(row.path + "/")) n += k;
+  return n;
+}
+
 /** "12 files", and "· 2 changed" when some are and the list is not of changes alone. */
 export function folderCount(row, changesOnly = false) {
   const files = row.count === 1 ? "1 file" : row.count + " files";
@@ -121,55 +143,75 @@ export function folderCount(row, changesOnly = false) {
 }
 
 /**
- * Draws files as a tree that folds, and answers the keys: up and down move,
- * right opens a folder (or steps into it), left closes it (or steps out to its
- * folder), Enter opens a folder or a file. The tree is built once, by the
- * caller; a redraw only walks the open folders.
+ * Draws files as a tree that folds, calm: a folder in the reading font, quiet,
+ * with a chevron and a folder; a file with a sheet; what is counted small at
+ * the right, a folder's only while it is closed (or pointed at). It answers
+ * the keys: up and down move, right opens a folder (or steps into it), left
+ * closes it (or steps out to its folder), Enter opens a folder or a file. The
+ * tree is built once, by the caller; a redraw only walks the open folders.
  *   top:    fileTree(...)
  *   label:  what the tree is, for a screen reader
  *   kept:   {get(path), set(path, open)}: what the reader opened or closed while not searching
  *   go:     (path) → opens a file
- *   file:   (row) → what follows a file's name (its +/−, "changed")
- *   folder: (row) → what follows a folder's name
+ *   file:   (row) → what stands at the right of a file (its +/−, a dot when it is changed)
+ *   folder: (row) → what stands at the right of a closed folder
+ *   talk:   Map of file → open comments, drawn as a small count on files and folders
+ *   onTalk: (path) → opens the first comment on a file
+ *   at:     () → the file last opened, marked softly
+ *   head:   what stands at the right of the line above the tree (a quiet "All files")
  *   most:   rows drawn at most
  *   empty:  said when a search finds nothing
+ * When everything is under one folder, its name stands once above the tree.
  * Returns the element; el.draw(text) redraws for a search, el.first() steps
  * into the first row, el.firstFile() is the first file drawn.
  */
-export function treeView({ top, label, kept, go, file = () => null, folder = () => null, most = Infinity, empty = "" }) {
+export function treeView({ top, label, kept, go, file = () => null, folder = () => null, talk = new Map(), onTalk = null, at = () => null, head = null, most = Infinity, empty = "" }) {
   let words = [], searchOpen = new Map(), focusPath = null;
-  const el = h("div", { class: "file-tree", role: "tree", "aria-label": label });
+  const lone = loneFolder(top), inner = lone || top;
+  const el = h("div", { class: "file-tree" });
+  const list = h("div", { class: "tree-list", role: "tree", "aria-label": label });
   const opened = (path) => (words.length ? searchOpen.get(path) : kept.get(path));
   const setOpen = (path, v) => { if (words.length) searchOpen.set(path, v); else kept.set(path, v); };
   let items = [];
+  const badge = (r) => {
+    const n = talkUnder(r, talk);
+    if (!n) return null;
+    const words = n === 1 ? "1 open comment" : `${n} open comments`;
+    return h("span", { class: "tree-talk", title: words, "aria-label": words,
+      onclick: r.kind === "file" && onTalk ? (e) => { e.stopPropagation(); onTalk(r.path); } : null }, icon("chat"), String(n));
+  };
 
   const draw = (focus = false) => {
-    const { rows, more } = treeRows(top, { open: opened, words, most });
+    const { rows, more } = treeRows(inner, { open: opened, words, most });
+    const here = at();
     items = rows.map((r) => {
       const isDir = r.kind === "dir";
       const row = h("button", {
-        class: "tree-row " + (isDir ? "tree-dir" : "tree-file"),
+        class: "tree-row " + (isDir ? "tree-dir" : "tree-file") + (!isDir && r.path === here ? " on" : ""),
         role: "treeitem", tabindex: "-1", title: r.path, "aria-level": String(r.depth + 1),
-        "aria-expanded": isDir ? String(r.open) : null, style: `--depth:${r.depth}`,
+        "aria-expanded": isDir ? String(r.open) : null, "aria-current": !isDir && r.path === here ? "true" : null,
         onclick: () => { focusPath = r.path; if (isDir) { setOpen(r.path, !r.open); draw(true); } else go(r.path); },
       },
-      h("span", { class: "tree-chevron", "aria-hidden": "true" }, isDir ? (r.open ? "▾" : "▸") : ""),
-      h("span", { class: isDir ? "tree-name" : "tree-link" }, isDir ? r.name + "/" : r.name),
-      isDir ? folder(r) : file(r));
+      h("span", { class: "tree-chevron", "aria-hidden": "true" }, isDir ? icon("chev") : null),
+      h("span", { class: "tree-icon", "aria-hidden": "true" }, icon(isDir ? "folder" : "file")),
+      h("span", { class: "tree-name" }, isDir ? shortName(r.name) : r.name),
+      badge(r),
+      h("span", { class: "tree-stat" }, isDir ? folder(r) : file(r)));
+      row.style.setProperty("--depth", String(r.depth)); // not an attribute: the page's policy refuses inline styles
       row.treeRow = r;
       return row;
     });
-    const at = items.find((i) => i.treeRow.path === focusPath) || items[0];
-    at?.setAttribute("tabindex", "0");
-    el.replaceChildren(...[
+    const focusAt = items.find((i) => i.treeRow.path === focusPath) || items[0];
+    focusAt?.setAttribute("tabindex", "0");
+    list.replaceChildren(...[
       !rows.length && empty ? h("p", { class: "empty" }, empty) : null,
       ...items,
       more ? h("p", { class: "muted small" }, `And ${more} more: type a part of the name to narrow the list.`) : null,
     ].filter(Boolean));
-    if (focus) at?.focus?.();
+    if (focus) focusAt?.focus?.();
   };
 
-  el.addEventListener("keydown", (e) => {
+  list.addEventListener("keydown", (e) => {
     const i = items.indexOf(e.target);
     if (i < 0) return;
     const r = items[i].treeRow;
@@ -204,6 +246,10 @@ export function treeView({ top, label, kept, go, file = () => null, folder = () 
   el.first = () => { const t = items[0]; if (t) { focusPath = t.treeRow.path; t.setAttribute("tabindex", "0"); t.focus?.(); } };
   el.firstFile = () => items.find((i) => i.treeRow.kind === "file")?.treeRow.path;
   draw();
+  el.replaceChildren(...[
+    lone || head ? h("div", { class: "tree-head" }, lone ? h("span", { class: "tree-prefix", title: lone.path }, lone.path + "/") : h("span", {}), head) : null,
+    list,
+  ].filter(Boolean));
   return el;
 }
 

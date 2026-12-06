@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, jumpToFile, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -342,7 +342,7 @@ export function changesPage(id, query) {
     shownNotes.filter((n) => n.file === file && n.line === line && n.side === side).map(noteBox),
     local ? null : askedUnder(prConv, file, line, side),
   ];
-  const aboveCode = h("p", { class: "muted small row" }, allFiles(id), !settled ? null : [
+  const aboveCode = !settled ? null : h("p", { class: "muted small row" }, [
     h("span", {}, [settledNotes.length ? settledNotes.length + " resolved" : "", settledThreads.length ? settledThreads.length + " answered" : ""].filter(Boolean).join(" and "),
       settled === 1 ? " comment is " : " comments are ", showSettled ? "shown." : "hidden."),
     h("button", { class: "quiet", onclick: () => { prefs.set("showSettled", !showSettled); } }, showSettled ? (settled === 1 ? "Hide it" : "Hide them") : (settled === 1 ? "Show it" : "Show them"))]);
@@ -426,12 +426,10 @@ export function changesPage(id, query) {
       { key: "checks:" + id, open: failing > 0 || !!p.tested, note: [checksRunning(p), checksRunning(p) ? " " : null, checksNote], tone: failing && !p.ci?.rerunning ? "warn" : checksNote === "all passed" ? "ok" : "", pad: true }),
     p.task ? h("div", { class: "tabs" }, tab(!tests, changesOf(id), "Changes"), tab(tests, changesOf(id) + "?tab=tests", "Tests")) : null,
     tests && p.task ? testsTab(p, t) : [
-      openThreads.length ? fold("threads:" + id, `Open reviewer threads (${openThreads.length})`, () => h("ul", {}, openThreads.map((x) =>
-        h("li", {}, person(x.person) + ": " + x.text + " ", h("a", { href: changesOf(id, x.id) }, "see"))))) : null,
       nothing ? empty(p.state === "draft" && !p.yours ? "The assistant has not written anything here yet. The changes appear as soon as it has." : "This pull request has no changes to show.") : [
         local && !prefs.get("noteHintSeen", false) && Array.isArray(files) ? h("p", { class: "hint" }, "Select any line to comment on it. The assistant answers under the line.") : null,
         Array.isArray(files) ? aboveCode : null,
-        diffView(id, files, { under, editor, code: (ask) => openCode(id, ask), marked: (file) => shownNotes.some((n) => n.file === file) || shownThreads.some((x) => x.file === file) })],
+        diffView(id, files, { under, editor, code: (ask) => openCode(id, ask), threads: openThreads, onTalk: (x) => { jumpToFile(id, x.file); scrollToThread(id, x.id); }, marked: (file) => shownNotes.some((n) => n.file === file) || shownThreads.some((x) => x.file === file) })],
     ],
     h("footer", { class: "bottom-bar" },
       unfixed ? h("span", { class: "muted" }, unfixed === 1 ? "The assistant is still fixing one note." : `The assistant is still fixing ${unfixed} notes.`) : null,
@@ -470,7 +468,6 @@ function testsTab(p, t) {
 
 function scrollToThread(id, thread) {
   state.scrolled = id + thread;
-  state.open[`threads:${id}`] = false;
   let tries = 0;
   const look = setInterval(() => { // looked for every 250 ms, up to about 5 seconds
     const el = document.getElementById("thread-" + thread);
@@ -563,7 +560,7 @@ export function reviewPage(id) {
                 start("Review again", false)) : null])],
     section("Tests", [h("div", { class: "row" }, h("p", { class: "muted grow" }, "The assistant runs the project's tests and lint on its latest commit, in a folder of its own. Nothing is pushed or posted."), testControl(r)), testReport(r)]),
     whole.length ? section("Comments on the whole pull request", whole.map(draftBox)) : null,
-    section("Changes", [Array.isArray(state.diffs[id]) && state.diffs[id].length ? h("p", { class: "muted small row" }, allFiles(id)) : null, diffView(id, state.diffs[id], {
+    section("Changes", [diffView(id, state.diffs[id], {
       under: (file, line, side) => [r.drafts.filter((d) => d.file === file && d.line === line && (d.side || "new") === side).map(draftBox), askedUnder(conv, file, line, side)],
       editor, code: (ask) => openCode(id, ask), marked: (file) => r.drafts.some((d) => d.file === file),
     })]),
