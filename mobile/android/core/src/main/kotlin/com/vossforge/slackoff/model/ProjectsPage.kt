@@ -40,10 +40,10 @@ data class ProjectsPage(
     }
 }
 
-/** A project with no task and no overview is quiet: it waits behind a fold, out of the way. */
+/** A project with no task and no overview is quiet: it waits behind a fold, out of the way. One the owner's documents tell of is not. */
 fun Snapshot.isQuiet(p: Project): Boolean {
     val g = derived.projects[p.id] ?: Progress()
-    return p.brief == null && !p.briefWriting && g.done + g.inReview + g.inProgress + g.notStarted == 0
+    return p.brief == null && !p.briefWriting && p.known == null && g.done + g.inReview + g.inProgress + g.notStarted == 0
 }
 
 /**
@@ -137,6 +137,8 @@ data class ProjectPage(
     val hide: Action? = null,
     /** The project's own note among the owner's notes, quietly; null when there is none to show or choose. */
     val ownNote: OwnNoteLine? = null,
+    /** Where the project was found, said quietly; null when nothing says. */
+    val source: Source? = null,
 ) {
     /**
      * [label] is "Note: projects/shop.md", opened in place to [text]; empty while the owner has to
@@ -146,6 +148,16 @@ data class ProjectPage(
 
     /** One note the owner may choose; [on] is the one chosen now. */
     data class Choice(val label: String, val on: Boolean, val action: Action)
+
+    /**
+     * @property from "From the tracker · a document: notes/x.md".
+     * @property goal what the document says it is for, when the page does not say it already.
+     * @property people "People: …", or empty.
+     * @property tickets the tickets the document links to it; one the app has opens its task.
+     */
+    data class Source(val from: String, val goal: String = "", val people: String = "", val tickets: List<Ticket> = emptyList())
+
+    data class Ticket(val key: String, val to: Place? = null)
 
     /** Asks the assistant to read the project and write its overview, with the model picked; it only reads. */
     fun writeOverview(picker: Picker = Picker()) = picker.apply(Action("project.overview", scope = id))
@@ -278,6 +290,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
         starred = id in s.settings.favourites,
         star = s.starring(id),
         focus = p.focus,
+        source = source(s, p),
         deadline = p.brief?.deadline?.let { d ->
             Words.instant(d.time)?.let { ProjectPage.Deadline(Words.day(d.time, zone), d.text, Words.ago(d.time, now), soon = Duration.between(now, it) <= soonWithin) }
         },
@@ -290,7 +303,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
                     wrong.isNotEmpty() -> ProjectPage.BoardCard(t.key, t.title, mark = "▲", says = wrong, wrong = true)
                     v.turn == "mine" -> ProjectPage.BoardCard(t.key, t.title, mark = "●", says = "Your turn: " + v.text)
                     else -> ProjectPage.BoardCard(t.key, t.title)
-                }.copy(pulls = taskPulls(s, t.key), age = if (v.latest.isEmpty()) "" else Words.ago(v.latest, now))
+                }.copy(pulls = boardPulls(s, t.key), age = if (v.latest.isEmpty()) "" else Words.ago(v.latest, now))
             }
             if (cards.isEmpty()) null else ProjectPage.Column(name, cards)
         },
@@ -389,4 +402,20 @@ sealed interface NoteRead {
     data object Failed : NoteRead
 
     data class Text(val note: NoteText) : NoteRead
+}
+
+/** Where a project was found: the tracker, a document of the owner's, or both; then what the document tells that the page does not. */
+private fun source(s: Snapshot, p: Project): ProjectPage.Source? {
+    val k = p.known
+    if (p.from.isEmpty() && k == null) return null
+    val parts = listOfNotNull(
+        "the tracker".takeIf { "tracker" in p.from },
+        (if (k?.file.isNullOrEmpty()) "a document" else "a document: ${k!!.file}").takeIf { "document" in p.from || k != null },
+    )
+    return ProjectPage.Source(
+        from = "From " + parts.joinToString(" · "),
+        goal = k?.goal.orEmpty().takeIf { it != p.focus }.orEmpty(),
+        people = k?.people.orEmpty().takeIf { it.isNotEmpty() }?.let { "People: " + it.joinToString(", ") }.orEmpty(),
+        tickets = k?.tickets.orEmpty().map { key -> ProjectPage.Ticket(key, Place.Task(key).takeIf { s.tasks.any { t -> t.key == key } }) },
+    )
 }

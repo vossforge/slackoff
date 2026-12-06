@@ -169,6 +169,7 @@ private fun Test(page: SystemPage, send: (Action, String?) -> Unit, part: (Strin
 
     SectionTitle("Settings")
     page.answerStyle?.let { Box(part("Answers")) { AnswersRow(it) } }
+    MyRulesRow(page.myRules)
     Knowing(page, part)
 
     Box(part(OWN_DATA)) { SectionTitle(OWN_DATA) }
@@ -244,6 +245,7 @@ private fun OwnParts(page: SystemPage, named: String?, send: (Action, String?) -
         }
         page.shorter?.let { SwitchRow(it) }
     }
+    MyRulesRow(page.myRules)
 
     Knowing(page, part)
 

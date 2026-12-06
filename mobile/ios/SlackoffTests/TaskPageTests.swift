@@ -178,6 +178,36 @@ final class TaskPageTests: XCTestCase {
         XCTAssertEqual(unfinished.did.first, "Testing the guest form with emoji in every field · unfinished · 14 min ago")
     }
 
+    func testATicketBegunOutsideTheAppGoesOnWhereItIsWithNoPlanToAskFor() throws {
+        // the server settles a ticket whose pull request is open: begun, at its stage, in its column
+        let begun = Fixture.changed { tree in
+            tree["tasks"] = (tree["tasks"] as! [[String: Any]]).map { t in
+                guard t["key"] as? String == "LAN-215" else { return t }
+                var t = t
+                t["started"] = true
+                t["stage"] = 3
+                return t
+            }
+            var derived = tree["derived"] as! [String: Any]
+            var views = derived["tasks"] as! [String: Any]
+            var view = views["LAN-215"] as! [String: Any]
+            view["turn"] = "colleagues"
+            view["text"] = "Waiting for a review"
+            view["column"] = 3
+            views["LAN-215"] = view
+            derived["tasks"] = views
+            tree["derived"] = derived
+        }
+        let p = try XCTUnwrap(page("LAN-215", begun))
+        XCTAssertEqual(p.turn.word, "Colleagues")
+        XCTAssertNil(p.button, "no plan is asked for, the code is written")
+        XCTAssertNil(p.night)
+        XCTAssertNil(p.planEdit)
+        XCTAssertFalse(p.planOpen)
+        XCTAssertEqual(p.stage, 3)
+        XCTAssertEqual(p.stages[p.stage], "Colleagues' review")
+    }
+
     func testATaskThatWasNotStartedOffersToStart() throws {
         let p = try XCTUnwrap(page("LAN-215"))
         XCTAssertEqual(p.turn.word, "Not started")
@@ -193,17 +223,16 @@ final class TaskPageTests: XCTestCase {
 
     func testPullRequestsInTwoRepositoriesAreListedByRepositoryUnderOneTask() throws {
         let s = Fixture.snapshot
-        XCTAssertEqual(TaskPullList(s, key: "LAN-176"), TaskPullList(count: "2 pull requests · 2 repos", groups: [
-            .init(repo: "lantern/api", rows: [.init(id: "lantern/api#398", title: "Order confirmation, sent only once", facts: "open",
-                                                    to: .changes("lantern/api#398"), out: "https://code.example.test/lantern/api/pull/398")]),
+        XCTAssertEqual(TaskPullList(s, key: "LAN-176"), TaskPullList(count: "2 pull requests", rows: [
+            .init(id: "lantern/api#398", repo: "lantern/api", name: "#398", state: "open", about: "Order confirmation, sent only once",
+                  to: .changes("lantern/api#398"), out: "https://code.example.test/lantern/api/pull/398"),
             // read from a repository not worked on: there is no page for it in the app, only the code host
-            .init(repo: "lantern/web", rows: [.init(id: "lantern/web#379", title: "Order confirmation page reads the sent flag", facts: "merged",
-                                                    to: nil, out: "https://code.example.test/lantern/web/pull/379")]),
-        ]))
+            .init(id: "lantern/web#379", repo: "lantern/web", name: "#379", state: "merged", about: "Order confirmation page reads the sent flag",
+                  to: nil, out: "https://code.example.test/lantern/web/pull/379"),
+        ]), "one short line each, the repository first")
         let one = try XCTUnwrap(TaskPullList(s, key: "LAN-198"))
-        XCTAssertEqual(one.count, "1 pull request")
-        XCTAssertEqual(one.groups.first?.repo, "")
-        XCTAssertEqual(one.groups.first?.rows.first?.facts, "lantern/web · open", "one repository is named on each row")
+        XCTAssertEqual(one.count, "1 pull request in lantern/web", "one repository is said once, over the lines")
+        XCTAssertEqual(one.rows.map { [$0.repo, $0.name, $0.state] }, [["", "#388", "open"]])
         XCTAssertNil(TaskPullList(s, key: "LAN-215"), "a task with no pull request lists none")
     }
 
@@ -217,7 +246,7 @@ final class TaskPageTests: XCTestCase {
             derived["tasks"] = tasks
             tree["derived"] = derived
         }
-        XCTAssertEqual(TaskPullList(closed, key: "LAN-198")?.groups.first?.rows.first?.facts, "lantern/web · closed · Closed: No longer needed")
+        XCTAssertEqual(TaskPullList(closed, key: "LAN-198")?.rows.first?.state, "Closed: No longer needed")
     }
 
     func testTheMarkComesOnlyWhereTheTaskAndItsPullRequestsDisagree() {
@@ -228,9 +257,18 @@ final class TaskPageTests: XCTestCase {
     func testTheTaskPageSaysTheTrackerStateAndTheAssigneeAndItsPullRequests() throws {
         let p = try XCTUnwrap(page("LAN-176"))
         XCTAssertEqual(p.crumb, "Checkout rewrite, take 3 › LAN-176 · In review · Demo Owner")
-        XCTAssertEqual(p.pulls, TaskPullList(Fixture.snapshot, key: "LAN-176"))
-        let card = ProjectPage(Fixture.snapshot, id: "checkout", now: Fixture.now, zone: utc)?.board.flatMap(\.cards).first { $0.key == "LAN-176" }
-        XCTAssertEqual(card?.pulls, p.pulls, "its card on the project page lists them too")
+        XCTAssertEqual(p.tracker, "https://tracker.example.test/LAN-176", "its key in the crumb opens the ticket in the tracker")
+        // over its Code section only the pull requests the Code section does not show
+        XCTAssertEqual(p.pulls?.count, "1 more pull request")
+        XCTAssertEqual(p.pulls?.rows.map(\.name), ["#379"])
+        XCTAssertNil(try XCTUnwrap(page("LAN-187")).pulls, "all of them in Code: nothing over it")
+        // a board card names only those that wait on the owner: its number and what is wanted
+        let cards = Dictionary(uniqueKeysWithValues: (ProjectPage(Fixture.snapshot, id: "checkout", now: Fixture.now, zone: utc)?.board.flatMap(\.cards) ?? []).map { ($0.key, $0) })
+        XCTAssertEqual(cards["LAN-176"]?.pulls?.rows, [.init(id: "lantern/api#398", name: "#398", state: "Checks are failing", to: .changes("lantern/api#398"), wrong: true)])
+        XCTAssertEqual(cards["LAN-187"]?.pulls?.rows.map { [$0.name, $0.state] }, [["#405", "ready to merge"]])
+        XCTAssertEqual(cards["LAN-204"]?.pulls?.rows.map(\.repo), ["lantern/api", "lantern/docs"], "local branches in two repositories are named by repository")
+        XCTAssertNil(cards["LAN-228"]?.pulls, "a calm card says nothing of them")
+        XCTAssertEqual(cards["LAN-176"]?.pulls?.count, "")
     }
 
     func testAKeyLeadsToItsTaskAndToTheTracker() {

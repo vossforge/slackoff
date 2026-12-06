@@ -320,8 +320,34 @@ take the sign-in with a code, since its usual one waits for the browser on a por
 container: `docker compose exec -it slackoff codex login --device-auth`. The sign-ins are kept in
 the `agent` volume. Commits made inside are signed `Slackoff agent`; to use your own name, run
 `git config --global user.name ...` inside the container once. Another port:
-`SLACKOFF_PORT=9000 docker compose up -d`. To give the agents repositories to work in,
-uncomment the `./repos:/repos` line in `compose.yaml`.
+`SLACKOFF_PORT=9000 docker compose up -d`.
+
+### The folder with your repositories
+
+Tasks, conflict fixes and **Study my repositories** work in local clones, and in a
+container they come only from a folder of your machine mounted at `/repos`. It is not
+mounted by default. In `compose.yaml`, uncomment the line under "The folder with your
+repositories" and put your folder before the colon, for example `- ~/code:/repos`, then
+`docker compose up -d`. Until then the app says so, calmly, where it is needed, and the
+first start asks for the folder and shows the line to add. Outside a container the same
+folder is `-repos`; when it is not given, the folder named on the first start is used.
+
+### Files mounted into the agent's home
+
+A file mounted into a folder of `/agent` that does not exist yet, such as
+`~/.aws/config:/agent/.aws/config:ro` or a folder into `/agent/.aws/sso/cache`, makes
+Docker create the missing folders owned by root. The tools could not then write their own
+files there: the AWS CLI signs in and then fails every call, since it cannot write
+`~/.aws/cli/cache`. The image makes `/agent/.aws` (with `cli/cache` and `sso/cache`),
+`/agent/.config` and `/agent/.cache` owned by the agent user, so a new `agent` volume has
+them. An `agent` volume made by an older image is fixed once:
+
+```sh
+docker compose exec -u root slackoff chown -R agent:agent /agent/.aws /agent/.config /agent/.cache
+```
+
+Mount single files read-only and only into these folders, so nothing else in the home is
+made by root.
 
 The nightly backups go to the folder `backups` next to `compose.yaml` on your machine
 (another one: `SLACKOFF_BACKUP_DIR=/path docker compose up -d`). Make it before the first
@@ -432,3 +458,8 @@ Every request carries plain-Markdown rules you can read and change
 - "Done" is a claim that needs proof: what was run and what it printed.
 - A question is read-only. Only a task, in its own folder, may write.
 - The first paragraph is the answer. Your own wishes on style are added last.
+- **My rules** (Settings, under The assistant) are your own standing rules for every agent, like a
+  CLAUDE.md of your own: the rules of your projects, your style, what must never be done. They go
+  with every task, review, second review, drafted text and answer, after the app's rules, and never
+  over what an agent must not do. How the assistant talks to you stays in its own box next to them.
+  The phones show them; they are written on the web.

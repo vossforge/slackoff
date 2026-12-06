@@ -64,6 +64,9 @@
   {
    "id": "checkout",
    "name": "Checkout rewrite, take 3",
+   "from": [
+    "tracker"
+   ],
    "focus": "Saved cards and guest checkout, by a date the CEO announced on stage",
    "nextMeeting": {
     "title": "Sync that could be an e-mail",
@@ -292,6 +295,9 @@
   {
    "id": "search",
    "name": "Search that finds things",
+   "from": [
+    "tracker"
+   ],
    "focus": "Fewer “nothing found” for people who type like cats",
    "nextMeeting": {
     "title": "Search review",
@@ -1654,13 +1660,23 @@
     "id": "task:LAN-211",
     "text": "Testing the guest form with emoji in every field",
     "task": "LAN-211",
-    "since": "2026-12-04T18:43:46Z"
+    "since": "2026-12-04T18:43:46Z",
+    "place": {
+     "kind": "task",
+     "id": "LAN-211",
+     "name": "LAN-211"
+    }
    },
    {
     "id": "task:LAN-219",
     "text": "Fixing your note in the tokenizer",
     "task": "LAN-219",
-    "since": "2026-12-04T18:53:46Z"
+    "since": "2026-12-04T18:53:46Z",
+    "place": {
+     "kind": "task",
+     "id": "LAN-219",
+     "name": "LAN-219"
+    }
    }
   ]
  },
@@ -1903,7 +1919,8 @@
   "taskOrder": [],
   "tracker": "",
   "errorsFrom": "",
-  "answerStyle": ""
+  "answerStyle": "",
+  "myRules": ""
  },
  "setup": {
   "engine": "",

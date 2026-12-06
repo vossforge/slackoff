@@ -429,6 +429,7 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 		type one struct {
 			at       time.Time
 			link     string
+			chat     string
 			title    string
 			reacted  bool
 			reaction *model.ErrorReaction
@@ -448,7 +449,7 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 				if !slackTS.MatchString(ts) || !slackChannel.MatchString(ch) {
 					continue
 				}
-				key, o.at = ch+ts, tsTime(ts)
+				key, o.at, o.chat = ch+ts, tsTime(ts), ch+"/"+ts
 				if domain != "" {
 					o.link = slackLink(domain, ch, ts, "")
 				}
@@ -486,7 +487,7 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 			g := model.ErrorGroup{ID: id, Alerts: []model.Alert{}, Source: sourceName(src)}
 			sort.SliceStable(list, func(a, b int) bool { return list[a].at.After(list[b].at) })
 			for _, o := range list {
-				g.Alerts = append(g.Alerts, model.Alert{Time: o.at, Link: o.link})
+				g.Alerts = append(g.Alerts, model.Alert{Time: o.at, Link: o.link, Chat: o.chat})
 				g.Detail = mergeDetail(g.Detail, o.detail) // the newest first
 			}
 			// with no message from any alert, the error line is the message
@@ -736,8 +737,9 @@ func (l *Live) errorGroups() []model.ErrorGroup {
 }
 
 // alertsShape is the shape of the reads this version keeps: 2 since every
-// chat alert is read in full, with its details.
-const alertsShape = 2
+// chat alert is read in full, with its details; 3 since a chat alert keeps
+// its message, for the owner's reaction and reply.
+const alertsShape = 3
 
 // olderShape says a read was kept by an older version, without the details
 // this one asks for: it is read again at once, not after the hour. Once:

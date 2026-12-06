@@ -37,6 +37,7 @@ const teamQuery = `query($open: String!, $merged: String!) {
     author { login }
     repository { nameWithOwner }
     reviewRequests(first: 20) { nodes { requestedReviewer { __typename ...on User { login } } } }
+    latestReviews(first: 20) { nodes { state author { __typename login } } }
     timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ...on ReviewRequestedEvent { createdAt requestedReviewer { ...on User { login } } } } }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   } } }
@@ -62,6 +63,12 @@ type gqlTeamPull struct {
 			Reviewer *gqlActor `json:"requestedReviewer"`
 		} `json:"nodes"`
 	} `json:"reviewRequests"`
+	Reviews struct {
+		Nodes []struct {
+			State  string    `json:"state"`
+			Author *gqlActor `json:"author"`
+		} `json:"nodes"`
+	} `json:"latestReviews"`
 	Timeline struct {
 		Nodes []struct {
 			CreatedAt time.Time `json:"createdAt"`
@@ -170,7 +177,7 @@ func teamPull(n gqlTeamPull, open bool) (team.Pull, bool) {
 	}
 	p := team.Pull{
 		Ref: n.Repository.Name + "#" + strconv.Itoa(n.Number), Title: host.Clip(n.Title, 300), Link: host.WebLink(n.URL), Author: login(n.Author),
-		Draft: n.IsDraft, Open: open, Created: n.CreatedAt, Approved: n.Decision == "APPROVED", Asked: []team.Ask{},
+		Draft: n.IsDraft, Open: open, Created: n.CreatedAt, Approved: n.Decision == "APPROVED" && !botsOnly(n), Asked: []team.Ask{},
 	}
 	if !open {
 		p.Merged = n.MergedAt
@@ -197,4 +204,16 @@ func teamPull(n gqlTeamPull, open bool) (team.Pull, bool) {
 		p.ChecksFail = s == "FAILURE" || s == "ERROR"
 	}
 	return p, true
+}
+
+// botsOnly says whether only automation accounts approved a pull request:
+// GitHub may count them by the branch's rules, but no person approved it.
+func botsOnly(n gqlTeamPull) bool {
+	bots, people := false, false
+	for _, r := range n.Reviews.Nodes {
+		if r.State == "APPROVED" {
+			bots, people = bots || bot(r.Author), people || !bot(r.Author)
+		}
+	}
+	return bots && !people
 }

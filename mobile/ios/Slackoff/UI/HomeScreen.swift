@@ -33,7 +33,7 @@ struct HomeScreen: View {
                             .accessibilityHint("Everything you see is invented.")
                     }
                 }
-                if let live = page.live, !store.offline { LiveLine(text: live) }
+                if let live = page.live, !store.offline { LiveLine(text: live, places: page.places) }
                 if store.offline { Banner(text: "The server cannot be reached. You are looking at the last saved data.") }
                 if store.snapshot?.isDemo == true, let ended = store.snapshot?.endedSignIn { Banner(text: ended + " System shows which, and how to mend it.") }
                 if store.isStale {
@@ -84,6 +84,7 @@ struct HomeScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         if !section.title.isEmpty { Text(section.title + (section.reading ? Reading.mark : "")).font(Type.section).accessibilityAddTraits(.isHeader).padding(.bottom, 2) }
                         ByTicket(items: section.cards, ticket: \.ticket) { CardView(card: $0).id($0.id) }
+                        if !section.quiet.isEmpty { Text(section.quiet).font(Type.small).foregroundStyle(Palette.soft) }
                     }
                     .padding(.top, 10)
                 }
@@ -123,19 +124,37 @@ private struct ActLineView: View {
     }
 }
 
-/// One line about the assistant while it works, with a dot that breathes.
+/// One line about the assistant while it works, with a dot that breathes. A tap leads
+/// where it works: straight there from one place, through a short list of places from several.
 private struct LiveLine: View {
     var text: String
+    var places: [WorkPlace]
+    @Environment(\.ways) private var ways
     @State private var dim = false
 
     var body: some View {
+        if places.count > 1 {
+            Menu {
+                ForEach(places, id: \.self) { p in Button(p.name) { ways.tab(p.tab, p.to) } }
+            } label: { line }
+            .accessibilityHint("Shows where it works")
+        } else if let p = places.first {
+            Button { ways.tab(p.tab, p.to) } label: { line }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens " + p.name)
+        } else {
+            line
+        }
+    }
+
+    private var line: some View {
         HStack(spacing: 8) {
             Circle().fill(Palette.clay).frame(width: 8, height: 8)
                 .opacity(dim ? 0.35 : 1)
                 .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: dim)
                 .onAppear { dim = true }
                 .accessibilityHidden(true)
-            Text(text).font(.system(.footnote, weight: .medium)).lineLimit(2)
+            Text(text).font(.system(.footnote, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading).foregroundStyle(Palette.ink)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -31,7 +31,7 @@ type copyState struct {
 // copyDir is where copies are made: the folder named with -repos when it
 // holds repositories, otherwise the app's own folder for them.
 func (l *Live) copyDir() string {
-	if d := l.o.ReposDir; d != "" {
+	if d := l.reposDir(); d != "" {
 		if _, err := os.Stat(filepath.Join(d, ".git")); err != nil {
 			return d
 		}

@@ -38,6 +38,7 @@ import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.Files
 import com.vossforge.slackoff.model.KnowledgePart
 import com.vossforge.slackoff.model.LearnedPart
+import com.vossforge.slackoff.model.MyRules
 import com.vossforge.slackoff.model.LearnedRow
 import com.vossforge.slackoff.model.SystemPage
 
@@ -165,6 +166,7 @@ fun LearnedView(part: LearnedPart) {
     val asking = rememberAsking()
     // the words and the way to learn more stand in a card of their own, as on the iPhone
     RowCard {
+        part.missing?.let { Text("▲ $it", style = Type.body, color = palette.warn) }
         Text(LearnedPart.LEAD, style = Type.body)
         part.studying?.let { Text(it, style = Type.small, color = palette.soft) }
         if (part.stop != null || part.study != null) {
@@ -239,5 +241,20 @@ fun AnswersRow(saved: String) {
                 }
             }
         }
+    }
+}
+
+/** The owner's own rules for every agent: read here, written on the web. */
+@Composable
+fun MyRulesRow(rules: String) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val any = rules.isNotBlank()
+    RowCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(MyRules.TITLE, Modifier.weight(1f), style = Type.title)
+            if (any) PlainButton(if (open) Answers.DONE else "Show") { open = !open }
+        }
+        Text(MyRules.line(rules), style = Type.small, color = palette.soft)
+        if (open && any) Text(rules.trim(), style = Type.body)
     }
 }

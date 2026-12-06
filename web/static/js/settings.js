@@ -10,7 +10,7 @@ import { h, link, span } from "./dom.js";
 import { state, act, changed, dialog, notice, signOut, followConversation, isOwn } from "./store.js";
 import { part, setting, input, command, fold, why, noteLine, box, chat, chatTools, themeSwitch } from "./parts.js";
 import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs, plugsFine, agentHelp, connectionsList, tokenForm, isCodeHost, signInBox, planLine } from "./setup.js";
-import { answerStyle, backupRow, demoTabs, diagnostics, lastNight } from "./pages.js";
+import { answerStyle, myRules, backupRow, demoTabs, diagnostics, lastNight } from "./pages.js";
 import { can, capsPart, toDemo } from "./own.js";
 import { pickParts } from "./pick.js";
 import { TABS, settingsHref } from "./routes.js";
@@ -250,6 +250,7 @@ const OWN = {
         s.backup ? setting("Backup", "", sw("backup", !st.schedule?.noBackup, "Backup")) : null),
       can("assistant") ? part("assistant", lit, "The assistant",
         answerStyle(st),
+        myRules(st),
         setup.models?.length ? setting("Models", "",
           h("ul", { class: "plain small model-uses" }, setup.models.map((m) => h("li", {}, m.what + ": ", h("strong", {}, m.model))))) : null,
         setting("Shorter conversations", "Long chats continue from a summary.", sw("cleanup", !st.schedule?.noCleanup, "Shorter conversations"))) : null,

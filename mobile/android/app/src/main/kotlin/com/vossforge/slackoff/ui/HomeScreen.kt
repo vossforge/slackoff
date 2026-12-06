@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,7 +49,9 @@ import com.vossforge.slackoff.Phone
 import com.vossforge.slackoff.Shown
 import com.vossforge.slackoff.model.ActLine
 import com.vossforge.slackoff.model.ChatLook
+import androidx.compose.ui.semantics.Role
 import com.vossforge.slackoff.model.HomePage
+import com.vossforge.slackoff.model.WorkPlace
 import com.vossforge.slackoff.model.Own.HOME
 import com.vossforge.slackoff.model.Own.TEST_DATA
 import com.vossforge.slackoff.model.endedSignIn
@@ -98,7 +101,7 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                 }
                 // with one's own data an ended sign-in is part of the line below
                 shown.snapshot?.takeIf { it.isDemo }?.endedSignIn?.let { Banner("$it System shows which, and how to mend it.") }
-                page.live?.takeIf { !shown.offline }?.let { LiveLine(it) }
+                page.live?.takeIf { !shown.offline }?.let { LiveLine(it, page.places) }
                 if (shown.offline) Banner("The server cannot be reached. You are looking at the last saved data.")
                 if (shown.isStale) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,6 +150,7 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                         ByTicket(section.cards, { it.ticket }) { c ->
                             CardView(c, Modifier.onGloballyPositioned { places[c.id] = it.positionInRoot().y - top + scroll.value })
                         }
+                        if (section.quiet.isNotEmpty()) Text(section.quiet, style = Type.small, color = palette.soft)
                     }
                 }
 
@@ -173,15 +177,40 @@ private fun ActRow(act: ActLine) {
     }
 }
 
-/** One line about the assistant while it works, with a dot that breathes. */
+/**
+ * One line about the assistant while it works, with a dot that breathes. A tap
+ * leads where it works: straight there from one place, through a short list of
+ * places from several.
+ */
 @Composable
-private fun LiveLine(text: String) {
+private fun LiveLine(text: String, places: List<WorkPlace>) {
+    val ways = LocalWays.current
+    var open by remember(places) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LiveRow(text, places.size > 1, open) {
+            when (places.size) {
+                0 -> Unit
+                1 -> places[0].let { ways.tab(it.tab, it.to) }
+                else -> open = !open
+            }
+        }
+        if (open) {
+            Column(Modifier.padding(start = 12.dp)) {
+                for (p in places) LeadLink(p.name, underline = true, small = true) { open = false; ways.tab(p.tab, p.to) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveRow(text: String, list: Boolean, open: Boolean, tap: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
     val breath by rememberInfiniteTransition(label = "live").animateFloat(1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "dot")
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
+            .clickable(role = Role.Button, onClickLabel = if (list) (if (open) "Hide the places" else "Show where it works") else "Open where it works", onClick = tap)
             .background(palette.surface)
             .border(1.dp, palette.line, shape)
             .padding(horizontal = 12.dp, vertical = 8.dp),

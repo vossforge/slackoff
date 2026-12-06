@@ -141,7 +141,7 @@ class ReviewPageTest {
     @Test
     fun `the assistant tests a pull request under review and reports on this page`() {
         val fresh = page({ it }, own = true)
-        assertEquals(Offer("Test it", primary = false, action = Action("pr.test", pr = "rr2"), done = "The assistant is testing it", picks = true), fresh.testing?.offer)
+        assertEquals(Offer("Test it", action = Action("pr.test", pr = "rr2"), done = "The assistant is testing it", picks = true), fresh.testing?.offer)
 
         val running = page({ it.with("testing", json("true")) }, own = true)
         assertNull(running.testing?.offer)

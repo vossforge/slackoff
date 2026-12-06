@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,6 +45,8 @@ const (
 
 	noAnswer    = "%s could not be reached; this is the last reading."
 	noAnswerYet = "%s could not be reached yet."
+	// askedMissing: the rest was read, the reviews asked of the owner were not
+	askedMissing = "The reviews asked of you could not be read from %s this time."
 )
 
 // site is one code host the app can be connected to.
@@ -265,10 +268,17 @@ func prState(p host.Pull, owner string) string {
 		again[strings.ToLower(a.Login)] = a.Since
 	}
 	pending, saidChanges, approvedBy := false, false, false
+	botApproved, botChanges, humanApproved := false, false, false
 	for _, r := range p.Reviews {
-		if r.Bot || strings.EqualFold(r.Login, owner) {
+		if r.Bot {
+			botApproved = botApproved || r.State == host.ReviewApproved
+			botChanges = botChanges || r.State == host.ReviewChanges
 			continue
 		}
+		if strings.EqualFold(r.Login, owner) {
+			continue
+		}
+		humanApproved = humanApproved || r.State == host.ReviewApproved
 		since, asked := again[strings.ToLower(r.Login)]
 		asked = asked && (since.IsZero() || since.After(r.At))
 		saidChanges = saidChanges || r.State == host.ReviewChanges
@@ -276,7 +286,13 @@ func prState(p host.Pull, owner string) string {
 		approvedBy = approvedBy || (r.State == host.ReviewApproved && !asked)
 	}
 	var changes, approved bool
-	switch p.Decision {
+	decision := p.Decision
+	switch {
+	case decision == host.ReviewApproved && botApproved && !humanApproved,
+		decision == host.ReviewChanges && botChanges && !saidChanges:
+		decision = "" // only an automation account said it: that is no person's word
+	}
+	switch decision {
 	case host.ReviewChanges: // whoever asked is asked again; a team's or an unknown reviewer's word stands
 		changes = pending || !saidChanges
 	case host.ReviewApproved:
@@ -349,6 +365,18 @@ func prReviewers(p host.Pull, owner string) []model.Reviewer {
 	return out
 }
 
+// prBots are the reviews of automation accounts that approve or ask for
+// changes: shown apart and quietly, as no person's verdict.
+func prBots(p host.Pull) []model.Reviewer {
+	out := []model.Reviewer{}
+	for _, r := range p.Reviews {
+		if r.Bot && (r.State == host.ReviewApproved || r.State == host.ReviewChanges) {
+			out = append(out, model.Reviewer{Person: r.Login, Verdict: r.State, Since: r.At})
+		}
+	}
+	return out
+}
+
 // prThreads returns the conversations on the code that wait for the owner:
 // not resolved, last word not the owner's, no automation account in it.
 func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
@@ -374,8 +402,31 @@ func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
 
 func hostedPull(s site, p host.Pull, owner string) model.PullRequest {
 	return model.PullRequest{ID: s.pullID(p.Repo, p.Number), Number: p.Number, Kind: "code", Title: p.Title, Repo: p.Repo, State: prState(p, owner),
-		CI: prChecks(p), Reviewers: prReviewers(p, owner), Conflict: p.Conflict && !p.Merged, Hold: p.Hold, Review: prRules(p), Link: p.Link, Head: p.Head, Base: p.Base,
-		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated, Changes: changesAsked(p, owner), CommitTitles: p.Commits}
+		CI: prChecks(p), Reviewers: prReviewers(p, owner), Bots: prBots(p), Conflict: p.Conflict && !p.Merged, Hold: p.Hold, Review: prRules(p), Link: p.Link, Head: p.Head, Base: p.Base,
+		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated, Changes: changesAsked(p, owner), CommitTitles: p.Commits,
+		History: hostedCommits(p.History), HistoryCount: p.HistoryCount}
+}
+
+func hostedCommits(cs []host.Commit) []model.Commit {
+	var out []model.Commit
+	for _, c := range cs {
+		out = append(out, model.Commit{Hash: c.Hash, Title: c.Title, Time: c.Time, Author: c.Author, Link: c.Link})
+	}
+	return out
+}
+
+// linked gives the folder's commits the code host's links and authors,
+// where the code host has them.
+func linked(cs, hosted []model.Commit) []model.Commit {
+	for i, c := range cs {
+		for _, o := range hosted {
+			if len(c.Hash) >= 4 && len(o.Hash) >= 4 && (strings.HasPrefix(o.Hash, c.Hash) || strings.HasPrefix(c.Hash, o.Hash)) {
+				cs[i].Link, cs[i].Author = o.Link, o.Author
+				break
+			}
+		}
+	}
+	return cs
 }
 
 // maxAskThreads is how many open conversations a request for changes lists.
@@ -490,6 +541,9 @@ func (l *Live) codeHost(f *model.Facts, in *Inputs) {
 			noRead = strings.TrimSpace(noRead + " " + h.problem)
 		}
 		state := model.CodeHost{Problem: h.problem, Reading: h.loading && h.read.IsZero()}
+		if h.pulls.AskedMissing {
+			state.Asked = fmt.Sprintf(askedMissing, s.name)
+		}
 		if !h.read.IsZero() {
 			state.ReadAt = &h.read
 		}
@@ -502,6 +556,9 @@ func (l *Live) codeHost(f *model.Facts, in *Inputs) {
 			}
 			if state.Problem != "" {
 				f.CodeHost.Problem = strings.TrimSpace(f.CodeHost.Problem + " " + state.Problem)
+			}
+			if state.Asked != "" {
+				f.CodeHost.Asked = strings.TrimSpace(f.CodeHost.Asked + " " + state.Asked)
 			}
 		}
 		l.lay(f, s, h, owner)
@@ -558,12 +615,13 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 		if at < 0 {
 			if r, ok := l.localRepo(found{site: s, pull: p}); ok && pr.State != model.PRMerged {
 				pr.Commits, pr.ToPush = shownCommits(l.ownCommits(r, p.Head, p.Base))
+				pr.Commits = linked(pr.Commits, pr.History)
 			}
 			f.PullRequests = append(f.PullRequests, pr)
 		} else {
 			local := f.PullRequests[at]
 			pr.Tip = local.Tip // the changes shown are the ones in the task's folder
-			pr.Commits, pr.ToPush = local.Commits, local.ToPush
+			pr.Commits, pr.ToPush = linked(slices.Clone(local.Commits), pr.History), local.ToPush
 			if pr.Description == "" {
 				pr.Description = local.Description
 			}
@@ -631,7 +689,7 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 		}
 		r := model.ReviewRequest{ID: s.pullID(p.Repo, p.Number), Repo: p.Repo, Number: p.Number, Author: p.Author,
 			Title: p.Title, Description: p.Body, Head: p.Head, Base: p.Base, HeadCommit: p.HeadCommit, Status: "new", Time: asked,
-			Drafts: []model.DraftComment{}, Link: p.Link, Host: s.name, Tickets: []string{}}
+			Drafts: []model.DraftComment{}, Link: p.Link, Host: s.name, Tickets: []string{}, ForTeam: p.ForTeam}
 		notes[r.ID].lay(&r, l.answering(reviewScope(r.ID)))
 		f.ReviewRequests = append(f.ReviewRequests, r)
 	}

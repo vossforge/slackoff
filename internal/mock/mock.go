@@ -137,7 +137,10 @@ func loadSeed(now time.Time) (state, error) {
 	for name, c := range st.Conversations {
 		c.Name = name
 	}
-	st.TeamShown = true // the seed turns the team view on
+	st.TeamShown = true                     // the seed turns the team view on
+	for i, a := range st.Assistant.Agents { // the seed's agents lead where they work, as the ones started later do
+		st.Assistant.Agents[i].Place = model.PlaceOf(a.ID, nil)
+	}
 	return st, nil
 }
 
@@ -194,6 +197,9 @@ func (m *Mock) Facts() model.Facts {
 			f.Projects[i].Notes[j].Markdown = ""
 		}
 		f.Projects[i].Own = m.ownNote(f.Projects[i])
+	}
+	if f.Knowledge != nil { // the projects the notes tell of are projects too
+		model.MergeKnown(&f, f.Knowledge.Projects)
 	}
 	for i := range f.LineNotes {
 		fillDialogue(&f.LineNotes[i])
@@ -323,6 +329,18 @@ func (m *Mock) Note(project, note string) (model.KnowledgeNote, bool) {
 }
 
 // --- lookups; callers hold the lock ---
+
+// noteOf finds the project and the title of a note, for where the agent writing it works.
+func (m *Mock) noteOf(id string) (string, string, bool) {
+	for _, p := range m.st.Projects {
+		for _, n := range p.Notes {
+			if n.ID == id {
+				return p.ID, n.Title, true
+			}
+		}
+	}
+	return "", "", false
+}
 
 func (m *Mock) task(key string) *model.Task {
 	for i := range m.st.Tasks {
@@ -504,7 +522,7 @@ func (m *Mock) say(conv, role, text string, steps ...string) {
 func (m *Mock) startAgent(id, taskKey, text string) {
 	m.stopAgent(id)
 	now := m.now().UTC()
-	m.st.Assistant.Agents = append(m.st.Assistant.Agents, model.Agent{ID: id, Task: taskKey, Text: text, Since: now})
+	m.st.Assistant.Agents = append(m.st.Assistant.Agents, model.Agent{ID: id, Task: taskKey, Text: text, Since: now, Place: model.PlaceOf(id, m.noteOf)})
 	if t := m.task(taskKey); t != nil {
 		t.AssistantNow = &model.Activity{Text: text, Since: now}
 	}
@@ -693,6 +711,18 @@ func (m *Mock) do(a action.Action) error {
 		if t.Started {
 			return refuse("This task is already started")
 		}
+		// work begun before, in the tracker or in a pull request, goes on where it is: no plan for written code
+		for _, s := range rules.Settle(&m.st.Facts) {
+			if s.Key != t.Key || s.Stage == 0 {
+				continue
+			}
+			t.Started, t.Stage = true, s.Stage
+			if t.StageDates[s.Stage] == nil {
+				t.StageDates[s.Stage] = &now
+			}
+			m.say("task:"+t.Key, "event", "Task started where it stands: "+model.Stages[s.Stage]+". It has work on it already, so no plan is written.")
+			return nil
+		}
 		t.Started, t.Stage, t.TrackerState = true, 0, "In progress"
 		t.StageDates[0] = &now
 		conv := "task:" + t.Key
@@ -805,6 +835,11 @@ func (m *Mock) do(a action.Action) error {
 		for _, ag := range append([]model.Agent{}, m.st.Assistant.Agents...) {
 			if a.ID == "" || a.ID == ag.ID {
 				m.stopAgent(ag.ID)
+			}
+		}
+		for i := range m.st.PullRequests { // a stopped fix says so, with Try again
+			if fx := m.st.PullRequests[i].Fix; fx != nil && fx.Running && (a.ID == "" || a.ID == fx.Stop) {
+				fx.Running, fx.Stop, fx.Files, fx.Problem = false, "", nil, "Stopped before the conflict was fixed."
 			}
 		}
 
@@ -1237,10 +1272,20 @@ func (m *Mock) do(a action.Action) error {
 		}
 		t.ConflictAskedAt = &now
 		conv := "task:" + t.Key
+		for i := range m.st.PullRequests {
+			if pr := &m.st.PullRequests[i]; pr.Task == t.Key && pr.Conflict {
+				pr.Fix = &model.ConflictFix{Asked: now, Running: true, Stop: conv}
+			}
+		}
 		m.say(conv, "event", "You asked the assistant to resolve the merge conflicts.")
 		m.startAgent(conv, t.Key, "Resolving the merge conflict")
 		m.soon(NoteFixDelay, func() {
 			m.stopAgent(conv)
+			for i := range m.st.PullRequests {
+				if pr := &m.st.PullRequests[i]; pr.Task == t.Key && pr.Fix != nil && pr.Fix.Asked.Equal(now) && pr.Fix.Running {
+					pr.Fix.Running, pr.Fix.Stop, pr.Fix.Committed = false, "", true
+				}
+			}
 			m.say(conv, "assistant", "The conflict is resolved and committed locally. Push the branch yourself when you are ready; nothing was pushed.", "Merged the fresh base", "Ran the tests of the touched code")
 			m.conversation(conv).State = model.ConvDone
 		})
@@ -1277,14 +1322,14 @@ func (m *Mock) do(a action.Action) error {
 		if pr.Fix != nil && pr.Fix.Running {
 			return refuse("The assistant is fixing it already")
 		}
-		id, head, base := pr.ID, pr.Head, pr.Base
-		pr.Fix = &model.ConflictFix{Asked: now, Running: true, Step: "Merging " + base + " into " + head}
+		id, head := pr.ID, pr.Head
+		pr.Fix = &model.ConflictFix{Asked: now, Running: true, Stop: "conflict:" + id, Files: []string{"src/footer.tsx"}}
 		conv := "conflict:" + id
 		m.startAgent(conv, "", "Resolving the merge conflict of "+head)
 		m.soon(NoteFixDelay, func() {
 			m.stopAgent(conv)
-			if pr := m.pr(id); pr != nil && pr.Fix != nil && pr.Fix.Asked.Equal(now) {
-				pr.Fix.Running, pr.Fix.Step, pr.Fix.Ready = false, "", true
+			if pr := m.pr(id); pr != nil && pr.Fix != nil && pr.Fix.Asked.Equal(now) && pr.Fix.Running {
+				pr.Fix.Running, pr.Fix.Stop, pr.Fix.Ready = false, "", true
 				pr.Fix.Files, pr.Fix.Tests = []string{"src/footer.tsx"}, "passed"
 				pr.Fix.Diff = demoFixDiff
 			}
@@ -1570,7 +1615,31 @@ func (m *Mock) do(a action.Action) error {
 	case "error.mark":
 		for i := range m.st.Errors.Groups {
 			if g := &m.st.Errors.Groups[i]; g.ID == a.ID {
-				g.Mark = a.Mark // the owner's own mark, not a reaction in the channel: the row keeps its place
+				g.Mark = a.Mark // the owner's own mark, not someone's reaction in the channel: the row keeps its place
+				return nil
+			}
+		}
+		return errNotFound
+
+	case "error.reply":
+		for i := range m.st.Errors.Groups {
+			if g := &m.st.Errors.Groups[i]; g.ID == a.ID {
+				if !slices.ContainsFunc(g.Alerts, func(x model.Alert) bool { return x.Chat != "" }) {
+					return refuse("This error was not raised in the team chat: there is no thread to reply in")
+				}
+				g.Reply, g.RepliedAt = strings.TrimSpace(a.Text), &now
+				return nil
+			}
+		}
+		return errNotFound
+
+	case "error.note":
+		for i := range m.st.Errors.Groups {
+			if g := &m.st.Errors.Groups[i]; g.ID == a.ID {
+				g.Note, g.NoteAt = strings.TrimSpace(a.Text), &now
+				if g.Note == "" {
+					g.NoteAt = nil
+				}
 				return nil
 			}
 		}
@@ -1609,6 +1678,7 @@ func (m *Mock) do(a action.Action) error {
 			}
 		}
 		set(&s.AnswerStyle, p.AnswerStyle)
+		set(&s.MyRules, p.MyRules)
 		set(&s.Team.On, p.TeamOn)
 		set(&s.Team.People, p.TeamPeople)
 		set(&s.Team.StuckDays, p.TeamStuckDays)

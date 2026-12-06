@@ -13,7 +13,7 @@ import java.time.Instant
  * @property summary "3 of 9 wait for you. The rest is with reviewers or the assistant."
  * @property nothing said instead of the blocks when there is nothing at all.
  */
-data class PullsPage(val summary: String = "", val nothing: String? = null, val groups: List<PullsGroup> = emptyList())
+data class PullsPage(val summary: String = "", val nothing: String? = null, val groups: List<PullsGroup> = emptyList(), val asked: String = "")
 
 /**
  * @property note "waits for you", or nothing.
@@ -40,7 +40,7 @@ data class PullRow(
     val to: Place? = null,
     /** The pull request on its code host; empty for none. */
     val out: String = "",
-    /** The tracker keys it names: each leads to its task, and to the tracker. */
+    /** The tracker keys it names: each opens it in the tracker, or leads to its task. */
     val keys: List<KeyLink> = emptyList(),
     /** The ticket it shows under, with the others of that ticket next to it; null for none. */
     val ticket: TicketHead? = null,
@@ -72,16 +72,20 @@ fun pullsPage(s: Snapshot, now: Instant): PullsPage {
         }
         PullsGroup(label, if (needs) "waits for you" else "", wrong = group == "problem", open = needs, rows = rows)
     }
-    val requests = s.reviewRequests
+    val (team, requests) = s.reviewRequests.partition { it.forTeam }
     val asked = PullsGroup("Asked for your review", if (requests.any { !it.judged }) "waits for you" else "", open = true, rows = requests.map { row(it, s, now) })
+    // asked of a team the owner is in: apart, closed, waiting for nobody in particular
+    val teams = PullsGroup("Asked of your team", "your team", rows = team.map { row(it, s, now) })
     val closed = PullsGroup("Closed lately", rows = s.closedPulls.map { closedRow(it, s, now) })
     // what was read before is shown at once; a new read under way says so quietly
     val reading = s.reading.code
     val said = if (open.isEmpty()) "" else (if (mine > 0) "$mine of ${open.size} wait for you." else "None of them waits for you.") + " The rest is with reviewers or the assistant."
     return PullsPage(
         summary = if (!reading) said else if (said.isEmpty()) "" else said + Reading.MARK,
-        nothing = (if (reading) "Reading your pull requests…" else "No open pull requests and nobody is asking for your review.").takeIf { open.isEmpty() && requests.isEmpty() },
-        groups = blocks + listOfNotNull(asked.takeIf { requests.isNotEmpty() }, closed.takeIf { s.closedPulls.isNotEmpty() }),
+        nothing = (if (reading) "Reading your pull requests…" else if (s.askedMissing.isNotEmpty()) "No open pull requests." else "No open pull requests and nobody is asking for your review.")
+            .takeIf { open.isEmpty() && s.reviewRequests.isEmpty() },
+        groups = blocks + listOfNotNull(asked.takeIf { requests.isNotEmpty() }, teams.takeIf { team.isNotEmpty() }, closed.takeIf { s.closedPulls.isNotEmpty() }),
+        asked = s.askedMissing,
     )
 }
 
@@ -116,10 +120,11 @@ private fun row(p: PullRequest, s: Snapshot, now: Instant): PullRow {
 
 private fun row(r: ReviewRequest, s: Snapshot, now: Instant) = PullRow(
     id = "review:" + r.id, title = r.title,
-    facts = listOf(s.person(r.author), Names.pullRequest(r.repo, r.number, r.host), Names.branches(r.base, r.head), "asked " + Words.ago(r.time, now)),
+    facts = listOf(s.person(r.author), Names.pullRequest(r.repo, r.number, r.host), Names.branches(r.base, r.head), (if (r.forTeam) "asked of your team " else "asked ") + Words.ago(r.time, now)),
     next = when {
         r.judged -> (if (r.verdict == "approve") "You approved it " else "You asked for changes ") + Words.ago(r.verdictTime, now)
         r.drafts.isNotEmpty() -> if (r.drafts.size == 1) "One comment is not posted yet" else "${r.drafts.size} comments are not posted yet"
+        r.forTeam && r.status == "new" -> "Your team's review"
         s.isOwn -> "Waits for your review"
         else -> Names.reviewStates[r.status] ?: r.status
     },

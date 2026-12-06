@@ -142,6 +142,9 @@ func (l *Live) digest() string {
 	var reviews []string
 	for _, r := range f.ReviewRequests {
 		line := titled(r.ID, r.Title) + " by " + r.Author + ", asked " + ago(now, r.Time)
+		if r.ForTeam {
+			line += " of a team the owner is in"
+		}
 		switch {
 		case r.Verdict == nil:
 			line += ": the owner has not reviewed it"

@@ -89,4 +89,12 @@ class CodePageTest {
         assertEquals("1 line in 1 file; there are more, only the first are shown.", foundPage("x", CodeAnswer(found = listOf(CodeLine("a", 1, "x")), more = true), emptySet()).count)
         assertEquals("No file of the project has this name in it.", foundPage("x", CodeAnswer(), emptySet()).empty)
     }
+
+    @Test
+    fun tabsBecomeSpacesToTheNextStopSoIndentsStay() {
+        assertEquals("    x", CodeWords.untab("\tx"))
+        assertEquals("        x := 1", CodeWords.untab("\t\tx := 1"))
+        assertEquals("ab  c", CodeWords.untab("ab\tc"))
+        assertEquals("no tabs", CodeWords.untab("no tabs"))
+    }
 }

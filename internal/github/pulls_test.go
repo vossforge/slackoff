@@ -26,6 +26,10 @@ const pullsAnswer = `{"data":{
    "author":{"login":"example-login"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
    "reviewDecision":"CHANGES_REQUESTED",
    "named":{"nodes":[{"commit":{"messageHeadline":"KITE-12 round once"}},{"commit":{"messageHeadline":"tidy"}}]},
+   "history":{"totalCount":42,"nodes":[
+     {"commit":{"abbreviatedOid":"0123abc","messageHeadline":"KITE-12 round once","committedDate":"2026-03-01T09:00:00Z","url":"https://github.com/example-org/shop/commit/0123abcdef","author":{"name":"Example Owner","user":null}}},
+     {"commit":{"abbreviatedOid":"zz","messageHeadline":"broken"}},
+     {"commit":{"abbreviatedOid":"4567def","messageHeadline":"tidy","committedDate":"2026-03-01T10:00:00Z","url":"https://github.com/example-org/shop/commit/4567defabc","author":{"name":"Someone","user":{"login":"example-login"}}}}]},
    "timelineItems":{"nodes":[
      {"createdAt":"2026-03-01T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
      {"createdAt":"2026-03-02T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
@@ -96,7 +100,7 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 			t.Errorf("the question must only read, with its limits filled in: %s", q.Query)
 		}
 		if q.Variables["mine"] != "is:pr is:open archived:false sort:updated-desc author:example-login" ||
-			q.Variables["asked"] != "is:pr is:open archived:false sort:updated-desc user-review-requested:example-login" ||
+			q.Variables["asked"] != "is:pr is:open archived:false sort:updated-desc review-requested:example-login" ||
 			q.Variables["merged"] != "is:pr is:merged sort:updated-desc author:example-login merged:>=2026-02-20" {
 			t.Errorf("asked for %v", q.Variables)
 		}
@@ -109,13 +113,17 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 	if asked != 1 {
 		t.Errorf("GitHub was asked %d times", asked)
 	}
-	if len(got.Mine) != 1 || len(got.Merged) != 1 || len(got.Asked) != 1 {
+	if len(got.Mine) != 1 || len(got.Merged) != 1 || len(got.Asked) != 2 || got.AskedMissing {
 		t.Fatalf("read %d of the owner's, %d merged, %d asked", len(got.Mine), len(got.Merged), len(got.Asked))
 	}
 
 	p := got.Mine[0]
 	if p.Repo != "example-org/shop" || p.Number != 12 || p.Author != "example-login" || p.Head != "agent/t-1-round-prices" || p.Base != "main" || p.DefaultBranch != "main" || p.HeadCommit != "abc123" {
 		t.Errorf("the pull request: %+v", p)
+	}
+	if h := p.History; p.HistoryCount != 42 || len(h) != 2 || h[0].Hash != "4567def" || h[0].Author != "example-login" || h[1].Author != "Example Owner" ||
+		h[0].Link != "https://github.com/example-org/shop/commit/4567defabc" || h[1].Title != "KITE-12 round once" || h[1].Time.IsZero() {
+		t.Errorf("the latest commits, newest first: %d %+v", p.HistoryCount, h)
 	}
 	if !slices.Equal(p.Commits, []string{"KITE-12 round once", "tidy"}) {
 		t.Errorf("its commit messages, where a ticket may be named: %q", p.Commits)
@@ -174,6 +182,21 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 	a := got.Asked[0]
 	if a.Author != "rosa-lin" || a.Number != 30 || len(a.Asked) != 1 || a.Asked[0].Login != "example-login" || !a.Asked[0].Since.Equal(time.Date(2026, 3, 3, 7, 0, 0, 0, time.UTC)) {
 		t.Errorf("the one the owner is asked about: %+v", a)
+	}
+	if a.ForTeam || !got.Asked[1].ForTeam || got.Asked[1].Number != 31 {
+		t.Errorf("asked in person, then asked of a team the owner is in: %+v", got.Asked)
+	}
+}
+
+// The reviews asked of the owner that GitHub refused to read are said to be
+// missing, not shown as none.
+func TestReviewsAskedThatWereNotReadAreSaidToBeMissing(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"data":{"mine":{"nodes":[]},"merged":{"nodes":[]},"asked":null},"errors":[{"path":["asked"],"message":"Something went wrong"}]}`))
+	})
+	got, err := c.Pulls(context.Background(), testToken, "example-login", time.Now())
+	if err != nil || !got.AskedMissing || len(got.Asked) != 0 {
+		t.Errorf("got %+v, %v", got, err)
 	}
 }
 
@@ -345,7 +368,7 @@ func TestAnOrganisationsSingleSignOnAndApprovalAreNamed(t *testing.T) {
 	}
 }
 
-func TestAReviewAskedOnlyOfTheOwnersTeamIsNotWaitingForTheOwner(t *testing.T) {
+func TestAReviewAskedOnlyOfTheOwnersTeamIsMarkedSo(t *testing.T) {
 	ask := func(typ, who string) struct {
 		Reviewer *gqlActor `json:"requestedReviewer"`
 	} {
@@ -358,12 +381,10 @@ func TestAReviewAskedOnlyOfTheOwnersTeamIsNotWaitingForTheOwner(t *testing.T) {
 		}{a}
 	}
 	var team, person, someoneElse gqlPull
-	team.Number, person.Number, someoneElse.Number = 1, 2, 3
 	team.Requests.Nodes = append(team.Requests.Nodes, ask("Team", "example-login")) // a team named like the owner is still a team
 	person.Requests.Nodes = append(person.Requests.Nodes, ask("Team", "Shop core"), ask("User", "Example-Login"))
 	someoneElse.Requests.Nodes = append(someoneElse.Requests.Nodes, ask("User", "kim-park"))
-	got := askedInPerson([]gqlPull{team, person, someoneElse, {}}, "example-login")
-	if len(got) != 1 || got[0].Number != 2 {
-		t.Errorf("kept %+v, want only the one asked of the owner in person", got)
+	if askedInPerson(team, "example-login") || !askedInPerson(person, "example-login") || askedInPerson(someoneElse, "example-login") || askedInPerson(gqlPull{}, "example-login") {
+		t.Error("only a request naming the owner's login asks the owner in person")
 	}
 }

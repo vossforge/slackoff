@@ -37,6 +37,8 @@ struct HomePage: Equatable, Sendable {
     var chatLook: ChatLook?
     /// The line about the assistant; nil while it has nothing to say.
     var live: String?
+    /// Where the assistant works now: the line leads straight to one, or lists several.
+    var places: [WorkPlace] = []
     /// "3 errors nobody took", and the way to them.
     var errors: Lead?
     var sections: [HomeSection] = []
@@ -110,6 +112,8 @@ struct HomeSection: Equatable, Identifiable, Sendable {
     var cards: [HomeCard]
     /// Its new read has not landed yet: what was read before is shown, with a quiet "reading…".
     var reading = false
+    /// One quiet line under the cards, e.g. "1 asked of your team"; empty for none.
+    var quiet = ""
     var id: String { title }
 }
 
@@ -183,9 +187,12 @@ struct Talk: Equatable, Sendable {
     var pull: Place?
     /// The pull request the message asks the owner to look at, on the code host, and its ticket.
     var look: Look?
-    /// Whether a reply and a reaction can be sent: not where the agent has no tool that sends them.
+    /// Whether a reply and a reaction can be sent: not where the agent has no tool that sends them,
+    /// nor another reaction once one is on that the connector cannot take off.
     var canReply = true
     var canReact = true
+    /// Whether the owner's reaction can be taken off: without the tool, there is no Remove.
+    var canUnreact = true
     /// Said under the box for a new task.
     var taskNote = "A new task in your tracker, with this message as its description."
 
@@ -323,6 +330,7 @@ extension HomePage {
         errors = s.errorsLead
         if live.state == "working" { // an idle assistant needs no line
             self.live = "\(live.text) · \(Words.span(live.since, now: now))" + (live.count > 1 ? " · \(live.count) agents running" : "")
+            places = WorkPlace.of(s.agents)
         }
         let idle = "Nothing needs you right now. " + (live.state == "working" ? "The assistant is busy: \(live.text)."
             : live.state == "paused" ? "The assistant is paused." : "The assistant is free.")
@@ -334,6 +342,7 @@ extension HomePage {
             if first {
                 errors = nil
                 self.live = nil
+                places = []
                 return
             }
         }
@@ -426,9 +435,16 @@ extension HomePage {
         sections = [
             HomeSection(title: "The assistant asks", cards: marked(assistant)),
             HomeSection(title: "My pull requests", cards: byTicket(marked(mine)), reading: code),
-            HomeSection(title: "Your review is asked", cards: marked(reviews), reading: code),
+            HomeSection(title: "Your review is asked", cards: marked(reviews), reading: code, quiet: Self.askedLine(s)),
             HomeSection(title: "Colleagues ask", cards: marked(colleagues), reading: talk),
-        ].filter { !$0.cards.isEmpty || $0.reading && $0.title != "Your review is asked" }
+        ].filter { !$0.cards.isEmpty || !$0.quiet.isEmpty || $0.reading && $0.title != "Your review is asked" }
+    }
+
+    /// Home's quiet word under the reviews asked of the owner: the ones asked of a team the owner is in, which wait
+    /// for nobody in particular, and the reviews that could not be read, so none is not taken for nothing.
+    static func askedLine(_ s: Snapshot) -> String {
+        let team = s.reviewRequests.filter { $0.forTeam && !$0.judged }.count
+        return [team == 0 ? "" : "\(team) asked of your team", s.askedMissing].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -542,7 +558,7 @@ private struct Builder {
         guard let p = pullRequest(id) else { return nil }
         let n = threads.count
         var card = HomeCard(id: "replies:" + id, source: .codeHost(p.host), what: "Needs your reply",
-                            facts: [n == 1 ? "1 comment from a reviewer" : "\(n) comments from reviewers", n == 1 ? "a reply is drafted" : "replies are drafted"],
+                            facts: [name(p), n == 1 ? "1 comment from a reviewer" : "\(n) comments from reviewers", n == 1 ? "a reply is drafted" : "replies are drafted"],
                             pieces: [.title(p.title)])
         card.pieces += threads.prefix(2).map { .said(who: person($0.person), text: $0.text) }
         if n > 2 { card.pieces.append(.muted("and \(n - 2) more \(Words.plural(n - 2, "comment", "comments"))")) }
@@ -597,7 +613,8 @@ private struct Builder {
                          draft: c.draft, drafting: c.drafting, reaction: c.reaction, first: first,
                          hidden: "Hidden. It comes back if \(first) writes again",
                          pull: pull, look: look(c, own: pull != nil),
-                         canReply: !cannot.contains("reply"), canReact: !cannot.contains("react"),
+                         canReply: !cannot.contains("reply"), canReact: !cannot.contains("react") && (!cannot.contains("unreact") || c.reaction.isEmpty),
+                         canUnreact: !cannot.contains("unreact"),
                          taskNote: demo ? "A new task in your tracker, with this message as its description." : "A new task, with this message as its description.")
         if !c.task.isEmpty { card.key = Lead(label: c.task, to: .task(c.task)) }
         // the ticket of the pull request, when it is the owner's task, opens there

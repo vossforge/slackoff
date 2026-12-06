@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn, newest } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls, commitList, toPushLine, asksFull, jumpToFile, notesWent } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, botsLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, ticketLine, taskPulls, commitList, toPushLine, asksFull, jumpToFile, reposNote, notesWent } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -31,10 +31,9 @@ function ticketCard(t, x) {
   const title = t.link ? "Ticket" : "The task"; // written in the app: there is no tracker to open
   if (x.failed) {
     const again = () => loadExtras(t.key).catch(() => {}).finally(() => changed());
-    return section(title, h("p", {}, t.summary), h("p", { class: "muted small" }, "Could not read the ticket · ", h("button", { class: "quiet", onclick: again }, "Try again")),
-      t.link ? link(t.link, "Open in the tracker") : null);
+    return section(title, h("p", {}, t.summary), h("p", { class: "muted small" }, "Could not read the ticket · ", h("button", { class: "quiet", onclick: again }, "Try again")));
   }
-  if (!ticket) return section(title, h("p", {}, t.summary), t.link ? link(t.link, "Open in the tracker") : null);
+  if (!ticket) return section(title, h("p", {}, t.summary)); // its key, over the page, opens it in the tracker
   const short = ticket.short && prefs.get("ticketShort", true);
   return section(title,
     ticket.short ? h("div", { class: "tabs" },
@@ -42,7 +41,7 @@ function ticketCard(t, x) {
       h("button", { class: short ? "tab" : "tab on", "aria-pressed": String(!short), data: { key: "ticket:original" }, onclick: () => prefs.set("ticketShort", false) }, "Original text")) : null,
     short ? h("div", {}, h("p", {}, ticket.short.what), h("p", { class: "muted" }, "Must be true when done:"), h("ul", {}, ticket.short.needed.map((n) => h("li", {}, n))))
       : md(ticket.description),
-    t.link ? h("p", { class: "muted small" }, "Reported by " + person(ticket.reporter) + " · " + day(ticket.created) + " · ", link(t.link, "open in the tracker"))
+    t.link ? h("p", { class: "muted small" }, "Reported by " + person(ticket.reporter) + " · " + day(ticket.created))
       : h("p", { class: "muted small" }, "Written by you · " + day(ticket.created)),
     ticket.comments?.length ? fold("comments:" + t.key, `Comments (${ticket.comments.length})`, () => h("div", {}, ticket.comments.map((c, i) => ticketComment(t, c, i)))) : null);
 }
@@ -124,7 +123,7 @@ export function taskPage(key) {
       h("span", { class: "dot turn-dot-" + taskView(o.key).turn }), h("span", {}, h("span", { class: "muted" }, o.key), " ", o.title))));
 
   const head = h("header", { class: "page-head" },
-    h("p", { class: "muted" }, h("a", { href: "#/project/" + t.project }, projectName), " › ", t.key, t.parentTitle && t.parentTitle !== projectName ? " · " + t.parentTitle : "",
+    h("p", { class: "muted task-crumb" }, h("a", { href: "#/project/" + t.project }, projectName), " › ", keyLink(t.key, true), t.parentTitle && t.parentTitle !== projectName ? " · " + t.parentTitle : "",
       t.trackerState ? " · " + t.trackerState : "", t.assignee ? " · " + person(t.assignee) : ""), // what the tracker says
     h("div", { class: "head-line" }, h("h1", {}, t.title), h("span", { class: "row head-actions" },
       t.closing ? h("button", { class: "quiet", onclick: () => closeTask(t) }, "Close the task") : null,
@@ -135,7 +134,7 @@ export function taskPage(key) {
 
   if (!t.started) {
     return h("div", { class: "task-layout no-chat" }, list, h("div", { class: "task-main" }, head, ticketCard(t, x), taskPulls(key),
-      t.closed ? h("div", { class: "banner" }, "You closed this task before it was started.") : section("Start", h("p", { class: "muted" }, "The assistant begins with a plan. You see the plan before any code is written."),
+      t.closed ? h("div", { class: "banner" }, "You closed this task before it was started.") : section("Start", reposNote("Tasks"), h("p", { class: "muted" }, "The assistant begins with a plan. You see the plan before any code is written."),
         h("div", { class: "row" }, withPicker("start:" + key,
           h("button", { class: "primary", onclick: () => act({ type: "task.start", task: key, ...picked("start:" + key) }) }, "Start with a plan")),
         s.queue.some((q) => q.task === key && q.when === "overnight") ? h("span", { class: "muted" }, "Queued for the night") :
@@ -163,7 +162,7 @@ export function taskPage(key) {
     stageTrack(t),
     t.stage === 1 && drafts ? h("p", { class: "muted" }, "Still at “Assistant works” because some pull requests are drafts on the code host.") : null,
     ticketCard(t, x),
-    taskPulls(key),
+    taskPulls(key, { skip: prs.map((p) => p.id) }), // the ones the Code section below does not show already
     section("Code", !prs.length ? empty("No code yet.")
       : merged === prs.length ? fold("code:" + key, "Everything is merged", () => h("div", {}, prs.map(codeCard))) : prs.map(codeCard)),
     // the rest is one click away: it is read now and then, not every time
@@ -416,11 +415,12 @@ export function changesPage(id, query) {
 
   return h("div", { class: "changes" },
     h("header", { class: "page-head" },
-      p.task ? h("p", { class: "muted" }, h("a", { href: "#/task/" + p.task }, p.task), t ? " · " + t.title : "") : null,
+      ticketLine(p),
       h("div", { class: "title-row" }, h("h1", {}, p.title), stateBadge(p), hostLink(p.link, p.host)),
       h("p", { class: "muted" }, prName(p), " · " + branches(p), p.baseWarning ? h("span", { class: "warn" }, " · " + p.baseWarning) : null),
       prActions(p, [rerunControl(p), testControl(p)]),
-      p.reviewers?.length || canAsk(p) ? h("p", { class: "muted small row" }, p.reviewers?.length ? h("span", {}, "Reviewers: ", reviewersLine(p)) : null, canAsk(p) ? askReview(p) : null) : null),
+      p.reviewers?.length || canAsk(p) ? h("p", { class: "muted small row" }, p.reviewers?.length ? h("span", {}, "Reviewers: ", reviewersLine(p)) : null, canAsk(p) ? askReview(p) : null) : null,
+      botsLine(p) ? h("p", { class: "muted small" }, botsLine(p)) : null),
     siblings.length > 1 ? h("nav", { class: "pr-tabs", "aria-label": "Pull requests of this task" }, siblings.map(other)) : null,
     v.turn === "assistant" ? workingPlaque(p, t) : h("div", { class: "banner with-action turn-" + v.turn },
       h("span", { class: "grow" }, turnLine(v), v.mergeBlock ? h("span", { class: "muted" }, " · " + v.mergeBlock) : null),
@@ -482,8 +482,10 @@ function testsTab(p, t) {
 export const commentsUnder = (threads) => (path) => threads.filter((x) => x.file === path || x.file.startsWith(path.endsWith("/") ? path : path + "/")).length;
 
 /**
- * One quiet line above the code in place of a list: how many comments wait, and a way through them in the order of the code.
- * A comment that sits on no line shown here (on a removed line, or a file not in the changes) is named under it, with its link.
+ * Above the code: who waits for whom and what was said. Each open comment is a reviewer's last word, so it
+ * waits for the owner's reply; it is named in one clamped line with who wrote it and a way to it ("see" goes
+ * to its line, one on no line shown here keeps its file and its link to the code host). "next ›" goes through
+ * those in the code in the order of the code.
  */
 function commentsLine(id, n, placed, unplaced) {
   const next = () => {
@@ -492,11 +494,13 @@ function commentsLine(id, n, placed, unplaced) {
     state.nextThread = { ...state.nextThread, [id]: th.id };
     scrollToThread(id, th.id);
   };
+  const said = (x) => h("li", { class: "said" }, h("strong", {}, person(x.person)), ": " + x.text + " ",
+    placed.includes(x) ? h("a", { href: changesOf(id, x.id), onclick: (e) => { e.preventDefault(); scrollToThread(id, x.id); } }, "see")
+      : [x.file ? h("span", { class: "muted" }, x.file + " ") : null, hostLink(x.link, pr(x.pr)?.host)]);
   return h("div", { class: "comments-line" },
-    h("p", { class: "muted small row" }, h("span", {}, n === 1 ? "1 open comment" : `${n} open comments`),
+    h("p", { class: "muted small row" }, h("span", {}, (n === 1 ? "1 open comment" : `${n} open comments`) + " · waiting for your reply"),
       placed.length ? h("button", { class: "quiet", onclick: next, "aria-label": "Go to the next open comment" }, "next ›") : null),
-    unplaced.map((x) => h("p", { class: "muted small" }, (x.file ? x.file + " · " : "") + person(x.person) + ": " + (x.text.length > 90 ? x.text.slice(0, 90) + "…" : x.text) + " ",
-      hostLink(x.link, pr(x.pr)?.host))));
+    h("ul", { class: "said-list small" }, [...placed, ...unplaced].map(said)));
 }
 
 function scrollToThread(id, thread) {

@@ -6,7 +6,7 @@
 // is only ever read. Shown at the first start and on the Assistant page.
 import { h, ago, md } from "./dom.js";
 import { state, act, giveFile, changed, dialog, prefs } from "./store.js";
-import { box, input } from "./parts.js";
+import { box, input, workingNote } from "./parts.js";
 
 const KINDS = ".zip,.xlsx,.xlsm,.ods,.xls,.md,.txt,.json,.csv,.tsv,.xml,.html,.yaml,.yml,.sql,.log,text/*,application/zip";
 let unpacking = false;
@@ -118,7 +118,7 @@ export function knowledge() {
       h("div", { class: "actions" }, h("button", { onclick: () => remove(a) }, "Remove")))),
     h("div", { class: "row" }, chooser(!has),
       !has ? null
-        : k.reading ? [h("span", { class: "working", role: "status" }, h("span", { class: "dot working" }), reader?.text || "The assistant is reading"),
+        : k.reading ? [workingNote("Reading…", reader?.text ? "The assistant is reading: " + reader.text : "The assistant is reading"),
           h("button", { onclick: () => act({ type: "assistant.stop", id: "knowledge" }) }, "Stop")]
         : h("button", { class: k.summary && !k.stale ? "" : "primary", onclick: () => act({ type: "knowledge.read" }) }, k.summary ? "Read it again" : "Let the assistant read it")),
     k.problem ? h("p", { class: "warn", role: "alert" }, "▲ " + k.problem) : null,

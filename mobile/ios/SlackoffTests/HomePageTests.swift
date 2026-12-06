@@ -101,7 +101,7 @@ final class HomePageTests: XCTestCase {
             .title("Order confirmation, sent only once"),
             .muted("Failed: integration tests"),
         ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398")), out: "https://code.example.test/lantern/api/pull/398"))
-        XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["1 comment from a reviewer", "a reply is drafted"], pieces: [
+        XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["lantern/web #388", "1 comment from a reviewer", "a reply is drafted"], pieces: [
             .title("Autocomplete that knows where you live"),
             .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
         ], leads: Lead(label: "Open the reply", to: .changes("lantern/web#388", thread: "t1")), out: "https://code.example.test/lantern/web/pull/388"))
@@ -130,8 +130,9 @@ final class HomePageTests: XCTestCase {
         }, now: Fixture.now)
         let card = blocked.sections[1].cards.first { $0.id == "merge:lantern/api#405" }
         XCTAssertEqual(card?.pieces.last, .muted("Waits for a second approval"))
-        XCTAssertEqual(card?.buttons, [CardButton(label: "Fix the conflict", does: .send(Action(type: "task.fixConflicts", task: "LAN-187")))])
+        XCTAssertEqual(card?.buttons, [CardButton(label: "Fix the conflict", primary: true, does: .send(Action(type: "task.fixConflicts", task: "LAN-187")))])
 
+        // an old ask is no timer: what shows is the task's run, from the server
         let asked = blocks(Fixture.changed { tree in
             var pulls = tree["pullRequests"] as! [[String: Any]]
             let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#398" }!
@@ -142,9 +143,26 @@ final class HomePageTests: XCTestCase {
             tasks[task]["conflictAskedAt"] = "2026-12-04T17:57:50Z"
             tree["tasks"] = tasks
         }, now: Fixture.now)
-        let problem = asked.sections[1].cards.first { $0.id == "problem:lantern/api#398" }
-        XCTAssertEqual(problem?.pieces.last, .muted("The assistant was asked to fix the conflict 1 hour ago"))
-        XCTAssertEqual(problem?.buttons, [], "it is not asked twice within six hours")
+        XCTAssertEqual(asked.sections[1].cards.first { $0.id == "problem:lantern/api#398" }?.buttons.map(\.label), ["Fix the conflict"])
+
+        // while the task's assistant works: a few words, the time, and Stop; its live words stay in its chat
+        func withFix(_ fix: [String: Any]) -> HomePage {
+            blocks(Fixture.changed { tree in
+                var pulls = tree["pullRequests"] as! [[String: Any]]
+                let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#398" }!
+                pulls[at]["conflict"] = true
+                pulls[at]["fix"] = fix
+                tree["pullRequests"] = pulls
+            }, now: Fixture.now)
+        }
+        let working = withFix(["asked": "2026-12-04T18:55:50Z", "running": true, "stop": "task:LAN-176"]).sections[1].cards.first { $0.id == "problem:lantern/api#398" }
+        XCTAssertEqual(working?.pieces.last, .muted("Resolving… · 2 min"))
+        XCTAssertEqual(working?.buttons, [CardButton(label: "Stop", primary: false, does: .send(Action(type: "assistant.stop", id: "task:LAN-176")))])
+
+        // what came of it shows at once
+        let failed = withFix(["asked": "2026-12-04T18:55:50Z", "problem": "The assistant finished without a fix. Its chat says why."]).sections[1].cards.first { $0.id == "problem:lantern/api#398" }
+        XCTAssertEqual(failed?.pieces.last, .muted("The assistant finished without a fix. Its chat says why."))
+        XCTAssertEqual(failed?.buttons, [CardButton(label: "Try again", primary: true, does: .send(Action(type: "task.fixConflicts", task: "LAN-176")))])
     }
 
     func testReviewsAndColleagues() {
@@ -284,7 +302,7 @@ final class HomePageTests: XCTestCase {
             tree["derived"] = derived
         }
         let card = blocks(apart, now: Fixture.now).sections[1].cards[0]
-        XCTAssertEqual(card.facts, ["4 comments from reviewers", "replies are drafted"])
+        XCTAssertEqual(card.facts, ["lantern/web #388", "4 comments from reviewers", "replies are drafted"])
         XCTAssertEqual(card.pieces.dropFirst(), [
             .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
             .said(who: "Tomas Lind", text: "Note t7."),
@@ -490,6 +508,17 @@ final class HomePageTests: XCTestCase {
         let some = blocks(chat(own: true) { chat, _ in chat["cannot"] = ["react"] }, now: Fixture.now).sections.flatMap(\.cards)
         let half = try XCTUnwrap(some.first { $0.id == "chat:c3" }?.talk)
         XCTAssertEqual([half.canReply, half.canReact, half.task != nil], [true, false, true])
+        XCTAssertTrue(half.canUnreact, "the connector's tools say nothing against Remove")
+        // a connector that cannot take a reaction off: no Remove, and once one is on, no picker that would replace it
+        let stuck = blocks(chat(own: true) { chat, _ in chat["cannot"] = ["unreact"] }, now: Fixture.now).sections.flatMap(\.cards)
+        let fresh = try XCTUnwrap(stuck.first { $0.id == "chat:c3" }?.talk)
+        XCTAssertEqual([fresh.canReact, fresh.canUnreact], [true, false])
+        let on = blocks(chat(own: true) { chat, items in
+            chat["cannot"] = ["unreact"]
+            if let at = items.firstIndex(where: { $0["id"] as? String == "c3" }) { items[at]["reaction"] = "👀" }
+        }, now: Fixture.now).sections.flatMap(\.cards)
+        let kept = try XCTUnwrap(on.first { $0.id == "chat:c3" }?.talk)
+        XCTAssertEqual([kept.canReact, kept.canUnreact], [false, false], "a reaction that cannot come off is not replaced")
 
         // what the buttons send, in the browser's words
         func sent(_ action: Action) throws -> [String: String] {
@@ -595,8 +624,8 @@ final class ChangesAskedTests: XCTestCase {
     }
 }
 
-/// A reviewer's open comments stand in the code at their lines, each with what was said before it; above the code one
-/// quiet line counts them in the order of the code, and the file tree gets a count for each path. The comments are made up.
+/// A reviewer's open comments stand in the code at their lines, each with what was said before it; above the code a quiet
+/// list names each with who wrote it and says it waits for the owner's reply, in the order of the code, and the file tree gets a count for each path. The comments are made up.
 final class ThreadsInlineTests: XCTestCase {
     private let id = "lantern/api#398"
     private lazy var at = ISO8601DateFormatter().string(from: Fixture.now.addingTimeInterval(-2 * 3600))
@@ -619,8 +648,10 @@ final class ThreadsInlineTests: XCTestCase {
         """.utf8))
     private lazy var page = ChangesPage(s, id: id, changes: .files(files), now: Fixture.now)!
 
-    func testOneQuietLineCountsThemInTheOrderOfTheCode() {
-        XCTAssertEqual(page.commentsLine, "4 open comments")
+    func testAboveTheCodeEachIsNamedWithWhoWroteItInTheOrderOfTheCode() {
+        XCTAssertEqual(page.commentsLine, "4 open comments · waiting for your reply")
+        // lost once, when the list above the code became a bare count
+        XCTAssertEqual(page.openThreads.map(\.text), ["sam-okoro: Name this better", "sam-okoro: Still zero?", "sam-okoro: And here?", "sam-okoro: This went away"])
         XCTAssertEqual(page.openThreads.map(\.id), ["t-a1", "t-a2", "t-b", "t-old"])
         XCTAssertEqual(page.openThreads.map(\.placed), [true, true, true, false])
         XCTAssertEqual(page.openThreads.last?.link?.link, "https://example.com/c/t-old")
@@ -640,5 +671,35 @@ final class ThreadsInlineTests: XCTestCase {
         XCTAssertEqual(page.commentsIn("src"), 4)
         XCTAssertEqual(page.commentsIn("src/"), 4)
         XCTAssertEqual(page.commentsIn("lib"), 0)
+    }
+}
+
+/// A bot's approval or ask for changes is no person's review: the page shows
+/// it apart and quietly, never as "Approved". The bots are made up.
+final class BotReviewsTests: XCTestCase {
+    private let id = "lantern/api#398"
+    private func with(_ bots: [[String: Any]]) -> Snapshot {
+        Fixture.changed { [id] tree in
+            tree["pullRequests"] = (tree["pullRequests"] as! [[String: Any]]).map { p in
+                guard p["id"] as? String == id else { return p }
+                var p = p
+                p["bots"] = bots
+                p["state"] = "published"
+                return p
+            }
+        }
+    }
+
+    func testABotsApprovalAndAskForChangesStandApartQuietly() throws {
+        let s = with([["person": "review-bot[bot]", "verdict": "approved"], ["person": "lint-bot[bot]", "verdict": "changes"], ["person": "note-bot[bot]", "verdict": "commented"]])
+        let page = try XCTUnwrap(ChangesPage(s, id: id, changes: nil, now: Fixture.now))
+        XCTAssertEqual(page.bots, "Bots: review-bot[bot] approved, lint-bot[bot] asked for changes · not a person's review")
+        XCTAssertFalse(page.reviewers.contains("bot"))
+        XCTAssertEqual(page.badge, "Open")
+    }
+
+    func testNoBotOrOnlyABotsCommentSaysNothing() throws {
+        XCTAssertEqual(try XCTUnwrap(ChangesPage(with([]), id: id, changes: nil, now: Fixture.now)).bots, "")
+        XCTAssertEqual(try XCTUnwrap(ChangesPage(with([["person": "note-bot[bot]", "verdict": "commented"]]), id: id, changes: nil, now: Fixture.now)).bots, "")
     }
 }

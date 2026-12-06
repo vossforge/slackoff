@@ -139,6 +139,41 @@ final class ErrorsPageTests: XCTestCase {
         XCTAssertNil(lead([(false, "fine"), (false, "on_it"), (true, "")]))
     }
 
+    func testAReplyGoesToTheAlertsThreadANoteStaysHereAndAMarkTheChatCannotShowIsSaidQuietly() throws {
+        let first = page().rows[0]
+        XCTAssertNil(first.reply, "without a message in the chat there is no thread to reply in")
+        XCTAssertNil(first.note)
+        XCTAssertNil(first.replied)
+        XCTAssertNil(first.markChat)
+        XCTAssertEqual(first.noteLabel, "Add a note")
+        func changed(cannot: [String] = []) -> Snapshot {
+            Fixture.changed { tree in
+                var errors = tree["errors"] as! [String: Any]
+                var groups = errors["groups"] as! [[String: Any]]
+                var alerts = groups[0]["alerts"] as! [[String: Any]]
+                alerts[0]["chat"] = "C0DEMOALRT/1700000001.000100"
+                groups[0]["alerts"] = alerts
+                groups[0]["note"] = "Happens when the provider deploys."
+                groups[0]["reply"] = "Looking at it"
+                groups[0]["markChat"] = "here"
+                groups[1]["markChat"] = "left"
+                errors["groups"] = groups
+                tree["errors"] = errors
+                var chat = tree["chat"] as? [String: Any] ?? [:]
+                chat["cannot"] = cannot
+                tree["chat"] = chat
+            }
+        }
+        let rows = page(changed()).rows
+        let row = rows[0]
+        XCTAssertEqual([row.reply, row.note, row.replied, row.markChat, row.noteLabel],
+                       ["Reply again", "Happens when the provider deploys.", "You replied: Looking at it", "Only in SlackOff", "Edit the note"])
+        XCTAssertEqual(rows[1].markChat, "The reaction stays in the chat")
+        XCTAssertEqual(row.replying(" On it "), Action(type: "error.reply", id: "payment-timeout", text: "On it"))
+        XCTAssertEqual(row.noting(" "), Action(type: "error.note", id: "payment-timeout", text: ""))
+        XCTAssertNil(page(changed(cannot: ["reply"])).rows[0].reply, "a chat that cannot send has no reply")
+    }
+
     func testAMarkTravelsEvenWhenItIsTakenOff() throws {
         let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Action(type: "error.mark", id: "payment-timeout", mark: ""))) as! [String: String]
         XCTAssertEqual(sent, ["type": "error.mark", "id": "payment-timeout", "mark": ""])
@@ -510,5 +545,51 @@ final class SystemPageTests: XCTestCase {
         XCTAssertEqual(SystemPage.PlanLine.of(ended, now: Fixture.now, zone: utc), SystemPage.PlanLine(text: "Subscription ended. Renew the plan to keep working."))
         let out = Setup.Engine(id: "codex", name: "Codex", installed: true, signed: "none", plan: Setup.Plan(kind: "signin", say: "Signed out", fix: "Sign in again."))
         XCTAssertNil(SystemPage.PlanLine.of(out, now: Fixture.now, zone: utc), "\"Not signed in\" says it already")
+    }
+}
+
+/// Without the folder of repositories the phone says so where it matters, as the web does; the owner's own rules are shown, read only.
+final class ReposAndRulesTests: XCTestCase {
+    private func missing(container: Bool) -> Snapshot {
+        Fixture.changed { tree in
+            var setup = tree["setup"] as? [String: Any] ?? [:]
+            setup["reposMissing"] = true
+            setup["container"] = container
+            tree["setup"] = setup
+            tree["pullRequests"] = (tree["pullRequests"] as! [[String: Any]]).map { p in
+                guard p["id"] as? String == "lantern/web#388" else { return p }
+                var own = p
+                own["task"] = ""
+                own["conflict"] = true
+                own.removeValue(forKey: "fix")
+                return own
+            }
+        }
+    }
+
+    func testWithoutTheFolderTasksConflictFixesAndTheStudySaySoAndHow() throws {
+        let s = missing(container: true)
+        let compose = "In compose.yaml, uncomment the line under “The folder with your repositories”, put your folder before the colon, then run docker compose up -d."
+        XCTAssertEqual(TaskPage(s, key: "LAN-215", now: Fixture.now, zone: TimeZone(identifier: "UTC")!)?.problem,
+                       "No folder with your repositories is connected. Tasks won't work without it. " + compose)
+        let pr = try XCTUnwrap(s.pullRequests.first { $0.id == "lantern/web#388" })
+        XCTAssertEqual(s.fixingConflict(pr, now: Fixture.now), [.note("No folder with your repositories is connected. Conflict fixes won't work without it. " + compose)])
+        XCTAssertEqual(SystemPage(s, session: nil, offline: false, now: Fixture.now).learned?.missing,
+                       "No folder with your repositories is connected. Study my repositories won't work without it. " + compose)
+        XCTAssertEqual(ReposNote.of(missing(container: false), "Tasks"),
+                       "No folder with your repositories is connected. Tasks won't work without it. Name the folder on the web, or start the app with -repos and the folder.")
+    }
+
+    func testWithTheFolderNothingIsSaid() {
+        XCTAssertNil(TaskPage(Fixture.snapshot, key: "LAN-215", now: Fixture.now, zone: TimeZone(identifier: "UTC")!)?.problem)
+        XCTAssertNil(SystemPage(Fixture.snapshot, session: nil, offline: false, now: Fixture.now).learned?.missing)
+    }
+
+    func testTheOwnersRulesAreReadOnThePhone() {
+        let p = SystemPage(Fixture.own, session: nil, offline: false, now: Fixture.now)
+        XCTAssertEqual(p.myRules, "Tests go next to the code.\nNever change the generated files.")
+        XCTAssertEqual(MyRules.line(p.myRules), "2 lines · every agent gets them with each task, review and answer")
+        XCTAssertEqual(MyRules.line("  One.\n\n"), "1 line · every agent gets them with each task, review and answer")
+        XCTAssertEqual(MyRules.line(SystemPage(Fixture.snapshot, session: nil, offline: false, now: Fixture.now).myRules), MyRules.none)
     }
 }

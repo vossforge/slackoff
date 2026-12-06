@@ -291,6 +291,21 @@ export function closeReply(key) {
 }
 
 /** A command to run in a terminal, with a button that copies it. */
+/**
+ * The folder with the owner's repositories is missing: one calm line where it gets in the way (tasks, conflict fixes, the study of the
+ * repositories), that what does not work without it, and how to give it. what names that, as a subject: "Tasks", "Conflict fixes".
+ */
+export function reposNote(what) {
+  const setup = state.snap?.setup;
+  if (!setup?.reposMissing) return null;
+  return h("div", { class: "note-line repos-missing", role: "status" },
+    h("p", {}, "No folder with your repositories is connected. " + what + " won't work without it."),
+    setup.container ? null : h("button", { type: "button", onclick: () => { state.flow = { step: "repos", alone: true }; changed(); } }, "Name the folder"),
+    h("p", { class: "muted small how" }, setup.container
+      ? ["In compose.yaml, uncomment the line under “The folder with your repositories”, put your folder before the colon, then run ", h("code", {}, "docker compose up -d"), "."]
+      : ["Or start the app with ", h("code", {}, "-repos"), " and the folder."]));
+}
+
 export function command(text) {
   return h("div", { class: "cmd" }, h("code", {}, text),
     h("button", { type: "button", class: "quiet", onclick: () => navigator.clipboard?.writeText(text).then(() => notice("Copied"), () => notice("Copying is not allowed here; select the text instead", "error")) }, "Copy"));
@@ -348,7 +363,32 @@ export function writeDocument(project, taskKey = "") {
       h("span", { class: "muted small" }, "Saved in this project's notes on this machine. Nothing is published.")));
 }
 
-/** A small pop-up next to its button. One is open at a time; Escape and a click outside close it (app.js). */
+/**
+ * How far a pop-up moves sideways to stand wholly in the window: none when it fits where it opened; else lined up with
+ * its button's right edge, when that fits; else pushed in from whichever edge it crosses, a gutter away from it.
+ */
+export function popupShift(left, width, buttonRight, viewport, gutter = 8) {
+  const fits = (x) => x >= gutter && x + width <= viewport - gutter;
+  if (fits(left)) return 0;
+  if (fits(buttonRight - width)) return buttonRight - width - left;
+  return Math.max(gutter, Math.min(left, viewport - gutter - width)) - left;
+}
+
+/** After each drawing and on resize (app.js): every open pop-up is moved into the window, and one with no room above opens below. */
+export function fitPopups() {
+  const viewport = document.documentElement.clientWidth;
+  for (const el of document.querySelectorAll(".popup")) {
+    el.style.removeProperty("--popup-shift");
+    el.classList.remove("below");
+    const r = el.getBoundingClientRect(), button = el.parentElement.querySelector("button").getBoundingClientRect();
+    if (!r.width) continue; // not laid out: nothing to measure
+    const dx = popupShift(r.left, r.width, button.right, viewport);
+    if (dx) el.style.setProperty("--popup-shift", Math.round(dx) + "px"); // CSSOM, which the page's rules allow; a style attribute they do not
+    if (r.top < 8 && r.bottom <= button.top) el.classList.add("below");
+  }
+}
+
+/** A small pop-up next to its button. One is open at a time; Escape and a click outside close it (app.js); it always stands wholly in the window (fitPopups). */
 export function popup(key, attrs, face, body) {
   const open = state.open.popup === key;
   return h("span", { class: "popup-anchor", data: { popup: key } },
@@ -381,9 +421,26 @@ export function prName(p) {
   return p.number ? `${p.repo} ${numberOf(p)}` : `${p.repo} · local branch`;
 }
 
+/** A pull request's name and its "↗" to the code host, kept together on one line (.pr-tag): only a very long
+ * repository name gives way, shortened. Without repo, the number alone, for a list under its repository. */
+export function prTag(p, { repo = true } = {}) {
+  return h("span", { class: "pr-tag", title: prName(p) }, repo ? h("span", { class: "pr-repo" }, p.repo) : null,
+    h("span", {}, p.number ? numberOf(p) : repo ? "· local branch" : "local branch"), outLink(p.link, p.host));
+}
+
 export function reviewersLine(p) {
   if (!p.reviewers?.length) return null;
   return h("span", { class: "muted" }, p.reviewers.map((r, i) => [i ? ", " : "", person(r.person), " ", VERDICT[r.verdict] || r.verdict]));
+}
+
+/**
+ * What automation accounts said: an approval or an ask for changes of a bot is
+ * no person's review, so it stands apart, quiet, and never as "Approved".
+ */
+export function botsLine(p) {
+  const bots = (p.bots || []).filter((b) => b.verdict === "approved" || b.verdict === "changes");
+  if (!bots.length) return null;
+  return h("span", { class: "muted bots" }, "Bots: ", bots.map((b, i) => [i ? ", " : "", b.person, " ", b.verdict === "approved" ? "approved" : "asked for changes"]), " · not a person's review");
 }
 
 const VERDICT_MARK = { approved: ["✓", "ci-ok"], changes: ["✕", "ci-fail"], commented: ["●", "muted"], silent: ["○", "muted"] };
@@ -405,12 +462,13 @@ export function checkList(p) {
   c.state === "fail" && c.detail ? h("p", { class: "fact why" }, c.detail) : null]); // why it failed, without a trip to the code host
 }
 
-/** A tracker key: it leads to the task in the app when there is one (known: the server matched it to one),
- * and a small "↗" opens it in the tracker. */
+/** A tracker key. When the tracker has an address for it the key itself opens it there, in a new tab, quietly
+ * underlined; otherwise it leads to the task in the app when there is one (known: the server matched it to one). */
 export function keyLink(key, known = false) {
   if (!key) return null;
-  const t = task(key), out = t?.link?.startsWith("https://") ? link(t.link, "↗", { title: "Open in the tracker", "aria-label": "Open " + key + " in the tracker" }) : null;
-  return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key), out ? [" ", out] : null);
+  const t = task(key), at = t?.link || state.snap?.ticketLinks?.[key] || "";
+  if (at.startsWith("https://")) return h("span", { class: "key-link" }, link(at, key, { class: "key in-tracker", title: "Open " + key + " in the tracker" }));
+  return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key));
 }
 
 /** The tickets of the tracker a pull request is for, the main one first: the server reads them from its task,
@@ -431,50 +489,93 @@ export function byTicket(items, idOf = (x) => x.id) {
   return [...groups.values(), ...loose];
 }
 
-/** One ticket as a card: its key (to the task, when there is one) and title, then its pull requests. */
+/** One ticket as a card: its key (to the tracker) and title (to the task), then its pull requests. */
 export function ticketGroup(key, rows, count) {
   const t = task(key);
   return h("section", { class: "ticket-group", data: { ticket: key } },
-    h("div", { class: "ticket-head" }, keyLink(key), t?.title ? h("span", { class: "ticket-title" }, t.title) : null,
+    h("div", { class: "ticket-head" }, keyLink(key), t?.title ? h("a", { class: "ticket-title", href: "#/task/" + key }, t.title) : null,
       h("span", { class: "muted small" }, count === 1 ? "1 pull request" : count + " pull requests")),
     rows);
+}
+
+/** One quiet line atop a pull request: the ticket it is for (to its task, and "↗" to the tracker) with the
+ * task's title, and "also" any other; with no ticket, the task that holds it. Null when it is for neither. */
+export function ticketLine(p) {
+  const keys = ticketsOf(p.id), k = keys[0] || p.task;
+  if (!k) return null;
+  const t = task(k);
+  return h("p", { class: "muted ticket-line" }, keyLink(k, k === p.task), t?.title ? " · " + t.title : "",
+    keys.length > 1 ? [" · ", alsoFor(p.id, k, keys)] : null);
 }
 
 /** "also KITE-14": quietly, the other tickets a pull request is for, where it shows under one of them. */
 export function alsoFor(id, but, others = null) {
   const rest = (others || ticketsOf(id)).filter((k) => k !== but);
-  return rest.length ? h("span", { class: "muted small also" }, "also ", rest.map((k, i) => [i ? ", " : "", keyLink(k)])) : null;
+  return rest.length ? h("span", { class: "muted small also" }, "also\u00a0", rest.map((k, i) => [i ? ", " : "", keyLink(k)])) : null;
 }
 
-/** The pull requests of a task, from every code host and repository: grouped by repository when there are several. */
-export function taskPulls(key) {
-  const v = taskView(key), pulls = v.pulls || [];
-  if (!pulls.length) return null;
-  const row = (p, repo) => h("p", { class: "line-item pull-line" },
-    repo ? h("span", { class: "muted" }, p.repo + " · ") : null,
-    prById(p.id) ? h("a", { href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", {}, p.title),
-    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "") + (toPushLine(prById(p.id)) ? " · " + toPushLine(prById(p.id)) : "")), " ", outLink(p.link, p.host),
-    p.reason ? h("span", { class: "muted close-reason" }, " · Closed: " + p.reason) : null,
-    p.also?.length ? [" ", alsoFor(p.id, key, p.also)] : null,
-    prById(p.id) ? mergeControl(prById(p.id)) : null);
-  const repos = [...new Set(pulls.map((p) => p.repo))];
-  return h("div", { class: "task-pulls" },
-    h("p", { class: "muted small" }, pulls.length === 1 ? "1 pull request" : pulls.length + " pull requests", v.repos > 1 ? " · " + v.repos + " repos" : "",
-      v.pullsOff ? h("span", { class: "pulls-off", title: v.pullsOff }, " · " + v.pullsOff) : null),
-    v.repos > 1 ? repos.map((r) => h("div", { class: "pull-repo" }, h("p", { class: "small muted" }, r), pulls.filter((p) => p.repo === r).map((p) => row(p, false))))
-      : pulls.map((p) => row(p, true)));
+/**
+ * The pull requests of a task, from every code host and repository: one short line each, its name (the
+ * repository cut short when there are several, the number to its changes), a short state, and the button
+ * when there is something to do. On the board ({ board: true }) only those that wait on the owner, as the
+ * number and what is wanted; nothing when none does. On the task page ({ skip }) those the Code section
+ * already shows are left out.
+ */
+export function taskPulls(key, { board = false, skip = [] } = {}) {
+  const v = taskView(key), all = v.pulls || [];
+  const several = v.repos > 1;
+  const waits = (p) => { const d = prView(p.id); return d.mergeable || d.turn === "mine" || d.turn === "problem"; };
+  const pulls = all.filter((p) => !skip.includes(p.id) && (!board || waits(p)));
+  const off = v.pullsOff ? h("p", { class: "muted small pulls-off" }, v.pullsOff) : null;
+  if (!pulls.length) return off ? h("div", { class: "task-pulls" }, off) : null;
+  const name = (p, repo) => {
+    const known = prById(p.id), href = known ? "#/changes/" + encodeURIComponent(p.id) : p.link?.startsWith("https://") ? p.link : null;
+    const label = [repo ? h("span", { class: "pull-repo" }, p.repo) : null, h("span", { class: "pull-num" }, p.number ? numberOf(p) : repo ? "" : "local branch")];
+    const attrs = { class: "pull-name", title: prName(p) + (p.title ? " — " + p.title : "") };
+    return href ? h("a", { ...attrs, href, ...(known ? {} : { target: "_blank", rel: "noopener" }) }, label) : h("span", attrs, label);
+  };
+  const row = (p) => {
+    const known = prById(p.id), d = prView(p.id);
+    if (board) {
+      return h("div", { class: "pull-line" }, name(p, !p.number && several),
+        h("span", { class: "pull-state" + (d.turn === "problem" ? " wrong" : "") }, d.mergeable ? "ready to merge" : d.text || p.state));
+    }
+    const short = p.state === "open" && p.review ? p.review : p.state;
+    return h("div", { class: "pull-line" }, name(p, several), known ? outLink(p.link, p.host) : null,
+      p.reason ? h("span", { class: "pull-state close-reason" }, "Closed: " + p.reason) : h("span", { class: "pull-state" }, short),
+      toPushLine(known) ? h("span", { class: "muted" }, toPushLine(known)) : null,
+      h("span", { class: "pull-about" }, p.title),
+      p.also?.length ? alsoFor(p.id, key, p.also) : null,
+      known ? mergeControl(known) : null);
+  };
+  const n = pulls.length, more = skip.length && n < all.length;
+  return h("div", { class: "task-pulls" + (board ? " on-board" : "") },
+    board ? null : h("p", { class: "muted small" },
+      more ? (n === 1 ? "1 more pull request" : n + " more pull requests") : n === 1 ? "1 pull request" : n + " pull requests",
+      several || !pulls[0].repo ? "" : " in " + pulls[0].repo),
+    pulls.map(row), off);
 }
 
 /** "3 commits to push": what the local branch holds that the code host does not have yet. */
 export const toPushLine = (p) => (p?.toPush ? (p.toPush === 1 ? "1 commit to push" : p.toPush + " commits to push") : "");
 
-/** The branch's commits as the local folder holds them: the ones not pushed yet first, marked quietly. */
+/** "12 commits": how many the pull request has, the folder's when it holds the branch, else the code host's. */
+export function commitCount(p) {
+  const n = p?.commits?.length || Math.max(p?.historyCount || 0, p?.history?.length || 0);
+  return n ? (n === 1 ? "1 commit" : n + " commits") : "";
+}
+
+/** The pull request's commits, newest first: the folder's, the ones not pushed yet marked quietly, or without a
+ * folder the code host's. Each hash opens the commit on the code host. Folded unless some wait to be pushed. */
 export function commitList(p) {
-  const cs = p.commits || [];
+  const cs = p.commits?.length ? p.commits : p.history || [];
   if (!cs.length) return null;
-  return box("Commits", cs.map((c) => h("p", { class: c.unpushed ? "line-item commit unpushed" : "line-item commit" },
-    h("code", {}, c.hash), " ", h("span", { class: "grow" }, c.title), " ", h("span", { class: "muted small" }, (c.unpushed ? "not pushed · " : "") + ago(c.time)))),
-  { key: "commits:" + p.id, open: p.toPush > 0, count: cs.length, note: toPushLine(p), pad: true });
+  const shown = p.commits?.length ? cs.length : Math.max(p.historyCount || 0, cs.length);
+  return box(commitCount(p), [cs.map((c) => h("p", { class: c.unpushed ? "line-item commit unpushed" : "line-item commit" },
+    link(c.link, h("code", {}, c.hash), { class: "commit-hash", title: "Open the commit on " + (p.host || "the code host") }), " ", h("span", { class: "grow" }, c.title), " ",
+    h("span", { class: "muted small" }, (c.unpushed ? "not pushed · " : "") + [c.author, c.time ? ago(c.time) : ""].filter(Boolean).join(" · ")))),
+    shown > cs.length ? h("p", { class: "muted small" }, "The latest " + cs.length + " are shown.") : null],
+  { key: "commits:" + p.id, open: p.toPush > 0, note: toPushLine(p), pad: true });
 }
 
 /** One pull request as a line of a list: what it is, where it lives, what happens next. Under a ticket's card
@@ -486,10 +587,11 @@ export function prRow(p, { ticket = "" } = {}) {
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("a", { class: "title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title), stateBadge(p), p.number ? ciBadge(p) : null),
       h("div", { class: "meta" },
-        ticket ? alsoFor(p.id, ticket) : keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
+        ticket ? null : keyLink(p.task || p.key, true), prTag(p), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)),
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
         p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null,
-        p.toPush ? h("span", {}, toPushLine(p)) : null),
+        p.toPush ? h("span", {}, toPushLine(p)) : null,
+        ticket ? alsoFor(p.id, ticket) : null),
       h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),
     h("div", { class: "actions" }, mergeControl(p), conflictControl(p), prMenu(p)));
 }
@@ -499,7 +601,7 @@ export function closedRow(p) {
   return h("article", { class: "pr-row closed" }, source("pr", p.host),
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("span", { class: "title" }, p.title), stateBadge(p)),
-      h("div", { class: "meta" }, keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.closedAt ? h("span", {}, "closed " + ago(p.closedAt)) : null, outLink(p.link, p.host)),
+      h("div", { class: "meta" }, keyLink(p.task || p.key, true), prTag(p), p.closedAt ? h("span", {}, "closed " + ago(p.closedAt)) : null),
       p.closeReason ? h("p", { class: "next close-reason" }, "Closed: " + p.closeReason) : null));
 }
 
@@ -572,9 +674,9 @@ export function rerunControl(p) {
 /** "Test it": the assistant runs the tests and lint on its head in a folder of its own, and reports; it pushes and posts nothing. */
 export function testControl(p) {
   if (!p.number || p.state === "merged" || p.state === "closed") return null;
-  if (p.testing) return h("span", { class: "muted row", role: "status" }, h("span", { class: "dot working", "aria-hidden": "true" }), "Testing…");
+  if (p.testing) return workingNote("Testing…");
   const key = "test:" + p.id;
-  return withPicker(key, h("button", { title: "The assistant runs the tests and lint on its latest commit and reports here. It pushes and posts nothing.",
+  return withPicker(key, h("button", { class: "primary", title: "The assistant runs the tests and lint on its latest commit and reports here. It pushes and posts nothing.",
     onclick: () => act({ type: "pr.test", pr: p.id, ...picked(key) }) }, p.tested ? "Test it again" : "Test it"));
 }
 
@@ -631,21 +733,53 @@ export function mergeControl(p) {
   }, "Merge into " + p.base);
 }
 
-const SIX_HOURS = 6 * 3600 * 1000;
+// a fix that runs this long takes longer than usual; the run stops by itself at 30 minutes
+const SLOW_FIX = 15 * 60 * 1000;
+
+/**
+ * What stands in a button's place while the assistant does what it was asked: a few words that do not
+ * change and keep the button's height, so the row does not move. What it is doing is in its chat.
+ */
+export function workingNote(words, title = "") {
+  return h("span", { class: "muted busy", role: "status", ...(title ? { title } : {}) }, h("span", { class: "dot working", "aria-hidden": "true" }), words);
+}
 
 /** The way out of a merge conflict: a task's assistant fixes its own branch; a pull request no task holds gets a fix of its own, pushed only when the owner says so. */
 export function conflictControl(p) {
   if (!p.conflict) return null;
-  return p.task ? fixConflicts(task(p.task)) : ownFix(p);
+  const missing = reposNote("Conflict fixes");
+  if (missing && !p.fix?.ready && !p.fix?.running) return missing;
+  return p.task ? fixConflicts(task(p.task), p) : ownFix(p);
 }
 
 const FIX_TESTS = { passed: "the tests passed", failed: "the tests failed", none: "no tests were run" };
 
+/**
+ * Where a conflict's fix stands, the same for a task's pull request and one no task holds: being resolved,
+ * one line the button's height with the files and the time and a Stop; pushed and waiting for the code
+ * host to look again; committed and waiting for the owner's push; or why there is none, with Try again.
+ * Null when there is nothing to say, or a fix is ready to push (that is the owner's own fix's to show).
+ */
+export function fixState(p, again) {
+  const f = p.fix;
+  if (!f) return null;
+  if (f.running) {
+    const took = Date.now() - new Date(f.asked), n = f.files?.length || 0;
+    const words = took >= SLOW_FIX ? "Taking longer than usual" : n ? `Resolving ${n} file${n === 1 ? "" : "s"}` : "Resolving…";
+    const title = took >= SLOW_FIX ? "The run stops by itself after 30 minutes, or stop it now." : "What the assistant does is in its chat.";
+    return [workingNote(took >= 60 * 1000 ? words + " · " + span(f.asked) : words, title),
+      f.stop ? h("button", { onclick: () => act({ type: "assistant.stop", id: f.stop }) }, "Stop") : null];
+  }
+  if (f.pushed) return h("span", { class: "muted busy" }, `Pushed · waiting for ${p.host || "the code host"} to check again`);
+  if (f.committed) return h("span", { class: "muted busy" }, "Merged · waiting for your push");
+  if (f.problem) return [h("span", { class: "warn" }, f.problem), again("Try again")];
+  return null;
+}
+
 function ownFix(p) {
   const f = p.fix, key = "fix:" + p.id;
-  const ask = (label) => withPicker(key, h("button", { onclick: () => act({ type: "pr.fixConflicts", pr: p.id, ...picked(key) }) }, label));
-  if (f?.running) return h("span", { class: "muted", role: "status" }, "The assistant was asked to fix the conflict " + ago(f.asked) + (f.step ? " · " + f.step : ""));
-  if (!f?.ready) return [f?.problem ? h("span", { class: "warn" }, f.problem) : null, ask(f?.problem ? "Try again" : "Fix the conflict")];
+  const ask = (label) => withPicker(key, h("button", { class: "primary", onclick: () => act({ type: "pr.fixConflicts", pr: p.id, ...picked(key) }) }, label));
+  if (!f?.ready) return fixState(p, ask) || ask("Fix the conflict");
   const files = f.files?.length ? (f.files.length === 1 ? "1 file resolved" : `${f.files.length} files resolved`) : "merged without conflicts";
   const tests = FIX_TESTS[f.tests] || "the tests were not mentioned";
   const push = () => dialog("Push the fix?",
@@ -662,11 +796,11 @@ function ownFix(p) {
     h("button", { class: "primary", onclick: push }, "Push the fix")];
 }
 
-export function fixConflicts(t) {
+/** A task's way out of a conflict: its assistant fixes its own branch, in the task's chat; what came of it is on its pull request. */
+export function fixConflicts(t, p = (state.snap?.pullRequests || []).find((q) => q.task === t?.key && q.conflict)) {
   if (!t) return null;
-  if (t.conflictAskedAt && Date.now() - new Date(t.conflictAskedAt) < SIX_HOURS)
-    return h("span", { class: "muted" }, "The assistant was asked to fix the conflict " + ago(t.conflictAskedAt));
-  return h("button", { onclick: () => act({ type: "task.fixConflicts", task: t.key }) }, "Fix the conflict");
+  const ask = (label) => h("button", { class: "primary", onclick: () => act({ type: "task.fixConflicts", task: t.key }) }, label);
+  return (p && fixState(p, ask)) || ask("Fix the conflict");
 }
 
 export function checksLine(t) {
@@ -690,8 +824,12 @@ export function picker(key, joined = false, look = "") {
   const [, name, kind] = MODELS.find(([v]) => v === model) || MODELS[0];
   const says = `Model: ${name} · effort: ${EFFORTS.find(([v]) => v === effort)?.[1] || "Automatic"}`;
   const set = (what, v) => { state.drafts[key + ":" + what] = v; changed(); };
-  const shown = joined ? [face(kind), h("span", {}, model ? name : "Auto"), h("span", { class: "caret", "aria-hidden": "true" }, "▾")] : face(kind);
-  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" + (look ? " " + look : "") : "") + (model || effort ? " chosen" : ""), title: says, "aria-label": says }, shown, () => [
+  // beside a button, Auto is the accent's star alone; its name stays for those who listen
+  const auto = joined && !model;
+  const label = auto ? "Auto" + (effort ? ` · effort: ${EFFORTS.find(([v]) => v === effort)?.[1]}` : "") : says;
+  const caret = h("span", { class: "caret", "aria-hidden": "true" }, "▾");
+  const shown = auto ? [h("span", { class: "auto-star" }, icon("spark")), caret] : joined ? [face(kind), h("span", {}, name), caret] : face(kind);
+  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" + (look ? " " + look : "") : "") + (model || effort ? " chosen" : ""), title: label, "aria-label": label }, shown, () => [
     h("p", { class: "popup-title" }, "Who answers"),
     h("div", { role: "radiogroup", "aria-label": "Model", onkeydown: arrows }, MODELS.map(([v, text, k]) =>
       choice("radio", "Model:" + key, v, model === v, false, { class: model === v ? "pick-row on" : "pick-row", onclick: () => set("model", v) },

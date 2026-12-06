@@ -30,6 +30,8 @@ data class Snapshot(
     val questions: List<Question> = emptyList(),
     val outgoingMessages: List<OutgoingMessage> = emptyList(),
     val reviewRequests: List<ReviewRequest> = emptyList(),
+    /** The reviews asked of the owner could not be read this time, in words; empty when they were. */
+    val askedMissing: String = "",
     val chat: Chat = Chat(),
     val settings: Settings = Settings(),
     val capabilities: List<Capability> = emptyList(),
@@ -66,6 +68,8 @@ data class Snapshot(
     val uiScenarios: Map<String, List<UiScenario>> = emptyMap(),
     /** Which blocks the server is reading again now; each fills by itself when its read lands. */
     val reading: Reading = Reading(),
+    /** The tracker's address of each ticket a pull request is for that is no task (a task has its own link). */
+    val ticketLinks: Map<String, String> = emptyMap(),
 ) {
     /** The invented data of the demo, not the owner's own. */
     val isDemo get() = app.mode == "demo"
@@ -127,9 +131,10 @@ data class Snapshot(
                     drafts = r.list("drafts") { Draft(it.text("id"), it.text("file"), it.number("line"), it.text("side"), it.text("text"), it.flag("mine")) },
                     description = r.text("description"), headCommit = r.text("headCommit"), stale = r.flag("stale"),
                     summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"), link = r.text("link"),
-                    testing = r.flag("testing"), tested = testReport(r["tested"]), knowledgeNotes = r.texts("knowledgeNotes"),
+                    testing = r.flag("testing"), tested = testReport(r["tested"]), forTeam = r.flag("forTeam"), knowledgeNotes = r.texts("knowledgeNotes"),
                 )
             },
+            askedMissing = o.part("codeHost").text("asked"),
             chat = o.part("chat").let { c ->
                 Chat(
                     lookedAt = c.text("lookedAt"), looking = c.flag("looking"), error = c.text("error"),
@@ -152,7 +157,7 @@ data class Snapshot(
                 Settings(
                     it.text("theme", "system"), it.texts("favourites"), it.texts("taskOrder"),
                     trackerSync = schedule.flag("trackerSync"), overnight = schedule.flag("overnight"), noCleanup = schedule.flag("noCleanup"),
-                    answerStyle = it.text("answerStyle"), tracker = it.text("tracker"), errorsFrom = it.text("errorsFrom"),
+                    answerStyle = it.text("answerStyle"), myRules = it.text("myRules"), tracker = it.text("tracker"), errorsFrom = it.text("errorsFrom"),
                     quietFrom = it.part("quietHours").text("from"), quietTo = it.part("quietHours").text("to"),
                     trackerAbout = it.text("trackerAbout"), trackerConnector = it.text("trackerConnector"), trackerEvery = it.number("trackerEvery"),
                     trackerStages = it.part("trackerStages").mapValues { (_, v) -> (v as? JsonArray).stageRules() },
@@ -213,7 +218,7 @@ data class Snapshot(
                     groups = e.list("groups") { g ->
                         Errors.Group(
                             g.text("id"), g.text("title"), g.text("text"), g.text("logs"), g.flag("reacted"), g.text("mark"),
-                            g.list("alerts") { Errors.Alert(it.text("time"), it.text("link")) },
+                            g.list("alerts") { Errors.Alert(it.text("time"), it.text("link"), it.text("chat")) },
                             days = g.list("days") { Errors.Day(it.text("day"), it.number("count")) }, source = g.text("source"),
                             detail = (g["detail"] as? JsonObject)?.let {
                                 Errors.Detail(
@@ -222,6 +227,7 @@ data class Snapshot(
                                 )
                             },
                             taken = (g["reaction"] as? JsonObject)?.text("text").orEmpty(),
+                            markChat = g.text("markChat"), note = g.text("note"), reply = g.text("reply"),
                         )
                     },
                 )
@@ -239,6 +245,8 @@ data class Snapshot(
             setup = o.part("setup").let { u ->
                 Setup(
                     present = o["setup"] is JsonObject,
+                    container = u.flag("container"),
+                    reposMissing = u.flag("reposMissing"),
                     engine = u.text("engine"),
                     engines = u.list("engines") {
                         Setup.Engine(
@@ -280,6 +288,7 @@ data class Snapshot(
                     )
                 } ?: emptyList()
             },
+            ticketLinks = o.part("ticketLinks").mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.let { k to it.content } }.toMap(),
         )
     }
 }
@@ -311,6 +320,8 @@ data class Settings(
     val overnight: Boolean = false,
     val noCleanup: Boolean = false,
     val answerStyle: String = "",
+    /** The owner's own rules every agent gets with its work, like a CLAUDE.md of their own. */
+    val myRules: String = "",
     val tracker: String = "",
     val errorsFrom: String = "",
     val quietFrom: String = "",
@@ -433,12 +444,19 @@ data class Errors(val readAt: String = "", val error: String = "", val partial: 
         val detail: Detail? = null,
         /** Who took it where it was raised, and how: "Anna replied", "Ivan · :eyes:", "You reacted"; empty when the source did not say. */
         val taken: String = "",
+        /** How the owner's mark stands in the chat, when it is not there as a reaction: "here", only in the app; "left", taken off here, still in the chat. */
+        val markChat: String = "",
+        /** The owner's own note, kept only in the app. */
+        val note: String = "",
+        /** The owner's last reply in the thread of the alert. */
+        val reply: String = "",
     ) {
         /** Nobody took it: nobody reacted where it was raised, and the owner put no mark on it. */
         val open get() = !reacted && mark.isEmpty()
     }
 
-    data class Alert(val time: String, val link: String)
+    /** @property chat "C…/ts", the alert's message in the chat; empty when it came from elsewhere. */
+    data class Alert(val time: String, val link: String, val chat: String = "")
 
     /** `day` as 2026-03-01. */
     data class Day(val day: String, val count: Int)
@@ -504,6 +522,10 @@ data class Setup(
     val picks: Picks? = null,
     /** What the chosen agent says of its connectors; null before it was asked. */
     val plugs: Plugs? = null,
+    /** The app runs in its container. */
+    val container: Boolean = false,
+    /** No folder with the repositories is connected: tasks, conflict fixes and the study have nothing to work in. */
+    val reposMissing: Boolean = false,
 ) {
     /**
      * How the agent is signed in ("claude.ai", "yes", "other", "none"), and each connector it lists.
@@ -615,6 +637,19 @@ data class Project(
     val briefError: String = "",
     /** The project's own note from what the owner gave the assistant to know; null when there is none to show or choose. */
     val own: OwnNote? = null,
+    /** Where it was found: "tracker", "document", or both. */
+    val from: List<String> = emptyList(),
+    /** What a document of the owner's tells of it; null when none does. */
+    val known: KnownProject? = null,
+)
+
+/** A project as a document the owner gave the assistant tells of it. */
+data class KnownProject(
+    val name: String,
+    val goal: String = "",
+    val file: String = "",
+    val tickets: List<String> = emptyList(),
+    val people: List<String> = emptyList(),
 )
 
 /**
@@ -768,6 +803,8 @@ data class PullRequest(
     val checks: List<Check>,
     val reviewers: List<Reviewer>,
     val checksState: String = "",
+    /** What automation accounts approved or asked for: no person's review, shown apart and quietly. */
+    val bots: List<Reviewer> = emptyList(),
     val kind: String = "",
     val head: String = "",
     val base: String = "",
@@ -804,12 +841,25 @@ data class PullRequest(
     val commits: List<Commit> = emptyList(),
     /** How many of [commits] the code host does not have yet. */
     val toPush: Int = 0,
+    /** Its latest commits as the code host keeps them, newest first; [historyCount] is how many it has in all. */
+    val history: List<Commit> = emptyList(),
+    val historyCount: Int = 0,
     /** What the latest reviewer who asked for changes asked; null when nobody asks. */
     val changesAsked: ChangesAsk? = null,
 )
 
-/** One commit of a branch: [hash] shortened, [unpushed] while only the local folder has it. */
-data class Commit(val hash: String, val title: String, val time: String = "", val unpushed: Boolean = false)
+/** One commit of a branch: [hash] shortened, [unpushed] while only the local folder has it, [link] the commit on the code host. */
+data class Commit(val hash: String, val title: String, val time: String = "", val unpushed: Boolean = false, val author: String = "", val link: String = "")
+
+/** "12 commits": how many a pull request has, the folder's when it holds the branch, else the code host's; empty with none. */
+fun commitCount(p: PullRequest): String {
+    val n = if (p.commits.isNotEmpty()) p.commits.size else maxOf(p.historyCount, p.history.size)
+    return when (n) {
+        0 -> ""
+        1 -> "1 commit"
+        else -> "$n commits"
+    }
+}
 
 /** "3 commits to push", or empty when nothing waits to be pushed. */
 fun toPushLine(n: Int): String = when {
@@ -856,23 +906,29 @@ internal fun testReport(v: Any?): TestReport? =
  * The assistant's merge of the fresh base into a pull request's branch, made in a folder of its own.
  * Nothing is pushed until the owner presses "Push the fix".
  *
- * @property step what it does now, while it runs.
- * @property files the files whose conflicts it resolved.
+ * The same of a task's pull request comes from the task's own run, and is never ready there.
+ *
+ * @property stop what assistant.stop takes to stop it, while it runs.
+ * @property files the files whose conflicts it resolves, known once the merge stopped at them.
  * @property tests "passed", "failed" or "none".
  * @property problem why there is no fix, in one sentence.
  * @property ready the merge is committed and can be pushed.
  * @property pushNote why the last push was refused, in one line.
+ * @property committed a task's assistant committed the merge, and it waits for its push.
+ * @property pushed when the fix was pushed, while the code host still says it conflicts.
  */
 data class ConflictFix(
     val asked: String = "",
     val running: Boolean = false,
-    val step: String = "",
+    val stop: String = "",
     val files: List<String> = emptyList(),
     val tests: String = "",
     val diff: String = "",
     val problem: String = "",
     val ready: Boolean = false,
     val pushNote: String = "",
+    val committed: Boolean = false,
+    val pushed: String = "",
 )
 
 /** `detail` says why it failed, in the code host's words. */
@@ -895,7 +951,10 @@ data class Finished(val text: String, val time: String, val task: String, val ki
  * @property id the name it is stopped by: the conversation it answers in, or its own when it works in the background.
  * @property about what a background run is about; empty for the one that answers.
  */
-data class Agent(val id: String, val task: String, val text: String, val since: String, val about: String = "")
+data class Agent(val id: String, val task: String, val text: String, val since: String, val about: String = "", val place: AgentPlace? = null)
+
+/** Where a piece of the assistant's work shows, as the server names it: a kind, what it is about, and a short name. */
+data class AgentPlace(val kind: String, val id: String = "", val project: String = "", val name: String = "")
 
 /** Something the assistant will take up when it gets to it. `whenever` is now, background or overnight: "when" in the server's words. */
 data class Queued(val task: String, val text: String, val whenever: String)
@@ -993,6 +1052,8 @@ data class ReviewRequest(
     val tested: TestReport? = null,
     /** The owner's notes that went with the assistant's review. */
     val knowledgeNotes: List<String> = emptyList(),
+    /** Asked of a team the owner is in, not in person: shown quietly, it waits for nobody in particular. */
+    val forTeam: Boolean = false,
 )
 
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */
@@ -1013,7 +1074,7 @@ data class Reading(val code: Boolean = false, val tracker: Boolean = false, val 
 
 /**
  * @property note [error] with its link, and whether something the owner set up is broken; only a broken one is a warning.
- * @property cannot what the app cannot do with these messages, so its button is not shown: "reply", "react", "task".
+ * @property cannot what the app cannot do with these messages, so its button is not shown: "reply", "react", "unreact", "task".
  */
 data class Chat(
     val lookedAt: String = "",
@@ -1218,6 +1279,8 @@ private fun JsonObject.project() = Project(
     documents = list("documents") { it.document() },
     briefWriting = flag("briefWriting"), briefError = text("briefError"),
     own = (this["own"] as? JsonObject)?.let { OwnNote(it.text("path"), it.text("text"), it.flag("chosen"), it.texts("choices")) },
+    from = texts("from"),
+    known = (this["known"] as? JsonObject)?.let { KnownProject(it.text("name"), it.text("goal"), it.text("file"), it.texts("tickets"), it.texts("people")) },
     brief = (this["brief"] as? JsonObject)?.let { b ->
         Brief(
             generatedAt = b.text("generatedAt"), about = b.text("about"), ownerPart = b.text("ownerPart"), deadline = b.dated("deadline"),
@@ -1236,7 +1299,10 @@ private fun JsonObject.dated() = Dated(text("text", text("title", text("what")))
 private fun JsonObject.dated(name: String) = (this[name] as? JsonObject)?.dated()
 
 /** A run of the assistant, as the snapshot and a conversation both name it. */
-internal fun JsonObject.agent() = Agent(text("id"), text("task"), text("text"), text("since"), text("about"))
+internal fun JsonObject.agent() = Agent(
+    text("id"), text("task"), text("text"), text("since"), text("about"),
+    (this["place"] as? JsonObject)?.let { AgentPlace(it.text("kind"), it.text("id"), it.text("project"), it.text("name")) },
+)
 
 private fun JsonObject.document() = Document(text("kind"), text("name"), text("link"), text("date"), text("task"))
 
@@ -1245,19 +1311,23 @@ private fun pullRequest(p: JsonObject) = PullRequest(
     state = p.text("state"), host = p.text("host"),
     checks = p.part("ci").list("checks") { Check(it.text("name"), it.text("state"), it.text("detail")) },
     reviewers = p.list("reviewers") { Reviewer(it.text("person"), it.text("verdict")) },
+    bots = p.list("bots") { Reviewer(it.text("person"), it.text("verdict")) },
     checksState = p.part("ci").text("state"), kind = p.text("kind"), head = p.text("head"), base = p.text("base"),
     description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
     approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),
     link = p.text("link"), key = p.text("key"), review = p.text("review"),
     fix = (p["fix"] as? JsonObject)?.let {
         ConflictFix(
-            it.text("asked"), it.flag("running"), it.text("step"), it.texts("files"), it.text("tests"), it.text("diff"),
-            it.text("problem"), it.flag("ready"), it.text("pushNote"),
+            it.text("asked"), it.flag("running"), it.text("stop"), it.texts("files"), it.text("tests"), it.text("diff"),
+            it.text("problem"), it.flag("ready"), it.text("pushNote"), it.flag("committed"), it.text("pushed"),
         )
     },
     checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),
     testing = p.flag("testing"), tested = testReport(p["tested"]),
-    commits = p.list("commits") { Commit(it.text("hash"), it.text("title"), it.text("time"), it.flag("unpushed")) }, toPush = p.number("toPush"),
+    commits = p.list("commits") { commit(it) }, toPush = p.number("toPush"),
+    history = p.list("history") { commit(it) }, historyCount = p.number("historyCount"),
     changesAsked = changesAsk(p["changesAsked"]),
     closeReason = p.text("closeReason"), closedAt = p.text("closedAt"),
 )
+
+private fun commit(o: JsonObject) = Commit(o.text("hash"), o.text("title"), o.text("time"), o.flag("unpushed"), o.text("author"), o.text("link").takeIf { it.startsWith("https://") } ?: "")

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -264,12 +265,9 @@ func (c Client) one(ctx context.Context, token string, m mergeRequest, full bool
 		}
 	}
 	var approvals struct {
-		Approved bool `json:"approved"`
-		Left     int  `json:"approvals_left"`
-		By       []struct {
-			User user      `json:"user"`
-			At   time.Time `json:"approved_at"`
-		} `json:"approved_by"`
+		Approved bool       `json:"approved"`
+		Left     int        `json:"approvals_left"`
+		By       []approval `json:"approved_by"`
 	}
 	_, err = c.get(ctx, path+"/approvals", token, &approvals)
 	if softly(err) != nil {
@@ -285,8 +283,8 @@ func (c Client) one(ctx context.Context, token string, m mergeRequest, full bool
 	case p.Decision != "" || !p.Ruled:
 	case approvals.Left > 0:
 		p.Decision = host.ReviewRequired
-	case approvals.Approved && len(approvals.By) > 0:
-		p.Decision = host.ReviewApproved
+	case approvals.Approved && slices.ContainsFunc(approvals.By, func(a approval) bool { return !a.User.automation() }):
+		p.Decision = host.ReviewApproved // a person approved, not only automation accounts
 	}
 
 	if single.HeadPipeline != nil {
@@ -315,8 +313,35 @@ func (c Client) one(ctx context.Context, token string, m mergeRequest, full bool
 			return host.Pull{}, err
 		}
 		p.Threads = threads
+		if p.History, p.HistoryCount, err = c.history(ctx, token, path); err != nil {
+			return host.Pull{}, err
+		}
 	}
 	return p, nil
+}
+
+// history reads a merge request's latest commits, newest first as GitLab
+// gives them, and how many it has in all.
+func (c Client) history(ctx context.Context, token, path string) ([]host.Commit, int, error) {
+	var commits []struct {
+		ID        string    `json:"short_id"`
+		Title     string    `json:"title"`
+		Author    string    `json:"author_name"`
+		Committed time.Time `json:"committed_date"`
+		WebURL    string    `json:"web_url"`
+	}
+	head, err := c.get(ctx, path+"/commits?per_page="+strconv.Itoa(host.MaxHistory), token, &commits)
+	if err != nil {
+		return nil, 0, softly(err)
+	}
+	var out []host.Commit
+	for _, m := range commits {
+		if hash := host.ShortHash(m.ID); hash != "" {
+			out = append(out, host.Commit{Hash: hash, Title: host.Clip(host.Plain(m.Title), 200), Author: host.Clip(host.Plain(m.Author), 80), Time: m.Committed, Link: host.WebLink(m.WebURL)})
+		}
+	}
+	total, _ := strconv.Atoi(head.Get("X-Total"))
+	return out, max(total, len(out)), nil
 }
 
 // pipelineState says what a pipeline's state means for the merge request.
@@ -488,4 +513,10 @@ func (c Client) Head(ctx context.Context, token string, p host.Pull) (string, er
 		return "", host.ErrUnreachable
 	}
 	return m.SHA, nil
+}
+
+// approval is one account's approval of a merge request.
+type approval struct {
+	User user      `json:"user"`
+	At   time.Time `json:"approved_at"`
 }

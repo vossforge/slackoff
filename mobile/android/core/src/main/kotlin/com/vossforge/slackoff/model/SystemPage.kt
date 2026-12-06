@@ -31,6 +31,8 @@ data class SystemPage(
     val cleanup: Cleaning? = null,
     val schedule: List<Switch> = emptyList(),
     val answerStyle: String? = null,
+    /** The owner's own rules for every agent, read only; changed on the web. */
+    val myRules: String = "",
     val models: List<String> = emptyList(),
     val shorter: Switch? = null,
     val reads: Reads? = null,
@@ -180,6 +182,7 @@ fun systemPage(s: Snapshot, session: SessionInfo?, offline: Boolean, now: Instan
                 ),
             ),
             answerStyle = st.answerStyle,
+            myRules = st.myRules,
             ownData = when {
                 session?.canConnect != true ->
                     SystemPage.OwnData("This run of the app keeps nothing, so it shows the test data only. Start it without -memory to connect your own accounts.")
@@ -238,6 +241,7 @@ fun systemPage(s: Snapshot, session: SessionInfo?, offline: Boolean, now: Instan
         inside = "The app reads your tracker, team chat, mail, calendar and documents through $agent's own connectors. " +
             "They are connected in $agent, not here: what is not connected there is not read.",
         answerStyle = st.answerStyle.takeIf { asks },
+        myRules = st.myRules,
         models = if (asks) s.setup.models.map { it.what + ": " + it.model } else emptyList(),
         shorter = if (asks) {
             SystemPage.Switch(

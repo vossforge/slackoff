@@ -16,6 +16,8 @@ struct Ways: Sendable {
     var system: @MainActor (String) -> Void = { _ in }
     /// To the team lead's view, when it is on.
     var team: @MainActor () -> Void = {}
+    /// Another tab, from its start, with a page opened on it when one is given.
+    var tab: @MainActor (String, Place?) -> Void = { _, _ in }
 }
 
 extension EnvironmentValues {
@@ -143,7 +145,8 @@ struct MainScreen: View {
         .overlay(alignment: .top) { Color.clear.frame(height: 0).background(Palette.paper.ignoresSafeArea(edges: .top)) }
         .environment(\.ways, Ways(go: { path.wrappedValue.append($0) }, home: { page = "home"; opened = [] },
                                    system: { part in page = "system"; openedFromSystem = []; store.systemAt = part },
-                                   team: { page = "team"; openedFromTeam = [] }))
+                                   team: { page = "team"; openedFromTeam = [] },
+                                   tab: { id, to in page = id; self.path(id).wrappedValue = to.map { [$0] } ?? [] }))
         .safeAreaInset(edge: .bottom, spacing: 0) { NoticeBar() }
     }
 }

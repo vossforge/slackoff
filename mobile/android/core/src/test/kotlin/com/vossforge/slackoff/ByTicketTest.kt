@@ -8,9 +8,13 @@
 
 package com.vossforge.slackoff
 
+import com.vossforge.slackoff.model.Changes
+import com.vossforge.slackoff.model.KeyLink
+import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.PullRequest
 import com.vossforge.slackoff.model.TaskPull
 import com.vossforge.slackoff.model.TurnView
+import com.vossforge.slackoff.model.changesPage
 import com.vossforge.slackoff.model.homePage
 import com.vossforge.slackoff.model.pullsPage
 import com.vossforge.slackoff.model.taskPulls
@@ -79,6 +83,29 @@ class ByTicketTest {
 
     @Test
     fun `a task's pull request names the other tickets it is for`() {
-        assertEquals("acme/api · open · also KITE-14", taskPulls(s, "KITE-12")!!.groups.single().rows.single().facts)
+        val row = taskPulls(s, "KITE-12")!!.rows.single()
+        assertEquals(listOf("#2", "open", listOf("also KITE-14")), listOf(row.name, row.state, row.extra))
+    }
+
+    @Test
+    fun `a pull request opened from the list names its ticket at its top`() {
+        val withLinks = s.copy(
+            tasks = s.tasks.map { it.copy(link = "https://tracker.example.com/browse/KITE-12") },
+            ticketLinks = mapOf("KITE-14" to "https://tracker.example.com/browse/KITE-14"),
+        )
+        val line = changesPage(withLinks, "acme/api#2", Changes.Files(emptyList()), now = Fixture.now)!!.ticket!!
+        assertEquals(KeyLink("KITE-12", Place.Task("KITE-12"), "https://tracker.example.com/browse/KITE-12"), line.key)
+        assertEquals("Seeking in the player", line.title)
+        assertEquals(listOf(KeyLink("KITE-14", null, "https://tracker.example.com/browse/KITE-14")), line.also)
+        val other = changesPage(withLinks, "acme/api#5", Changes.Files(emptyList()), now = Fixture.now)!!.ticket!!
+        assertEquals(KeyLink("LOOM-3", null, ""), other.key)
+        assertEquals("", other.title)
+        assertNull(changesPage(withLinks, "acme/web#3", Changes.Files(emptyList()), now = Fixture.now)!!.ticket)
+    }
+
+    @Test
+    fun `the tracker's links of tickets that are no task are read`() {
+        val read = Fixture.changed { it.with("ticketLinks", json("""{"OPS-3":"https://tracker.example.com/browse/OPS-3","BAD":7}""")) }
+        assertEquals(mapOf("OPS-3" to "https://tracker.example.com/browse/OPS-3"), read.ticketLinks)
     }
 }

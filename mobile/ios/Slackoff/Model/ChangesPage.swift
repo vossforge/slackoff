@@ -83,23 +83,46 @@ extension Snapshot {
         return nil
     }
 
+    /// The few words a conflict being fixed starts with, before the assistant has found the files.
+    static let resolving = "Resolving…"
+
+    /// A fix that runs this long takes longer than usual; the run stops by itself at 30 minutes.
+    static let slowFix: TimeInterval = 15 * 60
+
+    /// Where a conflict's fix stands, the same for a task's pull request and one no task holds: being resolved,
+    /// one line with the files and the time, and Stop; pushed and waiting for the code host to look again;
+    /// committed and waiting for the owner's push; or why there is none, with Try again. Nil when there is
+    /// nothing to say, or a fix is ready to push. What the assistant does is in its chat, never here.
+    static func fixState(_ p: PullRequest, now: Date, again: (String) -> WayOn) -> [WayOn]? {
+        guard let fix = p.fix else { return nil }
+        if fix.running {
+            let took = Words.date(fix.asked).map { now.timeIntervalSince($0) } ?? 0
+            let n = fix.files.count
+            let words = took >= slowFix ? "Taking longer than usual" : n > 0 ? "Resolving \(n) file" + (n == 1 ? "" : "s") : resolving
+            var ways: [WayOn] = [.note(took >= 60 ? words + " · " + Words.span(fix.asked, now: now) : words)]
+            if !fix.stop.isEmpty { ways.append(.offer(Offer(label: "Stop", primary: false, action: Action(type: "assistant.stop", id: fix.stop)))) }
+            return ways
+        }
+        if !fix.pushed.isEmpty { return [.note("Pushed · waiting for \(p.host.isEmpty ? "the code host" : p.host) to check again")] }
+        if fix.committed { return [.note("Merged · waiting for your push")] }
+        if !fix.problem.isEmpty { return [.note(fix.problem), again("Try again")] }
+        return nil
+    }
+
     /// The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
     /// a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
     func fixingConflict(_ p: PullRequest, now: Date) -> [WayOn] {
         guard p.conflict else { return [] }
+        // without the folder of repositories there is nothing to fix the conflict in
+        if !(p.fix?.running ?? false), !(p.fix?.ready ?? false), let missing = ReposNote.of(self, "Conflict fixes") { return [.note(missing)] }
         if !p.task.isEmpty {
             guard let t = tasks.first(where: { $0.key == p.task }) else { return [] }
-            if let asked = Words.date(t.conflictAskedAt), now.timeIntervalSince(asked) < 6 * 3600 {
-                return [.note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now: now))]
-            }
-            return [.offer(Offer(label: "Fix the conflict", primary: false, action: Action(type: "task.fixConflicts", task: t.key)))]
+            let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: true, action: Action(type: "task.fixConflicts", task: t.key))) }
+            return Self.fixState(p, now: now, again: ask) ?? [ask("Fix the conflict")]
         }
-        let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: false, action: Action(type: "pr.fixConflicts", pr: p.id), picks: true)) }
+        let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: true, action: Action(type: "pr.fixConflicts", pr: p.id), picks: true)) }
         guard let fix = p.fix else { return [ask("Fix the conflict")] }
-        if fix.running {
-            return [.note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now: now) + (fix.step.isEmpty ? "" : " · " + fix.step))]
-        }
-        guard fix.ready else { return (fix.problem.isEmpty ? [] : [.note(fix.problem)]) + [ask(fix.problem.isEmpty ? "Fix the conflict" : "Try again")] }
+        guard fix.ready else { return Self.fixState(p, now: now, again: ask) ?? [ask("Fix the conflict")] }
         let said = Self.fixed(fix)
         var ways: [WayOn] = [.note(said)]
         if !fix.pushNote.isEmpty { ways.append(.note(fix.pushNote)) }
@@ -194,7 +217,7 @@ struct Testing: Equatable, Sendable {
         guard number > 0, state != "merged", state != "closed" else { return nil }
         let report = tested.map { Report(head: "The assistant tested " + ($0.commit.isEmpty ? "it" : $0.commit) + " " + Words.ago($0.time, now: now), text: $0.text, problem: $0.problem) }
         if testing { return Testing(running: "Testing…", report: report) }
-        return Testing(offer: Offer(label: tested == nil ? "Test it" : "Test it again", primary: false, action: Action(type: "pr.test", pr: id), done: "The assistant is testing it", picks: true),
+        return Testing(offer: Offer(label: tested == nil ? "Test it" : "Test it again", primary: true, action: Action(type: "pr.test", pr: id), done: "The assistant is testing it", picks: true),
                        report: report)
     }
 }
@@ -252,6 +275,8 @@ struct ChangesPage: Equatable, Sendable {
     var id = ""
     /// "LAN-198 · Address autocomplete": the task it belongs to, and the way there.
     var task: Lead?
+    /// At the top: the ticket it is for, to its task and the tracker, with the task's title; nil for none.
+    var ticket: TicketLine?
     var title = ""
     var badge = ""
     /// "lantern/web #388 · main ← agent/LAN-198"
@@ -259,6 +284,8 @@ struct ChangesPage: Equatable, Sendable {
     var baseWarning = ""
     /// "Reviewers: Priya Raman commented"
     var reviewers = ""
+    /// "Bots: review-bot approved · not a person's review": a bot's word, apart and quiet; empty when none said one.
+    var bots = ""
     /// Under the title: why it cannot be merged yet, and what the fix of a conflict is doing, said calmly.
     var actionNotes: [String] = []
     /// Under the title, in one row: merge, fix the conflict, push the fix, close.
@@ -278,9 +305,12 @@ struct ChangesPage: Equatable, Sendable {
     var bare = false
 
     var description = ""
-    /// The branch's commits as the local folder holds them, the ones not pushed yet first; commitsNote says how many wait to be pushed.
+    /// The commits, newest first: the folder's, the ones not pushed yet first, or without a folder the code host's.
+    /// commitsTitle is "12 commits"; commitsNote says how many wait to be pushed; commitsMore says only the latest are shown.
     var commits: [CommitLine] = []
+    var commitsTitle = ""
     var commitsNote = ""
+    var commitsMore = ""
     var checks: [CheckRow] = []
     var checksEmpty = ""
     /// "2 failing", "all passed": the checks in two words.
@@ -296,7 +326,7 @@ struct ChangesPage: Equatable, Sendable {
     /// Comments of reviewers that wait for a reply, named in one line each.
     /// Comments of reviewers that wait for a reply, in the order of the code: file by file, line by line.
     var openThreads: [ThreadLine] = []
-    /// "4 open comments": the one quiet line above the code, with "next ›" going through the placed ones.
+    /// "4 open comments · waiting for your reply": above the `openThreads`, each named with who wrote it; "next ›" goes through the placed ones.
     var commentsLine = ""
     /// How many open comments each file has; `commentsIn` counts a folder too.
     var commentCounts: [String: Int] = [:]
@@ -437,12 +467,14 @@ struct TestsTab: Equatable, Sendable {
     }
 }
 
-/// One commit of the branch; note is "not pushed · 5 min ago" while only the local folder has it, else just when.
+/// One commit, newest first; note is "not pushed · 5 min ago" while only the local folder has it, else who and when.
+/// link opens the commit on the code host; empty when it has none.
 struct CommitLine: Equatable, Identifiable, Sendable {
     var hash: String
     var title: String
     var note: String
     var unpushed = false
+    var link = ""
     var id: String { hash }
 }
 
@@ -591,11 +623,13 @@ extension ChangesPage {
 
         self.id = id
         if !p.task.isEmpty { task = Lead(label: p.task + (t.map { " · " + $0.title } ?? ""), to: .task(p.task)) }
+        ticket = TicketLine(s, id: p.id, task: p.task)
         title = p.title
         self.badge = badge(p)
         self.name = name + " · " + Names.branches(base: p.base, head: p.head)
         baseWarning = p.baseWarning
         reviewers = p.reviewers.isEmpty ? "" : "Reviewers: " + s.reviewers(p)
+        bots = ChangesPage.botsLine(p)
         if siblings.count > 1 {
             self.siblings = siblings.map { Sibling(id: $0.id, kind: $0.kind.prefix(1).uppercased() + $0.kind.dropFirst(), repo: $0.repo, badge: badge($0), current: $0.id == id) }
         }
@@ -636,8 +670,14 @@ extension ChangesPage {
         if v.turn == "assistant", files?.isEmpty ?? true { bare = true; return }
 
         description = p.description
-        commits = p.commits.map { CommitLine(hash: $0.hash, title: $0.title, note: ($0.unpushed ? "not pushed · " : "") + Words.ago($0.time, now: now), unpushed: $0.unpushed) }
+        commits = (p.commits.isEmpty ? p.history : p.commits).map {
+            CommitLine(hash: $0.hash, title: $0.title,
+                       note: ($0.unpushed ? "not pushed · " : "") + [$0.author, $0.time.isEmpty ? "" : Words.ago($0.time, now: now)].filter { !$0.isEmpty }.joined(separator: " · "),
+                       unpushed: $0.unpushed, link: $0.link)
+        }
+        commitsTitle = commitCount(p)
         commitsNote = toPushLine(p.toPush)
+        commitsMore = p.commits.isEmpty && p.historyCount > p.history.count ? "The latest \(p.history.count) are shown." : ""
         checks = p.checks.map { CheckRow(glyph: Names.checkGlyphs[$0.state] ?? "○", name: $0.name, state: Self.checkWords[$0.state] ?? $0.state,
                                          failed: $0.state == "fail", why: $0.state == "fail" ? $0.detail : "") }
         checksEmpty = !checks.isEmpty ? "" : local ? "They start when it is published." : "No checks ran on the code host."
@@ -662,7 +702,7 @@ extension ChangesPage {
             ThreadLine(id: $0.id, file: $0.file, text: s.person($0.person) + ": " + $0.text, line: $0.line, placed: onShownLine($0),
                        link: $0.link.hasPrefix("https://") ? OutLink(label: "Open on " + there, link: $0.link) : nil)
         }
-        commentsLine = open.isEmpty ? "" : open.count == 1 ? "1 open comment" : "\(open.count) open comments"
+        commentsLine = open.isEmpty ? "" : (open.count == 1 ? "1 open comment" : "\(open.count) open comments") + " · waiting for your reply"
         commentCounts = Dictionary(open.map { ($0.file, 1) }, uniquingKeysWith: +)
 
         // What is settled (a resolved note, a reviewer's comment that got its answer) stays out of the code until the owner asks for it.
@@ -801,5 +841,15 @@ extension ChangesPage {
         box.resolved = n.status == "resolved"
         box.short = n.text.count > 90 ? n.text.prefix(90) + "…" : n.text
         return box
+    }
+}
+
+extension ChangesPage {
+    /// What automation accounts approved or asked for, in one quiet line: no
+    /// person's review, so never "Approved". Empty when no bot said either.
+    static func botsLine(_ p: PullRequest) -> String {
+        let said = p.bots.filter { $0.verdict == "approved" || $0.verdict == "changes" }
+        if said.isEmpty { return "" }
+        return "Bots: " + said.map { $0.person + ($0.verdict == "approved" ? " approved" : " asked for changes") }.joined(separator: ", ") + " · not a person's review"
     }
 }

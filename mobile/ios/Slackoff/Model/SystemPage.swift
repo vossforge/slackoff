@@ -25,6 +25,8 @@ struct SystemPage: Equatable, Sendable {
     var schedule: [Switch] = []
     /// How the assistant should talk to the owner; nil where there is no assistant to talk to.
     var answerStyle: String?
+    /// The owner's own rules for every agent, read only; changed on the web.
+    var myRules = ""
     var models: [String] = []
     var shorter: Switch?
     var reads: Reads?
@@ -254,9 +256,10 @@ struct SystemPage: Equatable, Sendable {
                 Switch(title: "Nightly conversation cleanup", text: "Long chats with the assistant are replaced by a short summary every night.", on: !st.noCleanup, press: setting(.init(cleanup: st.noCleanup))),
             ]
             answerStyle = st.answerStyle
+            myRules = st.myRules
             answers = AnswersBox(full: full, style: st.answerStyle)
             if let k = s.knowledge { knowledge = KnowledgeBox(k, s, now: now) }
-            if let le = s.learned { learned = LearnedBox(le, now: now) }
+            learned = LearnedBox.of(s, now: now)
             if !(session?.canConnect ?? false) {
                 ownData.text = "This run of the app keeps nothing, so it shows the test data only. Start it without -memory to connect your own accounts."
             } else if session?.passphraseSet ?? false {
@@ -288,6 +291,7 @@ struct SystemPage: Equatable, Sendable {
         }
         let agent = s.setup.engines.first { $0.id == s.setup.engine }?.name ?? "your agent"
         insideTitle = "Connect your tools inside " + agent
+        myRules = s.settings.myRules
         inside = "The app reads your tracker, team chat, mail, calendar and documents through \(agent)'s own connectors. They are connected in \(agent), not here: what is not connected there is not read."
         if s.can("assistant") {
             answerStyle = s.settings.answerStyle
@@ -308,7 +312,7 @@ struct SystemPage: Equatable, Sendable {
         notSetUp = caps.filter { ($0.state == "optional" && $0.act.isEmpty) || $0.look == "later" }.map(Self.capRow)
         plugs = s.setup.plugs.map(PlugsBox.init)
         if let k = s.knowledge { knowledge = KnowledgeBox(k, s, now: now) }
-        if let le = s.learned { learned = LearnedBox(le, now: now) }
+        learned = LearnedBox.of(s, now: now)
         server = [Fact(title: offline ? "Not reachable" : "Running", text: "\(s.server.freeDiskGb) GB free", wrong: offline),
                   Fact(title: "Saved sign-ins are encrypted.", text: "Their key is kept " + (Self.keyPlaces[s.setup.keyPlace] ?? "on this machine") + ".")]
     }

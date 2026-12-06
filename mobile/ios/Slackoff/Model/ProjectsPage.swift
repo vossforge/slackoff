@@ -91,10 +91,10 @@ struct ProjectCard: Equatable, Identifiable, Sendable {
 }
 
 extension Snapshot {
-    /// A project with no task and no overview is quiet: it waits behind a fold, out of the way.
+    /// A project with no task and no overview is quiet: it waits behind a fold, out of the way. One the owner's documents tell of is not.
     func isQuiet(_ p: Project) -> Bool {
         let g = derived.projects[p.id] ?? Progress()
-        return p.brief == nil && !p.briefWriting && g.done + g.inReview + g.inProgress + g.notStarted == 0
+        return p.brief == nil && !p.briefWriting && p.known == nil && g.done + g.inReview + g.inProgress + g.notStarted == 0
     }
 
     /// Puts a project among the favourites, or takes it out.
@@ -177,6 +177,22 @@ struct ProjectPage: Equatable, Sendable {
     /// The owner's notes that went with the assistant's request, in one quiet line; empty for none.
     static func notesWent(_ paths: [String]) -> String {
         paths.isEmpty ? "" : "With your notes: " + paths.joined(separator: ", ")
+    }
+
+    /// Where the project was found, said quietly; nil when nothing says.
+    var source: Source?
+
+    /// "From the tracker · a document: notes/x.md"; the goal the document gives when the page does not say it already; "People: …"; the tickets it links, one the app has opening its task.
+    struct Source: Equatable, Sendable {
+        var from = ""
+        var goal = ""
+        var people = ""
+        var tickets: [Ticket] = []
+    }
+
+    struct Ticket: Equatable, Sendable {
+        var key = ""
+        var to: Place?
     }
 
     static let writeOverviewLabel = "Write overview"
@@ -294,6 +310,7 @@ struct ProjectPage: Equatable, Sendable {
         starred = s.settings.favourites.contains(id)
         star = s.starring(id)
         focus = p.focus
+        source = Self.source(s, p)
         add = Action(type: "task.add", scope: id)
         if let d = p.brief?.deadline, let date = Words.date(d.time) {
             deadline = Deadline(date: Words.day(d.time, zone: zone), what: d.text, left: Words.ago(d.time, now: now), soon: date.timeIntervalSince(now) <= 14 * 86400)
@@ -309,7 +326,7 @@ struct ProjectPage: Equatable, Sendable {
         board = columns.enumerated().compactMap { i, name in
             let cards = tasks.filter { view($0).column == i }.map { t -> BoardCard in
                 let v = view(t), wrong = v.turn == "problem" ? v.text : v.problem
-                let pulls = TaskPullList(s, key: t.key), age = Words.ago(v.latest, now: now)
+                let pulls = TaskPullList(board: s, key: t.key), age = Words.ago(v.latest, now: now)
                 if !wrong.isEmpty { return BoardCard(key: t.key, title: t.title, mark: "▲", says: wrong, wrong: true, pulls: pulls, age: age) }
                 return v.turn == "mine" ? BoardCard(key: t.key, title: t.title, mark: "●", says: "Your turn: " + v.text, pulls: pulls, age: age) : BoardCard(key: t.key, title: t.title, pulls: pulls, age: age)
             }
@@ -472,4 +489,23 @@ enum NoteRead: Equatable, Sendable {
     case opening
     case failed
     case text(NoteText)
+}
+
+extension ProjectPage {
+    /// Where a project was found: the tracker, a document of the owner's, or both; then what the document tells that the page does not.
+    static func source(_ s: Snapshot, _ p: Project) -> Source? {
+        let k = p.known
+        if p.from.isEmpty && k == nil { return nil }
+        var parts: [String] = []
+        if p.from.contains("tracker") { parts.append("the tracker") }
+        if p.from.contains("document") || k != nil { parts.append((k?.file ?? "").isEmpty ? "a document" : "a document: " + k!.file) }
+        let goal = k?.goal ?? ""
+        let people = k?.people ?? []
+        return Source(
+            from: "From " + parts.joined(separator: " · "),
+            goal: goal == p.focus ? "" : goal,
+            people: people.isEmpty ? "" : "People: " + people.joined(separator: ", "),
+            tickets: (k?.tickets ?? []).map { key in Ticket(key: key, to: s.tasks.contains { $0.key == key } ? .task(key) : nil) }
+        )
+    }
 }

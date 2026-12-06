@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, loadChat, signOut, isOwn, newest } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark, byTicket, ticketGroup, alsoFor, closedRow } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, prTag, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark, byTicket, ticketGroup, alsoFor, closedRow, reposNote } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -48,6 +48,8 @@ function chatCard(c) {
   const cannot = s.chat?.cannot || []; // what the app cannot do with these messages: its button is not shown
   const wantsWork = c.kind === "wants_work" && !c.task && !cannot.includes("task");
   const canReply = !cannot.includes("reply");
+  // A reaction the connector cannot take off stays: no Remove, and no picker once one is on, since another would replace it.
+  const canUnreact = !cannot.includes("unreact"), canReact = !cannot.includes("react") && (canUnreact || !c.reaction);
   const makeTask = async () => {
     const title = (state.drafts[taskKey] ?? c.taskTitle ?? "").trim();
     if (title && await act({ type: "chat.task", id: c.id, text: title }, demo ? "The task is created in the test data" : "The task is created")) closeReply(taskKey);
@@ -71,10 +73,10 @@ function chatCard(c) {
   const react = popup("react:" + c.id, { class: "icon-button round" + (busy !== undefined ? " pending" : ""), disabled: busy !== undefined, "aria-busy": busy !== undefined ? "true" : null,
     title: busy !== undefined ? "Sending…" : c.reaction ? "Change or remove your reaction" : "Put a reaction on the message", "aria-label": "React to the message" },
   busy !== undefined ? busy || c.reaction || "☺" : c.reaction || "☺",
-  () => h("div", { class: "reactions" }, REACTIONS.map((r) => r === c.reaction
+  () => h("div", { class: "reactions" }, REACTIONS.map((r) => r === c.reaction && canUnreact
     ? h("button", { class: "reaction chosen", "aria-pressed": "true", "aria-label": "Remove " + r, onclick: () => reactWith("") }, r)
     : h("button", { class: "reaction", "aria-label": "React with " + r, onclick: () => reactWith(r) }, r)),
-  c.reaction ? h("button", { class: "subtle", onclick: () => reactWith("") }, "Remove") : null));
+  c.reaction && canUnreact ? h("button", { class: "subtle", onclick: () => reactWith("") }, "Remove") : null));
   const hide = async () => { // put away: nothing is needed, or it is dealt with elsewhere; a new message brings the card back
     if (await act({ type: "chat.hide", id: c.id })) notice("Hidden. It comes back if " + c.who.split(" ")[0] + " writes again", "info", { label: "Undo", run: () => act({ type: "chat.unhide", id: c.id }) });
   };
@@ -105,7 +107,7 @@ function chatCard(c) {
       : h("div", { class: "row" },
         wantsWork ? h("button", { class: "primary", onclick: () => { state.open[taskKey] = true; changed(); } }, "Create a task") : null,
         canReply ? replyButton(key, c.reply ? "Reply again" : "Reply", c.kind === "wants_reply" ? "button" : "quiet") : null,
-        canReply ? magic() : null, cannot.includes("react") ? null : react,
+        canReply ? magic() : null, canReact ? react : null,
         // the card holds the person's words alone; the pull request they are about opens beside them,
         // at the place of the review the message belongs to when that is known
         ownPR ? h("a", { class: "button icon-button round", href: changesOf(ownPR.id, thread && thread.id), title: "Open the pull request", "aria-label": "Open the pull request" }, icon("pr")) : null));
@@ -182,7 +184,7 @@ function questionCard(q) {
 
 function approvalCard(key) {
   const t = task(key), first = prsOf(key).find((p) => p.state === "ready");
-  const el = card("spark", "Ready for your review", h("a", { href: "#/task/" + key }, key),
+  const el = card("spark", "Ready for your review", keyLink(key, true),
     first ? h("a", { class: "title", href: changesOf(first.id) }, t.title) : h("p", { class: "title" }, t.title), checksLine(t));
   return first ? leading(el, changesOf(first.id), "See the changes") : el;
 }
@@ -190,7 +192,7 @@ function approvalCard(key) {
 /** A plan the assistant wrote and builds only on the owner's yes. The yes is given on the task's page, where the whole plan is. */
 function planCard(key) {
   const t = task(key), steps = (t.plan || "").split("\n").filter((l) => l.trim());
-  return leading(card("spark", "A plan to approve", h("a", { href: "#/task/" + key }, key),
+  return leading(card("spark", "A plan to approve", keyLink(key, true),
     h("a", { class: "title", href: "#/task/" + key }, t.title),
     steps.length ? h("p", { class: "muted one-line" }, steps.length === 1 ? "" : `${steps.length} steps, first: `, steps[0].replace(/^\s*\d+[.)]\s*/, "")) : null),
   "#/task/" + key, "Read the plan");
@@ -208,7 +210,7 @@ function messageCard(m) {
 
 function reviewCard(r) {
   const to = reviewHref(r);
-  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [(r.tickets || []).map((k) => keyLink(k)), h("span", {}, prName(r)), h("span", {}, ago(r.time)), outLink(r.link, r.host)],
+  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [(r.tickets || []).map((k) => keyLink(k)), prTag(r), h("span", {}, ago(r.time))],
     h("a", { class: "title", href: to }, r.title), h("p", { class: "muted" }, r.explanation)),
   to, "Open the review");
 }
@@ -216,7 +218,7 @@ function reviewCard(r) {
 // One card for a pull request, however many comments wait on it.
 function repliesCard(p, threads) {
   const n = threads.length, first = changesOf(p.id, threads[0].id);
-  return leading(card(source("pr", p.host), "Needs your reply", [h("span", {}, n === 1 ? "1 comment from a reviewer" : `${n} comments from reviewers`), h("span", {}, n === 1 ? "a reply is drafted" : "replies are drafted"), outLink(p.link, p.host)],
+  return leading(card(source("pr", p.host), "Needs your reply", [prTag(p), h("span", {}, n === 1 ? "1 comment from a reviewer" : `${n} comments from reviewers`), h("span", {}, n === 1 ? "a reply is drafted" : "replies are drafted")],
     h("a", { class: "title", href: first }, p.title),
     threads.slice(0, 2).map((th) => h("p", { class: "one-line" }, h("strong", {}, person(th.person)), ": ", th.text)),
     n > 2 ? h("p", { class: "muted small" }, `and ${n - 2} more ${n - 2 === 1 ? "comment" : "comments"}`) : null),
@@ -226,7 +228,7 @@ function repliesCard(p, threads) {
 // A pull request that cannot go on as it is: failing checks or a conflict.
 function problemCard(p, threads) {
   const failed = (p.ci?.checks || []).filter((c) => c.state === "fail"), fix = conflictControl(p);
-  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), h("span", {}, prName(p)), outLink(p.link, p.host)],
+  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), prTag(p)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     failed.length ? h("p", { class: "muted" }, "Failed: ", failed.map((c, i) => [i ? ", " : "", link(c.link, c.name)])) : null,
     threads ? h("p", { class: "muted" }, threads.length === 1 ? "1 comment from a reviewer also waits for your reply." : `${threads.length} comments from reviewers also wait for your reply.`) : null,
@@ -236,7 +238,7 @@ function problemCard(p, threads) {
 }
 
 function mergeCard(p) {
-  return card(source("pr", p.host), "Ready to merge", [taskLink(p), h("span", {}, prName(p)), outLink(p.link, p.host)],
+  return card(source("pr", p.host), "Ready to merge", [taskLink(p), prTag(p)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     reviewersLine(p),
     h("div", { class: "row" }, mergeControl(p), conflictControl(p)));
@@ -249,7 +251,7 @@ const taskLink = (p) => keyLink(p.task, true);
 function pullCard(p) {
   // a task of the same tracker key is the same piece of work: its key leads there
   const a = p.changesAsked;
-  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), a ? h("span", {}, ago(a.time)) : null, keyLink(p.key, true), outLink(p.link, p.host)],
+  return leading(card(source("pr", p.host), prView(p.id).text, [prTag(p), a ? h("span", {}, ago(a.time)) : null, keyLink(p.key, true)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title), asksShort(a),
     prView(p.id).mergeable ? h("div", { class: "row" }, mergeControl(p)) : null), changesOf(p.id), "Open the pull request");
 }
@@ -377,6 +379,7 @@ export function home() {
   const errors = (s.errors?.groups || []).filter((g) => !g.reacted && !g.mark).length; // only what nobody took
   // each block shows what was read before at once; one still being read says so quietly, and fills when it lands
   const code = readingNow("code"), talk = readingNow("chat");
+  const askedQuiet = askedLine(s);
 
   return h("div", {},
     h("header", { class: "page-head" },
@@ -387,8 +390,8 @@ export function home() {
     summary || code || talk ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
     homeGrid([ // by where it comes from: the assistant, the code host, the chat
       [{ title: "The assistant asks" }, ...assistant.map((card) => ({ card }))],
-      [{ title: ["My pull requests", readingMark("code")], keep: !!code }, ...mineCards.map((card) => ({ card })), ...(reviews.length ? [{ title: ["Your review is asked", readingMark("code")] }] : []), ...reviews.map((card) => ({ card }))],
-      [{ title: ["Colleagues ask", readingMark("chat")], keep: !!talk }, ...colleagues.map((card) => ({ card }))],
+      [{ title: ["My pull requests", readingMark("code")], keep: !!code }, ...mineCards.map((card) => ({ card })), ...(reviews.length || askedQuiet ? [{ title: ["Your review is asked", readingMark("code")] }] : []), ...reviews.map((card) => ({ card })), ...(askedQuiet ? [{ card: askedQuiet }] : [])],
+      [{ title: ["Colleagues ask", readingMark("chat")], keep: !!talk, at: "colleagues" }, ...colleagues.map((card) => ({ card }))],
     ]));
 }
 
@@ -404,11 +407,11 @@ function homeGrid(groups) {
     const blocks = [];
     for (const e of col) {
       if (e.card) blocks.at(-1).cards.push(e.card);
-      else blocks.push({ title: e.title, continued: e.continued, cards: [] });
+      else blocks.push({ title: e.title, continued: e.continued, at: e.at, cards: [] });
     }
     return h("div", { class: "home-column" }, blocks.map((b) => b.continued
       ? h("section", { class: "block" }, h("h2", { class: "continued", "aria-hidden": "true" }, b.title), b.cards)
-      : section(b.title, b.cards)));
+      : b.at ? part(b.at, false, b.title, b.cards) : section(b.title, b.cards)));
   }));
 }
 
@@ -418,13 +421,24 @@ const GROUPS = [["problem", "Failing checks or a conflict"], ["mine", "Needs you
 const NEEDS_ME = new Set(["problem", "mine", "merge"]); // these groups are open from the start
 const REVIEW_STATE = { new: "not started", starting: "the assistant is starting", working: "the assistant is working", ready: "the assistant's review is ready", error: "stopped with an error" };
 
+// askedLine is Home's quiet word under the reviews asked of the owner: the
+// ones asked of a team the owner is in, which wait for nobody in particular,
+// and the reviews that could not be read, so none is not taken for nothing.
+function askedLine(s) {
+  const team = (s.reviewRequests || []).filter((r) => r.forTeam && !r.verdict).length, missing = s.codeHost?.asked;
+  if (!team && !missing) return null;
+  return h("p", { class: "muted small asked-line" },
+    team ? h("a", { href: "#/prs" }, team === 1 ? "1 asked of your team" : `${team} asked of your team`) : null,
+    team && missing ? " · " : null, missing || null);
+}
+
 function requestRow(r) {
   return h("article", { class: "pr-row" }, source("pr", r.host),
     h("div", { class: "grow" },
       h("a", { class: "title", href: reviewHref(r) }, r.title),
-      h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time)), outLink(r.link, r.host)),
+      h("div", { class: "meta" }, h("span", {}, person(r.author)), prTag(r), h("span", {}, branches(r)), h("span", {}, (r.forTeam ? "asked of your team " : "asked ") + ago(r.time))),
       h("p", { class: "next" }, r.verdict ? (r.verdict.kind === "approve" ? "You approved it " : "You asked for changes ") + ago(r.verdict.time)
-        : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : isOwn() ? "Waits for your review" : REVIEW_STATE[r.status] || r.status)),
+        : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : r.forTeam && r.status === "new" ? "Your team's review" : isOwn() ? "Waits for your review" : REVIEW_STATE[r.status] || r.status)),
     r.verdict ? null : way(reviewHref(r), "Open the review"));
 }
 
@@ -442,16 +456,19 @@ export function pulls() {
     const rows = here.map((g) => g.key ? ticketGroup(g.key, g.items.sort((a, b) => at(a) - at(b)).map((p) => prRow(p, { ticket: g.key })), g.items.length) : prRow(g.items[0]));
     return box(label, rows, { key: "prs:" + group, open: needsMe, count, tone: group === "problem" ? "warn" : needsMe ? "mine" : "", note: needsMe ? "waits for you" : "" });
   });
-  const requests = s.reviewRequests, asked = requests.filter((r) => !r.verdict).length, closed = s.closedPulls || [];
+  const all = s.reviewRequests, requests = all.filter((r) => !r.forTeam), team = all.filter((r) => r.forTeam);
+  const asked = requests.filter((r) => !r.verdict).length, closed = s.closedPulls || [];
   const host = s.codeHost, from = host?.names || "the code host"; // one's own data: how fresh the reading of the code host is
   return h("div", {},
     h("header", { class: "page-head" }, h("div", { class: "head-line" }, h("h1", {}, "My pull requests"),
       host ? h("div", { class: "head-side" }, h("span", { class: "small muted" }, host.reading || readingNow("code") ? `Reading ${from}…` : host.readAt ? `Read from ${from} ` + ago(host.readAt) : ""), refreshButton("", `Read ${from} again`)) : null),
       host?.problem ? h("p", { class: "warn" }, host.problem) : null,
+      host?.asked ? h("p", { class: "muted" }, host.asked) : null,
       open.length ? h("p", { class: "muted" }, mine ? `${mine} of ${open.length} wait for you.` : "None of them waits for you.", " The rest is with reviewers or the assistant.") : null),
-    !open.length && !requests.length ? empty(host?.reading ? `Reading your pull requests from ${from}…` : "No open pull requests and nobody is asking for your review.") : null,
+    !open.length && !all.length ? empty(host?.reading ? `Reading your pull requests from ${from}…` : host?.asked ? "No open pull requests." : "No open pull requests and nobody is asking for your review.") : null,
     blocks,
     requests.length ? box("Asked for your review", requests.map(requestRow), { key: "prs:requests", open: true, count: requests.length, tone: asked ? "mine" : "", note: asked ? "waits for you" : "" }) : null,
+    team.length ? box("Asked of your team", team.map(requestRow), { key: "prs:team", open: false, count: team.length, note: "your team" }) : null,
     closed.length ? box("Closed lately", closed.map(closedRow), { key: "prs:closed", open: false, count: closed.length }) : null);
 }
 
@@ -500,10 +517,25 @@ export function projects(all) {
       h("span", { class: "grow" }, x.name), h("button", { class: "quiet", onclick: () => act({ type: "pick.set", scope: "shown", id: x.id, mode: "other" }, x.name + " is shown again") }, "Show")))) : null);
 }
 
-/** A project with no task and no overview is quiet: it waits behind a fold, out of the way. */
+/** A project with no task and no overview is quiet: it waits behind a fold, out of the way. One the owner's documents tell of is not: the owner wrote it down. */
 export function isQuiet(p) {
   const g = state.snap.derived.projects[p.id];
-  return !p.brief && !p.briefWriting && !(g && g.done + g.inReview + g.inProgress + g.notStarted);
+  return !p.brief && !p.briefWriting && !p.known && !(g && g.done + g.inReview + g.inProgress + g.notStarted);
+}
+
+/** Where a project was found, in one quiet line: the tracker, a document of the owner's, or both; then what the document says of it that the page does not. */
+function knownFrom(p) {
+  const from = p.from || [], k = p.known;
+  if (!from.length && !k) return null;
+  const parts = [];
+  if (from.includes("tracker")) parts.push("the tracker");
+  if (from.includes("document") || k) parts.push(k?.file ? "a document: " + k.file : "a document");
+  const tickets = (k?.tickets || []), people = (k?.people || []);
+  return h("div", { class: "known muted small" },
+    h("p", {}, "From " + parts.join(" · ")),
+    k?.goal && k.goal !== p.focus ? h("p", {}, k.goal) : null,
+    people.length ? h("p", {}, "People: " + people.join(", ")) : null,
+    tickets.length ? h("p", {}, "Tickets: ", tickets.map((t, i) => [i ? ", " : "", byId(state.snap.tasks, t, "key") ? h("a", { href: "#/task/" + t }, t) : t])) : null);
 }
 
 function projectCards(list) {
@@ -541,10 +573,10 @@ function taskCard(t) {
   const v = taskView(t.key), wrong = v.turn === "problem" ? v.text : v.problem;
   const to = "#/task/" + t.key;
   return h("div", { class: "card small-card" },
-    h("div", { class: "card-top" }, h("a", { class: "key", href: to }, t.key),
+    h("div", { class: "card-top" }, keyLink(t.key, true),
       wrong ? tip("wrong", "▲", wrong) : v.turn === "mine" ? tip("mine", "●", "Your turn: " + v.text) : null),
     h("a", { class: "title", href: to }, t.title),
-    taskPulls(t.key), // its pull requests, from every repository
+    taskPulls(t.key, { board: true }), // only the pull requests that wait on the owner: a calm card says nothing more
     v.latest ? h("p", { class: "muted small" }, ago(v.latest)) : null); // when something last happened: the newest stand on top
 }
 
@@ -644,6 +676,7 @@ export function project(id) {
           h("button", { class: "quiet", onclick: () => act({ type: "pick.set", scope: "shown", id, mode: "hidden" }, p.name + " is hidden. Projects shows it again") }, "Hide project"))),
       documentOpen(id) ? writeDocument(id) : null,
       h("p", {}, p.focus),
+      knownFrom(p),
       p.brief?.deadline ? deadline(p.brief.deadline) : null,
       h("div", { class: "row" },
         p.nextMeeting ? h("span", { class: "muted" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null,
@@ -652,6 +685,7 @@ export function project(id) {
         readingNow("tracker") ? h("span", { class: "muted small", role: "status" }, "Reading the tracker…") : null),
       h("div", { class: "tabs", role: "tablist", onkeydown: arrows }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
     view !== "overview" ? h("div", { class: "row new-task" }, newTask(id)) : null,
+    view !== "overview" ? reposNote("Tasks") : null,
     view !== "overview" && !tasks.length ? empty("No tasks yet. Write the first one: say what should be done, in your own words.") : null,
     body,
     view !== "overview" && waiting.length ? section("Waiting for answers", waiting.map((w) => waitRow(id, {
@@ -806,8 +840,34 @@ export function errorDetails(g) {
       line("Last seen", d.lastSeen ? new Date(d.lastSeen).toISOString().slice(0, 16).replace("T", " ") + " UTC" : ""),
       line("Count", d.count ? String(d.count) : ""),
     ] : h("p", { class: "muted" }, "No details from " + from),
-    link(g.alerts[0]?.link, "Open in " + from));
+    link(g.alerts[0]?.link, "Open in " + from),
+    errorWords(g));
 }
+
+/** A word in the thread of the error's alert, and a note of the owner's own: both quiet until pressed. */
+export function errorWords(g) {
+  const s = state.snap, demo = s?.app?.mode === "demo";
+  const replyKey = "error-reply:" + g.id, noteKey = "error-note:" + g.id;
+  // a reply needs a message in the chat to answer under, and a connector that can send
+  const canReply = g.alerts.some((a) => a.chat) && !(s?.chat?.cannot || []).includes("reply");
+  const openNote = () => { state.drafts[noteKey] = g.note || ""; state.open[noteKey] = true; changed(); };
+  const saveNote = (text) => act({ type: "error.note", id: g.id, text });
+  return h("div", { class: "err-words" },
+    g.note && !state.open[noteKey] ? h("p", { class: "err-note-full" }, h("span", { class: "muted" }, "Your note: "), g.note) : null,
+    g.reply ? h("p", { class: "muted small" }, "You replied: " + g.reply) : null,
+    state.open[replyKey] ? replyBox(replyKey, {
+      placeholder: "Reply in the alert's thread", label: "Send", note: "Goes to the thread as your own message.",
+      onSend: (text) => act({ type: "error.reply", id: g.id, text }, demo ? "With the test data nothing is really sent" : "Your reply is sent"),
+    }) : state.open[noteKey] ? replyBox(noteKey, {
+      placeholder: "A note for yourself", label: "Save", note: "Only you see it, here.", onSend: saveNote,
+      extra: g.note ? h("button", { class: "subtle", onclick: async () => { if (await saveNote("")) closeReply(noteKey); } }, "Delete") : null,
+    }) : h("div", { class: "row" },
+      canReply ? replyButton(replyKey, g.reply ? "Reply again" : "Reply in the thread", "quiet") : null,
+      h("button", { class: "quiet", onclick: openNote }, g.note ? "Edit the note" : "Add a note")));
+}
+
+// How the owner's mark stands in the chat, when it is not there as a reaction: said quietly, only then.
+const MARK_CHAT = { here: "Only in SlackOff", left: "The reaction stays in the chat" };
 
 // Errors come by the hundred: a dense table with filters, not cards.
 export function errors() {
@@ -819,11 +879,16 @@ export function errors() {
     .sort((a, b) => (a.reacted - b.reacted) || (latest(b) - latest(a)));
   const row = (g) => {
     const st = errorState(g), [word, cls] = ERROR_STATE[st];
+    const said = st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : st === "reacted" ? reactedWords(g) : word;
     return h("div", { class: "err-row" },
-      fold("alert:" + g.id, g.title, () => errorDetails(g), "err-main"),
+      // the owner's own note shows under the title, one line; the whole of it on hover and when opened
+      h("div", { class: "err-main" }, fold("alert:" + g.id, g.title, () => errorDetails(g)),
+        g.note ? h("p", { class: "err-note muted small", title: g.note }, "Note: " + g.note) : null),
       h("span", { class: "muted" }, g.alerts.length + "×"),
       h("span", { class: "muted" }, ago(new Date(latest(g)).toISOString())),
-      h("span", {}, h("span", { class: cls }, st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : st === "reacted" ? reactedWords(g) : word)),
+      // a long state is cut short, whole on hover: the links beside it stay where they are
+      h("span", { class: "err-state" }, h("span", { class: cls, title: said }, said),
+        MARK_CHAT[g.markChat] ? h("span", { class: "muted small" }, MARK_CHAT[g.markChat]) : null),
       h("span", { class: "err-links" }, link(g.logs, "Logs"), link(g.alerts[0]?.link, "Alert")),
       g.mark === "fine" ? h("button", { class: "quiet", onclick: () => markError(g, "") }, "Show again")
         // one press sets a mark, pressing the same one again takes it off
@@ -874,6 +939,28 @@ export function answerStyle(st) {
       changedText ? h("div", { class: "row" }, h("button", { class: "primary", onclick: save }, "Save ", sendKeys()), h("button", { onclick: () => { delete state.drafts[key]; changed(); } }, "Discard")) : null));
 }
 
+// The owner's standing rules for every agent, like a CLAUDE.md of their own: the rules of their projects, their style, what must
+// never be done. They go along with every task, review, draft and answer; the answer style above is only how the assistant talks to them.
+/** My rules: one line with how many there are, opened to a box to write them in. */
+export function myRules(st) {
+  const key = "myRules", saved = (st.myRules || "").trim(), typed = state.drafts[key], changedText = typed !== undefined && typed.trim() !== saved;
+  const save = async () => { if (await act({ type: "settings.update", settings: { myRules: (state.drafts[key] || "").trim() } }, "Saved")) delete state.drafts[key]; };
+  const toggle = () => { state.open.myRules = !state.open.myRules; changed(); };
+  if (!state.open.myRules && !changedText) {
+    const lines = saved ? saved.split("\n").filter((l) => l.trim()).length : 0;
+    return setting("My rules", lines ? (lines === 1 ? "1 line" : lines + " lines") + " · every agent gets them with each task, review and answer" : "None yet · rules every agent follows",
+      h("button", { "aria-expanded": "false", onclick: toggle }, "Change"));
+  }
+  return h("div", { class: "setting tall" },
+    h("div", { class: "grow" },
+      h("div", { class: "row between" }, h("p", { class: "setting-title" }, "My rules"), h("button", { class: "quiet", "aria-expanded": "true", onclick: toggle }, "Done")),
+      h("p", { class: "muted small" }, "Every agent gets them with each task, review, draft and answer, after the app's own rules."),
+      input(key, { rows: 8, value: st.myRules || "", maxlength: 6000, "aria-label": "My rules for every agent",
+        placeholder: "Your project rules, your style, what must never be done. For example: tests go next to the code. Never change the generated files.",
+        onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); save(); } } }),
+      changedText ? h("div", { class: "row" }, h("button", { class: "primary", onclick: save }, "Save ", sendKeys()), h("button", { onclick: () => { delete state.drafts[key]; changed(); } }, "Discard")) : null));
+}
+
 // The test data's Settings, tab by tab: the same four tabs as one's own data, with what the test data has.
 export const demoTabs = {
   connections(lit) {
@@ -899,7 +986,7 @@ export const demoTabs = {
         setting("Overnight work", "Plans only; nothing is built before your yes.", sw("overnight", st.schedule.overnight, "Overnight work")),
         setting("Nightly conversation cleanup", "", sw("cleanup", !st.schedule.noCleanup, "Nightly conversation cleanup")),
         s.backup ? setting("Backup", "", sw("backup", !st.schedule.noBackup, "Backup")) : null),
-      section("The assistant", answerStyle(st))];
+      section("The assistant", answerStyle(st), myRules(st))];
   },
   app(lit) {
     const s = state.snap, se = state.session;
@@ -945,7 +1032,7 @@ export function knows(lit) {
   const s = state.snap;
   return [
     s.knowledge ? part("knowledge", lit, "", knowledgeFold(lit)) : null,
-    s.learned ? part("learned", lit, "What it learned from your repositories", learned()) : null];
+    s.learned || s.setup?.reposMissing ? part("learned", lit, "What it learned from your repositories", learned()) : null];
 }
 
 // backupRow says how the last backup went. A backup holds no key and no

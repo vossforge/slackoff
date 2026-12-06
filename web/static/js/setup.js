@@ -607,7 +607,7 @@ function agent(f) {
     const ok = await act({ type: "setup.engine", id: f.agent }, undefined, 30000);
     clearTimeout(slow);
     f.busy = f.slow = false;
-    if (ok) f.step = "connect";
+    if (ok) f.step = state.snap?.setup?.reposMissing ? "repos" : "connect";
     changed();
   };
   const signed = found?.installed ? found.signed : "";
@@ -662,6 +662,31 @@ function know(f) {
       h("button", { class: given ? "primary" : "", onclick: finish }, given ? "Finish" : "Skip and finish")));
 }
 
+/**
+ * Where the owner's repositories are, asked once when there is no folder with them. In the container the folder is mounted in compose.yaml,
+ * so the step shows the line to add; on a machine of its own the folder is named here and used at once. It can be left for later: the pages
+ * that need it say so.
+ */
+function repos(f) {
+  const boxed = !!state.snap?.setup?.container, key = "reposPath", path = (state.drafts[key] || "").trim();
+  const next = () => { if (f.alone) state.flow = null; else f.step = "connect"; changed(); };
+  const use = async () => { if (await act({ type: "setup.repos", text: path }, "Folder connected")) { delete state.drafts[key]; next(); } };
+  return h("section", { class: "panel" },
+    h("h1", {}, "Your repositories"),
+    h("p", { class: "lead" }, "Tasks, conflict fixes and Study work in local clones of your repositories."),
+    boxed
+      ? [h("p", {}, "In compose.yaml, uncomment the line under “The folder with your repositories” and put the folder that holds your clones before the colon:"),
+        command("- ~/code:/repos"), h("p", {}, "Then:"), command("docker compose up -d")]
+      : [h("p", {}, "Where are they? The folder that holds your clones, or one clone."),
+        input(key, { placeholder: "~/code", "aria-label": "The folder with your repositories", autofocus: true,
+          onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); use(); } } }, "input")],
+    h("div", { class: "row between" },
+      f.alone ? h("span") : h("button", { class: "quiet", onclick: () => { f.step = "agent"; changed(); } }, "Back"),
+      h("div", { class: "row" },
+        h("button", { class: boxed ? "primary" : "quiet", onclick: next }, boxed ? "Done" : "Later"),
+        boxed ? null : h("button", { class: "primary", onclick: use }, "Use this folder"))));
+}
+
 function connect(f) {
   const a = AGENTS[f.agent];
   const next = () => { if (!state.snap?.knowledge) return finish(); f.step = "know"; changed(); };
@@ -670,11 +695,11 @@ function connect(f) {
     h("p", { class: "lead" }, "What is not connected is not read."),
     connectionsList(f.agent),
     h("div", { class: "row between" },
-      h("button", { class: "quiet", onclick: () => { f.step = "agent"; changed(); } }, "Back"),
+      h("button", { class: "quiet", onclick: () => { f.step = state.snap?.setup?.reposMissing ? "repos" : "agent"; changed(); } }, "Back"),
       h("button", { class: "primary", autofocus: true, onclick: next }, state.snap?.knowledge ? "Continue" : "Finish")));
 }
 
-const STEPS = { tour, choose, pass, agent, connect, know };
+const STEPS = { tour, choose, pass, agent, repos, connect, know };
 
 /** The whole screen while the tour or the set-up is open. */
 export function flowScreen() {

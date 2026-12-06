@@ -131,11 +131,7 @@ func (l *Live) readDirect(id string, read func(ctx context.Context) (json.RawMes
 	l.mu.Unlock()
 	go func() {
 		defer l.changed()
-		defer func() {
-			l.mu.Lock()
-			delete(l.feeds, id)
-			l.mu.Unlock()
-		}()
+		defer l.fedDone(id)
 		s := l.fed(id)
 		now := l.o.Now().UTC()
 		s.Tried, s.Engine = &now, ""
@@ -251,9 +247,34 @@ func (l *Live) youtrackLogin() string {
 // keepYouTrack keeps the issues as every tracker's tasks are kept: the
 // owner's own first, each subtask with its parent's key and title, then
 // the open subtasks of the owner's issues, under their parent.
+//
+// In YouTrack a project is often an issue with subtasks: the topmost parent
+// is the project its subtasks are shown in, and is not a task itself.
 func keepYouTrack(site string, issues []youtrack.Issue) (json.RawMessage, error) {
 	t := tracked{System: youtrackID, Site: site, Issues: []trackedIssue{}}
 	seen := map[string]bool{}
+	parentOf := map[string]youtrack.Linked{}
+	for _, i := range issues {
+		if i.Parent != nil {
+			parentOf[i.ID] = *i.Parent
+		}
+		for _, sub := range i.Subtasks {
+			parentOf[sub.ID] = youtrack.Linked{ID: i.ID, Summary: i.Summary}
+		}
+	}
+	// top is the topmost parent known of an issue; false when it has none
+	top := func(key string) (youtrack.Linked, bool) {
+		var at youtrack.Linked
+		found := false
+		for range 10 { // a loop of parents ends somewhere
+			p, ok := parentOf[key]
+			if !ok || !youtrackKey.MatchString(p.ID) || p.ID == key || p.ID == at.ID {
+				break
+			}
+			at, found, key = p, true, p.ID
+		}
+		return at, found
+	}
 	add := func(i youtrack.Issue) {
 		key := strings.TrimSpace(i.ID)
 		title := oneLine(i.Summary, 160)
@@ -269,6 +290,11 @@ func keepYouTrack(site string, issues []youtrack.Issue) (json.RawMessage, error)
 		}
 		if p := i.Parent; p != nil && youtrackKey.MatchString(p.ID) && p.ID != key {
 			it.Parent, it.ParentTitle = p.ID, oneLine(p.Summary, 160)
+		}
+		if p, ok := top(key); ok {
+			it.GroupKey, it.Group = p.ID, nameOr(oneLine(p.Summary, 160), p.ID)
+		} else if len(i.Subtasks) > 0 {
+			it.GroupKey, it.Group, it.Head = key, title, true
 		}
 		t.Issues = append(t.Issues, it)
 	}
@@ -292,9 +318,11 @@ func keepYouTrack(site string, issues []youtrack.Issue) (json.RawMessage, error)
 func youtrackCategory(state string) string {
 	s := strings.ToLower(state)
 	switch {
+	case strings.HasPrefix(s, "ready for"), strings.Contains(s, "to do"), strings.Contains(s, "backlog"), strings.HasPrefix(s, "open"), strings.HasPrefix(s, "submitted"):
+		return "todo" // "Ready for development" is not begun, whatever word follows
 	case strings.Contains(s, "review"):
 		return "review"
-	case strings.Contains(s, "test"), strings.Contains(s, "verif"), strings.Contains(s, "qa"):
+	case strings.Contains(s, "test"), strings.Contains(s, "verif"), strings.Contains(s, "qa"), strings.Contains(s, "deploy"), strings.Contains(s, "release"):
 		return "testing"
 	case strings.Contains(s, "progress"), strings.Contains(s, "develop"), strings.Contains(s, "doing"):
 		return "started"

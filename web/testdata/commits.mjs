@@ -43,7 +43,7 @@ globalThis.fetch = async (path, req) => {
   return { ok: answer.status < 300, status: answer.status, json: async () => answer.body };
 };
 
-const { newDrawing, prRow, commitList, toPushLine } = await import("../static/js/parts.js");
+const { newDrawing, prRow, commitList, commitCount, toPushLine } = await import("../static/js/parts.js");
 const { state, onChange } = await import("../static/js/store.js");
 
 let failed = 0;
@@ -78,7 +78,7 @@ const list = commitList(published), body = text(list);
 check(body.indexOf("Round the total") < body.indexOf("Show the cart total"), "the commits not pushed yet are listed first: " + body);
 check((body.match(/not pushed/g) || []).length === 2, "two commits are marked not pushed: " + body);
 check(body.includes("2 commits to push"), "the box says how many wait: " + body);
-const lines = all(list).filter((e) => e.className?.includes("commit"));
+const lines = all(list).filter((e) => e.tag === "p" && e.className?.includes("commit"));
 check(lines.length === 3 && lines.filter((e) => e.className.includes("unpushed")).length === 2, "three lines, two of them quietly marked");
 
 // 2. a branch with no pull request yet: everything is to push, one commit in the singular
@@ -95,6 +95,25 @@ check(commitList({ ...pushed, commits: [] }) === null && commitList({ id: "x" })
 newDrawing();
 check(text(prRow(published)).includes("2 commits to push"), "the row: " + text(prRow(published)));
 check(!text(prRow(pushed)).includes("to push"), "a pushed row says nothing");
+
+// 5. a pull request with no folder here: the code host's commits, newest first, folded as "42 commits";
+// each hash opens the commit on the code host, each row says who and when
+newDrawing();
+const hosted = { ...pushed, id: "example-org/shop#10", commits: undefined, toPush: 0, historyCount: 42,
+  history: [{ hash: "4567def", title: "Tidy the cart", author: "example-login", time: now, link: "https://github.com/example-org/shop/commit/4567def" },
+    { hash: "0123abc", title: "Show the cart total", author: "Example Owner", time: now, link: "https://github.com/example-org/shop/commit/0123abc" }] };
+const folded = commitList(hosted);
+check(commitCount(hosted) === "42 commits" && text(folded) === "42 commits" && !folded.open, "it starts folded and reads how many: " + text(folded));
+newDrawing();
+state.open["commits:" + hosted.id] = true; // the owner opens it
+const box = commitList(hosted), said = text(box);
+check(said.indexOf("Tidy the cart") < said.indexOf("Show the cart total"), "newest first: " + said);
+check(said.includes("example-login · ") && said.includes("Example Owner · "), "who wrote each: " + said);
+const hashes = all(box).filter((e) => e.tag === "a" && e.className === "commit-hash");
+check(hashes.length === 2 && hashes[0].attrs.get("href") === hosted.history[0].link && text(hashes[0]) === "4567def", "each hash opens the commit");
+check(said.includes("The latest 2 are shown."), "more than shown says so: " + said);
+check(commitCount({ id: "y", history: [hosted.history[0]] }) === "1 commit", "one commit in the singular");
+check(text(commitList(published)).startsWith("3 commits"), "the folder's list counts its own: " + text(commitList(published)));
 
 if (failed) process.exit(1);
 console.log("ok");

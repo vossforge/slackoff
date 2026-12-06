@@ -31,7 +31,9 @@ const (
 	CutThreadReply    = 20_000
 	MaxTitle          = 200   // the title of a new task
 	MaxCloseReason    = 2_000 // why the owner closes a pull request: a few words, a link
+	MaxErrorNote      = 2_000 // the owner's own note on an error
 	MaxAnswerStyle    = 2_000 // the owner's words on how to talk to them
+	MaxMyRules        = 6_000 // the owner's standing rules for every agent
 	MaxReviewers      = 300
 	MaxScenario       = 1_000
 	MaxName           = 120
@@ -117,6 +119,7 @@ type SettingsPatch struct {
 	Cleanup       *bool     `json:"cleanup"`
 	Backup        *bool     `json:"backup"`
 	AnswerStyle   *string   `json:"answerStyle"`
+	MyRules       *string   `json:"myRules"`
 	Favourites    *[]string `json:"favourites"`
 	TaskOrder     *[]string `json:"taskOrder"`
 	Tracker       *string   `json:"tracker"`
@@ -253,11 +256,15 @@ var specs = map[string]spec{
 	"message.sent":     {need: []string{"id"}},
 	"access.signIn":    {need: []string{"id"}},
 	"error.mark":       {need: []string{"id"}, special: checkMark},
-	"settings.update":  {},
-	"context.refresh":  {},
-	"cleanup.run":      {},
-	"backup.run":       {},
-	"demo.reset":       {},
+	// a reply of the owner's in the thread of an error's alert in the team chat
+	"error.reply": {need: []string{"id", "text"}, max: CutMessage},
+	// the owner's own note on an error, kept only in the app; an empty one takes it away
+	"error.note":      {need: []string{"id"}, max: MaxErrorNote},
+	"settings.update": {},
+	"context.refresh": {},
+	"cleanup.run":     {},
+	"backup.run":      {},
+	"demo.reset":      {},
 
 	// the merge conflict of a pull request no task holds: the assistant fixes it in a folder of its own, the owner pushes the fix
 	"pr.fixConflicts": {need: []string{"pr"}, picker: true},
@@ -275,6 +282,7 @@ var specs = map[string]spec{
 	"mode.set":               {need: []string{"mode"}, special: checkMode},
 	"setup.engine":           {need: []string{"id"}},
 	"setup.finish":           {},
+	"setup.repos":            {need: []string{"text"}}, // the folder with the owner's repositories, named on the first start
 	"setup.connectors":       {},
 	"setup.signin":           {need: []string{"id"}},
 	"setup.signin.code":      {need: []string{"secret"}, special: checkCode},
@@ -677,6 +685,13 @@ func ParseSettings(body []byte) (*SettingsPatch, error) {
 			return nil, fmt.Errorf("how the assistant should talk to you is at most %d characters", MaxAnswerStyle)
 		}
 		p.AnswerStyle = &v
+	}
+	if p.MyRules != nil {
+		v := strings.TrimSpace(*p.MyRules)
+		if utf8.RuneCountInString(v) > MaxMyRules {
+			return nil, fmt.Errorf("your rules are at most %d characters", MaxMyRules)
+		}
+		p.MyRules = &v
 	}
 	if p.TeamStuckDays != nil && (*p.TeamStuckDays < 0 || *p.TeamStuckDays > MaxTeamStuckDays) {
 		return nil, fmt.Errorf("stuck is after 1 to %d days", MaxTeamStuckDays)

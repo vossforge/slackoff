@@ -13,6 +13,8 @@ struct PullsPage: Equatable, Sendable {
     /// Said instead of the blocks when there is nothing at all.
     var nothing: String?
     var groups: [PullsGroup] = []
+    /// The reviews asked of the owner could not be read: one quiet line; empty when they were.
+    var asked = ""
 }
 
 struct PullsGroup: Equatable, Identifiable, Sendable {
@@ -43,7 +45,7 @@ struct PullRow: Equatable, Identifiable, Sendable {
     var to: Place?
     /// The pull request on its code host, a small "↗" after the facts; empty when there is none.
     var out = ""
-    /// The tracker keys it names: each leads to its task, and to the tracker.
+    /// The tracker keys it names: each opens it in the tracker, or leads to its task.
     var keys: [KeyLink] = []
     /// The ticket it shows under, with the others of that ticket next to it; nil for none.
     var ticket: TicketHead?
@@ -103,18 +105,25 @@ extension PullsPage {
         if !open.isEmpty {
             summary = (mine > 0 ? "\(mine) of \(open.count) wait for you." : "None of them waits for you.") + " The rest is with reviewers or the assistant."
         }
-        let requests = s.reviewRequests
+        let requests = s.reviewRequests.filter { !$0.forTeam }, team = s.reviewRequests.filter(\.forTeam)
         if !requests.isEmpty {
             let asked = requests.contains { !$0.judged }
             groups.append(PullsGroup(title: "Asked for your review", note: asked ? "waits for you" : "", open: true, rows: requests.map { Self.row($0, s, now) }))
         }
+        // asked of a team the owner is in: apart, closed, waiting for nobody in particular
+        if !team.isEmpty {
+            groups.append(PullsGroup(title: "Asked of your team", note: "your team", rows: team.map { Self.row($0, s, now) }))
+        }
+        asked = s.askedMissing
         if !s.closedPulls.isEmpty {
             groups.append(PullsGroup(title: "Closed lately", rows: s.closedPulls.map { Self.closedRow($0, s, now) }))
         }
         // what was read before is shown at once; a new read under way says so quietly
         let reading = s.reading.code
         if reading && !summary.isEmpty { summary += Reading.mark }
-        if open.isEmpty, requests.isEmpty { nothing = reading ? "Reading your pull requests…" : "No open pull requests and nobody is asking for your review." }
+        if open.isEmpty, s.reviewRequests.isEmpty {
+            nothing = reading ? "Reading your pull requests…" : !s.askedMissing.isEmpty ? "No open pull requests." : "No open pull requests and nobody is asking for your review."
+        }
     }
 
     private static func row(_ p: PullRequest, _ s: Snapshot, _ now: Date) -> PullRow {
@@ -152,9 +161,10 @@ extension PullsPage {
         row.out = HomePage.secure(r.link)
         row.keys = r.tickets.compactMap { KeyLink(s, key: $0) }
         row.facts = [s.person(r.author), Names.pullRequest(repo: r.repo, number: r.number, host: r.host), Names.branches(base: r.base, head: r.head),
-                     "asked " + Words.ago(r.time, now: now)]
+                     (r.forTeam ? "asked of your team " : "asked ") + Words.ago(r.time, now: now)]
         row.next = r.judged ? (r.verdict == "approve" ? "You approved it " : "You asked for changes ") + Words.ago(r.verdictTime, now: now)
             : !r.drafts.isEmpty ? (r.drafts.count == 1 ? "One comment is not posted yet" : "\(r.drafts.count) comments are not posted yet")
+            : r.forTeam && r.status == "new" ? "Your team's review"
             : s.isOwn ? "Waits for your review" : Names.reviewStates[r.status] ?? r.status
         return row
     }

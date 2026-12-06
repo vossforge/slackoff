@@ -185,6 +185,7 @@ struct ProjectScreen: View {
                 Star(on: page.starred, action: page.star)
             }
             if !page.focus.isEmpty { Text(page.focus).font(Type.body) }
+            if let source = page.source { SourceLines(source: source) }
             if let deadline = page.deadline {
                 HStack(spacing: 8) { // the day as a tag, red when it is two weeks away or closer
                     Text(deadline.date).font(.system(.caption, weight: .semibold))
@@ -237,7 +238,7 @@ struct ProjectScreen: View {
                             if card.wrong {
                                 Text(card.says).font(Type.small).foregroundStyle(Palette.warn).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             }
-                            if let pulls = card.pulls { TaskPullsView(list: pulls) }
+                            if let pulls = card.pulls { TaskPullsView(list: pulls, board: true) }
                             if !card.age.isEmpty { Text(card.age).font(Type.small).foregroundStyle(Palette.soft) }
                         }
                     }
@@ -512,6 +513,32 @@ struct NoteScreen: View {
             }
         }
         .task(id: project + "/" + note) { await store.loadNote(project: project, note: note) }
+    }
+}
+
+/// Where the project was found, in quiet small lines; a ticket the app has opens its task.
+private struct SourceLines: View {
+    let source: ProjectPage.Source
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(source.from)
+            if !source.goal.isEmpty { Text(source.goal) }
+            if !source.people.isEmpty { Text(source.people) }
+            if !source.tickets.isEmpty {
+                HStack(spacing: 6) {
+                    Text("Tickets:")
+                    ForEach(source.tickets, id: \.key) { t in
+                        if let to = t.to {
+                            NavigationLink(value: to) { Text(t.key).foregroundStyle(Palette.accent) }.buttonStyle(.plain)
+                        } else {
+                            Text(t.key)
+                        }
+                    }
+                }
+            }
+        }
+        .font(Type.small).foregroundStyle(Palette.soft)
     }
 }
 

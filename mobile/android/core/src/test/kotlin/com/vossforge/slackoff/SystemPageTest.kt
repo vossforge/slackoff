@@ -91,6 +91,33 @@ class ErrorsPageTest {
     }
 
     @Test
+    fun `a reply goes to the alert's thread, a note stays here, and a mark the chat cannot show is said quietly`() {
+        val first = page().rows[0]
+        assertNull("without a message in the chat there is no thread to reply in", first.reply)
+        assertEquals(listOf(null, null, null, "Add a note"), listOf(first.note, first.replied, first.markChat, first.noteLabel))
+        val snapshot = Fixture.changed { tree ->
+            tree.inside("errors") { errors ->
+                errors.at("groups", 0) { g ->
+                    g.at("alerts", 0) { it.with("chat", "C0DEMOALRT/1700000001.000100") }
+                        .with("note", "Happens when the provider deploys.").with("reply", "Looking at it").with("markChat", "here")
+                }.at("groups", 1) { it.with("markChat", "left") }
+            }
+        }
+        val row = page(snapshot).rows[0]
+        assertEquals(listOf("Reply again", "Happens when the provider deploys.", "You replied: Looking at it", "Only in SlackOff", "Edit the note"), listOf(row.reply, row.note, row.replied, row.markChat, row.noteLabel))
+        assertEquals("The reaction stays in the chat", page(snapshot).rows[1].markChat)
+        assertEquals(Action("error.reply", id = "payment-timeout", text = "On it"), row.replying(" On it "))
+        assertEquals(json("""{"type":"error.note","id":"payment-timeout","text":""}"""), json(row.noting(" ").json()))
+        assertNull(
+            "a chat that cannot send has no reply",
+            page(Fixture.changed { tree ->
+                tree.inside("errors") { e -> e.at("groups", 0) { g -> g.at("alerts", 0) { it.with("chat", "C1/2") } } }
+                    .inside("chat") { it.with("cannot", json("""["reply"]""")) }
+            }).rows[0].reply,
+        )
+    }
+
+    @Test
     fun `a mark travels even when it is taken off`() {
         assertEquals(json("""{"type":"error.mark","id":"payment-timeout","mark":""}"""), json(Action("error.mark", id = "payment-timeout", mark = "").json()))
     }

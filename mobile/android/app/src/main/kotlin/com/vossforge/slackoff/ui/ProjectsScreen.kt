@@ -226,6 +226,7 @@ private fun ProjectHead(page: ProjectPage, view: String, choose: (String) -> Uni
             Star(page.starred, page.star)
         }
         if (page.focus.isNotEmpty()) Text(page.focus, style = Type.body)
+        page.source?.let { Source(it) }
         page.deadline?.let { d ->
             // the day as a tag, red when it is two weeks away or closer
             Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -284,6 +285,25 @@ private fun OwnNote(note: ProjectPage.OwnNoteLine) {
     }
 }
 
+// where the project was found, in quiet small lines; a ticket the app has opens its task
+@Composable
+private fun Source(source: ProjectPage.Source) {
+    val ways = LocalWays.current
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(source.from, style = Type.small, color = palette.soft)
+        if (source.goal.isNotEmpty()) Text(source.goal, style = Type.small, color = palette.soft)
+        if (source.people.isNotEmpty()) Text(source.people, style = Type.small, color = palette.soft)
+        if (source.tickets.isNotEmpty()) Flow(spacing = 6) {
+            Text("Tickets:", style = Type.small, color = palette.soft)
+            for (t in source.tickets) {
+                val to = t.to
+                if (to == null) Text(t.key, style = Type.small, color = palette.soft)
+                else Text(t.key, Modifier.clickable(role = Role.Button) { ways.go(to) }, style = Type.small, color = palette.accent)
+            }
+        }
+    }
+}
+
 // the stages one under the other, as the browser client stacks them on a narrow screen; a stage with no task is left out
 @Composable
 private fun Board(page: ProjectPage) {
@@ -313,7 +333,7 @@ private fun Board(page: ProjectPage) {
                     }
                     Text(card.title, style = Type.title)
                     if (card.wrong) Text(card.says, style = Type.small, color = palette.warn)
-                    card.pulls?.let { TaskPullsView(it) }
+                    card.pulls?.let { TaskPullsView(it, board = true) }
                     if (card.age.isNotEmpty()) Text(card.age, style = Type.small, color = palette.soft)
                 }
             }

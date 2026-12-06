@@ -127,7 +127,7 @@ data class Testing(val offer: Offer? = null, val running: String = "", val repor
             }
             if (testing) return Testing(running = "Testing…", report = report)
             val label = if (tested == null) "Test it" else "Test it again"
-            return Testing(Offer(label, primary = false, action = Action("pr.test", pr = id), done = "The assistant is testing it", picks = true), report = report)
+            return Testing(Offer(label, action = Action("pr.test", pr = id), done = "The assistant is testing it", picks = true), report = report)
         }
     }
 }
@@ -188,29 +188,55 @@ fun Snapshot.pullActions(p: PullRequest, now: Instant, more: List<Offer> = empty
     )
 }
 
+/** The few words a conflict being fixed starts with, before the assistant has found the files. */
+const val RESOLVING = "Resolving…"
+
+/** A fix that runs this long takes longer than usual; the run stops by itself at 30 minutes. */
+private val slowFix = Duration.ofMinutes(15)
+
+/**
+ * Where a conflict's fix stands, the same for a task's pull request and one no task holds: being resolved,
+ * one line with the files and the time, and Stop; pushed and waiting for the code host to look again;
+ * committed and waiting for the owner's push; or why there is none, with Try again. Null when there is
+ * nothing to say, or a fix is ready to push. What the assistant does is in its chat, never here.
+ */
+fun fixState(p: PullRequest, now: Instant, again: (String) -> WayOn): List<WayOn>? {
+    val fix = p.fix ?: return null
+    if (fix.running) {
+        val took = Words.instant(fix.asked)?.let { Duration.between(it, now) } ?: Duration.ZERO
+        val n = fix.files.size
+        val words = when {
+            took >= slowFix -> "Taking longer than usual"
+            n > 0 -> "Resolving $n file" + if (n == 1) "" else "s"
+            else -> RESOLVING
+        }
+        return listOfNotNull(
+            WayOn.Note(if (took >= Duration.ofMinutes(1)) words + " · " + Words.span(fix.asked, now) else words),
+            fix.stop.takeIf { it.isNotEmpty() }?.let { WayOn.Button(Offer("Stop", primary = false, action = Action("assistant.stop", id = it))) },
+        )
+    }
+    if (fix.pushed.isNotEmpty()) return listOf(WayOn.Note("Pushed · waiting for ${p.host.ifEmpty { "the code host" }} to check again"))
+    if (fix.committed) return listOf(WayOn.Note("Merged · waiting for your push"))
+    if (fix.problem.isNotEmpty()) return listOf(WayOn.Note(fix.problem), again("Try again"))
+    return null
+}
+
 /**
  * The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
  * a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
  */
 fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
     if (!p.conflict) return emptyList()
+    // without the folder of repositories there is nothing to fix the conflict in
+    if (p.fix?.running != true && p.fix?.ready != true) ReposNote.of(this, "Conflict fixes")?.let { return listOf(WayOn.Note(it)) }
     if (p.task.isNotEmpty()) {
         val t = tasks.firstOrNull { it.key == p.task } ?: return emptyList()
-        val asked = Words.instant(t.conflictAskedAt)?.takeIf { Duration.between(it, now) < conflictAskedFor }
-        return listOf(
-            if (asked != null) {
-                WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now))
-            } else {
-                WayOn.Button(Offer("Fix the conflict", primary = false, action = Action("task.fixConflicts", task = t.key)))
-            },
-        )
+        fun ask(label: String) = WayOn.Button(Offer(label, action = Action("task.fixConflicts", task = t.key)))
+        return fixState(p, now, ::ask) ?: listOf(ask("Fix the conflict"))
     }
-    fun ask(label: String) = WayOn.Button(Offer(label, primary = false, action = Action("pr.fixConflicts", pr = p.id), picks = true))
+    fun ask(label: String) = WayOn.Button(Offer(label, action = Action("pr.fixConflicts", pr = p.id), picks = true))
     val fix = p.fix ?: return listOf(ask("Fix the conflict"))
-    if (fix.running) {
-        return listOf(WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now) + if (fix.step.isEmpty()) "" else " · " + fix.step))
-    }
-    if (!fix.ready) return listOfNotNull(fix.problem.takeIf { it.isNotEmpty() }?.let(WayOn::Note), ask(if (fix.problem.isEmpty()) "Fix the conflict" else "Try again"))
+    if (!fix.ready) return fixState(p, now, ::ask) ?: listOf(ask("Fix the conflict"))
     val said = fixed(fix)
     val where = if (p.host.isEmpty()) ", under your name." else " on ${p.host}, under your name."
     return listOfNotNull(
@@ -248,12 +274,14 @@ fun fixed(fix: ConflictFix): String {
  * @property task "LAN-198 · Address autocomplete": the task it belongs to, and the way there.
  * @property name "lantern/web #388 · main ← agent/LAN-198"
  * @property reviewers "Reviewers: Priya Raman commented"
+ * @property bots "Bots: review-bot approved · not a person's review": a bot's word, apart and quiet; empty when none said one.
  * @property siblings the other pull requests of the same task; empty when this is the only one.
  * @property plaque while the assistant has it in its hands: what happens now. Then there is no turn line.
  * @property bare nothing is written yet: the plaque is the whole page.
  * @property checksNote "2 failing", "all passed": the checks in two words.
  * @property openThreads comments of reviewers that wait for a reply, in the order of the code: file by file, line by line.
- * @property commentsLine "4 open comments": the one quiet line above the code, with "next ›" going through the [ThreadLine.placed] ones.
+ * @property commentsLine "4 open comments · waiting for your reply": above the [openThreads], each named with who wrote it; "next ›" goes through the [ThreadLine.placed] ones.
+ * @property ticket at the top: the ticket it is for, to its task and the tracker, with the task's title.
  * @property commentCounts how many open comments each file has; [commentsIn] counts a folder too.
  * @property hint said above the code: how to comment, on a branch nobody has commented yet.
  * @property settled "1 answered comment is hidden." with [settledButton], which shows or hides it.
@@ -264,11 +292,13 @@ fun fixed(fix: ConflictFix): String {
 data class ChangesPage(
     val id: String = "",
     val task: Lead? = null,
+    val ticket: TicketLine? = null,
     val title: String = "",
     val badge: String = "",
     val name: String = "",
     val baseWarning: String = "",
     val reviewers: String = "",
+    val bots: String = "",
     /** Under the title: why it cannot be merged yet, and what the fix of a conflict is doing, said calmly. */
     val actionNotes: List<String> = emptyList(),
     /** Under the title, in one row: merge, fix the conflict, push the fix, close. */
@@ -282,9 +312,12 @@ data class ChangesPage(
     val askFix: Offer? = null,
     val bare: Boolean = false,
     val description: String = "",
-    /** The branch's commits as the local folder holds them, the ones not pushed yet first; [commitsNote] says how many wait to be pushed. */
+    /** The commits, newest first: the folder's, the ones not pushed yet first, or without a folder the code host's.
+     * [commitsTitle] is "12 commits"; [commitsNote] says how many wait to be pushed; [commitsMore] says only the latest are shown. */
     val commits: List<CommitLine> = emptyList(),
+    val commitsTitle: String = "",
     val commitsNote: String = "",
+    val commitsMore: String = "",
     val checks: List<CheckRow> = emptyList(),
     val checksEmpty: String = "",
     val checksNote: String = "",
@@ -326,8 +359,9 @@ data class ChangesPage(
     }
 }
 
-/** One commit of the branch; [note] is "not pushed · 5 min ago" while only the local folder has it, else just when. */
-data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false)
+/** One commit, newest first; [note] is "not pushed · 5 min ago" while only the local folder has it, else who and when.
+ * [link] opens the commit on the code host; empty when it has none. */
+data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false, val link: String = "")
 
 /** What a reviewer asked to change, as plain text: who and when, the review's words, and each open conversation. */
 data class Asked(val person: String, val time: String, val summary: String, val link: HostLink?, val threads: List<AskedThread>) {
@@ -460,7 +494,6 @@ private val noteStates = mapOf(
     "posted" to "posted on the code host", "waiting" to "posted when you publish this",
 )
 private val checkWords = mapOf("ok" to "passed", "fail" to "failed", "running" to "running")
-private val conflictAskedFor = Duration.ofHours(6)
 
 /** Null when the pull request is not there any more. */
 fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean = false, thread: String? = null, now: Instant): ChangesPage? {
@@ -478,11 +511,13 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     val head = ChangesPage(
         id = id,
         task = if (p.task.isEmpty()) null else Lead(p.task + t?.let { " · " + it.title }.orEmpty(), Place.Task(p.task)),
+        ticket = ticketLine(s, p.id, p.task),
         title = p.title,
         badge = Names.badge(p),
         name = name + " · " + Names.branches(p.base, p.head),
         baseWarning = p.baseWarning,
         reviewers = if (p.reviewers.isEmpty()) "" else "Reviewers: " + s.reviewers(p),
+        bots = botsLine(p),
         siblings = if (siblings.size < 2) emptyList() else siblings.map { Sibling(it.id, it.kind.replaceFirstChar { c -> c.uppercase() }, it.repo, Names.badge(it), it.id == id) },
         publish = Publish.of(p),
         plaque = if (assistant) plaque(s, p, t, now) else null,
@@ -531,8 +566,12 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         testing = testing,
         checksRunning = p.rerunning || p.checksState == "running",
         description = p.description,
-        commits = p.commits.map { CommitLine(it.hash, it.title, (if (it.unpushed) "not pushed · " else "") + Words.ago(it.time, now), it.unpushed) },
+        commits = p.commits.ifEmpty { p.history }.map {
+            CommitLine(it.hash, it.title, (if (it.unpushed) "not pushed · " else "") + listOf(it.author, if (it.time.isEmpty()) "" else Words.ago(it.time, now)).filter { w -> w.isNotEmpty() }.joinToString(" · "), it.unpushed, it.link)
+        },
+        commitsTitle = commitCount(p),
         commitsNote = toPushLine(p.toPush),
+        commitsMore = if (p.commits.isEmpty() && p.historyCount > p.history.size) "The latest ${p.history.size} are shown." else "",
         asked = Asked.of(s, p, now),
         checks = p.checks.map {
             CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")
@@ -557,8 +596,8 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         openThreads = open.map { ThreadLine(it.id, it.file, s.person(it.person) + ": " + it.text, it.line, onShownLine(it), HostLink.of(it.link, p.host)) },
         commentsLine = when (open.size) {
             0 -> ""
-            1 -> "1 open comment"
-            else -> "${open.size} open comments"
+            1 -> "1 open comment · waiting for your reply"
+            else -> "${open.size} open comments · waiting for your reply"
         },
         commentCounts = open.groupingBy { it.file }.eachCount(),
         hint = "Tap any line to comment on it. The assistant answers under the line.".takeIf { !files.isNullOrEmpty() && onlyLocal && notes.isEmpty() },
@@ -814,4 +853,14 @@ fun testsTab(s: Snapshot, p: PullRequest, t: WorkTask?, now: java.time.Instant):
         scenarios.map { scenarioRow(it, now) },
         if (scenarios.isEmpty()) "No scenarios for this task yet." else null,
     )
+}
+
+/**
+ * What automation accounts approved or asked for, in one quiet line: no
+ * person's review, so never "Approved". Empty when no bot said either.
+ */
+fun botsLine(p: PullRequest): String {
+    val said = p.bots.filter { it.verdict == "approved" || it.verdict == "changes" }
+    if (said.isEmpty()) return ""
+    return "Bots: " + said.joinToString(", ") { it.person + if (it.verdict == "approved") " approved" else " asked for changes" } + " · not a person's review"
 }

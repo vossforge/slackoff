@@ -71,7 +71,7 @@ func TestLongWorkGoesToTheBackgroundAndTheChatStaysFree(t *testing.T) {
 	if len(c.Background) != 1 || c.Background[0].About != "Count the tests" || c.Background[0].Text != "Counting" || c.Background[0].ID != "general#bg1" {
 		t.Errorf("the work in the background: %+v", c.Background)
 	}
-	if got := f.Facts().Assistant.Agents; len(got) != 1 || got[0].About != "Count the tests" {
+	if got := f.Facts().Assistant.Agents; len(got) != 1 || got[0].About != "Count the tests" || got[0].Place == nil || got[0].Place.Kind != "assistant" {
 		t.Errorf("working now: %+v", got)
 	}
 	work := agent.requests()[1]

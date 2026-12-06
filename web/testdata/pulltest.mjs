@@ -94,6 +94,7 @@ await press(button(testControl(passing), "Test it"));
 check(sent.length === 1 && sent[0].action.type === "pr.test" && sent[0].action.pr === passing.id, "Test it sent " + JSON.stringify(sent));
 await press(button(testControl(review), "Test it"));
 check(sent.length === 2 && sent[1].action.type === "pr.test" && sent[1].action.pr === review.id, "Test it on a review sent " + JSON.stringify(sent));
+check(button(testControl(passing), "Test it")?.className === "primary", "Test it is not the filled main action: " + button(testControl(passing), "Test it")?.className);
 check(testControl(local) === null, "a local branch offers Test it: its task's assistant tests it");
 check(testControl({ ...passing, state: "merged" }) === null, "a merged pull request offers Test it");
 

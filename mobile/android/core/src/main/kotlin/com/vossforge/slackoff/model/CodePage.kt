@@ -57,6 +57,19 @@ object CodeWords {
 
     fun filter(n: Int) = "Filter $n files by name"
 
+    /**
+     * A line of code with its tabs set out as spaces to the next stop of [width]:
+     * the phone's text draws a tab as narrow as a space, which flattens the indents.
+     */
+    fun untab(line: String, width: Int = 4): String {
+        if ('\t' !in line) return line
+        val out = StringBuilder()
+        for (c in line) {
+            if (c == '\t') repeat(width - out.length % width) { out.append(' ') } else out.append(c)
+        }
+        return out.toString()
+    }
+
     fun where(word: String) = "Where “$word” is used"
 
     /** A refusal as a sentence: a capital letter and a dot. */

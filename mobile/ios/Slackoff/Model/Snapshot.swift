@@ -18,6 +18,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var questions: [Question] = []
     var outgoingMessages: [OutgoingMessage] = []
     var reviewRequests: [ReviewRequest] = []
+    /// The reviews asked of the owner could not be read this time, in words; empty when they were.
+    var askedMissing = ""
     var chat = Chat()
     var settings = Settings()
     var capabilities: [Capability] = []
@@ -56,6 +58,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var uiScenarios: [String: [Scenario]] = [:]
     /// Which blocks the server is reading again now; each fills by itself when its read lands.
     var reading = Reading()
+    /// The tracker's address of each ticket a pull request is for that is no task (a task has its own link).
+    var ticketLinks: [String: String] = [:]
 
     init() {}
 
@@ -70,6 +74,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         questions = c.read("questions", or: [])
         outgoingMessages = c.read("outgoingMessages", or: [])
         reviewRequests = c.read("reviewRequests", or: [])
+        askedMissing = c.read("codeHost", or: CodeHostRead()).asked
         chat = c.read("chat", or: Chat())
         settings = c.read("settings", or: Settings())
         capabilities = c.read("capabilities", or: [])
@@ -95,6 +100,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         learned = c.read("learned", or: nil)
         uiScenarios = c.read("uiScenarios", or: [:])
         reading = c.read("reading", or: Reading())
+        ticketLinks = c.read("ticketLinks", or: [:])
     }
 
     private struct Assistant: Decodable {
@@ -203,6 +209,8 @@ struct Settings: Decodable, Equatable, Sendable {
     var noCleanup = false
     /// How the assistant should talk to the owner, in the owner's own words.
     var answerStyle = ""
+    /// The owner's own rules every agent gets with its work, like a CLAUDE.md of their own.
+    var myRules = ""
     /// Where tasks come from: none, github or agent.
     var tracker = ""
     /// The place alerts are read from; empty when they are not read.
@@ -260,6 +268,7 @@ struct Settings: Decodable, Equatable, Sendable {
         let schedule = c.read("schedule", or: Schedule())
         (trackerSync, overnight, noCleanup) = (schedule.trackerSync, schedule.overnight, schedule.noCleanup)
         answerStyle = c.read("answerStyle", or: "")
+        myRules = c.read("myRules", or: "")
         tracker = c.read("tracker", or: "")
         errorsFrom = c.read("errorsFrom", or: "")
         trackerAbout = c.read("trackerAbout", or: "")
@@ -327,6 +336,12 @@ struct Errors: Decodable, Equatable, Sendable {
         var taken = ""
         /// What the source said of the error; nil when it said nothing more than the title.
         var detail: Detail?
+        /// How the owner's mark stands in the chat, when it is not there as a reaction: "here", only in the app; "left", taken off here, still in the chat.
+        var markChat = ""
+        /// The owner's own note, kept only in the app.
+        var note = ""
+        /// The owner's last reply in the thread of the alert.
+        var reply = ""
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
@@ -341,6 +356,9 @@ struct Errors: Decodable, Equatable, Sendable {
             source = c.read("source", or: "")
             detail = c.read("detail", or: nil)
             taken = (c.read("reaction", or: nil) as Reaction?)?.text ?? ""
+            markChat = c.read("markChat", or: "")
+            note = c.read("note", or: "")
+            reply = c.read("reply", or: "")
         }
     }
 
@@ -394,11 +412,14 @@ struct Errors: Decodable, Equatable, Sendable {
     struct Alert: Decodable, Equatable, Sendable {
         var time = ""
         var link = ""
+        /// "C…/ts", the alert's message in the chat; empty when it came from elsewhere.
+        var chat = ""
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
             time = c.read("time", or: "")
             link = c.read("link", or: "")
+            chat = c.read("chat", or: "")
         }
     }
 
@@ -508,6 +529,10 @@ struct Setup: Decodable, Equatable, Sendable {
     var picks: Picks?
     /// What the chosen agent says of its connectors; nil before it was asked.
     var plugs: Plugs?
+    /// The app runs in its container.
+    var container = false
+    /// No folder with the repositories is connected: tasks, conflict fixes and the study have nothing to work in.
+    var reposMissing = false
 
     /// How the agent is signed in, and each connector it lists with its state.
     struct Plugs: Decodable, Equatable, Sendable {
@@ -620,6 +645,8 @@ struct Setup: Decodable, Equatable, Sendable {
         alertKinds = c.read("alertKinds", or: [])
         picks = c.read("picks", or: nil)
         plugs = c.read("plugs", or: nil)
+        container = c.read("container", or: false)
+        reposMissing = c.read("reposMissing", or: false)
     }
 }
 
@@ -781,6 +808,37 @@ struct Project: Decodable, Equatable, Sendable {
         }
     }
 
+    /// Where it was found: "tracker", "document", or both.
+    var from: [String] = []
+    /// What a document of the owner's tells of it; nil when none does.
+    var known: Known?
+
+    /// A project as a document the owner gave the assistant tells of it.
+    struct Known: Decodable, Equatable, Sendable {
+        var name = ""
+        var goal = ""
+        var file = ""
+        var tickets: [String] = []
+        var people: [String] = []
+
+        init(name: String = "", goal: String = "", file: String = "", tickets: [String] = [], people: [String] = []) {
+            self.name = name
+            self.goal = goal
+            self.file = file
+            self.tickets = tickets
+            self.people = people
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            name = c.read("name", or: "")
+            goal = c.read("goal", or: "")
+            file = c.read("file", or: "")
+            tickets = c.read("tickets", or: [])
+            people = c.read("people", or: [])
+        }
+    }
+
     /// Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why).
     struct Dated: Decodable, Equatable, Sendable {
         var text = ""
@@ -914,6 +972,8 @@ struct Project: Decodable, Equatable, Sendable {
         briefWriting = c.read("briefWriting", or: false)
         briefError = c.read("briefError", or: "")
         own = c.read("own", or: nil)
+        from = c.read("from", or: [])
+        known = c.read("known", or: nil)
         decisionsThisWeek = c.read("decisionsThisWeek", or: [])
         notes = c.read("notes", or: [])
         brief = c.read("brief", or: nil)
@@ -1109,13 +1169,14 @@ struct Activity: Decodable, Equatable, Sendable {
 }
 
 /// The assistant's merge of the fresh base into a pull request's branch, made in a folder of its own.
-/// Nothing is pushed until the owner presses "Push the fix".
+/// Nothing is pushed until the owner presses "Push the fix". The same of a task's pull request comes
+/// from the task's own run, and is never ready there.
 struct ConflictFix: Decodable, Equatable, Sendable {
     var asked = ""
     var running = false
-    /// What it does now, while it runs.
-    var step = ""
-    /// The files whose conflicts it resolved.
+    /// What assistant.stop takes to stop it, while it runs.
+    var stop = ""
+    /// The files whose conflicts it resolves, known once the merge stopped at them.
     var files: [String] = []
     /// "passed", "failed" or "none".
     var tests = ""
@@ -1126,6 +1187,10 @@ struct ConflictFix: Decodable, Equatable, Sendable {
     var ready = false
     /// Why the last push was refused, in one line.
     var pushNote = ""
+    /// A task's assistant committed the merge, and it waits for its push.
+    var committed = false
+    /// When the fix was pushed, while the code host still says it conflicts.
+    var pushed = ""
 
     init() {}
 
@@ -1133,13 +1198,15 @@ struct ConflictFix: Decodable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: Field.self)
         asked = c.read("asked", or: "")
         running = c.read("running", or: false)
-        step = c.read("step", or: "")
+        stop = c.read("stop", or: "")
         files = c.read("files", or: [])
         tests = c.read("tests", or: "")
         diff = c.read("diff", or: "")
         problem = c.read("problem", or: "")
         ready = c.read("ready", or: false)
         pushNote = c.read("pushNote", or: "")
+        committed = c.read("committed", or: false)
+        pushed = c.read("pushed", or: "")
     }
 }
 
@@ -1157,6 +1224,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
     /// What the checks say taken together: ok, fail, running, none, unknown.
     var checksState = ""
     var reviewers: [Reviewer] = []
+    /// What automation accounts approved or asked for: no person's review, shown apart and quietly.
+    var bots: [Reviewer] = []
     var kind = "" // code, docs, qa
     var head = ""
     var base = ""
@@ -1195,6 +1264,9 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var commits: [Commit] = []
     /// How many of them the code host does not have yet.
     var toPush = 0
+    /// Its latest commits as the code host keeps them, newest first; historyCount is how many it has in all.
+    var history: [Commit] = []
+    var historyCount = 0
     /// What the latest reviewer who asked for changes asked; nil when nobody asks.
     var changesAsked: ChangesAsk?
 
@@ -1218,6 +1290,7 @@ struct PullRequest: Decodable, Equatable, Sendable {
         testing = c.read("testing", or: false)
         tested = c.read("tested", or: nil)
         reviewers = c.read("reviewers", or: [])
+        bots = c.read("bots", or: [])
         kind = c.read("kind", or: "")
         head = c.read("head", or: "")
         base = c.read("base", or: "")
@@ -1236,6 +1309,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
         closedAt = c.read("closedAt", or: "")
         commits = c.read("commits", or: [])
         toPush = c.read("toPush", or: 0)
+        history = c.read("history", or: [])
+        historyCount = c.read("historyCount", or: 0)
     }
 
     private struct CI: Decodable {
@@ -1338,18 +1413,22 @@ struct TestReport: Decodable, Equatable, Sendable {
     }
 }
 
-/// One commit of a branch: its hash shortened, unpushed while only the local folder has it.
+/// One commit of a branch: its hash shortened, unpushed while only the local folder has it, link the commit on the code host.
 struct Commit: Decodable, Equatable, Sendable {
     var hash = ""
     var title = ""
     var time = ""
     var unpushed = false
+    var author = ""
+    var link = ""
 
-    init(hash: String = "", title: String = "", time: String = "", unpushed: Bool = false) {
+    init(hash: String = "", title: String = "", time: String = "", unpushed: Bool = false, author: String = "", link: String = "") {
         self.hash = hash
         self.title = title
         self.time = time
         self.unpushed = unpushed
+        self.author = author
+        self.link = link
     }
 
     init(from decoder: Decoder) throws {
@@ -1358,7 +1437,16 @@ struct Commit: Decodable, Equatable, Sendable {
         title = c.read("title", or: "")
         time = c.read("time", or: "")
         unpushed = c.read("unpushed", or: false)
+        author = c.read("author", or: "")
+        let l: String = c.read("link", or: "")
+        link = l.hasPrefix("https://") ? l : ""
     }
+}
+
+/// "12 commits": how many a pull request has, the folder's when it holds the branch, else the code host's; empty with none.
+func commitCount(_ p: PullRequest) -> String {
+    let n = p.commits.isEmpty ? max(p.historyCount, p.history.count) : p.commits.count
+    return n == 0 ? "" : n == 1 ? "1 commit" : "\(n) commits"
 }
 
 /// "3 commits to push", or empty when nothing waits to be pushed.
@@ -1443,9 +1531,19 @@ struct Agent: Decodable, Equatable, Sendable {
     var since = ""
     /// What a background run is about; empty for the one that answers.
     var about = ""
+    /// Where its work shows; nil for a place the server does not name.
+    var place: AgentPlace?
+
+    init(id: String, task: String = "", text: String = "", place: AgentPlace? = nil) {
+        self.id = id
+        self.task = task
+        self.text = text
+        self.place = place
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
+        place = c.read("place", or: nil)
         id = c.read("id", or: "")
         about = c.read("about", or: "")
         task = c.read("task", or: "")
@@ -1629,6 +1727,8 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
     var tested: TestReport?
     /// The owner's notes that went with the assistant's review.
     var knowledgeNotes: [String] = []
+    /// Asked of a team the owner is in, not in person: shown quietly, it waits for nobody in particular.
+    var forTeam = false
 
     struct Draft: Decodable, Equatable, Identifiable, Sendable {
         var id = ""
@@ -1682,6 +1782,7 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
         testing = c.read("testing", or: false)
         knowledgeNotes = c.read("knowledgeNotes", or: [])
         tested = c.read("tested", or: nil)
+        forTeam = c.read("forTeam", or: false)
         id = c.read("id", or: "")
         repo = c.read("repo", or: "")
         number = c.read("number", or: 0)
@@ -1701,7 +1802,7 @@ struct Chat: Decodable, Equatable, Sendable {
     var note: Note?
     /// The messages in the order the app ranked them: a question first, the longest-waiting first.
     var items: [ChatItem] = []
-    /// What the app cannot do with these messages, so its button is not shown: "reply", "react", "task".
+    /// What the app cannot do with these messages, so its button is not shown: "reply", "react", "unreact", "task".
     var cannot: [String] = []
     /// How many more messages wait than are shown, past the cap.
     var more = 0
@@ -2013,6 +2114,18 @@ struct TurnView: Decodable, Equatable, Sendable {
 
 /// Something that is there, whatever it holds.
 struct Empty: Decodable {}
+
+/// What the snapshot says of reading the code host that the pages use.
+struct CodeHostRead: Decodable {
+    var asked = ""
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        asked = c.read("asked", or: "")
+    }
+}
 
 /// A field by its name, so that each type reads its fields without a list of its own.
 struct Field: CodingKey {

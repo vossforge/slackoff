@@ -46,6 +46,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.remember
 import com.vossforge.slackoff.model.ErrorDetails
 import com.vossforge.slackoff.model.ErrorRow
 
@@ -82,15 +86,23 @@ private fun ErrorRowView(row: ErrorRow) {
     }
     RowCard {
         // the row stays one line; what the source told of the error opens on a tap
-        Fold(row.title) { ErrorDetailsView(row.details) }
+        Fold(row.title) {
+            ErrorDetailsView(row.details)
+            ErrorWords(row)
+        }
+        // the owner's own note, one line under the title; the whole of it when the row is opened
+        row.note?.let { Text("Note: $it", style = Type.small, color = palette.soft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // a long state is cut short, so the count beside it stays in view
             Text(
                 row.state,
-                Modifier.border(1.dp, colour, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
+                Modifier.weight(1f, fill = false).border(1.dp, colour, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp),
                 style = Type.small.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), color = colour,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(row.times + " · " + row.last, style = Type.small, color = palette.soft)
+            Text(row.times + " · " + row.last, style = Type.small, color = palette.soft, maxLines = 1, softWrap = false)
         }
+        row.markChat?.let { Text(it, style = Type.small, color = palette.soft) }
         Flow(Modifier.padding(top = 4.dp)) {
             row.again?.let { again -> PlainButton("Show again", enabled = !busy.on) { phone.send(busy, again) } }
             for (mark in row.marks) {
@@ -119,6 +131,53 @@ private fun ErrorRowView(row: ErrorRow) {
                 for ((label, link) in listOf("Logs" to row.logs, "Alert" to row.alert)) {
                     if (link == null) continue
                     ArrowLink(label, LineIcons.arrowOut) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+                }
+            }
+        }
+    }
+}
+
+private enum class Writing { Nothing, Reply, Note }
+
+/** The owner's words on an error: a reply in the alert's thread, and a note only they see. Both quiet until pressed. */
+@Composable
+private fun ErrorWords(row: ErrorRow) {
+    val phone = LocalPhone.current
+    val shown = LocalShown.current
+    val busy = rememberBusy()
+    var open by rememberSaveable(row.id) { mutableStateOf(Writing.Nothing) }
+    val text = rememberTextFieldState()
+    val close = {
+        open = Writing.Nothing
+        text.clearText()
+    }
+    Column(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
+        if (open != Writing.Note) row.note?.let { Line("Your note", it) }
+        row.replied?.let { Text(it, style = Type.small, color = palette.soft) }
+        when (open) {
+            Writing.Reply -> {
+                InputBox(text, ErrorRow.REPLY_HINT)
+                Text(ErrorRow.REPLY_NOTE, style = Type.small, color = palette.soft)
+                Flow {
+                    val done = if (shown.snapshot?.isDemo == true) ErrorRow.REPLY_DEMO else ErrorRow.REPLY_SENT
+                    PrimaryButton("Send", enabled = !busy.on && text.typed.isNotEmpty()) { phone.send(busy, row.replying(text.typed), done) { if (it) close() } }
+                    PlainButton("Cancel", enabled = !busy.on) { close() }
+                }
+            }
+            Writing.Note -> {
+                InputBox(text, ErrorRow.NOTE_HINT)
+                Text(ErrorRow.NOTE_NOTE, style = Type.small, color = palette.soft)
+                Flow {
+                    PrimaryButton("Save", enabled = !busy.on && text.typed.isNotEmpty()) { phone.send(busy, row.noting(text.typed)) { if (it) close() } }
+                    if (row.note != null) PlainButton("Delete", enabled = !busy.on) { phone.send(busy, row.noting("")) { if (it) close() } }
+                    PlainButton("Cancel", enabled = !busy.on) { close() }
+                }
+            }
+            Writing.Nothing -> Flow {
+                row.reply?.let { PlainButton(it) { open = Writing.Reply } }
+                PlainButton(row.noteLabel) {
+                    text.setTextAndPlaceCursorAtEnd(row.note.orEmpty())
+                    open = Writing.Note
                 }
             }
         }

@@ -103,8 +103,11 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 const single = `{"iid":12,"sha":"abc123","web_url":"https://gitlab.example.com/example-org/shop/-/merge_requests/12","has_conflicts":true,"squash_on_merge":true,"force_remove_source_branch":true,
 "diff_refs":{"base_sha":"base00","head_sha":"abc123","start_sha":"start0"},"head_pipeline":{"id":900,"project_id":44,"status":"failed"},"reviewers":[{"id":7,"username":"sam-okoro"}]}`
 
-func reading(t *testing.T) (*fake, Client) {
-	return serve(t, map[string]string{
+func reading(t *testing.T) (*fake, Client) { return readingWith(t, nil) }
+
+// readingWith is reading, with some answers of the code host changed.
+func readingWith(t *testing.T, changed map[string]string) (*fake, Client) {
+	answers := map[string]string{
 		"GET /merge_requests?scope=created_by_me&state=opened":                                        "[" + listed(12, "opened", "example-login") + "]",
 		"GET /merge_requests?scope=created_by_me&state=merged&updated_after=2026-02-15T00%3A00%3A00Z": "[" + listed(9, "merged", "example-login") + "]",
 		"GET /merge_requests?reviewer_username=example-login&scope=all&state=opened":                  "[" + listed(30, "opened", "rosa-lin") + "," + listed(31, "opened", "rosa-lin") + "]",
@@ -127,13 +130,56 @@ func reading(t *testing.T) (*fake, Client) {
 				 "position":{"head_sha":"older0","old_path":"old.txt","new_path":"new.txt","old_line":8,"new_line":null}}]},
 			{"id":"cccccccc33333333","individual_note":true,"notes":[{"id":504,"type":null,"body":"Thanks!","author":{"username":"kim-park"}}]},
 			{"id":"dddddddd44444444","individual_note":false,"notes":[{"id":505,"type":"DiscussionNote","body":"In general…","author":{"username":"kim-park"},"resolvable":true}]}]`,
+		"GET " + mr + "/commits": `[{"short_id":"abc12345","title":"Round prices once","author_name":"Example Owner","committed_date":"2026-03-01T10:50:00.000Z","web_url":"https://gitlab.example.com/example-org/shop/-/commit/abc12345"},
+			{"short_id":"not a hash","title":"Odd"},
+			{"short_id":"0123abcd","title":"Start\tthe rounding","author_name":"Example Owner","committed_date":"2026-03-01T09:10:00.000Z","web_url":"javascript:alert(1)"}]`,
 		"GET /projects/example-org/shop/merge_requests/30":           `{"iid":30,"sha":"fff000"}`,
 		"GET /projects/example-org/shop/merge_requests/30/reviewers": `[{"user":{"id":1,"username":"example-login"},"state":"unreviewed","created_at":"2026-03-01T07:00:00.000Z"}]`,
 		"GET /projects/example-org/shop/merge_requests/30/approvals": `{}`,
 		"GET /projects/example-org/shop/merge_requests/31":           `{"iid":31,"sha":"fff111"}`,
 		"GET /projects/example-org/shop/merge_requests/31/reviewers": `[{"user":{"id":1,"username":"example-login"},"state":"reviewed","created_at":"2026-03-01T07:00:00.000Z"}]`,
 		"GET /projects/example-org/shop/merge_requests/31/approvals": `{}`,
-	})
+	}
+	for k, v := range changed {
+		answers[k] = v
+	}
+	return serve(t, answers)
+}
+
+// A merge request only an automation account approved is not approved, even
+// when the rules count that approval; one a person approved too is.
+func TestABotsApprovalIsNoPersonsApproval(t *testing.T) {
+	const at = `"approved_at":"2026-03-01T10:40:00.000Z"`
+	for _, c := range []struct {
+		by   string
+		want string
+	}{
+		{`[{"user":{"id":20,"username":"review-bot","bot":true},` + at + `}]`, ""},
+		{`[{"user":{"id":21,"username":"project_44_bot_a1"},` + at + `}]`, ""},
+		{`[{"user":{"id":20,"username":"review-bot","bot":true},` + at + `},{"user":{"id":10,"username":"kim-park"},` + at + `}]`, host.ReviewApproved},
+	} {
+		_, cl := readingWith(t, map[string]string{"GET /projects/example-org/shop/merge_requests/30/approvals": `{"approved":true,"approvals_left":0,"approved_by":` + c.by + `}`})
+		got, err := cl.Pulls(context.Background(), token, "example-login", time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Asked) == 0 || got.Asked[0].Number != 30 {
+			t.Fatalf("asked %+v", got.Asked)
+		}
+		p := got.Asked[0]
+		if p.Decision != c.want {
+			t.Errorf("approved by %s: decision %q, want %q", c.by, p.Decision, c.want)
+		}
+		bots := 0
+		for _, r := range p.Reviews {
+			if r.Bot && r.State == host.ReviewApproved {
+				bots++
+			}
+		}
+		if bots != 1 {
+			t.Errorf("approved by %s: the bot's approval is kept as a bot's: %+v", c.by, p.Reviews)
+		}
+	}
 }
 
 func TestOneReadingTellsEverythingAboutAMergeRequest(t *testing.T) {
@@ -174,6 +220,13 @@ func TestOneReadingTellsEverythingAboutAMergeRequest(t *testing.T) {
 	}
 	if th := p.Threads[1]; !th.Resolved || !th.Old || th.File != "old.txt" || th.Line != 8 || !th.Outdated {
 		t.Errorf("the settled conversation: %+v", th)
+	}
+	if h := p.History; p.HistoryCount != 2 || len(h) != 2 || h[0].Hash != "abc12345" || h[0].Author != "Example Owner" || h[0].Time.IsZero() ||
+		!strings.HasSuffix(h[0].Link, "/commit/abc12345") || h[1].Title != "Start the rounding" || h[1].Link != "" {
+		t.Errorf("the commits, newest first: %d %+v", p.HistoryCount, h)
+	}
+	if f.did("GET /projects/example-org/shop/merge_requests/30/commits") != 0 {
+		t.Error("the commits of somebody else's merge request were read")
 	}
 	if len(got.Asked) != 1 || got.Asked[0].Number != 30 || got.Asked[0].Asked[0].Since.IsZero() {
 		t.Errorf("a review already given is still asked for: %+v", got.Asked)

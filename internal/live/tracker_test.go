@@ -788,3 +788,40 @@ func TestAConnectedConnectorTheAgentCouldNotReachIsNotCalledMissing(t *testing.T
 		})
 	}
 }
+
+func TestASprintACycleOrAnIterationIsNoProject(t *testing.T) {
+	for _, c := range []struct{ name, kind, want string }{
+		{"Checkout revamp", "", "Checkout revamp"},
+		{"Checkout revamp", "project", "Checkout revamp"},
+		{"Payments", "epic", "Payments"},
+		{"Release 2.4", "milestone", "Release 2.4"},
+		{"Winter push", "sprint", ""},
+		{"Winter push", "Cycle", ""},
+		{"Q3", "iteration", ""},
+		{"Cycle 14", "", ""},
+		{"Sprint 12", "", ""},
+		{"Q3 Sprint 2", "", ""},
+		{"Iteration #3", "", ""},
+		{"Current sprint", "", ""},
+		{"Спринт 5", "", ""},
+		{"Cycle 14", "project", ""}, // the name says it, whatever the kind
+		{"Billing cycle rework", "", "Billing cycle rework"},
+		{"Lifecycle 2", "", "Lifecycle 2"},
+		{"  ", "", ""},
+	} {
+		if got := projectGroup(c.name, c.kind); got != c.want {
+			t.Errorf("projectGroup(%q, %q) = %q, want %q", c.name, c.kind, got, c.want)
+		}
+	}
+}
+
+func TestAReadKeptFromBeforeDoesNotMakeACycleAProject(t *testing.T) {
+	tr := tracked{System: "linear"}
+	if id, _ := issueProject(tr, trackedIssue{Key: "ENG-3", Group: "Cycle 14"}, "Linear", nil); id != "ENG" {
+		t.Errorf("a cycle kept from an older read is the project %q", id)
+	}
+	other := tracked{System: "clickup"}
+	if id, label := issueProject(other, trackedIssue{Key: "86a1b2c3d", Project: "Sprint 3"}, "ClickUp", nil); id != "clickup" || label != "ClickUp" {
+		t.Errorf("a sprint list is the project %q %q", id, label)
+	}
+}

@@ -169,7 +169,8 @@
         "filter": "resource.type=\"k8s_container\""
       }
     ],
-    "answerStyle": "Short, plain sentences."
+    "answerStyle": "Short, plain sentences.",
+    "myRules": "Tests go next to the code.\nNever change the generated files."
   },
   "setup": {
     "engine": "claude-code",

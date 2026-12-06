@@ -151,6 +151,19 @@ page = draw(); said = text(page); shown = buttons(page);
 check(shown.includes("Hide this message"), "chat, cannot: no × to hide: " + shown);
 check(!shown.includes("Create a task") && !shown.includes("Reply") && !shown.includes("React to the message") && !shown.includes("Reply with the assistant's help"), "chat, cannot: a button that cannot work is shown: " + shown);
 check(!said.includes("not possible"), "chat, cannot: Home says what is not possible: " + said);
+// a reaction the connector cannot take off: no Remove, and no picker that would have to replace it
+const reacted = { ...asks, reaction: "👀" };
+state.open.popup = "react:" + reacted.id;
+state.snap = snap(ready, { chat: [asks.id], count: 1 }, { chat: { items: [reacted], lookedAt: now } });
+shown = buttons(draw());
+check(shown.includes("React to the message") && shown.includes("Remove") && shown.includes("Remove 👀"), "chat: the reaction cannot be taken off: " + shown);
+state.snap = snap(ready, { chat: [asks.id], count: 1 }, { chat: { items: [reacted], lookedAt: now, cannot: ["unreact"] } });
+shown = buttons(draw());
+check(!shown.includes("React to the message") && !shown.includes("Remove") && !shown.includes("Remove 👀"), "chat, cannot unreact: a Remove that cannot work is shown: " + shown);
+state.snap = snap(ready, { chat: [asks.id], count: 1 }, { chat: { items: [asks], lookedAt: now, cannot: ["unreact"] } });
+shown = buttons(draw());
+check(shown.includes("React to the message"), "chat, cannot unreact: a first reaction can still be put on: " + shown);
+state.open.popup = null;
 
 // Home keeps its columns by where things come from; inside each, the rules' order, and one quiet "first" on the top one
 state.snap = snap(ready, { pulls: ["pr-1"], merges: ["pr-2"], chat: [asks.id], count: 3, order: [{ kind: "chat", id: asks.id }, { kind: "merge", id: "pr-2" }, { kind: "pull", id: "pr-1" }] }, {

@@ -324,6 +324,11 @@ type rawIssue struct {
 		Issues []rawIssue `json:"issues"`
 	} `json:"subtasks"`
 	Links []rawLink `json:"links"`
+	// Reporter is who wrote the issue: in a YouTrack kept alone, the owner
+	// writes the issues and assigns them to nobody.
+	Reporter *struct {
+		Login string `json:"login"`
+	} `json:"reporter"`
 }
 
 // users are the logins in the issue's user fields: whom it is assigned to,
@@ -366,6 +371,19 @@ func (r rawIssue) holds(login string) bool {
 		}
 	}
 	return false
+}
+
+// mine says whether the issue is the owner's: a user field names the
+// owner, or the owner wrote it and no user field names anyone else.
+func (r rawIssue) mine(login string) bool {
+	if r.holds(login) {
+		return true
+	}
+	if login == "" || r.Reporter == nil || !strings.EqualFold(r.Reporter.Login, login) {
+		return false
+	}
+	logins, _ := r.users()
+	return len(logins) == 0
 }
 
 // issue turns what YouTrack said into an Issue, its parent and subtasks
@@ -469,7 +487,7 @@ const (
 	valueFields = "$type,name,login,fullName,isResolved"
 	fieldFields = "name,$type,value(" + valueFields + "),projectCustomField(field(fieldType(id)))"
 	// linkedFields are what is read of a parent or a subtask
-	linkedFields = "idReadable,summary,updated,resolved,project(shortName),customFields(" + fieldFields + ")"
+	linkedFields = "idReadable,summary,updated,resolved,project(shortName),reporter(login),customFields(" + fieldFields + ")"
 	linkFields   = "links(direction,linkType(name,sourceToTarget,targetToSource),issues(" + linkedFields + "))"
 	issueFields  = linkedFields + "," + linkFields
 	// newerFields read the parent and the subtasks as newer versions name them
@@ -531,7 +549,7 @@ func (c Client) Issues(ctx context.Context, token, me string, projects []string)
 		}
 	}
 	for _, r := range open {
-		if !seen[r.IDReadable] && r.holds(me) {
+		if !seen[r.IDReadable] && r.mine(me) {
 			seen[r.IDReadable] = true
 			raws = append(raws, r)
 		}
@@ -592,8 +610,8 @@ func (c Client) Involvement(ctx context.Context, token, me string, since time.Ti
 		return nil, errFor
 	}
 	if me != "" {
-		named := func(r rawIssue) bool { return r.holds(me) }
-		if err := read("mine", "#Unresolved sort by: updated desc", "idReadable,updated,project(shortName),customFields("+fieldFields+")", false, named, mine); err != nil {
+		named := func(r rawIssue) bool { return r.mine(me) }
+		if err := read("mine", "#Unresolved sort by: updated desc", "idReadable,updated,project(shortName),reporter(login),customFields("+fieldFields+")", false, named, mine); err != nil {
 			return nil, err
 		}
 	} else if errFor != nil {

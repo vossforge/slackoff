@@ -133,6 +133,13 @@ type Project struct {
 	// Own is the owner's own note about the project, from what they gave
 	// the assistant to know; absent when none could be found.
 	Own *ProjectNote `json:"own,omitempty"`
+	// From says where the project was found, quietly shown on it:
+	// FromTracker, FromDocument, or both. Empty for a repository that stands
+	// for the project of the tasks begun in it, and in older answers.
+	From []string `json:"from,omitempty"`
+	// Known is what the owner's documents say of it; nil when they say
+	// nothing.
+	Known *KnownProject `json:"known,omitempty"`
 }
 
 // ProjectNote is the owner's own note about a project and how it was found.
@@ -143,6 +150,23 @@ type ProjectNote struct {
 	// Choices are the notes the owner may pick from: the ones that could
 	// be it when there are several, else the project notes there are.
 	Choices []string `json:"choices"`
+}
+
+// Where a project was found.
+const (
+	FromTracker  = "tracker"
+	FromDocument = "document"
+)
+
+// KnownProject is a project as the documents the owner gave describe it:
+// its name, what it is for, the tickets and the people they link to it,
+// and the file that tells most of it.
+type KnownProject struct {
+	Name    string   `json:"name"`
+	Goal    string   `json:"goal,omitempty"`
+	File    string   `json:"file,omitempty"`
+	Tickets []string `json:"tickets"`
+	People  []string `json:"people"`
 }
 
 // HiddenProject is a project the owner put away, by its id and name.
@@ -357,7 +381,10 @@ type PullRequest struct {
 	CI        CI         `json:"ci"`
 	After     string     `json:"after,omitempty"` // the PR this one must follow in a chain
 	Reviewers []Reviewer `json:"reviewers"`
-	Conflict  bool       `json:"conflict"`
+	// Bots are the approvals and asks for changes of automation accounts:
+	// marks to show quietly, never a person's verdict.
+	Bots     []Reviewer `json:"bots,omitempty"`
+	Conflict bool       `json:"conflict"`
 	// Hold is what the code host says keeps it from merging, when the
 	// reviews and checks would let it: "rights", "checks", "behind",
 	// "blocked" or "pending"; empty when nothing does.
@@ -415,6 +442,10 @@ type PullRequest struct {
 	// CommitTitles are the headlines of its first commits, as the code host
 	// gives them: the tracker keys they name join it to its tickets.
 	CommitTitles []string `json:"commitTitles,omitempty"`
+	// History is its latest commits as the code host keeps them, newest
+	// first, and HistoryCount how many it has in all.
+	History      []Commit `json:"history,omitempty"`
+	HistoryCount int      `json:"historyCount,omitempty"`
 }
 
 // ChangesAsk is what a reviewer asked to change, as the code host keeps
@@ -454,6 +485,8 @@ type Commit struct {
 	Title    string    `json:"title"`
 	Time     time.Time `json:"time"`
 	Unpushed bool      `json:"unpushed,omitempty"` // only in the local folder yet
+	Author   string    `json:"author,omitempty"`
+	Link     string    `json:"link,omitempty"` // the commit on the code host
 }
 
 // PRClosed is the state of a pull request the owner closed from the app.
@@ -471,12 +504,19 @@ type TestReport struct {
 // ConflictFix is the assistant's fix of a merge conflict: the fresh base
 // merged into the pull request's head in a folder of its own. Nothing is
 // pushed until the owner presses for it.
+//
+// On a pull request a task holds it says the same of the task's assistant,
+// asked in the task's chat: at work, pushed, or why nothing came of it. It
+// is never Ready there: the task's assistant pushes its own branch.
 type ConflictFix struct {
 	Asked   time.Time `json:"asked"`
 	Running bool      `json:"running,omitempty"`
-	Step    string    `json:"step,omitempty"` // what the assistant is doing while it runs
-	// Files are the files that were in conflict; Tests says how the tests
-	// of the code it touched went: passed, failed or none.
+	// Stop is what assistant.stop takes to stop it while it runs. What the
+	// assistant does meanwhile is in its chat, not here.
+	Stop string `json:"stop,omitempty"`
+	// Files are the files that were in conflict, known once the merge
+	// stopped at them, also while it runs; Tests says how the tests of the
+	// code it touched went: passed, failed or none.
 	Files []string `json:"files,omitempty"`
 	Tests string   `json:"tests,omitempty"`
 	Diff  string   `json:"diff,omitempty"` // how the conflicts were resolved
@@ -485,6 +525,12 @@ type ConflictFix struct {
 	Ready   bool   `json:"ready,omitempty"`
 	// PushNote is the one line the code host refused the last push with.
 	PushNote string `json:"pushNote,omitempty"`
+	// Committed says a task's assistant committed the merge in the task's
+	// folder and it waits for its push.
+	Committed bool `json:"committed,omitempty"`
+	// Pushed is when the fix was pushed, while the code host still says
+	// the pull request conflicts: it has not looked at it again yet.
+	Pushed *time.Time `json:"pushed,omitempty"`
 }
 
 type LineNote struct {
@@ -608,6 +654,9 @@ type ReviewRequest struct {
 	KnowledgeNotes []string    `json:"knowledgeNotes,omitempty"`
 	Testing        bool        `json:"testing,omitempty"` // the assistant runs its tests and lint right now
 	Tested         *TestReport `json:"tested,omitempty"`  // its last report
+	// ForTeam: asked of a team the owner is in, not of the owner in person;
+	// it is shown, quietly, and does not wait for the owner.
+	ForTeam bool `json:"forTeam,omitempty"`
 }
 
 type Access struct {
@@ -665,6 +714,11 @@ type Setup struct {
 	// Container says the app runs in its container, where the agents are
 	// signed in with docker compose exec.
 	Container bool `json:"container,omitempty"`
+	// ReposMissing says the agents have no folder with the owner's
+	// repositories: tasks, conflict fixes and the study of the repositories
+	// have nothing to work in until it is given (-repos, or in the
+	// container a folder mounted at /repos).
+	ReposMissing bool `json:"reposMissing,omitempty"`
 	// Models says which model the chosen agent uses for which kind of work.
 	Models []ModelUse `json:"models"`
 	// Trackers and AlertKinds are what can be read, and how each one's
@@ -1009,6 +1063,19 @@ type Agent struct {
 	// About names the work, for an agent that works in the background of a
 	// conversation; empty for the one that answers.
 	About string `json:"about,omitempty"`
+	// Place is the page where this work shows; missing where there is none.
+	Place *Place `json:"place,omitempty"`
+}
+
+// Place is a page of the app, by its kind and what it is about, and the
+// short name it goes by. Kinds: task (its conversation), changes and
+// review (a pull request), prs, colleagues (on Home), errors, projects,
+// project, note (with Project), assistant, knowledge, learned, app.
+type Place struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id,omitempty"`
+	Project string `json:"project,omitempty"`
+	Name    string `json:"name"`
 }
 
 type Assistant struct {
@@ -1039,6 +1106,10 @@ type MorningBrief struct {
 type Alert struct {
 	Time time.Time `json:"time"`
 	Link string    `json:"link"`
+	// Chat is the alert's message in the team chat, as "C0123ABCD/1772358000.000100";
+	// empty for an alert from another source. The owner's mark goes there as
+	// a reaction, and a reply into its thread.
+	Chat string `json:"chat,omitempty"`
 }
 
 // ErrorGroup is one error, whenever it came: its alerts share a fingerprint.
@@ -1059,6 +1130,17 @@ type ErrorGroup struct {
 	// Reaction is who took the error where it was raised, and how; nil
 	// when the source did not say (Reacted may still be true).
 	Reaction *ErrorReaction `json:"reaction,omitempty"`
+	// MarkChat says how the owner's mark stands in the team chat: empty when
+	// the reaction is there or there is nothing to say, "here" when the mark
+	// is only in the app (no message in the chat, or the connector could not
+	// react), "left" when the mark was taken off but its reaction stays.
+	MarkChat string `json:"markChat,omitempty"`
+	// Note is the owner's own note on the error, kept only in the app.
+	Note   string     `json:"note,omitempty"`
+	NoteAt *time.Time `json:"noteAt,omitempty"`
+	// Reply is the owner's last reply in the thread of the alert, as sent.
+	Reply     string     `json:"reply,omitempty"`
+	RepliedAt *time.Time `json:"repliedAt,omitempty"`
 }
 
 // ErrorReaction is the last reaction to an error where it was raised.
@@ -1196,6 +1278,11 @@ type Settings struct {
 	// AnswerStyle is the owner's own words on how the assistant should talk
 	// to them. It goes along with every request to an agent.
 	AnswerStyle string `json:"answerStyle"`
+	// MyRules are the owner's standing rules for every agent: the rules of
+	// their projects, their style, what must never be done. They go along
+	// with every task, review, draft and answer; the answer style above is
+	// only how the assistant talks to them.
+	MyRules string `json:"myRules"`
 	// Team is the team lead's view: off unless the owner turns it on.
 	Team TeamSettings `json:"team"`
 }
@@ -1373,6 +1460,10 @@ type Facts struct {
 	Capabilities []Capability `json:"capabilities,omitempty"`
 	// Backup is filled by the owner's own data source only (package backup).
 	Backup *Backup `json:"backup,omitempty"`
+	// TicketLinks opens in the tracker the tickets pull requests are for that
+	// are no task of the owner's (a task has its own link), where the
+	// tracker's address is known.
+	TicketLinks map[string]string `json:"ticketLinks,omitempty"`
 }
 
 // Ticket is the tracker text of one task, read on demand.
@@ -1522,6 +1613,9 @@ type CodeHost struct {
 	Reading bool       `json:"reading,omitempty"` // the first reading is under way
 	Problem string     `json:"problem,omitempty"` // why the last reading gave nothing new
 	Names   string     `json:"names,omitempty"`   // the code hosts that are read, in words
+	// Asked says the reviews asked of the owner could not be read, though
+	// the rest was; empty when they were.
+	Asked string `json:"asked,omitempty"`
 }
 
 // Knowledge is what the owner gave the assistant to know: archives of
@@ -1540,6 +1634,10 @@ type Knowledge struct {
 	// Pretend: the test data. A file that is chosen stays on the owner's
 	// disk, and only its name and size are shown.
 	Pretend bool `json:"pretend,omitempty"`
+	// Projects are the projects the last reading found in the files; each
+	// is one of the projects shown, the tracker's of the same name or
+	// tickets, or one of its own (MergeKnown).
+	Projects []KnownProject `json:"projects,omitempty"`
 	// Folder is the folder of notes on this machine the knowledge is read
 	// from, when the owner connected one; it is read, never changed.
 	Folder  *KnowledgeFolder `json:"folder,omitempty"`

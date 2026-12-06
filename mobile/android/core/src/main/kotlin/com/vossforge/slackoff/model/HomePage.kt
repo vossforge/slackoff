@@ -20,6 +20,8 @@ data class HomePage(
     val lookFailed: Boolean = false,
     /** The line about the assistant; null while it has nothing to say. */
     val live: String? = null,
+    /** Where the assistant works now: the line leads straight to one, or lists several. */
+    val places: List<WorkPlace> = emptyList(),
     val sections: List<HomeSection> = emptyList(),
     /** "3 errors nobody took", and the way to them. */
     val errors: Lead? = null,
@@ -52,7 +54,8 @@ data class ChatLook(val text: String, val warn: Boolean, val looking: Boolean, v
 }
 
 /** @property reading its new read has not landed yet: what was read before is shown, with a quiet "reading…". */
-data class HomeSection(val title: String, val cards: List<HomeCard>, val reading: Boolean = false)
+/** [quiet]: one quiet line under the cards, e.g. "1 asked of your team"; empty for none. */
+data class HomeSection(val title: String, val cards: List<HomeCard>, val reading: Boolean = false, val quiet: String = "")
 
 /**
  * One thing that waits: what it is in words first, then the thing itself. `wrong` is the only place a card turns red.
@@ -127,7 +130,8 @@ data class Look(val name: String, val link: String, val ticket: String = "", val
  * @property pull the owner's pull request the message is about, at the comment it belongs to when that is known.
  * @property look the pull request someone asks the owner to look at, on the code host, and the ticket it is for.
  * @property canReply the app can send a reply (and draft one) with the agent's connector; [canReact], a reaction. Without, the button is not shown.
- * @property canReact see [canReply].
+ * @property canReact see [canReply]; not once a reaction is on that the connector cannot take off, since another would replace it.
+ * @property canUnreact the connector can take the owner's reaction off: without, there is no Remove.
  */
 data class Talk(
     val id: String,
@@ -146,6 +150,7 @@ data class Talk(
     val look: Look? = null,
     val canReply: Boolean = true,
     val canReact: Boolean = true,
+    val canUnreact: Boolean = true,
     /** Said under the box for a new task's title. */
     val taskNote: String = "A new task in your tracker, with this message as its description.",
 ) {
@@ -238,6 +243,7 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val live = s.derived.live
     // an idle assistant needs no line
     val liveLine = if (live.state == "working") "${live.text} · ${Words.span(live.since, now)}" + (if (live.count > 1) " · ${live.count} agents running" else "") else null
+    val places = if (liveLine != null) WorkPlaces.of(s.agents) else emptyList()
     val idle = "Nothing needs you right now. " + when (live.state) {
         "working" -> "The assistant is busy: ${live.text}."
         "paused" -> "The assistant is paused."
@@ -245,7 +251,7 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     }
 
     // one's own data, nothing read yet: one line to set up, and the test data to look around meanwhile
-    if (s.isOwn && !Own.reading(s)) return HomePage(live = liveLine, act = Own.line(s, fresh = true), setup = true)
+    if (s.isOwn && !Own.reading(s)) return HomePage(live = liveLine, places = places, act = Own.line(s, fresh = true), setup = true)
 
     // One card for a pull request, however many comments wait on it.
     val waiting = LinkedHashMap<String, MutableList<ReviewerThread>>()
@@ -325,6 +331,7 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
         chatLook = ChatLook(looked, warns, looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh)),
             why = if (warns) chat.note?.detail.orEmpty() else ""),
         live = liveLine,
+        places = places,
         errors = s.errorsLead,
         // something is read: the same Home as the test data's, and one line when the owner must act
         act = if (s.isOwn) Own.line(s, fresh = false) else null,
@@ -337,9 +344,20 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
         ).let { all ->
             // the one ranked card shown first of all
             val top = all.flatMap { it.second }.filter { it.first < rank.size }.minByOrNull { it.first }?.second
-            all.map { (title, cards, reading) -> HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }, reading) }
-        }.filter { it.cards.isNotEmpty() || it.reading && it.title != "Your review is asked" },
+            all.map { (title, cards, reading) ->
+                HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }, reading, if (title == "Your review is asked") askedLine(s) else "")
+            }
+        }.filter { it.cards.isNotEmpty() || it.quiet.isNotEmpty() || it.reading && it.title != "Your review is asked" },
     )
+}
+
+/**
+ * Home's quiet word under the reviews asked of the owner: the ones asked of a team the owner is in, which wait
+ * for nobody in particular, and the reviews that could not be read, so none is not taken for nothing.
+ */
+fun askedLine(s: Snapshot): String {
+    val team = s.reviewRequests.count { it.forTeam && !it.judged }
+    return listOf(if (team == 0) "" else "$team asked of your team", s.askedMissing).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 private class Builder(val s: Snapshot, val now: Instant) {
@@ -444,7 +462,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
         val n = threads.size
         return HomeCard(
             "replies:$id", CardSource.CodeHost(p.host), "Needs your reply",
-            facts = listOf(if (n == 1) "1 comment from a reviewer" else "$n comments from reviewers", if (n == 1) "a reply is drafted" else "replies are drafted"),
+            facts = listOf(name(p), if (n == 1) "1 comment from a reviewer" else "$n comments from reviewers", if (n == 1) "a reply is drafted" else "replies are drafted"),
             pieces = listOf(CardPiece.Title(p.title)) + threads.take(2).map { CardPiece.Said(person(it.person), it.text) } +
                 if (n > 2) listOf(CardPiece.Muted("and ${n - 2} more ${Words.plural(n - 2, "comment", "comments")}")) else emptyList(),
             leads = Lead(if (n == 1) "Open the reply" else "Open the replies", Place.Changes(id, thread = threads.firstOrNull()?.id)), out = codeHostLink(p.link),
@@ -498,7 +516,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 hidden = "Hidden. It comes back if $first writes again",
                 pull = pull,
                 look = look(c, own = pull != null),
-                canReply = "reply" !in cannot, canReact = "react" !in cannot,
+                canReply = "reply" !in cannot, canReact = "react" !in cannot && ("unreact" !in cannot || c.reaction.isEmpty()), canUnreact = "unreact" !in cannot,
                 taskNote = if (demo) "A new task in your tracker, with this message as its description." else "A new task, with this message as its description.",
             ),
             leads = task(task, "Open $task"),

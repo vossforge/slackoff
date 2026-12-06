@@ -68,6 +68,7 @@ fun PullsScreen() {
     val page = remember(shown.snapshot, shown.now) { shown.pulls }
     TopPage {
         Head("My pull requests", page.summary, ask = "pulls")
+        if (page.asked.isNotEmpty()) Text(page.asked, style = Type.small, color = palette.soft)
         page.nothing?.let { Text(it, Modifier.padding(vertical = 18.dp), style = Type.body, color = palette.soft) }
         for (group in page.groups) {
             Box(Modifier.padding(top = 4.dp)) {
@@ -89,11 +90,7 @@ private fun PullRowView(row: PullRow, open: (() -> Unit)?) {
                 if (row.checks.isNotEmpty()) Text(row.checks, style = Type.small, color = if (row.checksFail) palette.warn else palette.soft)
             }
         }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            KeyLinks(row.keys)
-            Text(row.facts.joinToString(" · "), Modifier.weight(1f, fill = false), style = Type.small, color = palette.soft)
-            OutMark(row.out)
-        }
+        Facts(row.facts, row.out, lead = if (row.keys.isEmpty()) null else { { KeyLinks(row.keys, gap = false) } })
         for (w in row.warnings) Text(w, style = Type.small, color = palette.warn)
         Text(row.next, Modifier.padding(top = 2.dp), style = Type.body, color = if (row.wrong) palette.warn else palette.ink)
         row.merge?.let { Offers(listOf(it)) }

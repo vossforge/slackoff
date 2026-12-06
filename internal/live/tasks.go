@@ -69,16 +69,17 @@ func (l *Live) folder(key string) string { return filepath.Join(l.o.TasksDir, ke
 func (l *Live) repositories() []repo.Repo {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.o.ReposDir == "" && l.o.CopiesDir == "" {
+	dir := l.reposDir()
+	if dir == "" && l.o.CopiesDir == "" {
 		return nil
 	}
 	if l.reposAt.IsZero() || time.Since(l.reposAt) > reposEvery {
 		// the owner's folder, and the copies the app made itself; one folder is read once
 		var found []repo.Repo
-		if l.o.ReposDir != "" {
-			found = l.o.Repos(l.o.ReposDir)
+		if dir != "" {
+			found = l.o.Repos(dir)
 		}
-		if l.o.CopiesDir != "" && l.o.CopiesDir != l.o.ReposDir {
+		if l.o.CopiesDir != "" && l.o.CopiesDir != dir {
 			names := map[string]bool{}
 			for _, r := range found {
 				names[r.Name] = true
@@ -242,7 +243,7 @@ func ready(t store.Task, s looked) bool {
 
 func (l *Live) work(f *model.Facts, in *Inputs) {
 	repos := l.repositories()
-	in.ReposNamed, in.Repos = l.o.ReposDir != "" || len(repos) > 0, len(repos) // copies the app made count as a named folder
+	in.ReposNamed, in.Repos = l.reposDir() != "" || len(repos) > 0, len(repos) // copies the app made count as a named folder
 	in.CanCopy = l.copyDir() != ""
 	for _, r := range repos {
 		// a repository is not a project: projects are the tracker's
@@ -549,6 +550,31 @@ func (l *Live) startTask(a action.Action) error {
 		return refuse("%s", err.Error())
 	}
 	now := l.o.Now().UTC()
+	// the branch holds commits already, from before: the work is begun, and
+	// no plan is asked for code that is written. It goes on from there.
+	begun := t
+	begun.Branch, begun.Base = branch, r.DefaultBranch
+	if s := l.look(begun, true); s.Ahead > 0 {
+		l.done(taskScope(t.Key), tk)
+		_, err = l.update(t.Key, func(t *store.Task) {
+			t.Phase, t.Branch, t.Base, t.Author, t.Problem = phaseBuild, branch, r.DefaultBranch, engine.ID, ""
+			for _, i := range []int{0, 1} {
+				if t.Dates[i] == nil {
+					t.Dates[i] = &now
+				}
+			}
+			step(t, now, "Found its branch with work on it; no plan is needed", "done")
+		})
+		if err != nil {
+			return err
+		}
+		// said, not asked: nobody answers it, so the chat is not marked as being answered
+		turn := store.Turn{Role: "event", Text: "Task started from its branch " + branch + ", which holds work already. No plan is written: it goes on from there.", Time: now}
+		if err := l.o.Store.AddTurn(taskScope(t.Key), turn); err != nil {
+			return refuse("the task is started, but the chat could not be told")
+		}
+		return nil
+	}
 	_, err = l.update(t.Key, func(t *store.Task) {
 		t.Phase, t.Branch, t.Base, t.Author, t.Problem = phasePlan, branch, r.DefaultBranch, engine.ID, ""
 		if t.Dates[0] == nil {

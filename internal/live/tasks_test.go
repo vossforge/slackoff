@@ -456,7 +456,7 @@ func TestStoppingATaskLeavesItWhereItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-started
-	if agents := f.Facts().Assistant.Agents; len(agents) != 1 || agents[0].Task != taskKey || theTask(f).AssistantNow == nil {
+	if agents := f.Facts().Assistant.Agents; len(agents) != 1 || agents[0].Task != taskKey || theTask(f).AssistantNow == nil || agents[0].Place == nil || *agents[0].Place != (model.Place{Kind: "task", ID: taskKey, Name: taskKey}) {
 		t.Errorf("while planning: %+v", agents)
 	}
 	if err := f.do(t, action.Action{Type: "task.message", Task: taskKey, Text: "And?"}); err == nil {
@@ -622,5 +622,35 @@ func TestWorkThatIsNowhereElseGoesOnlyOnTheOwnersWord(t *testing.T) {
 	}
 	if closed != 2 {
 		t.Errorf("%d tasks are closed, want 2", closed)
+	}
+}
+
+func TestATaskWhoseBranchHoldsWorkStartsWhereItIsWithoutAPlan(t *testing.T) {
+	f, agent, shop := working(t)
+	// the owner began it by hand before: its branch holds a commit
+	git(t, shop, "checkout", "-q", "-b", branch)
+	os.WriteFile(filepath.Join(shop, "tax.txt"), []byte("rate 20\nround half up\n"), 0o644)
+	git(t, shop, "commit", "-q", "-am", "round half up")
+	git(t, shop, "checkout", "-q", "main")
+
+	if err := f.do(t, action.Action{Type: "task.start", Task: taskKey}); err != nil {
+		t.Fatal(err)
+	}
+	c := settled(t, f, taskConv)
+	if n := len(agent.requests()); n != 0 {
+		t.Errorf("a plan was asked for written code: %d requests", n)
+	}
+	task, pr := theTask(f), pull(f)
+	if !task.Started || task.Stage != 1 || task.Plan != "" || task.StageDates[1] == nil {
+		t.Errorf("the task: %+v", task)
+	}
+	if pr == nil || pr.Head != branch || pr.Task != taskKey {
+		t.Errorf("its branch is not its pull request: %+v", pr)
+	}
+	if said := events(c); !strings.Contains(said, "No plan is written") {
+		t.Errorf("the chat says:\n%s", said)
+	}
+	if err := f.do(t, action.Action{Type: "task.build", Task: taskKey}); err == nil {
+		t.Error("a plan was built for work that had none")
 	}
 }

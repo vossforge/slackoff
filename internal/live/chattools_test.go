@@ -56,3 +56,21 @@ func TestBeforeTheChatsToolsAreKnownTheButtonsShowAndAPressSaysWhy(t *testing.T)
 		t.Errorf("message = %+v", m)
 	}
 }
+
+// A connector that adds a reaction but cannot take one off: the reaction
+// button stays and Remove is not offered; while the tools are not known
+// yet, nothing is said to be missing.
+func TestAConnectorThatCannotTakeAReactionOffHasNoRemove(t *testing.T) {
+	f, _ := readChatOnce(t, nil)
+	if c := f.Facts().Chat.Cannot; slices.Contains(c, "unreact") {
+		t.Errorf("cannot = %v, with tools not known yet", c)
+	}
+	f.learnTools("claude-code", runner.Result{Tools: []string{"mcp__claude_ai_Slack__slack_read_channel", sendTool, reactTool}})
+	if c := f.Facts().Chat.Cannot; !slices.Contains(c, "unreact") || slices.Contains(c, "react") || slices.Contains(c, "reply") {
+		t.Errorf("cannot = %v, with a chat that adds reactions but cannot remove them", c)
+	}
+	f.learnTools("claude-code", runner.Result{Tools: slackTools})
+	if c := f.Facts().Chat.Cannot; slices.Contains(c, "unreact") {
+		t.Errorf("cannot = %v, with the tool that removes a reaction", c)
+	}
+}

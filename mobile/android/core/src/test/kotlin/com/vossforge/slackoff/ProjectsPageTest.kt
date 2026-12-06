@@ -9,6 +9,7 @@ package com.vossforge.slackoff
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.DocumentAsk
 import com.vossforge.slackoff.model.HiddenProject
+import com.vossforge.slackoff.model.KnownProject
 import com.vossforge.slackoff.model.Project
 import com.vossforge.slackoff.model.isQuiet
 import com.vossforge.slackoff.model.Picker
@@ -312,6 +313,12 @@ class ProjectsPageTest {
             Action("document.write", scope = "checkout", task = "", mode = "other", text = "A map", model = "opus", effort = "high"),
             ask.action("other", " A map ", Picker("opus", "high")),
         )
+        assertTrue("Auto beside a button is its star alone", Picker().starOnly)
+        assertEquals("Auto", Picker().joinedLabel)
+        assertEquals("Auto · effort: High", Picker(effort = "high").joinedLabel)
+        assertFalse("a chosen model shows its name", Picker("opus").starOnly)
+        assertEquals("Opus", Picker("opus").face)
+        assertEquals("Model: Opus · effort: Automatic", Picker("opus").joinedLabel)
         assertEquals("A document about this task", DocumentAsk("checkout", "LAN-204").title)
         assertEquals("a document is asked for with one's own data too, overview or not", DocumentAsk("other"), project("other", Fixture.own)?.writeDocument)
         assertEquals(DocumentAsk("checkout"), project("checkout", Fixture.own)?.writeDocument)
@@ -324,6 +331,31 @@ class ProjectsPageTest {
         assertEquals("a row that already says how long it waits says no more", "", page.list[3].rows[0].age)
         val none = Fixture.changed { tree -> tree.inside("derived") { d -> d.inside("tasks") { t -> t.inside("LAN-232") { it.with("latest", JsonNull) } } } }
         assertEquals("", checkNotNull(project("checkout", none)).board[0].cards.single { it.key == "LAN-232" }.age)
+    }
+
+    @Test
+    fun `where a project was found is said quietly, as the browser client says it`() {
+        val read = checkNotNull(Snapshot.parse("""{"projects":[{"id":"garden","name":"Garden","focus":"Grow beans by June.","from":["document"],
+            "known":{"name":"Garden","goal":"Grow beans by June.","file":"notes/garden.md","tickets":["LAN-187","OLD-9"],"people":["Nell Hart"]}}]}"""))
+        val garden = read.projects.single()
+        assertEquals(listOf("document"), garden.from)
+        assertEquals(KnownProject("Garden", "Grow beans by June.", "notes/garden.md", listOf("LAN-187", "OLD-9"), listOf("Nell Hart")), garden.known)
+
+        val s = Fixture.snapshot.copy(
+            settings = Fixture.snapshot.settings.copy(favourites = emptyList()),
+            projects = Fixture.snapshot.projects.map { if (it.id == "search") it.copy(from = listOf("tracker", "document"), known = KnownProject("Search", "Find what people mean", "notes/search.md")) else it } + garden,
+        )
+        assertTrue("a project of the owner's documents is a card, not a quiet one", "garden" in projectsPage(s, zone = utc).cards.map { it.id })
+        val g = checkNotNull(project("garden", s)?.source)
+        assertEquals("From a document: notes/garden.md", g.from)
+        assertEquals("the goal the page says already is not said twice", "", g.goal)
+        assertEquals("People: Nell Hart", g.people)
+        assertEquals(listOf(ProjectPage.Ticket("LAN-187", Place.Task("LAN-187")), ProjectPage.Ticket("OLD-9")), g.tickets)
+        val both = checkNotNull(project("search", s)?.source)
+        assertEquals("From the tracker · a document: notes/search.md", both.from)
+        assertEquals("Find what people mean", both.goal)
+        assertEquals("From the tracker", project("checkout")?.source?.from)
+        assertNull("a project nothing says of says nothing", project("other")?.source)
     }
 
     @Test

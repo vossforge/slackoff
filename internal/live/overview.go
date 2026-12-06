@@ -105,7 +105,7 @@ func (l *Live) writeOverview(a action.Action) error {
 	if err != nil {
 		return err
 	}
-	rules += l.learnedRules(playbook.General, p.ID, true)
+	rules += l.myRules(playbook.General) + l.learnedRules(playbook.General, p.ID, true)
 	tracker := ""
 	if k, ok := trackerKindOf(f.Settings.Tracker); ok {
 		tracker = " in " + k.name + " through the connectors"
