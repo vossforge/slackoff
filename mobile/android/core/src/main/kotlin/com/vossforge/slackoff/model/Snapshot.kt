@@ -102,6 +102,7 @@ data class Snapshot(
                     artefacts = t.list("artefacts") { Artefact(it.text("kind"), it.text("label"), it.text("link"), it.text("date"), it.text("mentionedIn")) },
                     documents = t.list("documents") { it.document() },
                     closing = (t["closing"] as? JsonObject)?.let { Closing(it.flag("safe"), it.text("text")) },
+                    knowledgeNotes = t.texts("knowledgeNotes"),
                 )
             },
             pullRequests = o.list("pullRequests", ::pullRequest),
@@ -126,7 +127,7 @@ data class Snapshot(
                     drafts = r.list("drafts") { Draft(it.text("id"), it.text("file"), it.number("line"), it.text("side"), it.text("text"), it.flag("mine")) },
                     description = r.text("description"), headCommit = r.text("headCommit"), stale = r.flag("stale"),
                     summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"), link = r.text("link"),
-                    testing = r.flag("testing"), tested = testReport(r["tested"]),
+                    testing = r.flag("testing"), tested = testReport(r["tested"]), knowledgeNotes = r.texts("knowledgeNotes"),
                 )
             },
             chat = o.part("chat").let { c ->
@@ -612,7 +613,18 @@ data class Project(
     val briefWriting: Boolean = false,
     /** Why the last overview asked for could not be written. */
     val briefError: String = "",
+    /** The project's own note from what the owner gave the assistant to know; null when there is none to show or choose. */
+    val own: OwnNote? = null,
 )
+
+/**
+ * A project's own note among the owner's notes.
+ *
+ * @property path where it is among them; empty while the owner has to choose among [choices].
+ * @property chosen the owner chose it; else the app found it by the project's name or key.
+ * @property choices the notes the owner may choose from.
+ */
+data class OwnNote(val path: String = "", val text: String = "", val chosen: Boolean = false, val choices: List<String> = emptyList())
 
 /**
  * Something to read about a project or a task: a Drive file, a ticket's attachment, a file of the code, a note, a page.
@@ -718,6 +730,8 @@ data class WorkTask(
     val documents: List<Document> = emptyList(),
     /** What closing it now would mean; null when the server says nothing. */
     val closing: Closing? = null,
+    /** The owner's notes that went with the assistant's last request about it. */
+    val knowledgeNotes: List<String> = emptyList(),
 )
 
 data class Artefact(val kind: String, val label: String, val link: String, val date: String = "", val mentionedIn: String = "")
@@ -977,6 +991,8 @@ data class ReviewRequest(
     val testing: Boolean = false,
     /** The assistant's last report on its tests. */
     val tested: TestReport? = null,
+    /** The owner's notes that went with the assistant's review. */
+    val knowledgeNotes: List<String> = emptyList(),
 )
 
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */
@@ -1201,6 +1217,7 @@ private fun JsonObject.project() = Project(
     notes = list("notes") { ProjectNote(it.text("id"), it.text("title"), it.text("updated"), it.text("task"), it.flag("writing")) },
     documents = list("documents") { it.document() },
     briefWriting = flag("briefWriting"), briefError = text("briefError"),
+    own = (this["own"] as? JsonObject)?.let { OwnNote(it.text("path"), it.text("text"), it.flag("chosen"), it.texts("choices")) },
     brief = (this["brief"] as? JsonObject)?.let { b ->
         Brief(
             generatedAt = b.text("generatedAt"), about = b.text("about"), ownerPart = b.text("ownerPart"), deadline = b.dated("deadline"),

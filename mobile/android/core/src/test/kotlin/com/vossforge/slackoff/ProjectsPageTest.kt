@@ -20,7 +20,11 @@ import com.vossforge.slackoff.model.WaitRow
 import com.vossforge.slackoff.model.projectPage
 import com.vossforge.slackoff.model.projectsPage
 import com.vossforge.slackoff.model.starring
+import com.vossforge.slackoff.model.LET_APP_FIND
+import com.vossforge.slackoff.model.notesWent
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -364,5 +368,45 @@ class ProjectsPageTest {
         assertTrue(page.overviewWriting)
         assertEquals("no button while it is written", "", page.overviewButton)
         assertEquals("", page.noOverview)
+    }
+
+    private fun withNote(own: String) = Fixture.changed { tree ->
+        val o = tree.asOwn()
+        val projects = (o["projects"] as JsonArray).map { p ->
+            val obj = p as JsonObject
+            if (obj["id"] == JsonPrimitive("other")) obj.with("own", json(own)) else obj
+        }
+        val tasks = (o["tasks"] as JsonArray).mapIndexed { n, t -> if (n == 0) (t as JsonObject).with("knowledgeNotes", json("""["notes/projects/shop.md"]""")) else t }
+        o.with("projects", JsonArray(projects)).with("tasks", JsonArray(tasks))
+    }
+
+    @Test
+    fun `a project shows its own note and the owner chooses among several`() {
+        assertNull("no note, no line", checkNotNull(project("other", Fixture.own)).ownNote)
+
+        val found = withNote("""{"path":"notes/projects/shop.md","text":"# Shop\nThe shop's note."}""")
+        val line = checkNotNull(checkNotNull(project("other", found)).ownNote)
+        assertEquals("Note: projects/shop.md", line.label)
+        assertEquals("# Shop\nThe shop's note.", line.text)
+        assertTrue("one match asks nothing", line.choices.isEmpty())
+        assertNull(line.free)
+
+        val several = withNote("""{"choices":["notes/projects/shop.md","notes/shop.md"]}""")
+        val asking = checkNotNull(checkNotNull(project("other", several)).ownNote)
+        assertEquals("", asking.label)
+        assertEquals(listOf("notes/projects/shop.md", "notes/shop.md"), asking.choices.map { it.label })
+        assertEquals(Action("project.note", scope = "other", text = "notes/shop.md"), asking.choices[1].action)
+        assertFalse(asking.choices.any { it.on })
+
+        val chosen = withNote("""{"path":"notes/shop.md","text":"x","chosen":true,"choices":["notes/projects/shop.md","notes/shop.md"]}""")
+        val kept = checkNotNull(checkNotNull(project("other", chosen)).ownNote)
+        assertEquals("Note: notes/shop.md", kept.label)
+        assertEquals(listOf(false, true), kept.choices.map { it.on })
+        assertEquals(LET_APP_FIND, checkNotNull(kept.free).label)
+        assertEquals(Action("project.note", scope = "other", text = ""), checkNotNull(kept.free).action)
+
+        assertEquals(listOf("notes/projects/shop.md"), found.tasks[0].knowledgeNotes)
+        assertEquals("With your notes: a.md, b.md", notesWent(listOf("a.md", "b.md")))
+        assertEquals("", notesWent(emptyList()))
     }
 }

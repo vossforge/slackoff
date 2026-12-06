@@ -97,6 +97,9 @@ label.button.file.busy { opacity: 0.5; cursor: progress; }
 .knowledge-fold > summary { display: list-item; padding: 0; font-size: 14px; font-weight: 600; line-height: 1.4; }
 .knowledge-fold > summary > .muted { font-weight: 400; }
 .knowledge-fold[open] > summary { margin-bottom: 8px; }
+.own-note > summary { display: list-item; padding: 0; font-weight: 400; }
+.own-note > .block { margin-top: 6px; font-size: 14px; }
+.own-note select { font-size: 13px; }
 button[aria-pressed="true"] { border-color: var(--clay); font-weight: 600; }
 textarea, input[type="text"], input[type="password"], input[type="search"], input:not([type]), select {
   width: 100%; padding: 9px 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius);

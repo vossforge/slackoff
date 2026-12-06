@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn, newest } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls, commitList, toPushLine, asksFull, jumpToFile } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls, commitList, toPushLine, asksFull, jumpToFile, notesWent } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -175,7 +175,7 @@ export function taskPage(key) {
     t.documents?.length ? box("Documents", t.documents.map((d) => docRow(d)), { key: "docs:" + key, open: false, count: t.documents.length, pad: true }) : null,
     box("What the assistant did", [
       t.assistantNow && running ? h("p", { class: "line-item" }, "Now: " + t.assistantNow.text, h("span", { class: "muted" }, " · " + span(t.assistantNow.since))) : null,
-      checksLine(t), t.checks?.notes?.length ? h("ul", {}, t.checks.notes.map((n) => h("li", { class: "muted" }, n))) : null,
+      checksLine(t), notesWent(t.knowledgeNotes), t.checks?.notes?.length ? h("ul", {}, t.checks.notes.map((n) => h("li", { class: "muted" }, n))) : null,
       h("ol", { class: "steps" }, steps.slice(-6).reverse().map((st) => h("li", {}, st.text,
         h("span", { class: "muted" }, " · " + (st.state === "working" && !running ? "unfinished" : STEP[st.state] || st.state) + " · " + ago(st.time)))))],
       { key: "did:" + key, open: false, pad: true }));
@@ -576,7 +576,7 @@ export function reviewPage(id) {
   return h("div", { class: "changes" },
     h("header", { class: "page-head" },
       h("p", { class: "muted" }, `${prName(r)} · by ${person(r.author)} · ${branches(r)}`, (r.tickets || []).map((k) => [" · ", keyLink(k)])),
-      h("div", { class: "title-row" }, h("h1", {}, r.title), hostLink(r.link, r.host)), r.explanation ? h("p", {}, r.explanation) : null),
+      h("div", { class: "title-row" }, h("h1", {}, r.title), hostLink(r.link, r.host)), r.explanation ? h("p", {}, r.explanation) : null, notesWent(r.knowledgeNotes)),
     r.description ? box("Description", md(r.description), { key: "desc:" + id, open: false, pad: true }) : null,
     r.verdict ? h("div", { class: "banner" }, r.verdict.kind === "approve" ? "You approved this pull request " : "You asked for changes ", ago(r.verdict.time), ".")
       : [own ? h("div", { class: "banner turn-mine" }, h("span", { class: "grow" }, h("strong", {}, person(r.author) + " asks for your review"),

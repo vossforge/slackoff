@@ -249,12 +249,39 @@ private fun ProjectHead(page: ProjectPage, view: String, choose: (String) -> Uni
             )
         }
         for (f in page.facts) Text(f, style = Type.small, color = palette.soft)
+        page.ownNote?.let { OwnNote(it) }
     }
     Segments(
         "How the project is shown",
         listOf("board" to "Board", "list" to "List") + if (page.hasOverview) listOf("overview" to "Overview") else emptyList(),
         view, choose,
     )
+}
+
+/**
+ * The project's own note, quietly: "Note: projects/shop.md", opened in place with a tap. While the
+ * owner has to choose, the notes that could be it stand as plain buttons; once opened, another may be chosen.
+ */
+@Composable
+private fun OwnNote(note: ProjectPage.OwnNoteLine) {
+    val phone = LocalPhone.current
+    var open by remember { mutableStateOf(false) }
+    if (note.label.isNotEmpty()) {
+        Text(
+            note.label + if (open) "  ▾" else "  ▸",
+            Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Fold the note" else "Open the note") { open = !open },
+            style = Type.small, color = palette.soft,
+        )
+        if (open) MarkdownText(note.text)
+    }
+    if (note.choices.isEmpty() || note.label.isNotEmpty() && !open) return
+    Text(if (note.label.isEmpty()) "Which note is this project's?" else "Another note", style = Type.small, color = palette.soft)
+    Flow {
+        for (c in note.choices) {
+            PlainButton((if (c.on) "✓ " else "") + c.label) { phone.launch { act(c.action, "This note goes with the project") } }
+        }
+        note.free?.let { f -> PlainButton(f.label) { phone.launch { act(f.action, "The app finds the project's note again") } } }
+    }
 }
 
 // the stages one under the other, as the browser client stacks them on a narrow screen; a stage with no task is left out

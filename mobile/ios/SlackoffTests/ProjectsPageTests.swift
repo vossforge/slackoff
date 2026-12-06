@@ -299,4 +299,48 @@ final class ProjectsPageTests: XCTestCase {
         XCTAssertEqual(page.noOverview, "")
         XCTAssertEqual(page.overviewError, "it broke")
     }
+
+    private func withNote(_ own: [String: Any]) -> Snapshot {
+        Fixture.changed { tree in
+            var projects = tree["projects"] as! [[String: Any]]
+            for i in projects.indices where projects[i]["id"] as? String == "checkout" { projects[i]["own"] = own }
+            tree["projects"] = projects
+            var tasks = tree["tasks"] as! [[String: Any]]
+            tasks[0]["knowledgeNotes"] = ["notes/projects/shop.md"]
+            tree["tasks"] = tasks
+            var reviews = tree["reviewRequests"] as! [[String: Any]]
+            reviews[0]["knowledgeNotes"] = ["notes/tickets/cards.md"]
+            tree["reviewRequests"] = reviews
+        }
+    }
+
+    func testAProjectShowsItsOwnNoteAndTheOwnerChoosesAmongSeveral() {
+        XCTAssertNil(project("checkout")?.ownNote, "no note, no line")
+
+        let found = withNote(["path": "notes/projects/shop.md", "text": "# Shop\nThe shop's note."])
+        let line = project("checkout", in: found)!.ownNote!
+        XCTAssertEqual(line.label, "Note: projects/shop.md")
+        XCTAssertEqual(line.text, "# Shop\nThe shop's note.")
+        XCTAssertTrue(line.choices.isEmpty, "one match asks nothing")
+        XCTAssertNil(line.free)
+
+        let asking = project("checkout", in: withNote(["choices": ["notes/projects/shop.md", "notes/shop.md"]]))!.ownNote!
+        XCTAssertEqual(asking.label, "")
+        XCTAssertEqual(asking.ask, "Which note is this project's?")
+        XCTAssertEqual(asking.choices.map(\.label), ["notes/projects/shop.md", "notes/shop.md"])
+        XCTAssertEqual(asking.choices[1].action, Action(type: "project.note", text: "notes/shop.md", scope: "checkout"))
+        XCTAssertFalse(asking.choices.contains { $0.on })
+
+        let kept = project("checkout", in: withNote(["path": "notes/shop.md", "text": "x", "chosen": true,
+                                                     "choices": ["notes/projects/shop.md", "notes/shop.md"]]))!.ownNote!
+        XCTAssertEqual(kept.label, "Note: notes/shop.md")
+        XCTAssertEqual(kept.choices.map(\.on), [false, true])
+        XCTAssertEqual(kept.free?.label, ProjectPage.OwnNoteLine.letAppFind)
+        XCTAssertEqual(kept.free?.action, Action(type: "project.note", text: "", scope: "checkout"))
+
+        XCTAssertEqual(found.tasks[0].knowledgeNotes, ["notes/projects/shop.md"])
+        XCTAssertEqual(found.reviewRequests[0].knowledgeNotes, ["notes/tickets/cards.md"])
+        XCTAssertEqual(ProjectPage.notesWent(["a.md", "b.md"]), "With your notes: a.md, b.md")
+        XCTAssertEqual(ProjectPage.notesWent([]), "")
+    }
 }

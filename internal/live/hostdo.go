@@ -65,7 +65,8 @@ type reviewNote struct {
 	Started     *time.Time `json:"started,omitempty"`
 	Commit      string     `json:"commit,omitempty"` // the commit the assistant read
 	Explanation string     `json:"explanation,omitempty"`
-	Summary     string     `json:"summary,omitempty"` // a note for the author
+	Summary     string     `json:"summary,omitempty"`   // a note for the author
+	Knowledge   []string   `json:"knowledge,omitempty"` // the owner's notes that went with the review
 }
 
 // lay puts the note over a review request. A verdict counts only for the
@@ -89,6 +90,7 @@ func (n reviewNote) lay(r *model.ReviewRequest, working bool) {
 	case n.Status != "":
 		r.Status = n.Status
 	}
+	r.KnowledgeNotes = n.Knowledge
 	if n.Status != "" {
 		r.ReviewStarted, r.Explanation, r.SummaryForAuthor = n.Started, n.Explanation, n.Summary
 		r.Stale = stale && r.Status == "ready"
@@ -114,10 +116,10 @@ func (l *Live) saveReviewNotes(notes map[string]reviewNote) error {
 			notes[id] = n
 		}
 		if n.Status != "" && n.Started != nil && n.Started.Before(old) && len(n.Drafts) == 0 {
-			n.Status, n.Started, n.Commit, n.Explanation, n.Summary = "", nil, "", "", ""
+			n.Status, n.Started, n.Commit, n.Explanation, n.Summary, n.Knowledge = "", nil, "", "", "", nil
 			notes[id] = n
 		}
-		if len(n.Drafts) == 0 && n.Verdict == nil && n.Status == "" {
+		if len(n.Drafts) == 0 && n.Verdict == nil && n.Status == "" && len(n.Knowledge) == 0 {
 			delete(notes, id)
 		}
 	}

@@ -1051,9 +1051,29 @@ func TestTheDemoPretendsToConnectANotesFolder(t *testing.T) {
 	}
 	h.refused(action.Action{Type: "knowledge.main", Text: "elsewhere"}, "not a folder")
 	h.mustDo(action.Action{Type: "knowledge.sync"})
+
+	// each project shows its own note, and the owner may pick another
+	f := h.Facts()
+	own := f.Projects[0].Own
+	if own == nil || own.Path != k.Archives[0].ID+"/projects/"+f.Projects[0].ID+".md" || own.Text == "" || own.Chosen {
+		t.Fatalf("the project's note: %+v", own)
+	}
+	other := f.Projects[1].Own.Path
+	h.mustDo(action.Action{Type: "project.note", Scope: f.Projects[0].ID, Text: other})
+	if own = h.Facts().Projects[0].Own; own.Path != other || !own.Chosen {
+		t.Fatalf("after choosing: %+v", own)
+	}
+	h.refused(action.Action{Type: "project.note", Scope: f.Projects[0].ID, Text: "elsewhere.md"}, "not among")
+	h.mustDo(action.Action{Type: "project.note", Scope: f.Projects[0].ID})
+	if own = h.Facts().Projects[0].Own; own.Chosen {
+		t.Fatalf("found again: %+v", own)
+	}
 	h.mustDo(action.Action{Type: "knowledge.remove", ID: k.Archives[0].ID})
 	if k = h.Facts().Knowledge; k.Folder != nil || len(k.Main) != 0 || len(k.Folders) != 0 {
 		t.Fatalf("after letting go: %+v", k)
+	}
+	if own := h.Facts().Projects[0].Own; own != nil {
+		t.Fatalf("a note with no folder: %+v", own)
 	}
 }
 

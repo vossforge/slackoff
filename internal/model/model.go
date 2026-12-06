@@ -130,6 +130,19 @@ type Project struct {
 	Documents    []Document `json:"documents"`
 	BriefWriting bool       `json:"briefWriting,omitempty"`
 	BriefError   string     `json:"briefError,omitempty"`
+	// Own is the owner's own note about the project, from what they gave
+	// the assistant to know; absent when none could be found.
+	Own *ProjectNote `json:"own,omitempty"`
+}
+
+// ProjectNote is the owner's own note about a project and how it was found.
+type ProjectNote struct {
+	Path   string `json:"path"`             // on the shelf: notes/projects/shop.md; empty while the owner should choose
+	Text   string `json:"text,omitempty"`   // what it says, cut short
+	Chosen bool   `json:"chosen,omitempty"` // the owner chose it
+	// Choices are the notes the owner may pick from: the ones that could
+	// be it when there are several, else the project notes there are.
+	Choices []string `json:"choices"`
 }
 
 // HiddenProject is a project the owner put away, by its id and name.
@@ -293,6 +306,9 @@ type Task struct {
 	// Closing says what closing the task would remove from this machine;
 	// absent where a task cannot be closed from the app.
 	Closing *Closing `json:"closing,omitempty"`
+	// KnowledgeNotes are the owner's notes that went with the last request
+	// about the task, as paths in what they gave the assistant to know.
+	KnowledgeNotes []string `json:"knowledgeNotes,omitempty"`
 }
 
 // Closing is what the owner is told before a task is closed. Safe: nothing
@@ -587,8 +603,11 @@ type ReviewRequest struct {
 	Host             string         `json:"host,omitempty"` // the code host it was read from, as shown to the owner
 	Diff             string         `json:"diff,omitempty"`
 	Tickets          []string       `json:"tickets"`
-	Testing          bool           `json:"testing,omitempty"` // the assistant runs its tests and lint right now
-	Tested           *TestReport    `json:"tested,omitempty"`  // its last report
+	// KnowledgeNotes are the owner's notes that went with the review, as
+	// paths in what they gave the assistant to know.
+	KnowledgeNotes []string    `json:"knowledgeNotes,omitempty"`
+	Testing        bool        `json:"testing,omitempty"` // the assistant runs its tests and lint right now
+	Tested         *TestReport `json:"tested,omitempty"`  // its last report
 }
 
 type Access struct {

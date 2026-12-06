@@ -35,6 +35,8 @@ struct ReviewPage: Equatable, Sendable {
     var hostLink: OutLink?
     /// "Test it" and the assistant's last report on the tests.
     var testing: Testing?
+    /// The owner's notes that went with the assistant's review, in one quiet line; empty for none.
+    var notesWent = ""
 
     struct Asks: Equatable, Sendable {
         var who: String
@@ -111,6 +113,7 @@ struct ReviewPage: Equatable, Sendable {
         name = ([pr, "by " + s.person(r.author), Names.branches(base: r.base, head: r.head)] + (r.tickets.isEmpty ? [] : [r.tickets.joined(separator: ", ")])).joined(separator: " · ")
         title = r.title
         explanation = r.explanation
+        notesWent = ProjectPage.notesWent(r.knowledgeNotes)
         if r.link.hasPrefix("https://") { hostLink = OutLink(label: "Open on " + there, link: r.link) }
         description = s.isOwn ? r.description : ""
         testing = Testing.of(id: r.id, number: r.number, state: "", testing: r.testing, tested: r.tested, now: now)

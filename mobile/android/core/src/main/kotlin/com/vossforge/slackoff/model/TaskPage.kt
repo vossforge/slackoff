@@ -66,6 +66,8 @@ data class TaskPage(
     val writing: String? = null,
     /** The task's pull requests, from every repository; null for none. */
     val pulls: TaskPullList? = null,
+    /** "With your notes: …": the owner's notes that went with the assistant's last request; empty for none. */
+    val notesWent: String = "",
 )
 
 /**
@@ -153,6 +155,7 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
         crumb = "$project › $key" + (if (t.parentTitle.isEmpty() || t.parentTitle == project) "" else " · " + t.parentTitle) +
             listOf(t.trackerState, t.assignee.let { if (it.isEmpty()) "" else s.person(it) }).filter { it.isNotEmpty() }.joinToString("") { " · $it" },
         pulls = taskPulls(s, key),
+        notesWent = notesWent(t.knowledgeNotes),
         title = t.title,
         ticketTitle = if (t.link.isEmpty()) "The task" else "Ticket", // written in the app: there is no tracker to open
         summary = t.summary,

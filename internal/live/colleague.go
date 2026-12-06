@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/host"
+	"github.com/vossforge/slackoff/internal/knowledge"
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/playbook"
 	"github.com/vossforge/slackoff/internal/runner"
@@ -85,6 +87,12 @@ func (l *Live) reviewJob(at found, id string, a action.Action, work playbook.Job
 		return job{}, false, err
 	}
 	rules += l.learnedRules(playbook.ColleagueReview, name, true)
+	notes, attached := l.matchNotes(knowledge.Query{Keys: knowledge.TicketKeys(at.pull.Title, at.pull.Body, at.pull.Head),
+		Projects: []string{at.pull.Repo[strings.LastIndex(at.pull.Repo, "/")+1:]}, Repo: at.pull.Repo, Branch: at.pull.Head})
+	rules += notes
+	if !slices.Equal(attached, l.reviewNotes()[id].Knowledge) {
+		l.noteReview(id, func(n *reviewNote) { n.Knowledge = attached })
+	}
 	use, note := l.choose(engine.ID, work, playbook.Signs{Text: a.Text}, playbook.Choice{Model: model, Effort: effortFor(engine.ID, a.Effort)})
 	return job{scope: reviewScope(id), engine: engine, program: program, kind: playbook.ColleagueReview, dir: dir, access: runner.ReadOnly,
 		work: work, rules: rules, also: also, model: use.Model, effort: use.Effort, note: note, shorten: !set.Schedule.NoCleanup}, here, nil

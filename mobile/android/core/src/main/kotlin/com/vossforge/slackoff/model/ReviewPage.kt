@@ -39,6 +39,8 @@ data class ReviewPage(
     val hostLink: HostLink? = null,
     /** "Test it" and the assistant's last report on the tests. */
     val testing: Testing? = null,
+    /** "With your notes: …": the owner's notes that went with the assistant's review; empty for none. */
+    val notesWent: String = "",
 ) {
     data class Asks(val who: String, val note: String)
 
@@ -121,6 +123,7 @@ fun reviewPage(s: Snapshot, id: String, changes: Changes?, now: Instant): Review
         name = (listOf(pr, "by " + s.person(r.author), Names.branches(r.base, r.head)) + if (r.tickets.isEmpty()) emptyList() else listOf(r.tickets.joinToString(", "))).joinToString(" · "),
         title = r.title,
         explanation = r.explanation,
+        notesWent = notesWent(r.knowledgeNotes),
         hostLink = HostLink.of(r.link, there),
         description = if (s.isOwn) r.description else "",
         verdict = if (r.judged) (if (r.verdict == "approve") "You approved this pull request " else "You asked for changes ") + Words.ago(r.verdictTime, now) + "." else null,

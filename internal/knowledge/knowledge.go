@@ -124,6 +124,10 @@ type Shelf struct {
 	dir string
 	lim Limits
 	mu  sync.Mutex
+
+	// what each note is, kept while the shelf stays as it was
+	known   []noteInfo
+	knownOf string
 }
 
 // Open returns the shelf in dir, creating the folder. Uploads a stopped
@@ -582,29 +586,6 @@ func (s *Shelf) files(id string) []string {
 	})
 	sort.Strings(out)
 	return out
-}
-
-// title is a file's first line with something in it, as a hint of what the
-// file is about.
-func title(path string) string {
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	head := make([]byte, 512)
-	n, _ := io.ReadFull(f, head)
-	for _, line := range strings.Split(strings.ToValidUTF8(string(head[:n]), ""), "\n") {
-		line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#-=*> "))
-		if line == "" || line == "---" {
-			continue
-		}
-		if r := []rune(line); len(r) > maxTitle {
-			line = string(r[:maxTitle-1]) + "…"
-		}
-		return strings.ReplaceAll(line, "`", "'")
-	}
-	return ""
 }
 
 // Size says a number of bytes the way a person would.

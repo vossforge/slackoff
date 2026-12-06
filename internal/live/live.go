@@ -133,6 +133,7 @@ type Live struct {
 	plans    map[string]planLook      // what last kept each agent from working: its plan, its limits, its sign-in
 	login    signInState              // the sign-in of an agent started from the page
 	rlook    repoLook                 // the last list of repositories on GitHub
+	placed   map[string][]string      // the project of each task begun in the app
 	copies   copyState                // the copies of picked repositories being made
 	drafting map[string]bool          // the chat messages the assistant writes a reply to right now
 	syncing  bool                     // the owner's notes folder is being read again right now
@@ -429,6 +430,7 @@ func (l *Live) Facts() model.Facts {
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
 	l.documentFacts(&f)
+	l.projectNotes(&f)
 	l.overviewFacts(&f)
 	l.hideProjects(&f)
 	setupKinds(setup, chosen)
@@ -601,6 +603,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.syncFolder(true)
 	case "knowledge.main":
 		err = l.markMain(a.Text)
+	case "project.note":
+		err = l.chooseNote(a.Scope, a.Text)
 	case "learn.study":
 		err = l.study(a.ID)
 	case "learn.edit":

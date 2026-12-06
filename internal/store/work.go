@@ -46,6 +46,7 @@ type TaskState struct {
 	VerdictBy     string `json:"verdictBy,omitempty"`
 
 	Problem  string     `json:"problem,omitempty"`
+	Notes    []string   `json:"notes,omitempty"`    // the owner's notes that went with the last request
 	Approved string     `json:"approved,omitempty"` // the commit the owner approved
 	Steps    []TaskStep `json:"steps,omitempty"`
 	// When it was started, when building began, when it was first ready

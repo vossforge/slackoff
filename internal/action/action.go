@@ -227,6 +227,8 @@ var specs = map[string]spec{
 	"document.write": {need: []string{"scope", "mode"}, cut: CutMessage, max: MaxBody, picker: true, special: checkDocument},
 	// the overview of a project written by the assistant, which only reads; asked again, written anew
 	"project.overview": {need: []string{"scope"}, picker: true},
+	// which of the owner's notes is the project's own; an empty text lets the app find it
+	"project.note": {need: []string{"scope"}, max: 1000},
 	// a reply written by the assistant for the owner to edit (text: a hint, optional), and an emoji on the message
 	"chat.draft": {need: []string{"id"}, cut: CutMessage, max: MaxBody, picker: true},
 	"chat.react": {need: []string{"id", "text"}, special: checkReaction},

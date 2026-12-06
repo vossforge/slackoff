@@ -244,8 +244,12 @@ func (s *Shelf) index(list []Archive) string {
 			if len(ranked[r]) <= room {
 				for _, rel := range ranked[r] {
 					line := "- `" + rel + "`"
-					if t := title(filepath.Join(s.dir, filepath.FromSlash(rel))); t != "" {
+					t, about := describe(filepath.Join(s.dir, filepath.FromSlash(rel)))
+					if t != "" {
 						line += ": " + t
+					}
+					if about != "" {
+						line += " (" + about + ")"
 					}
 					b.WriteString(line + "\n")
 				}

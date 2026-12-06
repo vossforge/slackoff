@@ -197,6 +197,7 @@ struct ProjectScreen: View {
                 (Text("Deadline: ") + Text(deadline.what).fontWeight(.semibold)).font(Type.body)
             }
             ForEach(page.facts, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.soft) }
+            if let own = page.ownNote { OwnNoteView(note: own) }
             // the project's own actions in one row under its head: the overview, a document (its form opens on a sheet), and hiding it
             if !page.hasOverview || page.writeDocument != nil || page.hide != nil {
                 Flow {
@@ -511,5 +512,36 @@ struct NoteScreen: View {
             }
         }
         .task(id: project + "/" + note) { await store.loadNote(project: project, note: note) }
+    }
+}
+
+/// The owner's own note about the project, quiet under its facts: it opens to be read, and the owner picks it when several match.
+private struct OwnNoteView: View {
+    @Environment(Store.self) private var store
+    var note: ProjectPage.OwnNoteLine
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !note.label.isEmpty {
+                Button { open.toggle() } label: {
+                    Text((open ? "▾ " : "▸ ") + note.label).font(Type.small).foregroundStyle(Palette.soft)
+                }
+                .buttonStyle(.plain).frame(minHeight: 44, alignment: .leading)
+                .accessibilityValue(open ? "Open" : "Closed")
+                if open { MarkdownText(text: note.text) }
+            }
+            if !note.choices.isEmpty {
+                Text(note.ask).font(Type.small).foregroundStyle(Palette.soft)
+                Flow {
+                    ForEach(note.choices, id: \.label) { c in
+                        Button((c.on ? "✓ " : "") + c.label) { Task { await store.act(c.action, done: ProjectPage.OwnNoteLine.done) } }.buttonStyle(PlainButton())
+                    }
+                    if let free = note.free {
+                        Button(free.label) { Task { await store.act(free.action, done: ProjectPage.OwnNoteLine.done) } }.buttonStyle(PlainButton())
+                    }
+                }
+            }
+        }
     }
 }

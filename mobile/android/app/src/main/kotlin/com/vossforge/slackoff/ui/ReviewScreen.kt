@@ -162,6 +162,7 @@ private fun Head(page: ReviewPage) {
             Text(page.name, style = Type.small, color = palette.soft)
             Text(page.title, Modifier.semantics { heading() }, style = Type.heading)
             if (page.explanation.isNotEmpty()) Text(page.explanation, style = Type.body)
+            if (page.notesWent.isNotEmpty()) Text(page.notesWent, style = Type.small, color = palette.soft)
         }
         val uri = androidx.compose.ui.platform.LocalUriHandler.current
         page.hostLink?.let { link -> LeadLink(link.label) { runCatching { uri.openUri(link.url) } } }

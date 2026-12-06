@@ -569,6 +569,24 @@ function brief(p) {
     h("div", { class: "row" }, h("span", { class: "muted small" }, "Written " + ago(b.generatedAt)), p.briefWriting ? null : overviewButton(p)));
 }
 
+/**
+ * The project's own note from the owner's notes, quietly: its path, opened
+ * in place. When several notes could be it, or none was found, the owner
+ * chooses; a chosen note can be left to the app again.
+ */
+function ownNote(p) {
+  const n = p.own;
+  if (!n) return null;
+  const choose = (path) => act({ type: "project.note", scope: p.id, text: path }, path ? "This note goes with the project" : "The app finds the project's note again");
+  const picker = (label) => h("select", { "aria-label": label, class: "small", onchange: (e) => choose(e.target.value) },
+    h("option", { value: "", selected: !n.chosen }, n.chosen ? "Let the app find it" : label + "…"),
+    (n.choices || []).map((c) => h("option", { value: c, selected: n.chosen && c === n.path }, c)));
+  if (!n.path) return (n.choices || []).length ? h("span", { class: "muted small own-note" }, picker("Choose its note")) : null;
+  return h("details", { class: "own-note muted small" }, h("summary", { title: n.path }, "Note: " + n.path.replace(/^[^/]+\/(?=.+\/)/, "")),
+    h("div", { class: "block" }, md(n.text || "")),
+    (n.choices || []).length > 1 || n.chosen ? h("div", { class: "row" }, picker("Another note")) : null);
+}
+
 /** The deadline of a project: one line with the date as a tag, red when it is two weeks away or closer. */
 function deadline(d) {
   const soon = (new Date(d.date) - Date.now()) / 86400000 <= 14;
@@ -630,6 +648,7 @@ export function project(id) {
       h("div", { class: "row" },
         p.nextMeeting ? h("span", { class: "muted" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null,
         p.notes.length ? h("span", { class: "muted" }, p.notes.length + " knowledge notes") : null,
+        ownNote(p),
         readingNow("tracker") ? h("span", { class: "muted small", role: "status" }, "Reading the tracker…") : null),
       h("div", { class: "tabs", role: "tablist", onkeydown: arrows }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
     view !== "overview" ? h("div", { class: "row new-task" }, newTask(id)) : null,

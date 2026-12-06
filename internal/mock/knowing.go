@@ -155,3 +155,59 @@ func (m *Mock) readKnowledge() error {
 	})
 	return nil
 }
+
+// demoNotes are the notes about projects the demo pretends a connected
+// notes folder holds: one for each project, by its id.
+func (m *Mock) demoNotes() []string {
+	k := m.known()
+	if k.Folder == nil {
+		return nil
+	}
+	var out []string
+	for _, a := range k.Archives {
+		if a.Folder == "" {
+			continue
+		}
+		for _, p := range m.st.Projects {
+			out = append(out, a.ID+"/projects/"+p.ID+".md")
+		}
+	}
+	return out
+}
+
+// ownNote is the demo's note about a project, once a notes folder is
+// connected: the one the owner chose, else the one named like the project.
+func (m *Mock) ownNote(p model.Project) *model.ProjectNote {
+	all := m.demoNotes()
+	if len(all) == 0 {
+		return nil
+	}
+	n := &model.ProjectNote{Choices: all}
+	if path, ok := m.st.ProjectNotes[p.ID]; ok && slices.Contains(all, path) {
+		n.Path, n.Chosen = path, true
+	} else if i := slices.IndexFunc(all, func(s string) bool { return strings.HasSuffix(s, "/projects/"+p.ID+".md") }); i >= 0 {
+		n.Path = all[i]
+	}
+	if n.Path != "" {
+		n.Text = "# " + p.Name + "\n\nThe demo's own note about this project: what it is, where it stands and who decides. A real notes folder gives the real one."
+	}
+	return n
+}
+
+// chooseNote keeps which note is the project's own; an empty path lets
+// the demo find it again.
+func (m *Mock) chooseNote(project, path string) error {
+	path = strings.TrimSpace(path)
+	if path != "" && !slices.Contains(m.demoNotes(), path) {
+		return refuse("this note is not among what the assistant knows")
+	}
+	if m.st.ProjectNotes == nil {
+		m.st.ProjectNotes = map[string]string{}
+	}
+	if path == "" {
+		delete(m.st.ProjectNotes, project)
+	} else {
+		m.st.ProjectNotes[project] = path
+	}
+	return nil
+}

@@ -136,7 +136,8 @@ kept.
 - **Notes.** Give the assistant a `.zip` of your notes or exports, or one text file, at
   the first start or on the Assistant page. It is unpacked on your machine, and the agent
   searches it when it answers or plans. Text only: a database goes in as a dump (`.sql`,
-  `.csv`, `.json`).
+  `.csv`, `.json`). A folder of notes can be connected instead; see
+  [A folder of notes](#a-folder-of-notes).
 - **Skills** are rules of their own for some requests. Ask in the assistant's chat in
   your own words, in any language, and the agent picks the one that fits. Four work on
   what the app shows you, which then goes along with your message: what to do next, how
@@ -340,6 +341,40 @@ Without the compose plugin:
 docker build -f docker/Dockerfile -t slackoff .
 docker run -d --name slackoff -p 127.0.0.1:7878:7878 --shm-size 1g -v slackoff-data:/data -v slackoff-agent:/agent -v "$PWD/repos":/repos slackoff
 ```
+
+### A folder of notes
+
+A folder of Markdown notes on the server's machine, such as a vault of a notes app, can be
+the assistant's knowledge: on the Assistant page, under **Knowledge**, give its path and
+press **Connect folder**. The app copies it, reads the copy again every 30 minutes or on
+**Read the folder again**, and never writes to the folder. In the container, mount it read
+only and connect `/notes`: uncomment the line in `compose.yaml`, which takes `./notes` or
+`SLACKOFF_NOTES_DIR=/path docker compose up -d`.
+
+Each note's YAML frontmatter is left out of what the agent reads; its index names a note by
+its `title` field or its first `# heading`, and lists its type, project, key and status.
+These fields count:
+
+| Field | What it is for |
+| --- | --- |
+| `type` | The kind of note: project, decision, person, ticket. |
+| `project` | The project the note is about. |
+| `key`, `ticket`, `issue` or `tracker` | A ticket's key, such as `SHOP-12`. |
+| `status` | Where the matter stands. |
+| `repo`, `branch` | The repository and branch the note goes with; used for matching only. |
+
+**With tasks and reviews.** When the agent works on a task, or reviews a colleague's pull
+request or its own work a second time, the notes that match go with it on their own: by the
+ticket's key in the frontmatter or the file name first, then the project, the repository or
+the branch named there, then a key or the branch named in the text. At most 6 notes go, 4,000 characters of each and 12,000 in all; the closest
+match first. The task or the review then says which went, in one quiet line ("With your
+notes: …").
+
+**A project's own note.** A project is matched to one note by its key, its name or the
+note's `project` field; the project page shows it quietly as "Note: projects/shop.md", and
+it opens to be read, on the web and on both phones. The project's overview starts from it.
+When several notes match equally, the project page lists them and you choose one; once
+chosen, **Let the app find it** goes back to matching.
 
 ### Changes to the app itself
 

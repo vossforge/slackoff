@@ -77,6 +77,12 @@ export function why(key, text, label = "Details") {
   return text ? fold("why:" + key, label, () => h("p", {}, text), "why") : null;
 }
 
+/** The owner's notes that went along with the assistant's last request: one quiet line, or nothing. */
+export function notesWent(paths) {
+  if (!paths?.length) return null;
+  return h("p", { class: "muted small notes-went", title: "Found by the ticket's key, the project, the repository or the branch" }, "With your notes: ", paths.join(", "));
+}
+
 /**
  * The state of something the owner set up, in a few words: calm when a step
  * is only not taken yet, marked when something set up is broken. It holds at

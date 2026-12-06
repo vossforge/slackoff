@@ -152,6 +152,7 @@ struct TaskScreen: View {
                 if let doing = page.doing { Text(doing).font(Type.body) }
                 if let tests = page.tests { Text(tests).font(Type.body).foregroundStyle(page.testsFailed ? Palette.warn : Palette.soft) }
                 ForEach(page.notes, id: \.self) { Text("• " + $0).font(Type.body).foregroundStyle(Palette.soft) }
+                if !page.notesWent.isEmpty { Text(page.notesWent).font(Type.small).foregroundStyle(Palette.soft) }
                 ForEach(Array(page.did.enumerated()), id: \.offset) { _, line in Text(line).font(Type.body) }
             }
         }

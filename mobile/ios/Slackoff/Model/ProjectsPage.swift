@@ -137,6 +137,47 @@ struct ProjectPage: Equatable, Sendable {
     var overviewError = ""
     /// Puts the project away: it leaves every page and is not proposed again.
     var hide: Action?
+    /// The owner's own note about the project, shown quietly; nil when no note matches.
+    var ownNote: OwnNoteLine?
+
+    /// "Note: projects/shop.md", opened to read, and the notes to choose among when several match.
+    struct OwnNoteLine: Equatable, Sendable {
+        var label = ""
+        var text = ""
+        var choices: [Choice] = []
+        /// Lets the app find the note again, once the owner chose one.
+        var free: Choice?
+        var ask: String { label.isEmpty ? "Which note is this project's?" : "Another note" }
+
+        struct Choice: Equatable, Sendable {
+            var label: String
+            var on = false
+            var action: Action
+        }
+
+        static let letAppFind = "Let the app find it"
+        static let done = "This note goes with the project"
+
+        init?(project: String, note n: Project.OwnNote) {
+            if n.path.isEmpty && n.choices.isEmpty { return nil }
+            func choose(_ path: String) -> Action { Action(type: "project.note", text: path, scope: project) }
+            let offered = n.path.isEmpty || n.chosen || n.choices.count > 1 ? n.choices : []
+            label = n.path.isEmpty ? "" : "Note: " + Self.path(n.path)
+            text = n.text
+            choices = offered.map { Choice(label: $0, on: $0 == n.path, action: choose($0)) }
+            free = n.chosen ? Choice(label: Self.letAppFind, action: choose("")) : nil
+        }
+
+        /// A note's path without its archive's name in front: "projects/shop.md".
+        static func path(_ p: String) -> String {
+            p.filter { $0 == "/" }.count >= 2 ? String(p[p.index(after: p.firstIndex(of: "/")!)...]) : p
+        }
+    }
+
+    /// The owner's notes that went with the assistant's request, in one quiet line; empty for none.
+    static func notesWent(_ paths: [String]) -> String {
+        paths.isEmpty ? "" : "With your notes: " + paths.joined(separator: ", ")
+    }
 
     static let writeOverviewLabel = "Write overview"
     static let refresh = "Refresh"
@@ -308,6 +349,7 @@ struct ProjectPage: Equatable, Sendable {
         overviewWriting = p.briefWriting
         overviewError = p.briefError
         hide = Action(type: "pick.set", id: id, mode: "hidden", scope: "shown")
+        ownNote = p.own.flatMap { OwnNoteLine(project: id, note: $0) }
         if let b = p.brief {
             overview = Overview(
                 about: b.about, ownerPart: b.ownerPart,

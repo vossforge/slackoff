@@ -41,6 +41,11 @@ services:
       # The repositories the agents work in: each task gets its own folder
       # and branch inside the app's data. They commit there; you push.
       # - ./repos:/repos
+      # A folder of your notes (a vault of Markdown files), read only: the
+      # app copies it and never writes to it. Connect /notes on the
+      # Assistant page, under Knowledge. Another folder:
+      # SLACKOFF_NOTES_DIR=/path docker compose up -d
+      # - ${SLACKOFF_NOTES_DIR:-./notes}:/notes:ro
       # To let the agent change the app itself, give it a clone of its own,
       # not this folder: its commits would land in your working copy and
       # break your next git pull. Once: git clone <repo> ~/src/slackoff-self

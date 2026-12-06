@@ -72,6 +72,7 @@ struct ReviewScreen: View {
                 Text(page.name).font(Type.small).foregroundStyle(Palette.soft)
                 Text(page.title).font(Type.heading).accessibilityAddTraits(.isHeader)
                 if !page.explanation.isEmpty { Text(page.explanation).font(Type.body) }
+                if !page.notesWent.isEmpty { Text(page.notesWent).font(Type.small).foregroundStyle(Palette.soft) }
                 if let out = page.hostLink, let url = URL(string: out.link) {
                     Link(destination: url) { Label(out.label, systemImage: "arrow.up.right.square") }
                         .font(Type.small.weight(.medium)).tint(Palette.accent).frame(minHeight: 44)
