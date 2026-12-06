@@ -1072,6 +1072,14 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var review = ""
     /// The assistant's fix of the merge conflict of a pull request no task holds; nil when none was asked.
     var fix: ConflictFix?
+    /// Some checks failed, were cancelled or went stale: they can be run again on the code host.
+    var checksAgain = false
+    /// The code host was asked to run them again, and they have not started yet.
+    var rerunning = false
+    /// The assistant is running the tests and lint on its head.
+    var testing = false
+    /// The assistant's last report on its tests; nil when there is none.
+    var tested: TestReport?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -1087,6 +1095,10 @@ struct PullRequest: Decodable, Equatable, Sendable {
         let ci = c.read("ci", or: CI())
         checks = ci.checks
         checksState = ci.state
+        checksAgain = ci.again
+        rerunning = ci.rerunning
+        testing = c.read("testing", or: false)
+        tested = c.read("tested", or: nil)
         reviewers = c.read("reviewers", or: [])
         kind = c.read("kind", or: "")
         head = c.read("head", or: "")
@@ -1107,6 +1119,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
     private struct CI: Decodable {
         var state = ""
         var checks: [Check] = []
+        var again = false
+        var rerunning = false
 
         init() {}
 
@@ -1114,7 +1128,35 @@ struct PullRequest: Decodable, Equatable, Sendable {
             let c = try decoder.container(keyedBy: Field.self)
             state = c.read("state", or: "")
             checks = c.read("checks", or: [])
+            again = c.read("again", or: false)
+            rerunning = c.read("rerunning", or: false)
         }
+    }
+}
+
+/// What the assistant found when it ran the tests and lint of a pull request's head.
+struct TestReport: Decodable, Equatable, Sendable {
+    var time = ""
+    /// The commit it tested, short.
+    var commit = ""
+    /// Pass, or what fails and where, in the owner's language.
+    var text = ""
+    /// It could not test: the text says why.
+    var problem = false
+
+    init(time: String = "", commit: String = "", text: String = "", problem: Bool = false) {
+        self.time = time
+        self.commit = commit
+        self.text = text
+        self.problem = problem
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        time = c.read("time", or: "")
+        commit = c.read("commit", or: "")
+        text = c.read("text", or: "")
+        problem = c.read("problem", or: false)
     }
 }
 
@@ -1370,6 +1412,10 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
     /// What the assistant would say to the author, should the owner ask for changes.
     var summaryForAuthor = ""
     var tickets: [String] = []
+    /// The assistant is running the tests and lint on its head.
+    var testing = false
+    /// The assistant's last report on its tests; nil when there is none.
+    var tested: TestReport?
 
     struct Draft: Decodable, Equatable, Identifiable, Sendable {
         var id = ""
@@ -1420,6 +1466,8 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
         summaryForAuthor = c.read("summaryForAuthor", or: "")
         tickets = c.read("tickets", or: [])
         link = c.read("link", or: "")
+        testing = c.read("testing", or: false)
+        tested = c.read("tested", or: nil)
         id = c.read("id", or: "")
         repo = c.read("repo", or: "")
         number = c.read("number", or: 0)

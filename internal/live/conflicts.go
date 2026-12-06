@@ -26,7 +26,7 @@ import (
 // holds. The assistant fixes it in a folder of its own: the pull request's
 // head as the code host has it, with the fresh base merged in, conflicts
 // resolved and the tests it touched run. It pushes nothing. The owner sees
-// what it did and presses for the push, which goes out under her name: the
+// what it did and presses for the push, which goes out under their name: the
 // merge, as the pull request's own head branch, never forced, never the
 // base. A pull request a task holds is the task's assistant's to fix.
 
@@ -285,7 +285,7 @@ func sentence(text string) string {
 }
 
 // pushFix pushes a finished fix, when the owner presses for it: the merge
-// as the pull request's head branch, under her name, and nothing else.
+// as the pull request's head branch, under the owner's name, and nothing else.
 func (l *Live) pushFix(a action.Action) error {
 	l.wmu.Lock()
 	defer l.wmu.Unlock()

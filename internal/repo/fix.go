@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -116,6 +117,35 @@ func (r Repo) FetchFix(id string, at Remote, head, base string) (headTip, baseTi
 	}
 	return strings.TrimSpace(h), strings.TrimSpace(b), nil
 }
+
+// PullRef is where a code host keeps the head of a pull request, also one
+// opened from a fork: GitHub under refs/pull/, GitLab under
+// refs/merge-requests/.
+func PullRef(gitlab bool, number int) string {
+	if gitlab {
+		return "refs/merge-requests/" + strconv.Itoa(number) + "/head"
+	}
+	return "refs/pull/" + strconv.Itoa(number) + "/head"
+}
+
+// FetchPull fetches the head of a pull request, as PullRef names it, for a
+// folder to test it in, and returns the commit it stands on.
+func (r Repo) FetchPull(id string, at Remote, ref string) (string, error) {
+	if !pullRef.MatchString(ref) {
+		return "", errors.New("the pull request's head cannot be fetched")
+	}
+	p := fixPrefix(id)
+	if _, _, err := gitWith(fetchTimeout, r.Dir, at.Env, "fetch", "--no-tags", "--quiet", "--", at.URL, "+"+ref+":"+p+"test"); err != nil {
+		return "", errors.New("the pull request's head could not be fetched: " + err.Error())
+	}
+	h, err := git(r.Dir, "rev-parse", "--verify", "--quiet", p+"test^{commit}")
+	if err != nil {
+		return "", errors.New("the fetched head was not found")
+	}
+	return strings.TrimSpace(h), nil
+}
+
+var pullRef = regexp.MustCompile(`^refs/(pull|merge-requests)/[1-9][0-9]*/head$`)
 
 // FixFolder makes path a folder that holds commit on no branch. What an
 // earlier fix left there is taken away first; anything else in the way is

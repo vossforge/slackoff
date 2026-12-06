@@ -69,6 +69,9 @@ type Check struct {
 	State  string // CheckOk, CheckFail, CheckRunning or CheckSkipped
 	Link   string
 	Detail string
+	// Stale: the check did not run to the end (it was cancelled, or the
+	// code host marked it stale), so its state says little.
+	Stale bool
 }
 
 // Review is the latest review one person gave.
@@ -206,6 +209,29 @@ type Client interface {
 	// Close closes the pull request and keeps its branch; it can be
 	// reopened on the code host.
 	Close(ctx context.Context, token string, p Pull) error
+	// RerunChecks runs the checks of the pull request's head commit again:
+	// what failed or was cancelled, or, when nothing did, the latest runs.
+	RerunChecks(ctx context.Context, token string, p Pull) error
+}
+
+// Again says whether a check is worth running again: it failed, was
+// cancelled or went stale.
+func (c Check) Again() bool { return c.State == CheckFail || c.Stale }
+
+// Rerunnable says whether a pull request has checks worth running again.
+func (p Pull) Rerunnable() bool {
+	if p.Merged {
+		return false
+	}
+	if p.CI == CheckFail {
+		return true
+	}
+	for _, c := range p.Checks {
+		if c.Again() {
+			return true
+		}
+	}
+	return false
 }
 
 // Clip keeps at most max characters and never cuts one in half.

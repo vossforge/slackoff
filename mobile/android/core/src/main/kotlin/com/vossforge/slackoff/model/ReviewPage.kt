@@ -37,6 +37,8 @@ data class ReviewPage(
     val verdicts: List<Verdict> = emptyList(),
     /** The pull request on its code host. */
     val hostLink: HostLink? = null,
+    /** "Test it" and the assistant's last report on the tests. */
+    val testing: Testing? = null,
 ) {
     data class Asks(val who: String, val note: String)
 
@@ -139,6 +141,7 @@ fun reviewPage(s: Snapshot, id: String, changes: Changes?, now: Instant): Review
         },
         writing = if (r.judged) null else ReviewPage.Writing(),
         verdicts = if (r.judged || files == null) emptyList() else verdicts(r, pr, there, own = s.isOwn),
+        testing = Testing.of(r.id, r.number, "", r.testing, r.tested, now),
     )
 }
 

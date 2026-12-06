@@ -1306,6 +1306,77 @@ func (m *Mock) do(a action.Action) error {
 		}
 		m.st.PullRequests = slices.DeleteFunc(m.st.PullRequests, func(p model.PullRequest) bool { return p.ID == a.PR })
 
+	case "pr.rerunChecks":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		switch {
+		case pr.Number == 0:
+			return refuse("This branch is not published yet")
+		case pr.CI.State == model.CIRunning || pr.CI.Rerunning:
+			return refuse("Its checks are running already")
+		case !pr.CI.Again:
+			return refuse("No check failed, was cancelled or went stale")
+		}
+		pr.CI.Again, pr.CI.Rerunning = false, true
+		id := pr.ID
+		m.soon(ReplyDelay, func() {
+			if pr := m.pr(id); pr != nil && pr.CI.Rerunning {
+				pr.CI.Rerunning, pr.CI.State = false, model.CIRunning
+				for i := range pr.CI.Checks {
+					if pr.CI.Checks[i].State == model.CIFail {
+						pr.CI.Checks[i].State, pr.CI.Checks[i].Detail = model.CIRunning, ""
+					}
+				}
+			}
+		})
+		m.soon(NoteFixDelay, func() {
+			if pr := m.pr(id); pr != nil && pr.CI.State == model.CIRunning {
+				pr.CI.State = model.CIOk
+				for i := range pr.CI.Checks {
+					pr.CI.Checks[i].State = model.CIOk
+				}
+			}
+		})
+
+	case "pr.test":
+		conv, title := "", ""
+		var testing *bool
+		if pr := m.pr(a.PR); pr != nil {
+			if pr.Number == 0 {
+				return refuse("This branch is not published yet; its task's assistant tests it")
+			}
+			if pr.State == model.PRMerged {
+				return refuse("It is already merged")
+			}
+			conv, title, testing = "pr:"+pr.ID, pr.ID, &pr.Testing
+		} else if r := m.review(a.PR); r != nil {
+			conv, title, testing = "review:"+r.ID, r.ID, &r.Testing
+		} else {
+			return errNotFound
+		}
+		if *testing {
+			return refuse("The assistant is testing it already")
+		}
+		*testing = true
+		m.say(conv, "owner", "Test it: run the tests and lint on its latest commit.")
+		work := "test:" + a.PR
+		m.startAgent(work, "", "Tests of "+title)
+		id := a.PR
+		m.soon(NoteFixDelay, func() {
+			m.stopAgent(work)
+			const report = "In the demo nothing really runs. With your agents connected, the assistant tests the latest commit in a folder of its own and reports here: everything passes, or what fails and where."
+			tested := &model.TestReport{Time: m.now().UTC(), Text: report}
+			if pr := m.pr(id); pr != nil {
+				pr.Testing, pr.Tested = false, tested
+			} else if r := m.review(id); r != nil {
+				r.Testing, r.Tested = false, tested
+			}
+			m.say(conv, "assistant", report, "Ran the tests", "Ran the lint")
+			m.conversation(conv).State = model.ConvDone
+		})
+
 	case "pr.ask":
 		pr := m.pr(a.PR)
 		if pr == nil {

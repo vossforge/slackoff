@@ -382,10 +382,10 @@ export function prRow(p) {
     h("div", { class: "actions" }, mergeControl(p), conflictControl(p), prMenu(p)));
 }
 
-/** Whether she may close it from here: one of her own pull requests, published and still open. */
+/** Whether the owner may close it from here: one of their own pull requests, published and still open. */
 export const canClose = (p) => !!p.number && p.state !== "merged" && p.state !== "closed";
 
-/** Asks first, then closes the pull request on its code host under her name. The branch stays. */
+/** Asks first, then closes the pull request on its code host under the owner's name. The branch stays. */
 export function closePull(p) {
   dialog("Close this pull request?",
     h("div", {},
@@ -398,6 +398,36 @@ export function closePull(p) {
 /** A quiet Close, the way the pull request page shows it. */
 export function closeControl(p) {
   return canClose(p) ? h("button", { class: "quiet", onclick: () => closePull(p) }, "Close") : null;
+}
+
+/** A quiet pulse on the checks line while they run, or were just asked to run again. */
+export function checksRunning(p) {
+  if (!p.ci?.rerunning && p.ci?.state !== "running") return null;
+  return h("span", { class: "dot working", role: "status", title: p.ci.rerunning ? "Asked to run again" : "Running", "aria-label": p.ci.rerunning ? "Asked to run again" : "Running" });
+}
+
+/** "Run checks again" on the code host, while some failed, were cancelled or went stale. */
+export function rerunControl(p) {
+  if (!p.number || !p.ci?.again || p.ci.rerunning) return null;
+  return h("button", { onclick: () => act({ type: "pr.rerunChecks", pr: p.id }) }, "Run checks again");
+}
+
+/** "Test it": the assistant runs the tests and lint on its head in a folder of its own, and reports; it pushes and posts nothing. */
+export function testControl(p) {
+  if (!p.number || p.state === "merged" || p.state === "closed") return null;
+  if (p.testing) return h("span", { class: "muted row", role: "status" }, h("span", { class: "dot working", "aria-hidden": "true" }), "Testing…");
+  const key = "test:" + p.id;
+  return withPicker(key, h("button", { title: "The assistant runs the tests and lint on its latest commit and reports here. It pushes and posts nothing.",
+    onclick: () => act({ type: "pr.test", pr: p.id, ...picked(key) }) }, p.tested ? "Test it again" : "Test it"));
+}
+
+/** The assistant's last report on the tests, in a few lines. */
+export function testReport(p) {
+  const r = p.tested;
+  if (!r) return null;
+  return h("div", { class: "test-report" + (r.problem ? " warn" : "") },
+    h("p", { class: "muted small" }, h("span", { class: "src src-spark" }, icon("spark")), " The assistant tested ", r.commit ? h("code", {}, r.commit) : "it", " " + ago(r.time)),
+    r.problem ? h("p", {}, r.text) : md(r.text));
 }
 
 /** Why it cannot be merged yet, in one calm line; nothing when it can, or is merged. */

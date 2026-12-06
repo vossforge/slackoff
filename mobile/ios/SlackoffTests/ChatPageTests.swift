@@ -226,6 +226,22 @@ final class ReviewPageTests: XCTestCase {
         XCTAssertEqual(page.description, "Replaces the spinner with skeleton cards. The spinner has been informed.")
         XCTAssertEqual(page.verdicts.map(\.done), ["Your review is posted", "Your review is posted"])
     }
+
+    func testTheAssistantTestsAPullRequestUnderReviewAndReportsOnThisPage() throws {
+        let fresh = try XCTUnwrap(ReviewPage(request({ _ in }, own: true), id: "rr2", changes: nil, now: Fixture.now))
+        XCTAssertEqual(fresh.testing?.offer, Offer(label: "Test it", primary: false, action: Action(type: "pr.test", pr: "rr2"), done: "The assistant is testing it"))
+
+        let running = try XCTUnwrap(ReviewPage(request({ $0["testing"] = true }, own: true), id: "rr2", changes: nil, now: Fixture.now))
+        XCTAssertNil(running.testing?.offer)
+        XCTAssertEqual(running.testing?.running, "Testing…")
+
+        let tested = try XCTUnwrap(ReviewPage(request({
+            $0["tested"] = ["time": "2026-12-04T18:52:50Z", "commit": "abc123def456", "text": "`make lint` fails in grid.ts:12."]
+        }, own: true), id: "rr2", changes: nil, now: Fixture.now))
+        XCTAssertEqual(tested.testing?.offer?.label, "Test it again")
+        XCTAssertEqual(tested.testing?.report?.head, "The assistant tested abc123def456 5 min ago")
+        XCTAssertEqual(tested.testing?.report?.text, "`make lint` fails in grid.ts:12.")
+    }
 }
 
 final class AssistantPageTests: XCTestCase {

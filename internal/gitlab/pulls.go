@@ -308,7 +308,7 @@ func (j job) check() host.Check {
 	if state == "" || state == host.CheckFail && j.AllowFailure { // skipped, canceled, waiting for a click, or allowed to fail
 		state = host.CheckSkipped
 	}
-	check := host.Check{Name: host.Clip(j.Name, 200), State: state, Link: host.WebLink(j.WebURL)}
+	check := host.Check{Name: host.Clip(j.Name, 200), State: state, Link: host.WebLink(j.WebURL), Stale: j.Status == "canceled"}
 	if state == host.CheckFail && j.Reason != "" {
 		check.Detail = host.Plain(strings.ReplaceAll(j.Reason, "_", " "))
 	}

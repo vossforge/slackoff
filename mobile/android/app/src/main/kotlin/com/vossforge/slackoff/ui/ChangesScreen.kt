@@ -257,7 +257,13 @@ private fun Code(
         if (page.description.isNotEmpty()) {
             Fold("Description") { Text(marked(page.description, palette.raised), style = Type.body) }
         }
-        Fold("Checks" + if (page.checksNote.isNotEmpty()) " · " + page.checksNote else "", open = page.checksWrong, wrong = page.checksWrong) {
+        val report = page.testing?.report
+        Fold(
+            "Checks" + if (page.checksNote.isNotEmpty()) " · " + page.checksNote else "",
+            open = page.checksWrong || report != null,
+            wrong = page.checksWrong,
+            busy = page.checksRunning,
+        ) {
             if (page.checks.isEmpty() && page.checksEmpty.isNotEmpty()) Text(page.checksEmpty, style = Type.body, color = palette.soft)
             for (c in page.checks) {
                 val glyph = when {
@@ -279,6 +285,7 @@ private fun Code(
                 }
             }
             page.testsLine?.let { Text(it, style = Type.body, color = if (page.testsFailed) palette.warn else palette.soft) }
+            report?.let { TestReportView(it) }
         }
         val tab = page.tests
         if (tab != null) {
@@ -368,7 +375,7 @@ private fun Bottom(page: ChangesPage) {
 
 /** A row of buttons for the pull request as a whole; one that asks first asks before anything is sent. */
 @Composable
-private fun Offers(offers: List<Offer>) {
+internal fun Offers(offers: List<Offer>) {
     val phone = LocalPhone.current
     val ways = LocalWays.current
     val busy = rememberBusy()

@@ -600,6 +600,10 @@ a.go-row:hover { background: var(--raised); }
 .under > * { max-width: 780px; } /* the lines of the box run the whole width, the words stay readable */
 .under.thread { border-left: 3px solid var(--clay); }
 .under.note { border-left: 3px solid var(--clay); }
+.test-report { border-left: 3px solid var(--clay); padding: 2px 0 2px 12px; margin-top: 10px; }
+.test-report.warn { border-left-color: var(--warn); }
+.test-report p { margin: 4px 0; }
+.box-note .dot { display: inline-block; vertical-align: middle; }
 .under.note.resolved { border-left-color: var(--line); }
 .under.note.closed { padding-top: 6px; padding-bottom: 6px; }
 .under.note .said + .said { margin-top: 10px; }

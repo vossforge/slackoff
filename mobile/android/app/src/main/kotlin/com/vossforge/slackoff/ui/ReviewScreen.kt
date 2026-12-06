@@ -55,6 +55,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.ReviewPage
+import com.vossforge.slackoff.model.Testing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -184,6 +185,19 @@ private fun Head(page: ReviewPage) {
             }
             Text("The assistant's review", Modifier.padding(top = 6.dp).semantics { heading() }, style = Type.section)
             AssistantPart(page)
+        }
+        page.testing?.let { testing ->
+            // the assistant runs the tests and lint on the head in a folder of its own; nothing is pushed or posted
+            Text("Tests", Modifier.padding(top = 6.dp).semantics { heading() }, style = Type.section)
+            Text(Testing.NOTE, style = Type.small, color = palette.soft)
+            if (testing.running.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BreathingDot()
+                    Text(testing.running, style = Type.body)
+                }
+            }
+            testing.offer?.let { Offers(listOf(it)) }
+            testing.report?.let { TestReportView(it) }
         }
         if (page.whole.isNotEmpty()) {
             Text("Comments on the whole pull request", Modifier.padding(top = 6.dp).semantics { heading() }, style = Type.section)

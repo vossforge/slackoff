@@ -304,6 +304,12 @@ type Check struct {
 type CI struct {
 	State  string  `json:"state"`
 	Checks []Check `json:"checks"`
+	// Again: some checks failed, were cancelled or went stale, so the owner
+	// may run them again on the code host.
+	Again bool `json:"again,omitempty"`
+	// Rerunning: the owner asked the code host to run them again a moment
+	// ago, and it has not said yet that they run.
+	Rerunning bool `json:"rerunning,omitempty"`
 }
 
 type Reviewer struct {
@@ -359,6 +365,21 @@ type PullRequest struct {
 	// Fix is the assistant's fix of its merge conflict, on a pull request
 	// of the owner's own that no task holds.
 	Fix *ConflictFix `json:"fix,omitempty"`
+	// Testing: the assistant is running its tests and lint in a folder of
+	// its own; the report comes in its conversation.
+	Testing bool `json:"testing,omitempty"`
+	// Tested is the assistant's last report on its tests, since the app
+	// started; it is in its conversation too.
+	Tested *TestReport `json:"tested,omitempty"`
+}
+
+// TestReport is what the assistant found when it ran a pull request's
+// tests and lint: its short report, or why there is none.
+type TestReport struct {
+	Time    time.Time `json:"time"`
+	Commit  string    `json:"commit,omitempty"` // the head it tested, shortened
+	Text    string    `json:"text"`
+	Problem bool      `json:"problem,omitempty"` // Text says why there is no report
 }
 
 // ConflictFix is the assistant's fix of a merge conflict: the fresh base
@@ -493,6 +514,8 @@ type ReviewRequest struct {
 	Host             string         `json:"host,omitempty"` // the code host it was read from, as shown to the owner
 	Diff             string         `json:"diff,omitempty"`
 	Tickets          []string       `json:"tickets"`
+	Testing          bool           `json:"testing,omitempty"` // the assistant runs its tests and lint right now
+	Tested           *TestReport    `json:"tested,omitempty"`  // its last report
 }
 
 type Access struct {

@@ -26,6 +26,7 @@ import com.vossforge.slackoff.model.ThreadLine
 import com.vossforge.slackoff.model.Turn
 import com.vossforge.slackoff.model.changesPage
 import com.vossforge.slackoff.model.taskPage
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -238,10 +239,10 @@ class ChangesPageTest {
     @Test
     fun `the owner's own conflicted pull request is fixed by the assistant and pushed after one more yes`() {
         val ask = checkNotNull(page("lantern/web#388", ownConflict()))
-        assertEquals(listOf(Offer("Fix the conflict", primary = false, action = Action("pr.fixConflicts", pr = "lantern/web#388"))), ask.actions.dropLast(1))
+        assertEquals(listOf(Offer("Fix the conflict", primary = false, action = Action("pr.fixConflicts", pr = "lantern/web#388"))), ask.actions.dropLast(2))
 
         val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Merging main into mia/footer"}""")))
-        assertEquals(nothing, running.actions.dropLast(1))
+        assertEquals(nothing, running.actions.dropLast(2))
         assertTrue(running.actionNotes.toString(), "The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer" in running.actionNotes)
 
         val ready = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","ready":true,"files":["footer.txt"],"tests":"passed","diff":"+links"}""")))
@@ -256,24 +257,24 @@ class ChangesPageTest {
             ),
             yes = "Push the fix",
         )
-        assertEquals(listOf(Offer("Push the fix", confirm = push, action = Action("pr.pushFix", pr = "lantern/web#388"), done = "Pushed the fix to mia/footer")), ready.actions.dropLast(1))
+        assertEquals(listOf(Offer("Push the fix", confirm = push, action = Action("pr.pushFix", pr = "lantern/web#388"), done = "Pushed the fix to mia/footer")), ready.actions.dropLast(2))
 
         val refused = "The push was refused: Permission to lantern/web.git denied to mia-example"
         val again = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","ready":true,"files":["footer.txt"],"tests":"failed","pushNote":"$refused"}""")))
         assertEquals("the refusal is one line", 1, again.actionNotes.count { it.contains("refused") })
         assertTrue(again.actionNotes.toString(), refused in again.actionNotes)
-        assertEquals("The tests failed.", again.actions.dropLast(1).single().confirm?.warning)
+        assertEquals("The tests failed.", again.actions.dropLast(2).single().confirm?.warning)
 
         val failed = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","problem":"The assistant did not finish the merge."}""")))
         assertTrue(failed.actionNotes.toString(), "The assistant did not finish the merge." in failed.actionNotes)
-        assertEquals(listOf("Try again"), failed.actions.dropLast(1).map { it.label })
+        assertEquals(listOf("Try again"), failed.actions.dropLast(2).map { it.label })
     }
 
     @Test
     fun `an open pull request has a quiet Close at the end of the row under its title, asked first`() {
         val p = checkNotNull(page("lantern/api#405"))
         val close = p.actions.last()
-        assertEquals(listOf("Merge into main", "Close"), p.actions.map { it.label })
+        assertEquals(listOf("Merge into main", "Test it", "Close"), p.actions.map { it.label })
         assertEquals(false, close.primary)
         assertEquals(Action("pr.close", pr = "lantern/api#405"), close.action)
         val asks = checkNotNull(close.confirm) { "Close does not ask first" }
@@ -297,10 +298,10 @@ class ChangesPageTest {
             listOf("Fix the one-cent bug accounting found — lantern/api #405", "It merges agent/LAN-187-tax-rounding into main, under your name."),
             yes = "Merge into main",
         )
-        assertEquals(listOf(Offer("Merge into main", confirm = asks, action = Action("pr.merge", pr = "lantern/api#405"), done = "Merged into main")), p.actions.dropLast(1))
+        assertEquals(listOf(Offer("Merge into main", confirm = asks, action = Action("pr.merge", pr = "lantern/api#405"), done = "Merged into main")), p.actions.dropLast(2))
 
         val waits = checkNotNull(page("lantern/docs#77"))
-        assertEquals(nothing, waits.actions.dropLast(1))
+        assertEquals(nothing, waits.actions.dropLast(2))
         assertEquals(listOf("Not ready to merge: “Fix the one-cent bug accounting found” must merge first"), waits.actionNotes)
         assertEquals(
             "Approved; “Fix the one-cent bug accounting found” must merge first · “Fix the one-cent bug accounting found” must merge first",
@@ -310,6 +311,59 @@ class ChangesPageTest {
         val elsewhere = checkNotNull(page("lantern/api#405", Fixture.changed { tree -> tree.at("pullRequests", 3) { it.with("base", "release").with("host", "GitLab") } }))
         assertEquals("It merges agent/LAN-187-tax-rounding into release on GitLab, under your name.", elsewhere.actions[0].confirm?.lines?.get(1))
         assertEquals("Careful: release is not the repository's default branch (main).", elsewhere.actions[0].confirm?.warning)
+    }
+
+    /** lantern/api#405 with the checks and test run [change] gives it. */
+    private fun ownPull(change: (JsonObject) -> JsonObject) = Fixture.changed { tree -> tree.asOwn().having("pullRequests", "lantern/api#405", change) }
+
+    @Test
+    fun `failed checks are run again on the code host, and the checks line pulses quietly meanwhile`() {
+        val failing = """{"state":"fail","again":true,"checks":[{"name":"unit tests","state":"fail"}]}"""
+        val p = checkNotNull(page("lantern/api#405", ownPull { it.with("ci", json(failing)).with("host", "GitHub") }))
+        val again = p.actions.single { it.label == "Run checks again" }
+        assertEquals(Offer("Run checks again", primary = false, action = Action("pr.rerunChecks", pr = "lantern/api#405"), done = "Asked GitHub to run the checks again"), again)
+        assertFalse(p.checksRunning)
+        assertTrue(p.checksWrong)
+
+        val passed = checkNotNull(page("lantern/api#405"))
+        assertTrue("passed checks offer a run again", passed.actions.none { it.label == "Run checks again" })
+
+        val asked = checkNotNull(page("lantern/api#405", ownPull { it.with("ci", json("""{"state":"fail","rerunning":true,"checks":[{"name":"unit tests","state":"fail"}]}""")) }))
+        assertTrue(asked.actions.none { it.label == "Run checks again" })
+        assertTrue(asked.checksRunning)
+        assertEquals("asked to run again", asked.checksNote)
+        assertFalse("checks asked to run again are not shown as wrong", asked.checksWrong)
+
+        val local = checkNotNull(page("lantern/api@agent/LAN-204-saved-cards"))
+        assertNull(local.testing)
+        assertTrue(local.actions.none { it.label == "Run checks again" || it.label == "Test it" })
+    }
+
+    @Test
+    fun `the assistant tests one's own pull request and its report stands with the checks`() {
+        val p = checkNotNull(page("lantern/api#405"))
+        assertEquals(Offer("Test it", primary = false, action = Action("pr.test", pr = "lantern/api#405"), done = "The assistant is testing it"), p.testing?.offer)
+        assertNull(p.testing?.report)
+
+        val running = checkNotNull(page("lantern/api#405", ownPull { it.with("testing", json("true")) }))
+        assertNull(running.testing?.offer)
+        assertEquals("Testing…", running.testing?.running)
+        assertTrue(running.actionNotes.toString(), "Testing…" in running.actionNotes)
+        assertTrue(running.actions.none { it.action?.type == "pr.test" })
+
+        val tested = """{"time":"2026-12-04T18:52:50Z","commit":"abc123def456","text":"All pass: make test and make lint."}"""
+        val done = checkNotNull(page("lantern/api#405", ownPull { it.with("tested", json(tested)) }))
+        assertEquals("Test it again", done.testing?.offer?.label)
+        val report = checkNotNull(done.testing?.report)
+        assertEquals("The assistant tested abc123def456 5 min ago", report.head)
+        assertEquals("All pass: make test and make lint.", report.text)
+        assertFalse(report.problem)
+
+        val stopped = checkNotNull(page("lantern/api#405", ownPull { it.with("tested", json("""{"time":"2026-12-04T18:52:50Z","text":"The tests took longer than 30m0s and were stopped.","problem":true}""")) }))
+        assertTrue(checkNotNull(stopped.testing?.report).problem)
+
+        val merged = checkNotNull(page("lantern/api#405", ownPull { it.with("state", "merged") }))
+        assertNull(merged.testing)
     }
 
     @Test

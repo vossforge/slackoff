@@ -33,6 +33,8 @@ struct ReviewPage: Equatable, Sendable {
     var verdicts: [Verdict] = []
     /// The way to the pull request on its code host; nil without a secure address.
     var hostLink: OutLink?
+    /// "Test it" and the assistant's last report on the tests.
+    var testing: Testing?
 
     struct Asks: Equatable, Sendable {
         var who: String
@@ -111,6 +113,7 @@ struct ReviewPage: Equatable, Sendable {
         explanation = r.explanation
         if r.link.hasPrefix("https://") { hostLink = OutLink(label: "Open on " + there, link: r.link) }
         description = s.isOwn ? r.description : ""
+        testing = Testing.of(id: r.id, number: r.number, state: "", testing: r.testing, tested: r.tested, now: now)
 
         if r.judged {
             verdict = (r.verdict == "approve" ? "You approved this pull request " : "You asked for changes ") + Words.ago(r.verdictTime, now: now) + "."

@@ -192,7 +192,7 @@ struct ChangesScreen: View {
             if !page.description.isEmpty {
                 Fold("Description") { Text(page.description.marked).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
             }
-            Fold("Checks · " + page.checksNote, open: page.checksWrong, wrong: page.checksWrong) {
+            Fold("Checks · " + page.checksNote, open: page.checksWrong || page.testing?.report != nil, wrong: page.checksWrong, busy: page.checksRunning) {
                 if !page.checksEmpty.isEmpty { Text(page.checksEmpty).font(Type.body).foregroundStyle(Palette.soft) }
                 ForEach(page.checks) { check in
                     VStack(alignment: .leading, spacing: 2) {
@@ -202,6 +202,7 @@ struct ChangesScreen: View {
                     }
                 }
                 if let tests = page.testsLine { Text(tests).font(Type.body).foregroundStyle(page.testsFailed ? Palette.warn : Palette.soft) }
+                if let report = page.testing?.report { TestReportView(report: report) }
             }
         }
         .padding(.horizontal, 16)

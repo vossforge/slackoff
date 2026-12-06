@@ -282,3 +282,88 @@ func (c Client) Close(ctx context.Context, token string, p host.Pull) error {
 	}
 	return c.change(ctx, http.MethodPatch, path, token, map[string]any{"state": "closed"}, nil)
 }
+
+// maxRuns is how many workflow runs of one commit are looked at.
+const maxRuns = 100
+
+// rerunWhen are the ways a finished run ended that make running it again
+// worth it.
+var rerunWhen = map[string]bool{"failure": true, "cancelled": true, "timed_out": true, "startup_failure": true, "stale": true}
+
+// RerunChecks runs the GitHub Actions of a pull request's head commit again.
+// For each workflow it takes the latest run on that commit; when some of
+// them failed or were cancelled, it runs their failed jobs again, and when
+// none did, it runs the finished ones again. Checks that other services
+// report are theirs to run; GitHub cannot ask them.
+func (c Client) RerunChecks(ctx context.Context, token string, p host.Pull) error {
+	if !ValidRepo(p.Repo) || !validCommit(p.HeadCommit) {
+		return ErrUnreachable
+	}
+	res, err := c.send(ctx, http.MethodGet, "/repos/"+p.Repo+"/actions/runs?per_page="+strconv.Itoa(maxRuns)+"&head_sha="+p.HeadCommit, token, json2, nil)
+	if err != nil {
+		if err == ErrRefused {
+			err = host.ErrNotAllowed
+		}
+		return err
+	}
+	var answer struct {
+		Runs []struct {
+			ID         int64  `json:"id"`
+			Workflow   int64  `json:"workflow_id"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+		} `json:"workflow_runs"`
+	}
+	err = json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&answer)
+	res.Body.Close()
+	if err != nil {
+		return ErrUnreachable
+	}
+	seen := map[int64]bool{}
+	var failed, finished []int64
+	running := false
+	for _, r := range answer.Runs { // newest first
+		if r.ID <= 0 || seen[r.Workflow] {
+			continue
+		}
+		seen[r.Workflow] = true
+		switch {
+		case r.Status != "completed":
+			running = true
+		case rerunWhen[r.Conclusion]:
+			failed = append(failed, r.ID)
+			finished = append(finished, r.ID)
+		default:
+			finished = append(finished, r.ID)
+		}
+	}
+	path, ask := "/rerun", finished
+	if len(failed) > 0 {
+		path, ask = "/rerun-failed-jobs", failed
+	}
+	switch {
+	case len(ask) == 0 && running:
+		return host.Refused{Reason: "its checks are running already"}
+	case len(ask) == 0:
+		return host.Refused{Reason: "GitHub has no workflow runs on its latest commit to run again"}
+	}
+	for _, id := range ask {
+		if err := c.change(ctx, http.MethodPost, "/repos/"+p.Repo+"/actions/runs/"+strconv.FormatInt(id, 10)+path, token, map[string]any{}, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validCommit says whether a text can be a full commit id.
+func validCommit(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}

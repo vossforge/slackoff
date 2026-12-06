@@ -178,14 +178,17 @@ struct Fold<Content: View>: View {
     /// Said after the title in a quieter colour: "Knowledge · 2 files".
     var detail = ""
     var wrong = false
+    /// Something runs that the title is about: a dot breathes beside it.
+    var busy = false
     /// Where it is kept open or closed beyond this view, if anywhere.
     private var kept: Binding<Bool>?
     @State private var own: Bool
     private let content: Content
 
-    init(_ title: String, open: Bool = false, wrong: Bool = false, @ViewBuilder content: () -> Content) {
+    init(_ title: String, open: Bool = false, wrong: Bool = false, busy: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
         self.wrong = wrong
+        self.busy = busy
         _own = State(initialValue: open)
         self.content = content()
     }
@@ -207,6 +210,7 @@ struct Fold<Content: View>: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.clay)
                         .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
+                    if busy { BreathingDot() }
                     (Text(title).fontWeight(detail.isEmpty ? .regular : .semibold)
                         + Text(detail.isEmpty ? "" : " · " + detail).foregroundStyle(Palette.soft))
                         .font(Type.body).multilineTextAlignment(.leading)

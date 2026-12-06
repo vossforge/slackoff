@@ -314,6 +314,7 @@ func prChecks(p host.Pull) model.CI {
 	if p.ChecksHidden {
 		ci.State = model.CIUnknown
 	}
+	ci.Again = p.Rerunnable()
 	for _, c := range p.Checks {
 		ci.Checks = append(ci.Checks, model.Check{Name: c.Name, State: c.State, Link: c.Link, Detail: c.Detail})
 	}

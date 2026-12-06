@@ -333,8 +333,12 @@ func check(c gqlCheck) (Check, bool) {
 			switch c.Conclusion {
 			case "SUCCESS":
 				out.State = CheckOk
-			case "NEUTRAL", "SKIPPED", "STALE":
+			case "NEUTRAL", "SKIPPED":
 				out.State = CheckSkipped
+			case "STALE":
+				out.State, out.Stale = CheckSkipped, true
+			case "CANCELLED":
+				out.State, out.Detail, out.Stale = CheckFail, host.Clip(c.Title, 300), true
 			default:
 				out.State, out.Detail = CheckFail, host.Clip(c.Title, 300)
 			}
