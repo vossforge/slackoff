@@ -361,6 +361,12 @@ func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
 		if t.Old { // the page shows threads on the new side only; this one is listed without a line
 			th.Line = 0
 		}
+		for _, c := range t.Said {
+			if c.Bot || strings.TrimSpace(c.Text) == "" || (c.Link != "" && c.Link == t.Link) {
+				continue
+			}
+			th.Earlier = append(th.Earlier, model.AskComment{Person: c.Login, Text: c.Text, Time: c.At, Link: c.Link})
+		}
 		out = append(out, th)
 	}
 	return out

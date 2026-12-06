@@ -53,3 +53,28 @@ func TestChangesAskedIsTheLatestReviewAndTheOpenConversations(t *testing.T) {
 		t.Error("a merged pull request asks nothing")
 	}
 }
+
+// A reviewer's open conversation carries what was said before its last
+// word, so the reply under the line reads in context.
+func TestAReviewerThreadKeepsWhatWasSaidBefore(t *testing.T) {
+	at := time.Date(2026, 3, 2, 8, 0, 0, 0, time.UTC)
+	p := host.Pull{Threads: []host.Thread{
+		{ID: "T1", File: "price.go", Line: 14, Last: "rosa-lin", Text: "Still zero?", At: at.Add(time.Hour), Link: "https://example.com/c/3", Said: []host.Comment{
+			{Login: "rosa-lin", Text: "Why here?", At: at, Link: "https://example.com/c/1"},
+			{Login: "lint-helper", Bot: true, Text: "noise", Link: "https://example.com/c/x"},
+			{Login: owner, Text: "Because.", At: at.Add(time.Minute), Link: "https://example.com/c/2"},
+			{Login: "rosa-lin", Text: "Still zero?", At: at.Add(time.Hour), Link: "https://example.com/c/3"}}},
+		{ID: "T2", File: "one.go", Line: 3, Last: "rosa-lin", Text: "Only this.", Link: "https://example.com/c/9", Said: []host.Comment{
+			{Login: "rosa-lin", Text: "Only this.", Link: "https://example.com/c/9"}}},
+	}}
+	got := prThreads(p, owner, "pr1")
+	if len(got) != 2 {
+		t.Fatalf("threads: %+v", got)
+	}
+	if e := got[0].Earlier; len(e) != 2 || e[0].Text != "Why here?" || e[1].Person != owner || e[1].Link != "https://example.com/c/2" {
+		t.Errorf("before the last word: %+v", e)
+	}
+	if len(got[1].Earlier) != 0 {
+		t.Errorf("a thread of one comment has nothing before it: %+v", got[1].Earlier)
+	}
+}

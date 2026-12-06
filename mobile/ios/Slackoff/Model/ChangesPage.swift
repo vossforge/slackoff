@@ -245,7 +245,12 @@ struct ChangesPage: Equatable, Sendable {
     var testsFailed = false
 
     /// Comments of reviewers that wait for a reply, named in one line each.
+    /// Comments of reviewers that wait for a reply, in the order of the code: file by file, line by line.
     var openThreads: [ThreadLine] = []
+    /// "4 open comments": the one quiet line above the code, with "next ›" going through the placed ones.
+    var commentsLine = ""
+    /// How many open comments each file has; `commentsIn` counts a folder too.
+    var commentCounts: [String: Int] = [:]
     var onlyLocal = false
     /// Said above the code: how to comment, on a branch nobody has commented yet.
     var hint: String?
@@ -273,6 +278,12 @@ struct ChangesPage: Equatable, Sendable {
     var tests: TestsTab?
     /// What the latest reviewer who asked for changes asked, all of it; nil when nobody asks.
     var asked: ChangesAsked?
+
+    /// The open comments at a path: on the file itself, or anywhere under a folder. For the file tree's counts.
+    func commentsIn(_ path: String) -> Int {
+        let folder = (path.hasSuffix("/") ? String(path.dropLast()) : path) + "/"
+        return commentCounts.reduce(0) { $0 + ($1.key == path || $1.key.hasPrefix(folder) ? $1.value : 0) }
+    }
 
     static let changesTab = "Changes"
     static let testsTab = "Tests"
@@ -418,10 +429,14 @@ struct CheckRow: Equatable, Identifiable, Sendable {
     var id: String { name }
 }
 
+/// One open comment, named in one line. `placed`: it stands under a line of the changes shown here; one that does not is named above the code with its link.
 struct ThreadLine: Equatable, Identifiable, Sendable {
     var id: String
     var file: String
     var text: String
+    var line = 0
+    var placed = true
+    var link: OutLink?
 }
 
 /// What a reviewer said under a line, and what can be answered.
@@ -432,6 +447,8 @@ struct ThreadBox: Equatable, Identifiable, Sendable {
     var who: String
     var when: String
     var text: String
+    /// What was said before `text`, from the start of the conversation.
+    var earlier: [AskedComment] = []
     var open = false
     /// The reply the assistant drafted, with the sentence that introduces it.
     var draft = ""
@@ -570,7 +587,21 @@ extension ChangesPage {
         if !p.task.isEmpty { tests = TestsTab(s, p, t, checks: checks, now: now) }
 
         let notes = s.lineNotes.filter { $0.pr == id }, threads = s.reviewerThreads.filter { $0.pr == id }
-        openThreads = threads.filter { $0.status == "open" }.map { ThreadLine(id: $0.id, file: $0.file, text: s.person($0.person) + ": " + $0.text) }
+        // open comments in the order of the code: file by file as the changes list them, line by line
+        let order = (files ?? []).map(\.name)
+        func onShownLine(_ th: ReviewerThread) -> Bool {
+            th.line > 0 && (files ?? []).contains { f in f.name == th.file && f.lines.contains { $0.kind != "del" && $0.new == th.line } }
+        }
+        let open = threads.filter { $0.status == "open" }.enumerated().sorted { a, b in
+            let fa = order.firstIndex(of: a.element.file) ?? Int.max, fb = order.firstIndex(of: b.element.file) ?? Int.max
+            return fa != fb ? fa < fb : a.element.line != b.element.line ? a.element.line < b.element.line : a.offset < b.offset
+        }.map(\.element)
+        openThreads = open.map {
+            ThreadLine(id: $0.id, file: $0.file, text: s.person($0.person) + ": " + $0.text, line: $0.line, placed: onShownLine($0),
+                       link: $0.link.hasPrefix("https://") ? OutLink(label: "Open on " + there, link: $0.link) : nil)
+        }
+        commentsLine = open.isEmpty ? "" : open.count == 1 ? "1 open comment" : "\(open.count) open comments"
+        commentCounts = Dictionary(open.map { ($0.file, 1) }, uniquingKeysWith: +)
 
         // What is settled (a resolved note, a reviewer's comment that got its answer) stays out of the code until the owner asks for it.
         let settledNotes = notes.filter { $0.status == "resolved" }.count, settledThreads = threads.filter { $0.status != "open" }.count
@@ -670,6 +701,9 @@ extension ChangesPage {
     private static func thread(_ th: ReviewerThread, _ s: Snapshot, _ p: PullRequest, _ there: String, _ now: Date) -> ThreadBox {
         let own = s.isOwn, who = s.person(th.person)
         var box = ThreadBox(id: th.id, file: th.file, line: th.line, who: who, when: Words.ago(th.time, now: now), text: th.text)
+        box.earlier = th.earlier.map {
+            AskedComment(person: s.person($0.person), time: Words.ago($0.time, now: now), text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
         box.publishLines = ["It will be posted in the thread on \(there), under your name."]
         box.publishDone = own ? "Your reply is posted" : nil
         guard th.status == "open" else {

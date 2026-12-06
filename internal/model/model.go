@@ -481,6 +481,9 @@ type ReviewerThread struct {
 	Status     string    `json:"status"`
 	Time       time.Time `json:"time"`
 	Link       string    `json:"link"`
+	// Earlier is what was said in the conversation before the last word,
+	// from its start; empty when the last word is the only one.
+	Earlier []AskComment `json:"earlier,omitempty"`
 }
 
 type Question struct {
