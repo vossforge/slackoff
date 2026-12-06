@@ -137,7 +137,7 @@ data class Snapshot(
                             it.text("reaction"), taskTitle = it.text("taskTitle"), link = it.text("link"), pr = it.text("pr"), prThread = it.text("prThread"),
                             draft = it.text("draft"), drafting = it.flag("drafting"), task = it.text("task"),
                             prLink = it.text("prLink"), ticket = it.text("ticket"), ticketLink = it.text("ticketLink"), ticketMine = it.flag("ticketMine"),
-                        )
+                        ).let { c -> chatBefore(it["before"] as? JsonObject, c.who).let { (line, thread) -> c.copy(before = line, beforeThread = thread) } }
                     },
                 )
             },
@@ -857,7 +857,19 @@ data class ChatItem(
     val ticket: String = "",
     val ticketLink: String = "",
     val ticketMine: Boolean = false,
+    /** What was said with the person just before the message, in one line, and its thread one message to a line; empty when nothing was. */
+    val before: String = "",
+    val beforeThread: String = "",
 )
+
+/** The exchange just before a message: "You asked: … · They answered: …", and the thread when it is more than that one line. */
+internal fun chatBefore(b: JsonObject?, who: String): Pair<String, String> {
+    val you = b?.text("you").orEmpty()
+    if (b == null || you.isEmpty()) return "" to ""
+    val line = (if (b.flag("asked")) "You asked: " else "You wrote: ") + you + b.text("them").takeIf { it.isNotEmpty() }?.let { " · They answered: $it" }.orEmpty()
+    val thread = b.list("thread") { l -> (if (l.flag("mine")) "You" else l.text("who").ifEmpty { who }.substringBefore(" ")) + ": " + l.text("text") }
+    return line to if (thread.size < 2) "" else thread.joinToString("\n")
+}
 
 /** What the server's rules made of the facts. */
 data class Derived(

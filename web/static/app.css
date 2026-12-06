@@ -1027,3 +1027,8 @@ details.why > p { margin: 4px 0 0; }
 .team-row .team-fold.stuck > summary { color: var(--warn); }
 .team-items li { margin: 4px 0; }
 @media (max-width: 760px) { .team-row { grid-template-columns: 1fr; } .team-row .team-facts { text-align: left; } }
+
+/* what was said with the person just before a message: one quiet line, the thread behind it */
+.before { margin: 2px 0 0; }
+.before summary { cursor: pointer; }
+.before-thread p { margin: 2px 0 0 12px; }

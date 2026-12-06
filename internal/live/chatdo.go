@@ -434,6 +434,13 @@ func (l *Live) draftChat(a action.Action) error {
 	}
 	prompt := fmt.Sprintf(`Write a reply the owner could send to %s's message %s in the channel %s (its thread is %s), through the connector %s. Read the message and its thread first; send nothing.
 The owner reads the reply, changes it and sends it themselves. Write it in the language of the conversation, short, in the owner's voice: the way they write in the chat, when that is in your rules.`, c.Who, ts, channel, thread, strings.Join(at.use, ", "))
+	if b := c.Before; b != nil {
+		prompt += "\nJust before, the owner wrote to them: " + b.You
+		if b.Them != "" {
+			prompt += "; they answered: " + b.Them
+		}
+		prompt += ". The reply goes on from there."
+	}
 	if hint := strings.TrimSpace(a.Text); hint != "" {
 		prompt += "\nThe owner's own words for it, to build the reply around:\n---\n" + hint + "\n---"
 	}

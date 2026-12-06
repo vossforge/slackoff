@@ -41,6 +41,8 @@ const (
 	chatAnswers = 2 * 24 * time.Hour
 	// chatWords is how long a summary of one message may be.
 	chatWords = 20
+	// maxBefore is how many messages of an earlier exchange are kept.
+	maxBefore = 6
 
 	chatTimeout = 420 * time.Second
 )
@@ -90,7 +92,9 @@ Answer with one JSON object of this shape, with at most %d items; when more wait
    "owner_reacted": true when the owner put a reaction on this message, otherwise false,
    "keys": ["each tracker issue key the message names, like PAY-12, or none"],
    "pulls": ["each pull or merge request the message links or names: its address as in the message (https://github.com/acme/shop/pull/12), or acme/shop#12 when it names one by number and the repository is clear, or #12 when only the number is; or none"],
-   "summary": "what they want from the owner, in your own words, %d words at most"}]}`, strings.Join(use, ", "), MaxChatItems, chatWords)
+   "summary": "what they want from the owner, in your own words, %d words at most",
+   "before": the exchange just before this message, read from the same thread or the same direct message or channel: {"you": "what the owner last wrote to this person there before the message, in your own words, %d words at most", "you_asked": true when that was a question, "them": "what the person answered to it before this message, in your own words, or empty", "thread": [{"mine": true for the owner's own message, "who": "the writer's display name", "text": "in your own words, %d words at most"}, at most %d of the last messages before this one, oldest first]}; or null when the owner wrote nothing to this person there before}]}
+Read the earlier exchange from what you already read for these messages; do not look for more.`, strings.Join(use, ", "), MaxChatItems, chatWords, chatWords, chatWords, maxBefore)
 }
 
 // keepHeard checks the chat's answer and keeps what may be kept: no
@@ -112,6 +116,16 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 			OwnerReacted       bool   `json:"owner_reacted"`
 			Keys               []string
 			Pulls              []string
+			Before             *struct {
+				You    string `json:"you"`
+				Asked  bool   `json:"you_asked"`
+				Them   string `json:"them"`
+				Thread []struct {
+					Mine bool   `json:"mine"`
+					Who  string `json:"who"`
+					Text string `json:"text"`
+				} `json:"thread"`
+			} `json:"before"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(answer, &got); err != nil || got.Items == nil {
@@ -144,6 +158,24 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		item := model.ChatItem{ID: id, Kind: kind, Who: oneLine(i.Who, 60), Where: where(ch, i.ChannelName), Time: tsTime(ts), Text: text}
 		if domain != "" {
 			item.Link = slackLink(domain, ch, ts, thread)
+		}
+		if b := i.Before; b != nil {
+			if you := words(oneLine(b.You, 400), chatWords); you != "" {
+				before := &model.ChatBefore{You: you, Asked: b.Asked, Them: words(oneLine(b.Them, 400), chatWords)}
+				for _, l := range b.Thread {
+					if t := words(oneLine(l.Text, 400), chatWords); t != "" {
+						line := model.ChatLine{Mine: l.Mine, Text: t}
+						if !l.Mine {
+							line.Who = oneLine(l.Who, 60)
+						}
+						before.Thread = append(before.Thread, line)
+					}
+				}
+				if len(before.Thread) > maxBefore {
+					before.Thread = before.Thread[len(before.Thread)-maxBefore:]
+				}
+				item.Before = before
+			}
 		}
 		h.Items = append(h.Items, item)
 		if thread != "" {

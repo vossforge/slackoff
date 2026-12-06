@@ -538,7 +538,9 @@
       {
         "id": "c3", "kind": "wants_work", "task": null, "who": "Viktor Brandt", "where": "direct message", "time": "@-1h",
         "text": "Viktor wants dark mode by tomorrow.", "quote": "We need dark mode TOMORROW!!!! A client saw it at a competitor. It is just colours, how hard can it be?", "taskTitle": "Dark mode by tomorrow (how hard can it be)",
-        "link": "https://chat.example.test/archives/dm-viktor/p3003", "pr": null, "prThread": null
+        "link": "https://chat.example.test/archives/dm-viktor/p3003", "pr": null, "prThread": null,
+        "before": { "you": "Dark mode is planned for next quarter, after the checkout work.",
+          "thread": [{ "mine": true, "text": "Dark mode is planned for next quarter, after the checkout work." }] }
       },
       {
         "id": "c4", "kind": "wants_reply", "task": null, "who": "Jonas Weber", "where": "#platform", "time": "@-3h",
@@ -549,7 +551,10 @@
         "id": "c5", "kind": "wants_reply", "task": null, "who": "Elif Kaya", "where": "#web", "time": "@-2h",
         "text": "Elif asks you to review her skeleton loaders before standup.", "quote": "Could you look at my PR before standup? https://code.example.test/lantern/web/pull/392 It's LAN-240, the eternal spinner one 🙏",
         "link": "https://chat.example.test/archives/web/p3005", "pr": null, "prThread": null,
-        "prLink": "https://code.example.test/lantern/web/pull/392", "ticket": "LAN-240", "ticketLink": "https://tracker.example.test/browse/LAN-240", "ticketMine": false
+        "prLink": "https://code.example.test/lantern/web/pull/392", "ticket": "LAN-240", "ticketLink": "https://tracker.example.test/browse/LAN-240", "ticketMine": false,
+        "before": { "you": "Is the skeleton PR ready for review?", "asked": true, "them": "Almost, the tests are still running.",
+          "thread": [{ "who": "Elif Kaya", "text": "Pushed the skeleton loaders." }, { "mine": true, "text": "Is the skeleton PR ready for review?" },
+            { "who": "Elif Kaya", "text": "Almost, the tests are still running." }] }
       }
     ],
     "discussions": [

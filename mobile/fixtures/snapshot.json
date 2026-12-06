@@ -1439,6 +1439,15 @@
   "items": [
    {
     "id": "c3",
+    "before": {
+     "you": "Dark mode is planned for next quarter, after the checkout work.",
+     "thread": [
+      {
+       "mine": true,
+       "text": "Dark mode is planned for next quarter, after the checkout work."
+      }
+     ]
+    },
     "kind": "wants_work",
     "task": "",
     "who": "Viktor Brandt",

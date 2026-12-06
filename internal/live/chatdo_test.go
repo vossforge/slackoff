@@ -254,7 +254,8 @@ func TestTheAssistantDraftsAReplyAndSendsNothing(t *testing.T) {
 		t.Errorf("after the draft: %+v", m)
 	}
 	asked := agent.requests()
-	if r := asked[len(asked)-1]; r.Access != runner.ReadOnly || len(r.Send) != 0 || !strings.Contains(r.Prompt, "say yes") || !strings.Contains(r.Prompt, "send nothing") {
+	if r := asked[len(asked)-1]; r.Access != runner.ReadOnly || len(r.Send) != 0 || !strings.Contains(r.Prompt, "say yes") || !strings.Contains(r.Prompt, "send nothing") ||
+		!strings.Contains(r.Prompt, "the owner wrote to them: Says the fix is in review; they answered: Asks for the date") {
 		t.Errorf("asked %+v", r)
 	}
 }

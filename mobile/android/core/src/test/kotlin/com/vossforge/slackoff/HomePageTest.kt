@@ -264,6 +264,19 @@ class HomePageTest {
     }
 
     @Test
+    fun `a message shows what was said with the person just before, and nothing when nothing was`() {
+        val cards = page.sections[3].cards
+        assertEquals(Muted("You wrote: Dark mode is planned for next quarter, after the checkout work."), cards.first { it.id == "chat:c3" }.pieces[1])
+        assertTrue("nothing before, nothing shown", cards.first { it.id == "chat:c4" }.pieces.none { it is Muted || it is More })
+        val asked = blocks(Fixture.changed { t -> t.inside("chat") { c -> c.having("items", "c4") { it.with("before", kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"you": "Is the token rotated?", "asked": true, "them": "Not yet.", "thread": [{"mine": true, "text": "Is the token rotated?"}, {"who": "Jonas Weber", "text": "Not yet."}]}""")) } } }, Fixture.now)
+        assertEquals(
+            More("You asked: Is the token rotated? · They answered: Not yet.", "You: Is the token rotated?\nJonas: Not yet."),
+            asked.sections[3].cards.first { it.id == "chat:c4" }.pieces[1],
+        )
+    }
+
+    @Test
     fun `a colleague's message can be answered, reacted to, made a task of or put away`() {
         val colleagues = page.sections[3].cards.reversed()
         assertEquals(

@@ -1388,6 +1388,18 @@ struct ChatItem: Decodable, Equatable, Sendable {
     var drafting = false
     /// The task the message is about, by its tracker key, or the task made of it.
     var task = ""
+    /// What was said with the person just before the message, in one line, and its thread one message to a line; empty when nothing was.
+    var before = ""
+    var beforeThread = ""
+
+    /// The exchange just before a message, as the server sends it.
+    private struct Before: Decodable {
+        struct Line: Decodable { var mine: Bool?; var who: String?; var text: String? }
+        var you: String?
+        var asked: Bool?
+        var them: String?
+        var thread: [Line]?
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -1411,6 +1423,14 @@ struct ChatItem: Decodable, Equatable, Sendable {
         quote = c.read("quote", or: "")
         reply = c.read("reply", or: "")
         reaction = c.read("reaction", or: "")
+        // "You asked: … · They answered: …", and the thread when it is more than that one line
+        if let b = c.read("before", or: Before?.none), let you = b.you, !you.isEmpty {
+            before = (b.asked == true ? "You asked: " : "You wrote: ") + you + ((b.them ?? "").isEmpty ? "" : " · They answered: " + b.them!)
+            let lines = (b.thread ?? []).map { l in
+                (l.mine == true ? "You" : String(((l.who ?? "").isEmpty ? who : l.who!).split(separator: " ").first ?? "")) + ": " + (l.text ?? "")
+            }
+            beforeThread = lines.count < 2 ? "" : lines.joined(separator: "\n")
+        }
     }
 }
 

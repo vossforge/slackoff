@@ -466,6 +466,8 @@ private struct Builder {
         var card = HomeCard(id: "chat:" + id, source: .chat, what: c.who + (Self.chatKinds[c.kind] ?? " wrote to you"),
                             facts: [c.place, Words.ago(c.time, now: now)].filter { !$0.isEmpty },
                             pieces: [c.quote.isEmpty ? .text(c.text) : .quote(c.quote)])
+        // what was said with them just before: one quiet line, the thread behind it
+        if !c.before.isEmpty { card.pieces.append(c.beforeThread.isEmpty ? .muted(c.before) : .more(summary: c.before, detail: c.beforeThread)) }
         if !c.reply.isEmpty { card.pieces.append(.muted("You replied: " + c.reply)) }
         if !c.reaction.isEmpty { card.pieces.append(.muted("You reacted " + c.reaction)) }
         let first = c.who.split(separator: " ").first.map(String.init) ?? c.who, demo = s.isDemo

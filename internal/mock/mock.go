@@ -366,6 +366,10 @@ func draftReply(c model.ChatItem, hint string) string {
 	if hint != "" {
 		return fmt.Sprintf("Hi %s, %s. Tell me if you need anything else from me.", first, strings.TrimRight(hint, ". "))
 	}
+	if c.Before != nil && c.Kind == "wants_reply" {
+		// it goes on from what was said before
+		return fmt.Sprintf("Hi %s, thanks for waiting on the tests. Yes, I will look at it before standup.", first)
+	}
 	switch c.Kind {
 	case "answered_me":
 		return fmt.Sprintf("Thanks, %s, that works for me. I will try to look patient.", first)

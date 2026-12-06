@@ -724,6 +724,28 @@ type ChatItem struct {
 	ReactedAt *time.Time `json:"reactedAt"`
 	// HiddenAt is when the owner put the message away on Home; a newer message from the person brings it back.
 	HiddenAt *time.Time `json:"hiddenAt"`
+	// Before is the exchange with the person just before this message, in
+	// the same thread or conversation; nil when there was none.
+	Before *ChatBefore `json:"before,omitempty"`
+}
+
+// ChatBefore is what the owner last wrote to the person before their
+// message, and what the person answered then, each in a short summary;
+// Thread is that exchange line by line, oldest first, for a look behind a
+// toggle.
+type ChatBefore struct {
+	You    string     `json:"you"`
+	Asked  bool       `json:"asked,omitempty"` // the owner's words were a question
+	Them   string     `json:"them,omitempty"`
+	Thread []ChatLine `json:"thread,omitempty"`
+}
+
+// ChatLine is one message of an earlier exchange: the owner's own, or the
+// person's (Who), in a short summary.
+type ChatLine struct {
+	Mine bool   `json:"mine,omitempty"`
+	Who  string `json:"who,omitempty"`
+	Text string `json:"text"`
 }
 
 type Discussion struct {

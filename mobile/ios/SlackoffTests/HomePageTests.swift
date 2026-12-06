@@ -145,6 +145,22 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(colleagues[0].facts, ["direct message", "1 hour ago"])
     }
 
+    func testAMessageShowsWhatWasSaidJustBefore() {
+        let cards = page.sections[3].cards
+        XCTAssertEqual(cards.first { $0.id == "chat:c3" }?.pieces[1], .muted("You wrote: Dark mode is planned for next quarter, after the checkout work."))
+        XCTAssertEqual(cards.first { $0.id == "chat:c4" }?.pieces.count, 1, "nothing before, nothing shown")
+        let asked = blocks(Fixture.changed { tree in
+            var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
+            let c4 = items.firstIndex { $0["id"] as? String == "c4" }!
+            items[c4]["before"] = ["you": "Is the token rotated?", "asked": true, "them": "Not yet.",
+                                   "thread": [["mine": true, "text": "Is the token rotated?"], ["who": "Jonas Weber", "text": "Not yet."]]]
+            chat["items"] = items
+            tree["chat"] = chat
+        }, now: Fixture.now)
+        XCTAssertEqual(asked.sections[3].cards.first { $0.id == "chat:c4" }?.pieces[1],
+                       .more(summary: "You asked: Is the token rotated? · They answered: Not yet.", detail: "You: Is the token rotated?\nJonas: Not yet."))
+    }
+
     func testAColleaguesMessageCanBeAnsweredReactedToMadeATaskOfOrPutAway() {
         let colleagues = page.sections[3].cards
         XCTAssertEqual(colleagues[1].talk, Talk(id: "c4", reply: "Reply", placeholder: "Your reply to Jonas", note: "Goes to #platform as your own message.",

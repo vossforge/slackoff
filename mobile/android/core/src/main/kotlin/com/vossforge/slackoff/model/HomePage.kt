@@ -426,6 +426,8 @@ private class Builder(val s: Snapshot, val now: Instant) {
             facts = listOf(c.place, Words.ago(c.time, now)).filter { it.isNotEmpty() },
             pieces = listOfNotNull(
                 if (c.quote.isEmpty()) CardPiece.Text(c.text) else CardPiece.Quote(c.quote),
+                // what was said with them just before: one quiet line, the thread behind it
+                c.before.takeIf { it.isNotEmpty() }?.let { if (c.beforeThread.isEmpty()) CardPiece.Muted(it) else CardPiece.More(it, c.beforeThread) },
                 c.reply.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You replied: $it") },
                 c.reaction.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You reacted $it") },
             ),

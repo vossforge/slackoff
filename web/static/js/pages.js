@@ -88,6 +88,7 @@ function chatCard(c) {
     // the person's own words say what there is to answer; the summary stands in when they are not known.
     // The message is also the way to the original: a click opens it in the chat.
     link(c.link, c.quote ? h("blockquote", {}, c.quote) : h("p", {}, c.text), { class: "message-link", title: "Open in the chat" }),
+    before(c),
     c.reply ? h("p", { class: "muted" }, "You replied: " + c.reply) : null,
     c.reaction ? h("p", { class: "muted" }, "You reacted " + c.reaction) : null,
     state.open[key] ? replyBox(key, {
@@ -105,6 +106,20 @@ function chatCard(c) {
         // the card holds the person's words alone; the pull request they are about opens beside them,
         // at the place of the review the message belongs to when that is known
         ownPR ? h("a", { class: "button icon-button round", href: changesOf(ownPR.id, thread && thread.id), title: "Open the pull request", "aria-label": "Open the pull request" }, icon("pr")) : null));
+}
+
+/** What was said with the person just before the message: one quiet line, the thread behind it. Nothing when nothing was. */
+export function beforeLine(b) {
+  if (!b?.you) return "";
+  return (b.asked ? "You asked: " : "You wrote: ") + b.you + (b.them ? " · They answered: " + b.them : "");
+}
+function before(c) {
+  const line = beforeLine(c.before);
+  if (!line) return null;
+  const thread = c.before.thread || [];
+  if (thread.length < 2) return h("p", { class: "muted small before" }, line);
+  return fold("before:" + c.id, line, () => h("div", { class: "before-thread" },
+    thread.map((l) => h("p", { class: "muted small" }, h("strong", {}, l.mine ? "You" : (l.who || c.who).split(" ")[0]), ": ", l.text))), "muted small before");
 }
 
 /**
