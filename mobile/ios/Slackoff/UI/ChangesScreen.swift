@@ -19,6 +19,8 @@ struct ChangesScreen: View {
     /// The files the owner folded or unfolded; the rest follow the rule of the page.
     @State private var open: [String: Bool] = [:]
     @State private var editing: Spot?
+    /// A file picked in the list of files: its diff opens and the page goes to it.
+    @State private var goingTo: String?
     @State private var asked: Asked?
     @State private var busy = false
     /// Changes or Tests; the Tests tab can be open at the start (-changesTab tests), which is how its picture is taken.
@@ -71,6 +73,13 @@ struct ChangesScreen: View {
                 open[spot.file] = true
                 try? await Task.sleep(for: .milliseconds(400))
                 if !Task.isCancelled { withAnimation { proxy.scrollTo(spot.mark, anchor: .top) } }
+            }
+            .task(id: goingTo) {
+                guard let file = goingTo else { return }
+                open[file] = true
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { withAnimation { proxy.scrollTo(Spot.head(file), anchor: .top) } }
+                goingTo = nil
             }
         }
         .background(Palette.paper)
@@ -236,6 +245,7 @@ struct ChangesScreen: View {
                     if !page.settled.isEmpty { Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
                     Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44) }
                 }
+                ChangedFiles(files: page.files, open: $open) { goingTo = $0 }
             }
         }
         .padding(.horizontal, 16)

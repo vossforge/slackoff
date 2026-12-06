@@ -131,7 +131,13 @@ fun ChangesScreen(first: String, firstThread: String? = null) {
                         }
                     }
                     if (!page.bare) {
-                        Code(page, tests, { tests = it }, open, editing, { editing = it }, { spot, y -> spots[spot.mark] = y }, { showSettled = !showSettled }) {
+                        Code(page, tests, { tests = it }, open, editing, { editing = it }, { spot, y -> spots[spot.mark] = y }, { showSettled = !showSettled }, { name ->
+                            open[name] = true
+                            scope.launch {
+                                delay(300)
+                                spots[Spot.head(name).mark]?.let { y -> scroll.animateScrollTo((scroll.value + y - top - 8).toInt().coerceAtLeast(0)) }
+                            }
+                        }) {
                             thread = it.id
                             open[it.file] = true
                             scope.launch {
@@ -239,6 +245,7 @@ private fun Code(
     edit: (Spot?) -> Unit,
     place: (Spot, Float) -> Unit,
     toggleSettled: () -> Unit,
+    goFile: (String) -> Unit,
     goThread: (com.vossforge.slackoff.model.ThreadLine) -> Unit,
 ) {
     val ways = LocalWays.current
@@ -302,6 +309,7 @@ private fun Code(
                     PlainButton(page.settledButton, onClick = toggleSettled)
                 }
             }
+            if (!tests) ChangedFiles(page.files, open, goFile)
         }
     }
     if (tests && page.tests != null) return

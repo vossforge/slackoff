@@ -14,23 +14,34 @@ struct ReviewScreen: View {
     var id: String
     @State private var open: [String: Bool] = [:]
     @State private var editing: Spot?
+    @State private var goingTo: String?
     @State private var sending: ReviewPage.Verdict?
     @State private var busy = false
 
     var body: some View {
         let page = store.review(id)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let page {
-                    head(page)
-                    code(page)
-                } else {
-                    Text("This review request no longer exists.").font(Type.body).foregroundStyle(Palette.soft).padding(.horizontal, 16)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let page {
+                        head(page)
+                        code(page)
+                    } else {
+                        Text("This review request no longer exists.").font(Type.body).foregroundStyle(Palette.soft).padding(.horizontal, 16)
+                    }
                 }
+                .padding(.top, 10).padding(.bottom, 32)
+                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.top, 10).padding(.bottom, 32)
-            .frame(maxWidth: 720, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            // a file picked in the list of files: its diff opens and the page goes to it
+            .task(id: goingTo) {
+                guard let file = goingTo else { return }
+                open[file] = true
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { withAnimation { proxy.scrollTo(Spot.head(file), anchor: .top) } }
+                goingTo = nil
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.paper)
@@ -149,6 +160,8 @@ struct ReviewScreen: View {
                 Text(none).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
             } else if page.files.isEmpty {
                 Text("Loading the changes…").font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
+            } else {
+                ChangedFiles(files: page.files, open: $open) { goingTo = $0 }
             }
         }
         .padding(.horizontal, 16)

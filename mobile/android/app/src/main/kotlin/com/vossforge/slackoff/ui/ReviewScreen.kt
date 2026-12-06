@@ -34,9 +34,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -61,6 +66,18 @@ fun ReviewScreen(id: String) {
     var editing by remember { mutableStateOf<Spot?>(null) }
     var sending by remember { mutableStateOf<ReviewPage.Verdict?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var top by remember { mutableStateOf(0f) }
+    val heads = remember { mutableMapOf<String, Float>() }
+    // a file's name in the list of files opens its diff and goes to it
+    val goFile: (String) -> Unit = { name ->
+        open[name] = true
+        scope.launch {
+            delay(300)
+            heads[name]?.let { y -> scroll.animateScrollTo((scroll.value + y - top - 8).toInt().coerceAtLeast(0)) }
+        }
+    }
 
     LaunchedEffect(id) { phone.store.loadChanges(id) }
     // the conversation is read again as soon as the assistant's review changes its state
@@ -80,7 +97,11 @@ fun ReviewScreen(id: String) {
             },
             modifier = Modifier.weight(1f),
         ) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 10.dp, bottom = 32.dp), Arrangement.spacedBy(14.dp)) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(scroll).onGloballyPositioned { top = it.positionInRoot().y - scroll.value }
+                    .padding(top = 10.dp, bottom = 32.dp),
+                Arrangement.spacedBy(14.dp),
+            ) {
                 if (page == null) {
                     Text("This review request no longer exists.", Modifier.padding(horizontal = 16.dp), style = Type.body, color = palette.soft)
                 } else {
@@ -91,6 +112,7 @@ fun ReviewScreen(id: String) {
                             page.noCode != null -> Text(page.noCode!!, Modifier.padding(vertical = 12.dp), style = Type.body, color = palette.soft)
                             page.files.isEmpty() -> Text("Loading the changes…", Modifier.padding(vertical = 12.dp), style = Type.body, color = palette.soft)
                         }
+                        if (page.noCode == null) ChangedFiles(page.files, open, goFile)
                     }
                     Column {
                         DiffList(
@@ -100,6 +122,7 @@ fun ReviewScreen(id: String) {
                             editing = editing,
                             edit = { editing = it },
                             writes = page.writing != null,
+                            place = { spot, at -> if (spot.side == "head") heads[spot.file] = at.positionInRoot().y },
                         ) { spot, here ->
                             for (box in page.drafts.filter { it.file == spot.file && it.line == spot.line && it.side == spot.side }) {
                                 UnderLine { DraftView(id, box) }

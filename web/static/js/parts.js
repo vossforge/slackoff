@@ -6,6 +6,7 @@ import { h, ago, span, clock, dayName, link, firstParagraph, md, icon, mark, MAC
 import { state, act, send, changed, prefs, person, pr as prById, prView, task, taskView, dialog, notice, pendingFor, conversationOf, isOwn, applyCode } from "./store.js";
 import { attachTools, attachedRow, takeAttached, giveBack, takeFiles, sentFiles } from "./attach.js";
 import { selectedName, openCode } from "./code.js";
+import { fileTree, asTree } from "./filetree.js";
 
 /** The name as a logo: "SlackOFF", the ending in round orange capitals. */
 export function logo(name) {
@@ -629,7 +630,7 @@ export function diffView(id, files, { under, editor, marked, code }) {
   if (files === "loading" || !files) return h("p", { class: "loading", role: "status" }, "Loading the changes…");
   if (files === "failed") return empty("The changes could not be loaded.");
   if (!files.length) return empty("Nothing to show yet.");
-  return h("div", { class: "diff" }, files.map((f) => {
+  return h("div", { class: "diff" }, changedFiles(id, files), files.map((f) => {
     const key = `file:${id}:${f.name}`;
     const openByDefault = !isTest(f.name) || marked(f.name);
     const total = f.added + f.removed, green = total ? Math.round((f.added / total) * 5) : 0;
@@ -640,7 +641,7 @@ export function diffView(id, files, { under, editor, marked, code }) {
     const whole = code && f.lines.some((l) => l.new) ? h("button", { class: "quiet whole-file", onclick: (e) => { e.preventDefault(); code({ file: f.name }); } }, "Whole file") : null;
     // A double click selects a name: the sheet says where else it stands. The line's own click has opened the comment box by then, so it is closed again.
     const uses = code ? () => { const word = selectedName(); if (!word) return; state.open.editor = null; changed(); code({ word }); } : null;
-    return folding(key, h("span", { class: "file-head" }, h("span", { class: "file-name" }, f.name), whole, stat), () =>
+    const block = folding(key, h("span", { class: "file-head" }, h("span", { class: "file-name" }, f.name), whole, stat), () =>
       h("div", { class: "lines", role: "table", "aria-label": f.name, ondblclick: uses }, f.lines.map((l) => {
         if (l.kind === "cut") return h("div", { class: "line cut" }, h("span", { "aria-hidden": "true" }, "⋯ "), l.text);
         const n = l.kind === "del" ? l.old : l.new, side = l.kind === "del" ? "old" : "new";
@@ -657,7 +658,46 @@ export function diffView(id, files, { under, editor, marked, code }) {
           h("span", { class: "code" }, l.text));
         return [row, under(f.name, n, side), here && editor ? editor(f.name, n, side, l.text) : null];
       })), openByDefault, null);
+    block.setAttribute("data-file", f.name);
+    return block;
   }));
+}
+
+/** "+12 −3" in the diff's colours. */
+const plusMinus = (added, removed) => h("span", { class: "diffstat", "aria-label": `${added} added, ${removed} removed` },
+  h("span", { class: "plus" }, "+" + added), " ", h("span", { class: "minus" }, "−" + removed));
+
+/** Opens a file's diff and brings it into view. */
+export function jumpToFile(id, name) {
+  state.open[`file:${id}:${name}`] = true;
+  changed();
+  setTimeout(() => {
+    const all = document.querySelectorAll ? [...document.querySelectorAll(".diff > details")] : [];
+    all.find((d) => d.getAttribute("data-file") === name)?.scrollIntoView?.({ block: "start" });
+  }, 0);
+}
+
+/**
+ * The changed files above the diff. A few stay a flat list; more are folders
+ * that fold, each with how many files changed under it and its +/−. A folder
+ * that only holds one folder is one row with it ("src/app/ui"). What is folded
+ * stays so while the page is open. A file's name jumps to its diff.
+ */
+export function changedFiles(id, files) {
+  const fileRow = (f, label) => h("li", { class: "tree-file" },
+    h("button", { class: "tree-link", title: f.path, onclick: () => jumpToFile(id, f.path) }, label), " ", plusMinus(f.added, f.removed));
+  if (files.length < 2) return null; // one file is its own list
+  if (!asTree(files)) {
+    return h("nav", { class: "file-tree flat", "aria-label": "Changed files" },
+      h("ul", {}, files.map((f) => fileRow({ path: f.name, added: f.added, removed: f.removed }, f.name))));
+  }
+  const inside = (d) => h("ul", {}, d.dirs.map(folder), d.files.map((f) => fileRow(f, f.name)));
+  const folder = (d) => h("li", { class: "tree-dir" }, folding(`tree:${id}:${d.path}`,
+    h("span", { class: "tree-head" }, h("span", { class: "tree-name" }, d.name + "/"),
+      h("span", { class: "muted" }, d.count === 1 ? "1 file" : d.count + " files"), plusMinus(d.added, d.removed)),
+    () => inside(d), true, null));
+  const top = fileTree(files);
+  return h("nav", { class: "file-tree", "aria-label": "Changed files" }, inside(top));
 }
 
 export { link, taskView, prById };

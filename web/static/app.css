@@ -560,6 +560,19 @@ a.go-row:hover { background: var(--raised); }
 .diff details { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); overflow: hidden; }
 .diff summary { padding: 8px 12px; background: var(--rail); font-weight: 400; }
 .diff details[open] summary { border-bottom: 1px solid var(--line-strong); }
+/* the changed files above the diff, by folder */
+.file-tree { margin: 0 0 12px; font-size: 13px; }
+.file-tree ul { list-style: none; margin: 0; padding: 0 0 0 16px; }
+.file-tree > ul { padding-left: 0; }
+.file-tree li { margin: 2px 0; }
+.diff .file-tree details { border: 0; border-radius: 0; background: none; overflow: visible; }
+.diff .file-tree summary { padding: 2px 0; background: none; }
+.diff .file-tree details[open] summary { border-bottom: 0; }
+.tree-head { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.tree-name, .tree-link { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.tree-name { font-weight: 600; }
+.tree-link { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); cursor: pointer; text-align: left; }
+.tree-link:hover { text-decoration: underline; }
 .file-head { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .file-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 600; }
 .diffstat { font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
