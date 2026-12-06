@@ -13,12 +13,18 @@ The owner asks for a change to the app they are looking at.
 - `mobile/android` and `mobile/ios`: the phone apps. Whatever changes on a web page changes there too, in the same work.
 - `internal/sheet` already reads spreadsheets (.xlsx, .ods) into CSV text; `internal/media` and `internal/knowledge` use it for attached files. Use it rather than writing another reader.
 - `internal/playbook`: the assistant's rules and which model does what.
+- Settings: `model.Settings` is what is kept, `SettingsPatch` in `internal/action` what the pages may change, `updateSettings` in `internal/live` makes the change.
 - Find the rest by searching the code for the words the owner sees on the screen.
 
 ## Outside services
 
 - The app reaches the owner's outside services (Google Drive and Sheets, a tracker, a team chat) only through the agent's connectors or a token saved in the app's settings, never with a password or a sign-in of yours.
 - If the request needs a service you cannot reach from here, still do what can be done in the code, and say plainly in one sentence what the owner must connect (which connector, or which token in which setting) for it to work.
+
+## Values the owner gave
+
+- When the owner gave a value (the address of a sheet, an id, a name), use it. Never build a field where the owner must type it again.
+- Never write such a value into the code: this repository may be public. Put it in the file `.slackoff-settings.json` at the root of the repository, as `{"settings": {"<setting>": <value>}}`, with the name of the setting your change reads (add the setting when there is none). The app sets it when your work ends or, for a setting your change adds, when the owner presses Apply, and deletes the file. Git ignores the file; never commit it.
 
 ## Finishing
 

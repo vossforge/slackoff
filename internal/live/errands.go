@@ -7,11 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/vossforge/slackoff/internal/agents"
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/playbook"
 	"github.com/vossforge/slackoff/internal/runner"
@@ -52,11 +55,58 @@ type errand struct {
 	j     job
 }
 
-// errandNote is what is kept of an errand, so a restart can say it was lost.
+// errandNote is what is kept of an errand, so a restart can start it again,
+// or say it was lost.
 type errandNote struct {
-	Of    string `json:"of"`
-	Title string `json:"title"`
+	Of    string    `json:"of"`
+	Title string    `json:"title"`
+	Work  *keptWork `json:"work,omitempty"` // a handed-over errand: enough to start it again
 }
+
+// keptWork is what an errand that was handed over needs to start again
+// after a restart. It starts again once: if it was under way at a second
+// restart too, it is said to be lost.
+type keptWork struct {
+	Engine  string        `json:"engine"`
+	Kind    playbook.Kind `json:"kind"`
+	Dir     string        `json:"dir"`
+	Access  runner.Access `json:"access"`
+	Work    playbook.Job  `json:"work"`
+	Rules   string        `json:"rules"`
+	Also    []string      `json:"also,omitempty"`
+	Prompt  string        `json:"prompt"`
+	Model   string        `json:"model,omitempty"`
+	Effort  string        `json:"effort,omitempty"`
+	Owned   bool          `json:"owned,omitempty"`
+	Resumed bool          `json:"resumed,omitempty"`
+}
+
+func keep(j job) *keptWork {
+	return &keptWork{Engine: j.engine.ID, Kind: j.kind, Dir: j.dir, Access: j.access, Work: j.work, Rules: j.rules, Also: j.also,
+		Prompt: j.prompt, Model: j.model, Effort: j.effort, Owned: j.owned}
+}
+
+// resumable is the job of a kept errand, when its agent is still on this
+// machine.
+func (l *Live) resumable(of string, w *keptWork) (job, bool) {
+	if w == nil || w.Resumed {
+		return job{}, false
+	}
+	engine, ok := agents.Known(w.Engine)
+	if !ok {
+		return job{}, false
+	}
+	program, ok := engine.Program(l.o.Look)
+	if !ok {
+		return job{}, false
+	}
+	return job{scope: of, engine: engine, program: program, kind: w.Kind, dir: w.Dir, access: w.Access, work: w.Work, rules: w.Rules,
+		also: w.Also, prompt: w.Prompt + resumedNote, model: w.Model, effort: w.Effort, owned: w.Owned}, true
+}
+
+// resumedNote goes with work started again after a restart: part of it may
+// be done already.
+const resumedNote = "\n\n(This work was started before the app restarted and is started again now. Part of it may be done already: look at what is there, in the files and in the repository's history, before you begin.)"
 
 // handedOver splits the answer of the talking agent into what the owner
 // reads and the work it hands over: a short name and the brief.
@@ -80,6 +130,9 @@ func handedOver(answer string) (shown, title, brief string, ok bool) {
 func (l *Live) handOver(j job, title, brief string) {
 	w := j
 	w.rules, w.access, w.prompt = j.workRules, j.workAccess, brief+attachedNote(j.files)
+	if given := l.given(j.scope); given != "" {
+		w.prompt += "\n\n" + given
+	}
 	if j.kind == playbook.App {
 		// A change to the app runs with nobody watching: the background
 		// agent reads what the owner actually said, not only the brief, and
@@ -97,8 +150,71 @@ func (l *Live) handOver(j job, title, brief string) {
 	key := l.errandKey(j.scope)
 	l.queued = append(l.queued, errand{key: key, title: title, since: l.o.Now().UTC(), j: w})
 	l.mu.Unlock()
-	l.noteErrand(key, j.scope, title)
+	l.keepErrand(key, errandNote{Of: j.scope, Title: title, Work: keep(w)})
 	l.startErrands()
+}
+
+// given lists, word for word, the concrete things the owner gave in a
+// conversation: addresses, keys of tickets, names in quotes. A brief is
+// written in a few lines and drops them easily; a background agent that
+// does not have them builds a field where the owner must type them again.
+func (l *Live) given(scope string) string {
+	turns, _ := l.o.Store.Turns(scope)
+	var texts []string
+	for _, t := range turns {
+		if t.Role == "owner" {
+			texts = append(texts, t.Text)
+		}
+	}
+	found := givenFacts(texts)
+	if len(found) == 0 {
+		return ""
+	}
+	return "## What the owner gave in the conversation\n\nUse these values as they are; never ask the owner for them again or build a place to type them in.\n\n- " + strings.Join(found, "\n- ")
+}
+
+const (
+	maxGiven    = 20 // facts handed on, the latest ones
+	quotedRunes = 60 // a longer quote is a sentence, not a name
+)
+
+var (
+	givenURL    = regexp.MustCompile(`https?://[^\s<>"'«»()\[\]]+`)
+	givenKey    = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,9}-\d+\b`)
+	givenQuoted = regexp.MustCompile(`«([^«»\n]+)»|“([^“”\n]+)”|"([^"\n]+)"`)
+)
+
+// givenFacts finds the addresses, ticket keys and quoted names in the
+// owner's messages, each once, the latest last.
+func givenFacts(texts []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(f string) {
+		f = strings.TrimRight(strings.TrimSpace(f), ".,;:!?")
+		if f == "" || seen[f] {
+			return
+		}
+		seen[f] = true
+		out = append(out, f)
+	}
+	for _, text := range texts {
+		for _, u := range givenURL.FindAllString(text, -1) {
+			add(u)
+		}
+		for _, k := range givenKey.FindAllString(text, -1) {
+			add(k)
+		}
+		for _, m := range givenQuoted.FindAllStringSubmatch(text, -1) {
+			q := m[1] + m[2] + m[3]
+			if utf8.RuneCountInString(q) <= quotedRunes && !givenURL.MatchString(q) {
+				add("“" + strings.TrimSpace(q) + "”")
+			}
+		}
+	}
+	if len(out) > maxGiven {
+		out = out[len(out)-maxGiven:]
+	}
+	return out
 }
 
 // errandKey names the next errand of a conversation. The caller holds l.mu.
@@ -219,6 +335,10 @@ func (l *Live) report(t *talk, agent string, res runner.Result, err error) {
 		news = "did not finish: " + err.Error() + "."
 	}
 	_ = l.o.Store.AddNews(of, "- The work in the background “"+title+"” "+news+"\n\n")
+	if of == scopeApp {
+		l.settingsFromSource(false)
+		l.changed()
+	}
 }
 
 // background lists the errands of a conversation that have not reported
@@ -359,11 +479,13 @@ func (l *Live) saveErrandNotes(notes map[string]errandNote) {
 	}
 }
 
-func (l *Live) noteErrand(key, of, title string) {
+func (l *Live) noteErrand(key, of, title string) { l.keepErrand(key, errandNote{Of: of, Title: title}) }
+
+func (l *Live) keepErrand(key string, n errandNote) {
 	l.emu.Lock()
 	defer l.emu.Unlock()
 	notes := l.errandNotes()
-	notes[key] = errandNote{Of: of, Title: title}
+	notes[key] = n
 	l.saveErrandNotes(notes)
 }
 
@@ -381,24 +503,45 @@ func (l *Live) dropErrands(keys ...string) {
 }
 
 // lostErrands runs once at the start: work in the background that was
-// under way when the app stopped will never report, so its conversation
-// says so.
+// under way when the app stopped (pressing Apply restarts it) will never
+// report. Work that was handed over with a brief starts again, once; other
+// work is said to be lost in its conversation.
 func (l *Live) lostErrands() {
 	l.emu.Lock()
-	defer l.emu.Unlock()
 	notes := l.errandNotes()
 	if len(notes) == 0 {
+		l.emu.Unlock()
 		return
 	}
 	keys := make([]string, 0, len(notes))
 	for key := range notes {
 		keys = append(keys, key)
+		if _, n, ok := strings.Cut(key, errandMark); ok {
+			if i, err := strconv.Atoi(n); err == nil && i > l.seq {
+				l.seq = i // new errands do not take the names of the old ones
+			}
+		}
 	}
 	sort.Strings(keys)
+	kept := map[string]errandNote{}
 	for _, key := range keys {
 		n := notes[key]
+		if j, ok := l.resumable(n.Of, n.Work); ok {
+			l.mu.Lock()
+			again := l.errandKey(n.Of)
+			l.queued = append(l.queued, errand{key: again, title: n.Title, since: l.o.Now().UTC(), j: j})
+			l.mu.Unlock()
+			w := *n.Work
+			w.Resumed = true
+			kept[again] = errandNote{Of: n.Of, Title: n.Title, Work: &w}
+			l.event(n.Of, "The app was restarted while the assistant worked in the background on “"+n.Title+"”. It starts again.")
+			_ = l.o.Store.AddNews(n.Of, "- The work in the background “"+n.Title+"” was stopped by a restart of the app and started again. Its result arrives here; do not start it again.\n\n")
+			continue
+		}
 		l.event(n.Of, "The app was restarted while the assistant worked in the background on “"+n.Title+"”. Ask for it again.")
 		_ = l.o.Store.AddNews(n.Of, "- The work in the background “"+n.Title+"” was lost when the app was restarted. It has no result.\n\n")
 	}
-	l.saveErrandNotes(map[string]errandNote{})
+	l.saveErrandNotes(kept)
+	l.emu.Unlock()
+	l.startErrands()
 }
