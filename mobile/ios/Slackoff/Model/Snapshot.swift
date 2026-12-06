@@ -1085,6 +1085,10 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var testing = false
     /// The assistant's last report on its tests; nil when there is none.
     var tested: TestReport?
+    /// The branch's commits as the local folder holds them, the ones not pushed yet first; empty without a local branch.
+    var commits: [Commit] = []
+    /// How many of them the code host does not have yet.
+    var toPush = 0
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -1119,6 +1123,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
         publish = c.read("publish", or: "")
         link = c.read("link", or: "")
         fix = c.read("fix", or: nil)
+        commits = c.read("commits", or: [])
+        toPush = c.read("toPush", or: 0)
     }
 
     private struct CI: Decodable {
@@ -1163,6 +1169,34 @@ struct TestReport: Decodable, Equatable, Sendable {
         text = c.read("text", or: "")
         problem = c.read("problem", or: false)
     }
+}
+
+/// One commit of a branch: its hash shortened, unpushed while only the local folder has it.
+struct Commit: Decodable, Equatable, Sendable {
+    var hash = ""
+    var title = ""
+    var time = ""
+    var unpushed = false
+
+    init(hash: String = "", title: String = "", time: String = "", unpushed: Bool = false) {
+        self.hash = hash
+        self.title = title
+        self.time = time
+        self.unpushed = unpushed
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        hash = c.read("hash", or: "")
+        title = c.read("title", or: "")
+        time = c.read("time", or: "")
+        unpushed = c.read("unpushed", or: false)
+    }
+}
+
+/// "3 commits to push", or empty when nothing waits to be pushed.
+func toPushLine(_ n: Int) -> String {
+    n <= 0 ? "" : n == 1 ? "1 commit to push" : "\(n) commits to push"
 }
 
 struct Check: Decodable, Equatable, Sendable {

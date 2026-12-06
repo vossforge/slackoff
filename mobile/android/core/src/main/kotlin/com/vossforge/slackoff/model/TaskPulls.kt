@@ -38,7 +38,7 @@ fun taskPulls(s: Snapshot, key: String): TaskPullList? {
     val several = v.repos > 1
     fun row(p: TaskPull) = TaskPullList.Row(
         p.title,
-        listOf(if (several) "" else p.repo, p.state, p.review).filter { it.isNotEmpty() }.joinToString(" · "),
+        listOf(if (several) "" else p.repo, p.state, p.review, toPushLine(s.pullRequests.firstOrNull { it.id == p.id }?.toPush ?: 0)).filter { it.isNotEmpty() }.joinToString(" · "),
         to = if (s.pullRequests.any { it.id == p.id }) Place.Changes(p.id) else null,
         out = codeHostLink(p.link),
     )

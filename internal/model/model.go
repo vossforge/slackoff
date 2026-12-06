@@ -357,6 +357,11 @@ type PullRequest struct {
 	// has not seen: "ready" when they wait for the owner's approval,
 	// "working" while they are not ready for it.
 	Unpublished string `json:"unpublished,omitempty"`
+	// Commits are the branch's commits as the local folder holds them, the
+	// ones not pushed yet first; empty when there is no local branch.
+	Commits []Commit `json:"commits,omitempty"`
+	// ToPush is how many of them the code host does not have yet.
+	ToPush int `json:"toPush,omitempty"`
 	// Yours marks a pull request on the code host that no assistant looks
 	// after by itself: what reviewers say there is the owner's to answer.
 	Yours bool `json:"yours,omitempty"`
@@ -377,6 +382,14 @@ type PullRequest struct {
 	// Tested is the assistant's last report on its tests, since the app
 	// started; it is in its conversation too.
 	Tested *TestReport `json:"tested,omitempty"`
+}
+
+// Commit is one commit of a branch.
+type Commit struct {
+	Hash     string    `json:"hash"` // shortened
+	Title    string    `json:"title"`
+	Time     time.Time `json:"time"`
+	Unpushed bool      `json:"unpushed,omitempty"` // only in the local folder yet
 }
 
 // TestReport is what the assistant found when it ran a pull request's

@@ -310,6 +310,72 @@ func Diff(dir, base string) (string, error) {
 	return git(dir, "diff", "--no-color", "--no-ext-diff", base+"...HEAD")
 }
 
+// Commit is one commit of a branch, as a page lists it.
+type Commit struct {
+	Hash   string // shortened
+	Title  string // its first line
+	Time   time.Time
+	Pushed bool // the code host has it
+}
+
+// MaxCommits is how many commits of a branch are listed at most.
+const MaxCommits = 50
+
+// Commits lists what branch holds that base does not: first the commits
+// not pushed yet, then the pushed ones, newest first within each. What is
+// pushed is what the branch's upstream holds; with no upstream, the branch
+// of the same name on origin; with neither, nothing is.
+func Commits(dir, branch, base string) ([]Commit, error) {
+	if !ValidBranch(branch) || base == "" || strings.HasPrefix(base, "-") {
+		return nil, errors.New("not a branch the app reads")
+	}
+	head := "refs/heads/" + branch
+	out, err := git(dir, "log", "--no-color", "--format=%H%x1f%h%x1f%ct%x1f%s", "-n", strconv.Itoa(MaxCommits), base+".."+head, "--")
+	if err != nil {
+		return nil, err
+	}
+	// with an upstream, what it does not hold is not pushed; without one, nothing is
+	var ahead map[string]bool // the commits the upstream lacks
+	if up := upstream(dir, branch); up != "" {
+		if on, err := git(dir, "rev-list", up+".."+head, "--"); err == nil {
+			ahead = map[string]bool{}
+			for _, h := range strings.Fields(on) {
+				ahead[h] = true
+			}
+		}
+	}
+	var fresh, old []Commit
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		f := strings.SplitN(line, "\x1f", 4)
+		if len(f) != 4 {
+			continue
+		}
+		sec, _ := strconv.ParseInt(f[2], 10, 64)
+		c := Commit{Hash: f[1], Title: f[3], Time: time.Unix(sec, 0).UTC(), Pushed: ahead != nil && !ahead[f[0]]}
+		if c.Pushed {
+			old = append(old, c)
+		} else {
+			fresh = append(fresh, c)
+		}
+	}
+	return append(fresh, old...), nil
+}
+
+// upstream names what branch is pushed to, or nothing when it has never
+// been pushed from here.
+func upstream(dir, branch string) string {
+	if up, err := git(dir, "rev-parse", "--verify", "--quiet", "--symbolic-full-name", branch+"@{upstream}"); err == nil && strings.TrimSpace(up) != "" {
+		return strings.TrimSpace(up)
+	}
+	if exists(dir, "refs/remotes/origin/"+branch) {
+		return "refs/remotes/origin/" + branch
+	}
+	return ""
+}
+
+// Has says whether the repository holds ref.
+func (r Repo) Has(ref string) bool { return exists(r.Dir, ref) }
+
 // Published says whether the owner has pushed this commit as this branch:
 // git remembers what it last sent to the code host.
 func (r Repo) Published(branch, tip string) bool {

@@ -73,6 +73,33 @@ final class ChangesPageTests: XCTestCase {
         ChangesPage(s, id: id, changes: changes, showSettled: showSettled, thread: thread, now: Fixture.now)
     }
 
+    func testTheCommitsNotPushedYetComeFirstAndAreCounted() throws {
+        let saved = "lantern/api@agent/LAN-204-saved-cards"
+        let s = Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            pulls[0]["commits"] = [
+                ["hash": "c3c3c3c", "title": "Keep the card's last four digits", "time": "2026-12-04T12:57:46Z", "unpushed": true],
+                ["hash": "b2b2b2b", "title": "Ask before saving a card", "time": "2026-12-04T11:57:46Z", "unpushed": true],
+                ["hash": "a1a1a1a", "title": "Save a card after paying", "time": "2026-12-03T13:57:46Z"],
+            ]
+            pulls[0]["toPush"] = 2
+            tree["pullRequests"] = pulls
+        }
+        let p = try XCTUnwrap(page(saved, s))
+        XCTAssertEqual(p.commits, [
+            CommitLine(hash: "c3c3c3c", title: "Keep the card's last four digits", note: "not pushed · " + Words.ago("2026-12-04T12:57:46Z", now: Fixture.now), unpushed: true),
+            CommitLine(hash: "b2b2b2b", title: "Ask before saving a card", note: "not pushed · " + Words.ago("2026-12-04T11:57:46Z", now: Fixture.now), unpushed: true),
+            CommitLine(hash: "a1a1a1a", title: "Save a card after paying", note: Words.ago("2026-12-03T13:57:46Z", now: Fixture.now)),
+        ])
+        XCTAssertEqual(p.commitsNote, "2 commits to push")
+        XCTAssertTrue(p.bottomNotes.contains("2 commits to push"), "\(p.bottomNotes)")
+
+        let plain = try XCTUnwrap(page(saved))
+        XCTAssertEqual(plain.commits, [], "a branch whose commits were not read shows none")
+        XCTAssertEqual(plain.commitsNote, "")
+        XCTAssertFalse(plain.bottomNotes.contains { $0.contains("to push") })
+    }
+
     func testAPublishedPullRequestWithAReviewersComment() throws {
         let p = try XCTUnwrap(page("lantern/web#388"))
         XCTAssertEqual(p.task, Lead(label: "LAN-198 · Autocomplete that knows where you live", to: .task("LAN-198")))

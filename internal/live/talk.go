@@ -505,6 +505,9 @@ func (l *Live) run(ctx context.Context, t *talk, j job, session, prompt string) 
 		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Language: j.lang, Access: j.access, Commands: readCommands(j), Tools: l.readTools(j.engine.ID), Env: append(l.agentEnv(j.engine.ID), j.env...),
 		Push: j.push, Protected: j.protected}, func(step string) { l.doing(t, stepLine(step, j.note)) })
 	l.spend(j.engine.ID, res)
+	if j.dir != "" { // it may have committed: the pages read the branches again
+		l.lookAtBranches()
+	}
 	if line := runner.BlockedLine(res.Blocked); line != "" && err == nil && j.access == runner.ReadOnly {
 		res.Answer = strings.TrimSpace(res.Answer) + "\n\n" + line
 	}

@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -231,5 +232,52 @@ func TestAFolderSaysWhenItWasLastActive(t *testing.T) {
 	}
 	if got := r.Active(); !got.Equal(time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)) {
 		t.Errorf("active %v", got)
+	}
+}
+
+func TestABranchListsItsCommitsNotPushedYetFirst(t *testing.T) {
+	_, r := shop(t)
+	remote := filepath.Join(t.TempDir(), "shop.git")
+	run(t, r.Dir, "init", "-q", "--bare", remote)
+	run(t, r.Dir, "remote", "add", "origin", remote)
+	run(t, r.Dir, "push", "-q", "origin", "main")
+	run(t, r.Dir, "checkout", "-q", "-b", "agent/gift-cards")
+	commit := func(title string) {
+		write(t, r.Dir, "tax.txt", title+"\n")
+		run(t, r.Dir, "commit", "-q", "-am", title)
+	}
+
+	// never pushed: every commit is to push, newest first
+	commit("Add gift cards")
+	commit("Test gift cards")
+	cs, err := Commits(r.Dir, "agent/gift-cards", "main")
+	if err != nil || len(cs) != 2 || cs[0].Title != "Test gift cards" || cs[0].Pushed || cs[1].Pushed || len(cs[0].Hash) < 7 || cs[0].Time.IsZero() {
+		t.Fatalf("a branch never pushed: %v %+v", err, cs)
+	}
+
+	// pushed with an upstream, then two more: those two first
+	run(t, r.Dir, "push", "-q", "-u", "origin", "agent/gift-cards")
+	commit("Round the balance")
+	commit("Show the balance")
+	cs, _ = Commits(r.Dir, "agent/gift-cards", "main")
+	var got []string
+	for _, c := range cs {
+		got = append(got, fmt.Sprintf("%s %v", c.Title, c.Pushed))
+	}
+	if want := "Show the balance false|Round the balance false|Test gift cards true|Add gift cards true"; strings.Join(got, "|") != want {
+		t.Errorf("after a push:\n%s\nwant\n%s", strings.Join(got, "|"), want)
+	}
+
+	// no upstream set, but origin has the branch of that name (a task's folder pushed by hand)
+	run(t, r.Dir, "branch", "-q", "--unset-upstream")
+	if cs, _ := Commits(r.Dir, "agent/gift-cards", "main"); len(cs) != 4 || cs[0].Pushed || !cs[2].Pushed {
+		t.Errorf("by origin's branch: %+v", cs)
+	}
+
+	// what a page could pass that is not a branch is refused
+	for _, bad := range [][2]string{{"--all", "main"}, {"agent/gift-cards", "--all"}, {"agent/gift-cards", ""}} {
+		if _, err := Commits(r.Dir, bad[0], bad[1]); err == nil {
+			t.Errorf("%q read", bad)
+		}
 	}
 }

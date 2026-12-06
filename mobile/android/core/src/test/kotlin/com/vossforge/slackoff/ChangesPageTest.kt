@@ -8,6 +8,7 @@ package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Changes
+import com.vossforge.slackoff.model.CommitLine
 import com.vossforge.slackoff.model.CheckRow
 import com.vossforge.slackoff.model.Confirm
 import com.vossforge.slackoff.model.Editor
@@ -24,6 +25,7 @@ import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.ThreadBox
 import com.vossforge.slackoff.model.ThreadLine
 import com.vossforge.slackoff.model.Turn
+import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.model.changesPage
 import com.vossforge.slackoff.model.taskPage
 import kotlinx.serialization.json.JsonObject
@@ -477,5 +479,27 @@ class ChangesPageTest {
         val none = checkNotNull(page("lantern/web#388", Fixture.changed { it.having("pullRequests", "lantern/web#388") { p -> p.with("ci", json("{\"state\":\"none\",\"checks\":[]}")) } })?.tests)
         assertEquals("No checks ran for this pull request.", none.checksEmpty)
         assertEquals(listOf("Checks on the code host", "The assistant's own tests", "Clicked through in the app"), listOf(TestsTab.CHECKS, TestsTab.OWN, TestsTab.CLICKED))
+    }
+
+    @Test
+    fun `the commits not pushed yet come first and are counted`() {
+        val commits = json("""[{"hash":"c3c3c3c","title":"Keep the card's last four digits","time":"2026-12-04T12:57:46Z","unpushed":true},{"hash":"b2b2b2b","title":"Ask before saving a card","time":"2026-12-04T11:57:46Z","unpushed":true},{"hash":"a1a1a1a","title":"Save a card after paying","time":"2026-12-03T13:57:46Z"}]""")
+        val s = Fixture.changed { tree -> tree.having("pullRequests", savedCards) { it.with("commits", commits).with("toPush", json("2")) } }
+        val p = checkNotNull(page(savedCards, s))
+        assertEquals(
+            listOf(
+                CommitLine("c3c3c3c", "Keep the card's last four digits", "not pushed · " + Words.ago("2026-12-04T12:57:46Z", Fixture.now), unpushed = true),
+                CommitLine("b2b2b2b", "Ask before saving a card", "not pushed · " + Words.ago("2026-12-04T11:57:46Z", Fixture.now), unpushed = true),
+                CommitLine("a1a1a1a", "Save a card after paying", Words.ago("2026-12-03T13:57:46Z", Fixture.now)),
+            ),
+            p.commits,
+        )
+        assertEquals("2 commits to push", p.commitsNote)
+        assertTrue(p.bottomNotes.toString(), "2 commits to push" in p.bottomNotes)
+
+        val plain = checkNotNull(page(savedCards))
+        assertEquals("a branch whose commits were not read shows none", emptyList<CommitLine>(), plain.commits)
+        assertEquals("", plain.commitsNote)
+        assertFalse(plain.bottomNotes.any { "to push" in it })
     }
 }

@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls, commitList, toPushLine } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -21,7 +21,7 @@ function chatColumn(key) {
 /** An approved local branch: publishing is the owner's, so the page hands over the command. */
 const publishBox = (p) => (p.approved && p.publish ? h("div", { class: "publish" },
   h("p", {}, h("strong", {}, "You approved “" + p.title + "”. "), "Publishing is yours: run this in a terminal" + (p.number ? "; its pull request picks the new commits up." : ", then open the pull request on the code host.")),
-  command(p.publish)) : null);
+  command(p.publish), p.toPush ? h("p", { class: "muted small" }, toPushLine(p)) : null) : null);
 
 const actionLink = (key, a) => (a.kind === "review" || a.kind === "merge" || a.kind === "publish" || a.kind === "changes" ? changesOf(a.pr) : a.kind === "reply" ? changesOf(a.pr, a.ref) : a.kind === "chat" ? "#/task/" + key + "/chat" : a.kind === "plan" ? "#/task/" + key : "#/");
 
@@ -422,6 +422,7 @@ export function changesPage(id, query) {
     publishBox(p),
     v.turn === "assistant" && (nothing || files === undefined || files === "loading") ? null : [
     p.description ? box("Description", md(p.description), { key: "desc:" + id, open: false, pad: true }) : null,
+    commitList(p),
     box("Checks", [checks.length ? checks : h("p", { class: "fact muted" }, local ? "They start when it is published." : "No checks ran on the code host."), t && checksLine(t) ? h("p", { class: "fact" }, checksLine(t)) : null, testReport(p)],
       { key: "checks:" + id, open: failing > 0 || !!p.tested, note: [checksRunning(p), checksRunning(p) ? " " : null, checksNote], tone: failing && !p.ci?.rerunning ? "warn" : checksNote === "all passed" ? "ok" : "", pad: true }),
     p.task ? h("div", { class: "tabs" }, tab(!tests, changesOf(id), "Changes"), tab(tests, changesOf(id) + "?tab=tests", "Tests")) : null,
@@ -436,6 +437,7 @@ export function changesPage(id, query) {
     h("footer", { class: "bottom-bar" },
       unfixed ? h("span", { class: "muted" }, unfixed === 1 ? "The assistant is still fixing one note." : `The assistant is still fixing ${unfixed} notes.`) : null,
       toApprove(p) && p.approved ? h("span", { class: "muted" }, "You approved this; the command to publish it is above.") : null,
+      p.toPush ? h("span", { class: "muted" }, toPushLine(p)) : null,
       toApprove(p) && !p.approved ? h("button", { class: "primary", disabled: unfixed > 0, onclick: approve }, "Approve") : null,
       local ? conflictControl(p) : null)]);
 }
