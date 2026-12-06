@@ -29,6 +29,13 @@ final class TaskPageTests: XCTestCase {
         XCTAssertNil(reading.ticket)
         let p = try XCTUnwrap(TaskPage(Fixture.snapshot, key: "LAN-204", ticket: .read(Fixture.taskExtras.ticket), now: Fixture.now, zone: utc))
         XCTAssertFalse(p.readingTicket)
+        XCTAssertFalse(p.ticketFailed)
+        // a ticket that could not be read: the task's own words and a way to try again, never an endless wait
+        let failed = try XCTUnwrap(TaskPage(Fixture.snapshot, key: "LAN-204", ticket: .failed, now: Fixture.now, zone: utc))
+        XCTAssertFalse(failed.readingTicket)
+        XCTAssertTrue(failed.ticketFailed)
+        XCTAssertNil(failed.ticket)
+        XCTAssertFalse(failed.summary.isEmpty)
         XCTAssertEqual(p.ticketTitle, "Ticket")
         XCTAssertEqual(p.tracker, "https://tracker.example.test/LAN-204")
         let ticket = try XCTUnwrap(p.ticket)

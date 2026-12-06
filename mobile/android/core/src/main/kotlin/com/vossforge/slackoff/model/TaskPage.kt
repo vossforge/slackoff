@@ -70,6 +70,7 @@ data class TaskPage(
  * The ticket as the tracker has it.
  *
  * @property reading the ticket is being read: "Reading the ticket…" stands in its place.
+ * @property failed it could not be read: the [summary], then "Could not read the ticket · Try again".
  * @property summary said when there is no ticket to read, with [open] to the tracker.
  * @property short the ticket in a few lines; with it, the tabs "Short version" and "Original text".
  * @property byline "Reported by Mira Okafor · 28 Nov · ", then [bylineLink] to the tracker; or "Written by you · 28 Nov".
@@ -77,6 +78,7 @@ data class TaskPage(
 data class TicketCard(
     val title: String = "Ticket",
     val reading: Boolean = false,
+    val failed: Boolean = false,
     val summary: String = "",
     val open: String = "",
     val short: Ticket.Short? = null,
@@ -89,6 +91,8 @@ data class TicketCard(
 
     companion object {
         const val READING = "Reading the ticket…"
+        const val FAILED = "Could not read the ticket"
+        const val AGAIN = "Try again"
         const val SHORT = "Short version"
         const val ORIGINAL = "Original text"
         const val NEEDED = "Must be true when done:"
@@ -136,8 +140,9 @@ data class CodeRow(val id: String, val title: String, val badge: String, val nam
  * Null when the task is not there any more.
  *
  * @param read what `api/task` said about the task: its ticket; null until it was read.
+ * @param unread `api/task` could not be read, and nothing was read before.
  */
-fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.systemDefault(), read: Conversation? = null): TaskPage? {
+fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.systemDefault(), read: Conversation? = null, unread: Boolean = false): TaskPage? {
     val t = s.tasks.firstOrNull { it.key == key } ?: return null
     val view = s.derived.tasks[key] ?: TurnView()
     val project = s.projects.firstOrNull { it.id == t.project }?.name ?: "Project"
@@ -147,7 +152,7 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
         title = t.title,
         ticketTitle = if (t.link.isEmpty()) "The task" else "Ticket", // written in the app: there is no tracker to open
         summary = t.summary,
-        ticket = ticketCard(s, t, read, zone),
+        ticket = ticketCard(s, t, read, unread, zone),
         close = t.closing?.let { c ->
             CardButton(
                 "Close the task", does = Deed.Send(Action("task.close", task = key, mode = if (c.safe) null else "lose")),
@@ -231,8 +236,9 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
 /** Its title when the night is chosen instead of now. */
 const val NIGHT_TITLE = "The plan is written in the quiet hours, while Overnight work is on"
 
-private fun ticketCard(s: Snapshot, t: WorkTask, read: Conversation?, zone: ZoneId): TicketCard {
+private fun ticketCard(s: Snapshot, t: WorkTask, read: Conversation?, unread: Boolean, zone: ZoneId): TicketCard {
     val title = if (t.link.isEmpty()) "The task" else "Ticket" // written in the app: there is no tracker to open
+    if (read == null && unread) return TicketCard(title = title, failed = true, summary = t.summary, open = t.link)
     if (read == null) return TicketCard(title = "Ticket", reading = true)
     val ticket = read.ticket ?: return TicketCard(title = title, summary = t.summary, open = t.link)
     return TicketCard(

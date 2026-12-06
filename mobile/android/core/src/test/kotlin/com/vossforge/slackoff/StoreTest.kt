@@ -531,8 +531,28 @@ class StoreTest {
         store.readConversation("task:LAN-204")
         assertEquals(7, store.shown.chat("task:LAN-204").lines.size)
 
+        assertTrue("what was read before stays", "task:LAN-204" !in store.shown.unread)
+
         store.forget()
         assertEquals("another server has other conversations", emptyMap<String, Conversation>(), store.shown.talks)
+    }
+
+    @Test
+    fun `a ticket that cannot be read shows the task and a way to try again`() = runTest {
+        val store = store { checkNotNull(Words.instant("2026-12-04T20:00:00Z")) }
+        store.connect("127.0.0.1")
+        server.talks -= "task:LAN-204"
+        store.loadTask("LAN-204")
+        val ticket = checkNotNull(store.shown.task("LAN-204")).ticket
+        assertFalse("it does not wait forever", ticket.reading)
+        assertTrue(ticket.failed)
+        assertEquals(checkNotNull(Fixture.snapshot.tasks.first { it.key == "LAN-204" }).summary, ticket.summary)
+
+        server.talks["task:LAN-204"] = Fixture.taskTalk
+        store.loadTask("LAN-204", again = true)
+        val read = checkNotNull(store.shown.task("LAN-204")).ticket
+        assertFalse(read.failed || read.reading)
+        assertTrue(read.description.isNotEmpty())
     }
 
     @Test

@@ -180,6 +180,13 @@ func TestTasksAreReadFromTheTrackerThroughTheAgent(t *testing.T) {
 	if facts.Usage.Today == 0 {
 		t.Error("the read's tokens were not counted")
 	}
+	// the task page of a tracker's task reads its extras: no ticket, but not missing
+	if x, ok := f.TaskExtras("ENG-7"); !ok || x.Ticket != nil || x.Conversation == nil {
+		t.Errorf("the extras of a tracker's task: %+v, %v", x, ok)
+	}
+	if _, ok := f.TaskExtras("ENG-404"); ok {
+		t.Error("a task nobody listed has extras")
+	}
 }
 
 func TestTheOwnersRulesTurnStatesIntoStages(t *testing.T) {

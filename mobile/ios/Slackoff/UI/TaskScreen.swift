@@ -184,6 +184,13 @@ struct TaskScreen: View {
             }
         } else {
             Text(page.summary).font(Type.body)
+            if page.ticketFailed {
+                HStack(spacing: 4) {
+                    Text(TaskPage.ticketFailed + " ·").foregroundStyle(Palette.soft)
+                    Button(TaskPage.tryAgain) { Task { await store.loadTask(page.key, again: true) } }.tint(Palette.accent)
+                }
+                .font(Type.small)
+            }
             if let link = page.tracker.flatMap(URL.init(string:)) { Text(trackerLink(link, "Open in the tracker")).font(Type.body).tint(Palette.accent) }
         }
     }

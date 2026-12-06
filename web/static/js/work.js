@@ -28,6 +28,11 @@ function ticketCard(t, x) {
   const ticket = x?.ticket;
   if (x === undefined) return section("Ticket", h("p", { class: "loading", role: "status" }, "Reading the ticket…"));
   const title = t.link ? "Ticket" : "The task"; // written in the app: there is no tracker to open
+  if (x.failed) {
+    const again = () => loadExtras(t.key).catch(() => {}).finally(() => changed());
+    return section(title, h("p", {}, t.summary), h("p", { class: "muted small" }, "Could not read the ticket · ", h("button", { class: "quiet", onclick: again }, "Try again")),
+      t.link ? link(t.link, "Open in the tracker") : null);
+  }
   if (!ticket) return section(title, h("p", {}, t.summary), t.link ? link(t.link, "Open in the tracker") : null);
   const short = ticket.short && prefs.get("ticketShort", true);
   return section(title,

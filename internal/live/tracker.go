@@ -412,6 +412,24 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	}
 }
 
+// tracks says whether the last read of the tracker holds a task.
+func (l *Live) tracks(key string) bool {
+	k, ok := trackerFeed(l.settings())
+	if !ok {
+		return false
+	}
+	var t tracked
+	if json.Unmarshal(l.fed(k.id).Data, &t) != nil {
+		return false
+	}
+	for _, i := range t.Issues {
+		if i.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
 // readTracker reads the tracker in the background.
 func (l *Live) readTracker(fresh bool) {
 	set := l.settings()

@@ -35,6 +35,8 @@ struct TaskPage: Equatable, Sendable {
     var summary = ""
     /// The ticket is being read from the server.
     var readingTicket = false
+    /// The ticket could not be read: the summary, then "Could not read the ticket · Try again".
+    var ticketFailed = false
     var ticket: TicketText?
     /// The ticket in its tracker; only a secure address is ever opened.
     var tracker: String?
@@ -74,6 +76,8 @@ struct TaskPage: Equatable, Sendable {
     static let planLabel = "The plan"
     static let documentsTitle = "Documents and threads"
     static let shortVersion = "Short version"
+    static let ticketFailed = "Could not read the ticket"
+    static let tryAgain = "Try again"
     static let originalText = "Original text"
     static let reply = "Reply"
     static let postInTracker = "Post in the tracker"
@@ -147,6 +151,7 @@ extension TaskPage {
         summary = t.summary
         tracker = t.link.hasPrefix("https://") ? t.link : nil
         readingTicket = read == nil
+        ticketFailed = read == .failed
         if case .read(let ticket?) = read {
             self.ticket = TicketText(
                 what: ticket.short?.what ?? "", needed: ticket.short?.needed ?? [], hasShort: ticket.short != nil, original: ticket.description,

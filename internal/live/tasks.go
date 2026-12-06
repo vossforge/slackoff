@@ -278,7 +278,12 @@ func firstLine(text string, max int) string {
 func (l *Live) TaskExtras(key string) (source.Extras, bool) {
 	t, ok, _ := l.o.Store.Task(key)
 	if !ok {
-		return source.Extras{}, false
+		if !l.tracks(key) {
+			return source.Extras{}, false
+		}
+		// a tracker's task: its ticket is not read here, the page shows its title
+		conv, _ := l.Conversation(taskScope(key))
+		return source.Extras{Conversation: &conv}, true
 	}
 	conv, _ := l.Conversation(taskScope(key))
 	return source.Extras{Ticket: &model.Ticket{Reporter: "You", Created: t.Created, Description: t.Text, Comments: []model.TicketComment{}}, Conversation: &conv}, true

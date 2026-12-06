@@ -347,7 +347,12 @@ export function loadCode(id, { file, word } = {}) {
 
 /** Read a task's ticket and conversation now, without waiting for the next look. */
 export async function loadExtras(key) {
-  state.extras[key] = await getJSON("api/task?key=" + encodeURIComponent(key));
+  try {
+    state.extras[key] = await getJSON("api/task?key=" + encodeURIComponent(key));
+  } catch (e) {
+    if (!state.extras[key] || state.extras[key].failed) state.extras[key] = { failed: true, ticket: null, conversation: null }; // what was read before stays
+    throw e;
+  }
 }
 
 export function watchTask(key) {

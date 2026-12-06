@@ -110,6 +110,7 @@ sealed class CodeRead {
  * @property notice one sentence about what the owner just did: that it worked, or why it did not.
  * @property diffs the changes of the pull requests whose pages were opened, as far as they were read. Kept while the app runs.
  * @property talks the conversations with the assistant whose pages were opened, as they were last read.
+ * @property unread the conversations that could not be read, and were never read before.
  * @property pending what the owner sent to the assistant and the server has not read back yet.
  * @property notes the notes of projects whose pages were opened, by project and note.
  * @property team the team lead's view as last read, once its page was opened.
@@ -124,6 +125,7 @@ data class Shown(
     val notice: Notice? = null,
     val diffs: Map<String, Changes> = emptyMap(),
     val talks: Map<String, Conversation> = emptyMap(),
+    val unread: Set<String> = emptySet(),
     val pending: List<Pending> = emptyList(),
     val notes: Map<String, NoteRead> = emptyMap(),
     val team: TeamRead? = null,
@@ -156,7 +158,7 @@ data class Shown(
     fun note(project: String, note: String): NoteRead = notes["$project/$note"] ?: NoteRead.Opening
 
     /** A task's page in words; null when the task is not there any more. */
-    fun task(key: String): TaskPage? = snapshot?.let { taskPage(it, key, now, read = talks["task:$key"]) }
+    fun task(key: String): TaskPage? = snapshot?.let { taskPage(it, key, now, read = talks["task:$key"], unread = "task:$key" in unread) }
 
     /** "My pull requests" in words, as of now. */
     val pulls: PullsPage get() = snapshot?.let { pullsPage(it, now) } ?: PullsPage()
@@ -326,7 +328,7 @@ class Store(
     /** What was read for single pages belongs to the server and the login it was read with. */
     private fun forgetPages() {
         tips.clear()
-        change { copy(diffs = emptyMap(), talks = emptyMap(), pending = emptyList(), notes = emptyMap(), attached = emptyMap(), team = null) }
+        change { copy(diffs = emptyMap(), talks = emptyMap(), unread = emptySet(), pending = emptyList(), notes = emptyMap(), attached = emptyMap(), team = null) }
     }
 
     // the notes of a project
@@ -539,12 +541,13 @@ class Store(
             val said = backend.conversation(scope)
             val at = clock()
             change {
-                copy(talks = talks + (scope to said), pending = pending.filterNot { it.scope == scope && it.seen(said) || Duration.between(it.at, at) > Pending.keptFor })
+                copy(talks = talks + (scope to said), unread = unread - scope, pending = pending.filterNot { it.scope == scope && it.seen(said) || Duration.between(it.at, at) > Pending.keptFor })
             }
         } catch (e: ServerProblem.LoginNeeded) {
             signedOut()
         } catch (e: ServerProblem) {
-            // what was read before stays
+            // what was read before stays; with nothing read, the page says so
+            change { if (talks.containsKey(scope)) this else copy(unread = unread + scope) }
         }
     }
 

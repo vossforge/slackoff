@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import com.vossforge.slackoff.model.CodeRow
 import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.TaskPage
+import kotlinx.coroutines.launch
 
 @Composable
 fun TaskScreen(key: String) {
@@ -135,7 +137,7 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
     }
     page.draftsNote?.let { Text(it, style = Type.body, color = palette.soft) }
 
-    Block(page.ticket.title) { TicketView(page.ticket, part == "ticket") }
+    Block(page.ticket.title) { TicketView(page.key, page.ticket, part == "ticket") }
 
     page.code?.let { code ->
         Block("Code") {
@@ -176,11 +178,21 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
 
 /** The ticket as the tracker has it: in a few lines or as written, who wrote it, and its comments. */
 @Composable
-private fun TicketView(ticket: TicketCard, commentsOpen: Boolean) {
+private fun TicketView(key: String, ticket: TicketCard, commentsOpen: Boolean) {
     val uri = LocalUriHandler.current
+    val phone = LocalPhone.current
+    val scope = rememberCoroutineScope()
     var short by rememberSaveable { mutableStateOf(true) }
     when {
         ticket.reading -> Text(TicketCard.READING, style = Type.body, color = palette.soft)
+        ticket.failed -> {
+            Text(ticket.summary, style = Type.body)
+            Flow {
+                Text(TicketCard.FAILED + " · ", Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
+                LeadLink(TicketCard.AGAIN, small = true) { scope.launch { phone.store.loadTask(key, again = true) } }
+            }
+            if (ticket.open.startsWith("https://")) LeadLink(TicketCard.OPEN) { uri.openUri(ticket.open) }
+        }
         ticket.short == null && ticket.description.isEmpty() && ticket.byline.isEmpty() -> {
             Text(ticket.summary, style = Type.body)
             if (ticket.open.startsWith("https://")) LeadLink(TicketCard.OPEN) { uri.openUri(ticket.open) }
