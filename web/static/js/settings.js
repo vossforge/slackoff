@@ -9,7 +9,7 @@
 import { h, link, span } from "./dom.js";
 import { state, act, changed, dialog, notice, signOut, followConversation, isOwn } from "./store.js";
 import { part, setting, input, command, fold, why, noteLine, box, chat, chatTools, themeSwitch } from "./parts.js";
-import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs, plugsFine, agentHelp, connectionsList, tokenForm, isCodeHost, signInBox } from "./setup.js";
+import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs, plugsFine, agentHelp, connectionsList, tokenForm, isCodeHost, signInBox, planLine } from "./setup.js";
 import { answerStyle, backupRow, demoTabs, diagnostics, lastNight } from "./pages.js";
 import { can, capsPart, toDemo } from "./own.js";
 import { pickParts } from "./pick.js";
@@ -190,6 +190,7 @@ function agentRows(setup) {
       e.installed && e.signed === "none" && setup.engine === e.id
         ? h("p", { class: "warn" }, h("span", { class: "state-missing", "aria-hidden": "true" }, "! "), "Not signed in")
         : h("p", { class: "muted" }, !e.installed ? "Not found" : e.signed === "none" ? "Not signed in" : (e.version ? "Version " + e.version : "Found")),
+      planLine(e),
       why("agent:" + e.id, role(e) && e.signed !== "none" ? role(e) : "", "What it does here"),
       e.installed && (e.signed === "none" || e.keySaved) ? signInBox(e.id, { quiet: setup.engine !== e.id }) : null,
       e.installed ? null : fold("help:" + e.id, "How to install", () => agentHelp(e.id))),

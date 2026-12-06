@@ -512,6 +512,18 @@ struct Setup: Decodable, Equatable, Sendable {
         var version = ""
         /// It answers and reviews when picked; it changes no files.
         var readsOnly = false
+        /// "claude.ai", "other", "yes", "none", or empty while unknown.
+        var signed = ""
+        /// What keeps it from working, as its last run said; nil while all is fine.
+        var plan: Plan?
+
+        init(id: String, name: String, installed: Bool, signed: String = "", plan: Plan? = nil) {
+            self.id = id
+            self.name = name
+            self.installed = installed
+            self.signed = signed
+            self.plan = plan
+        }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
@@ -520,6 +532,33 @@ struct Setup: Decodable, Equatable, Sendable {
             installed = c.read("installed", or: false)
             version = c.read("version", or: "")
             readsOnly = c.read("readsOnly", or: false)
+            signed = c.read("signed", or: "")
+            plan = c.read("plan", or: nil)
+        }
+    }
+
+    /// What keeps an agent from working: `kind` is limit, plan, credit, key or signin; `until` when a limit resets, a server
+    /// time, or empty; `link` the provider's usage or billing page, or empty.
+    struct Plan: Decodable, Equatable, Sendable {
+        var kind = ""
+        var say = ""
+        var until = ""
+        var fix = ""
+        var link = ""
+        var label = ""
+
+        init(kind: String, say: String, until: String = "", fix: String = "", link: String = "", label: String = "") {
+            (self.kind, self.say, self.until, self.fix, self.link, self.label) = (kind, say, until, fix, link, label)
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            kind = c.read("kind", or: "")
+            say = c.read("say", or: "")
+            until = c.read("until", or: "")
+            fix = c.read("fix", or: "")
+            link = c.read("link", or: "")
+            label = c.read("label", or: "")
         }
     }
 

@@ -228,6 +228,7 @@ func (geminiCLI) read(line []byte, r *reading) {
 			r.failed = l.Message
 		}
 		r.signIn = r.signIn || signInTrouble(l.Message)
+		r.erred(l.Message)
 	case "result":
 		if l.Stats != nil {
 			r.Tokens = l.Stats.Input - l.Stats.Cached + l.Stats.Output

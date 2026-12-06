@@ -313,7 +313,7 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	choice, _ := l.choose(engine.ID, playbook.Bulk, playbook.Signs{}, playbook.Choice{})
 	res, err := l.o.Run(context.Background(), runner.Request{Engine: engine.ID, Program: program, Dir: l.o.WorkDir, Prompt: r.prompt(use),
 		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Tools: toolsOf(l.readTools(engine.ID), use), Commands: commands, Timeout: k.timeout, Env: l.agentEnv(engine.ID)}, func(string) {})
-	l.spend(engine.ID, res)
+	l.ran(engine.ID, res, err)
 	switch {
 	case errors.Is(err, runner.ErrSignIn):
 		failOwner(engine.Name + " is not signed in on this machine. Sign in once in a terminal there, then check again.")

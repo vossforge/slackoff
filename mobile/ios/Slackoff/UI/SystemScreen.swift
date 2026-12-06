@@ -157,6 +157,10 @@ struct SystemScreen: View {
                     if !agent.chip.isEmpty { Pill(text: agent.chip) }
                 }
                 Text(agent.text).font(Type.small).foregroundStyle(Palette.soft)
+                if let plan = agent.plan {
+                    Text("! " + plan.text).font(Type.small).foregroundStyle(Palette.warn)
+                    if let url = URL(string: plan.link), !plan.link.isEmpty { Link(destination: url) { Text(plan.label).font(Type.small) } }
+                }
                 if let button = agent.button, case .send(let action) = button.does {
                     Button(button.label) { send(action, done: button.done) }.buttonStyle(PlainButton()).padding(.top, 4)
                 }
