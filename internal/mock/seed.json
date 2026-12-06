@@ -23,6 +23,7 @@
     {
       "id": "checkout",
       "name": "Checkout rewrite, take 3",
+      "from": ["tracker"],
       "documents": [
         { "kind": "drive", "name": "Checkout funnel numbers", "link": "https://docs.example.test/s/checkout-funnel", "date": "@-1d" },
         { "kind": "drive", "name": "Guest checkout: the spec", "link": "https://docs.example.test/d/guest-checkout-spec", "date": "@-8d" },
@@ -75,6 +76,7 @@
     {
       "id": "search",
       "name": "Search that finds things",
+      "from": ["tracker"],
       "documents": [
         { "kind": "drive", "name": "Search terms people actually type", "link": "https://docs.example.test/s/search-terms", "date": "@-2d" },
         { "kind": "file", "name": "search/synonyms.txt", "link": "https://code.example.test/shop/blob/main/search/synonyms.txt", "date": "@-6d" }
@@ -116,7 +118,7 @@
       }
     },
     { "id": "other", "name": "Other", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
-    { "id": "cycle-14", "name": "Cycle 14", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
+    { "id": "receipts", "name": "Receipts", "from": ["tracker"], "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
     { "id": "docs", "name": "docs", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null }
   ],
 
@@ -321,7 +323,7 @@
       "updated": "@-6d", "link": "https://tracker.example.test/LAN-230"
     },
     {
-      "key": "LAN-250", "project": "cycle-14", "parent": null, "parentTitle": null,
+      "key": "LAN-250", "project": "receipts", "parent": null, "parentTitle": null,
       "title": "Make the receipts printable",
       "summary": "Receipts print as one long line.",
       "trackerState": "To do", "started": false, "closed": false,
@@ -329,12 +331,52 @@
       "updated": "@-2d", "link": "https://tracker.example.test/LAN-250"
     },
     {
-      "key": "LAN-251", "project": "cycle-14", "parent": null, "parentTitle": null,
+      "key": "LAN-251", "project": "receipts", "parent": null, "parentTitle": null,
       "title": "Dark mode for receipts",
       "summary": "Someone asked; nobody planned it yet.",
       "trackerState": "Backlog", "started": false, "closed": false,
       "stage": 0, "stageDates": [null, null, null, null, null, null],
       "updated": "@-9d", "link": "https://tracker.example.test/LAN-251"
+    },
+    {
+      "key": "LAN-252", "project": "receipts", "parent": null, "parentTitle": null,
+      "title": "Receipt totals in the buyer's currency",
+      "summary": "Begun by hand before the app was set up; its pull request waits for review.",
+      "trackerState": "Code Review", "started": false, "closed": false,
+      "stage": 0, "stageDates": [null, null, null, null, null, null],
+      "updated": "@-1d", "link": "https://tracker.example.test/LAN-252"
+    },
+    {
+      "key": "LAN-253", "project": "receipts", "parent": null, "parentTitle": null,
+      "title": "The shop's logo on the receipt",
+      "summary": "The tracker still says ready for development; a reviewer asked for changes on its pull request.",
+      "trackerState": "Ready for dev", "started": false, "closed": false,
+      "stage": 0, "stageDates": [null, null, null, null, null, null],
+      "updated": "@-3h", "link": "https://tracker.example.test/LAN-253"
+    },
+    {
+      "key": "LAN-254", "project": "receipts", "parent": null, "parentTitle": null,
+      "title": "Receipt numbers without gaps",
+      "summary": "Merged; testers are on it.",
+      "trackerState": "QA", "started": true, "closed": false,
+      "stage": 5, "stageDates": [null, null, null, null, null, "@-2d"],
+      "updated": "@-2d", "link": "https://tracker.example.test/LAN-254"
+    },
+    {
+      "key": "LAN-255", "project": "receipts", "parent": null, "parentTitle": null,
+      "title": "Email the receipt again",
+      "summary": "Merged, waits for the next deploy.",
+      "trackerState": "Waiting for deploy", "started": false, "closed": false,
+      "stage": 0, "stageDates": [null, null, null, null, null, null],
+      "updated": "@-1d", "link": "https://tracker.example.test/LAN-255"
+    },
+    {
+      "key": "LAN-256", "project": "receipts", "parent": null, "parentTitle": null,
+      "title": "Receipts by fax",
+      "summary": "Nobody has a fax.",
+      "trackerState": "Won't do", "started": false, "closed": true,
+      "stage": 0, "stageDates": [null, null, null, null, null, null],
+      "updated": "@-4d", "link": "https://tracker.example.test/LAN-256"
     }
   ],
 
@@ -515,6 +557,38 @@
       "conflict": true, "link": "https://code.example.test/lantern/web/pull/391",
       "head": "mia/footer-links", "base": "main",
       "description": "The footer gets the help and about links.", "diff": null, "updated": "@-1d"
+    },
+    {
+      "id": "lantern/api#420", "task": "", "yours": true, "number": 420, "kind": "code",
+      "title": "Receipt totals in the buyer's currency", "repo": "lantern/api",
+      "state": "published",
+      "ci": { "state": "ok", "checks": [
+        { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/api/runs/9201" } ] },
+      "reviewers": [ { "person": "priya-raman", "verdict": "silent", "since": "@-1d" } ],
+      "conflict": false, "link": "https://code.example.test/lantern/api/pull/420",
+      "head": "feature/lan-252-receipt-currency", "base": "main",
+      "description": "Totals on the receipt are shown in the currency the buyer paid in.", "diff": null, "updated": "@-1d"
+    },
+    {
+      "id": "lantern/web#421", "task": "", "yours": true, "number": 421, "kind": "code",
+      "title": "Logo on the receipt", "repo": "lantern/web",
+      "state": "changes",
+      "ci": { "state": "ok", "checks": [
+        { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/web/runs/9204" } ] },
+      "reviewers": [ { "person": "tomas-lind", "verdict": "changes", "since": "@-3h" } ],
+      "conflict": false, "link": "https://code.example.test/lantern/web/pull/421",
+      "head": "lan-253-receipt-logo", "base": "main",
+      "description": "The shop's logo is printed at the top of the receipt.", "diff": null, "updated": "@-3h"
+    },
+    {
+      "id": "lantern/api#417", "task": "", "yours": true, "number": 417, "kind": "code",
+      "title": "LAN-255 Send the receipt again", "repo": "lantern/api",
+      "state": "merged",
+      "ci": { "state": "ok", "checks": [] },
+      "reviewers": [ { "person": "priya-raman", "verdict": "approved", "since": "@-2d" } ],
+      "conflict": false, "link": "https://code.example.test/lantern/api/pull/417",
+      "head": "receipt-resend", "base": "main",
+      "description": "A buyer can have the receipt sent again from the order page.", "diff": null, "updated": "@-1d"
     }
   ],
 

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,7 @@ import (
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/youtrack"
+	"github.com/vossforge/slackoff/internal/youtrack/youtracktest"
 )
 
 const ytToken = "perm:example-user.bWFkZS11cA==.made-up-token"
@@ -258,42 +261,37 @@ const ytSubtasks = `[` +
 	`"links":[{"direction":"INWARD","linkType":{"name":"Subtask","sourceToTarget":"parent for","targetToSource":"subtask of"},"issues":[{"idReadable":"APP-5","summary":"Move the servers"}]}]},` +
 	`{"idReadable":"APP-30","summary":"Not the owner's","project":{"shortName":"APP"},"customFields":[{"name":"Developer","$type":"SingleUserIssueCustomField","value":null}]}]`
 
-func TestYouTrackIssuesComeWithTheirSubtasksAndAPickedProjectStaysEvenEmpty(t *testing.T) {
+func TestYouTrackParentIssuesAreProjectsAndAPickedProjectStaysEvenEmpty(t *testing.T) {
 	f, y := withYouTrack(t)
 	y.mu.Lock()
 	y.issues = ytSubtasks
 	y.mu.Unlock()
 	pick(t, f, "project", "APP", model.PickWorking)
 	pick(t, f, "project", "WEB", model.PickWorking)
-	until(t, "the issues are read", func() bool { return task(f.Facts(), "APP-10") != nil && !f.feeding(feedTracker) })
+	until(t, "the issues are read", func() bool { return task(f.Facts(), "APP-11") != nil && !f.feeding(feedTracker) })
 	got := f.Facts()
-	parent, open, mine := task(got, "APP-10"), task(got, "APP-11"), task(got, "APP-20")
-	if parent == nil || open == nil || mine == nil || task(got, "APP-12") != nil || task(got, "APP-30") != nil {
+	open, mine := task(got, "APP-11"), task(got, "APP-20")
+	// the parent is the project, not a task in it; a resolved subtask and
+	// one of nobody's are not shown
+	if open == nil || mine == nil || task(got, "APP-10") != nil || task(got, "APP-12") != nil || task(got, "APP-30") != nil {
 		t.Fatalf("tasks = %+v", got.Tasks)
 	}
-	if parent.TrackerState != "In Progress" || parent.Assignee != "Example User" || parent.Parent != "" || parent.Project != "APP" {
-		t.Errorf("the parent = %+v", parent)
-	}
-	// a parent's open subtask shows under it, whoever does it
-	if open.Parent != "APP-10" || open.ParentTitle != "Sign up with a phone number" || open.Assignee != "A Colleague" || open.Project != "APP" {
+	// a parent's open subtask shows in it, whoever does it
+	if open.Parent != "APP-10" || open.ParentTitle != "Sign up with a phone number" || open.Assignee != "A Colleague" || open.Project != "app-10" {
 		t.Errorf("its subtask = %+v", open)
 	}
-	// the owner's subtask of someone else's parent shows, with the parent's title
-	if mine.Parent != "APP-5" || mine.ParentTitle != "Move the servers" || task(got, "APP-5") != nil {
+	// the owner's subtask of someone else's parent shows in that parent
+	if mine.Parent != "APP-5" || mine.ParentTitle != "Move the servers" || mine.Project != "app-5" || task(got, "APP-5") != nil {
 		t.Errorf("the owner's subtask = %+v", mine)
 	}
-	// each task in its YouTrack project; the picked one with nothing of the
-	// owner's is there, empty, by its YouTrack name, and no repository is one
-	var app, web *model.Project
-	for i := range got.Projects {
-		switch got.Projects[i].ID {
-		case "APP":
-			app = &got.Projects[i]
-		case "WEB":
-			web = &got.Projects[i]
-		}
+	// each parent is a project by its title; the YouTrack project all of
+	// whose issues went to their parents is not one more, the picked one
+	// with nothing of the owner's is there, empty, by its YouTrack name
+	names := map[string]string{}
+	for _, p := range got.Projects {
+		names[p.ID] = p.Name
 	}
-	if app == nil || app.Name != "The app" || web == nil || web.Name != "Web site" {
+	if names["app-10"] != "Sign up with a phone number" || names["app-5"] != "Move the servers" || names["WEB"] != "Web site" || names["APP"] != "" {
 		t.Fatalf("projects = %+v", got.Projects)
 	}
 	for _, mt := range got.Tasks {
@@ -306,5 +304,54 @@ func TestYouTrackIssuesComeWithTheirSubtasksAndAPickedProjectStaysEvenEmpty(t *t
 func TestASearchYouTrackDoesNotTakeIsSaidAsSuch(t *testing.T) {
 	if p := youtrackProblem(youtrack.ErrQuery); p != ytQuery {
 		t.Errorf("problem = %q", p)
+	}
+}
+
+// The owner's YouTrack as many keep one alone: a project is an issue with
+// subtasks, written by the owner and assigned to nobody. Each parent is a
+// project with its open subtasks in it, by state; the issues of none are
+// in their YouTrack project; the picked project with nothing is empty.
+func TestAYouTrackKeptAloneShowsItsParentsAsProjects(t *testing.T) {
+	f, y := newLive(t), youtracktest.Home("example-user")
+	y.Start(t)
+	kind, never := "youtrack", -1
+	if err := f.do(t, action.Action{Type: "settings.update", Settings: &action.SettingsPatch{Tracker: &kind, TrackerEvery: &never}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.do(t, action.Action{Type: "integration.connect", ID: "youtrack", Secret: y.Token, Address: y.URL}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the projects are listed", func() bool { return !f.feeding(feedProjects) })
+	for _, p := range []string{"HOME", "WORK", "OLD"} {
+		pick(t, f, "project", p, model.PickWorking) // one after the other, while the first is read
+	}
+	until(t, "the issues are read", func() bool { return task(f.Facts(), "WORK-1") != nil && !f.feeding(feedTracker) })
+	got := f.Facts()
+	in := map[string][]string{}
+	for _, mt := range got.Tasks {
+		in[mt.Project] = append(in[mt.Project], mt.Key)
+	}
+	for _, ks := range in {
+		slices.Sort(ks)
+	}
+	want := map[string][]string{"home-1": {"HOME-2", "HOME-3", "HOME-5", "HOME-6", "HOME-7"}, "home-12": {"HOME-11"}, "HOME": {"HOME-8"}, "WORK": {"WORK-1"}}
+	if !reflect.DeepEqual(in, want) {
+		t.Fatalf("tasks by project = %v; want %v", in, want)
+	}
+	names := map[string]string{}
+	for _, p := range got.Projects {
+		names[p.ID] = p.Name
+	}
+	if len(names) != 5 || names["home-1"] != "Move to the new flat" || names["home-12"] != "Clear the attic" || names["HOME"] != "Home" || names["WORK"] != "Side work" || names["OLD"] != "Old things" {
+		t.Errorf("projects = %v", names)
+	}
+	// each by the kind of its state
+	for key, begun := range map[string]bool{"HOME-2": false, "HOME-6": false, "HOME-3": true, "HOME-5": true, "HOME-7": true, "WORK-1": true} {
+		if mt := task(got, key); mt.Started != begun {
+			t.Errorf("%s (%s) begun: %v", key, mt.TrackerState, mt.Started)
+		}
+	}
+	if mt := task(got, "HOME-7"); mt.Parent != "HOME-3" {
+		t.Errorf("the subtask of a subtask = %+v", mt)
 	}
 }

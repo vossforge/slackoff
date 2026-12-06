@@ -10,6 +10,7 @@ package rules
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 	"unicode"
@@ -145,6 +146,7 @@ type Index struct {
 	openThreads  map[string][]*model.ReviewerThread
 	running      map[string]*model.Agent
 	people       map[string]string
+	tickets      map[string][]string // PullTickets, found once when first asked
 }
 
 // NewIndex builds an index over facts as seen at the moment now.
@@ -536,9 +538,42 @@ func (ix *Index) Task(t *model.Task) TaskView {
 				return v
 			}
 		}
-		v.Turn, v.Text = Idle, idleText(t, prs)
+		// the owner's own pull requests for its ticket, opened by hand: where they stand is where the task stands
+		linked := ix.ticketPulls(t)
+		for _, want := range []Turn{Problem, Mine, Colleagues} {
+			for _, pr := range linked {
+				if pr.State == model.PRMerged {
+					continue
+				}
+				if pv := ix.PR(pr); pv.Turn == want {
+					v.Turn, v.Text, v.Since = want, pv.Text+" on “"+pr.Title+"”", pv.Since
+					return v
+				}
+			}
+		}
+		v.Turn, v.Text = Idle, idleText(t, append(slices.Clone(prs), linked...))
 	}
 	return v
+}
+
+// ticketPulls are the owner's pull requests that are for a task without
+// the task holding them: opened by hand, they name its key or the tracker
+// links them.
+func (ix *Index) ticketPulls(t *model.Task) []*model.PullRequest {
+	if ix.tickets == nil {
+		ix.tickets = PullTickets(ix.f)
+	}
+	var out []*model.PullRequest
+	named := keyPattern(t.Key)
+	for _, list := range [][]model.PullRequest{ix.f.PullRequests, ix.f.OtherPulls} {
+		for i := range list {
+			p := &list[i]
+			if p.Task == "" && p.State != model.PRClosed && (pullOf(p, t, named) || slices.Contains(ix.tickets[p.ID], t.Key)) {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 func idleText(t *model.Task, prs []*model.PullRequest) string {
@@ -586,8 +621,11 @@ func (ix *Index) column(t *model.Task, running bool) int {
 	return t.Stage
 }
 
-// Derive computes everything the client shows from one set of facts.
+// Derive computes everything the client shows from one set of facts. The
+// tasks are settled first (see Settle): the facts given come back with the
+// stage their pull requests show, as the clients read it there too.
 func Derive(f *model.Facts, now time.Time) Derived {
+	f.Tasks = Settle(f)
 	ix := NewIndex(f, now)
 	d := Derived{PRs: map[string]PRView{}, Tasks: map[string]TaskView{}, Projects: map[string]Progress{}}
 	h := Home{Chat: []string{}, Work: []string{}, Reviews: []string{}, Questions: []string{}, Approvals: []string{}, Messages: []string{}, Replies: []string{}, Merges: []string{}, Problems: []string{}, Pulls: []string{}, Plans: []string{}}
@@ -596,6 +634,7 @@ func Derive(f *model.Facts, now time.Time) Derived {
 		d.Projects[p.ID] = Progress{}
 	}
 	tickets := PullTickets(f)
+	ix.tickets = tickets
 	for i := range f.PullRequests {
 		pr := &f.PullRequests[i]
 		v := ix.PR(pr)

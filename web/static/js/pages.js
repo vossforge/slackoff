@@ -517,10 +517,25 @@ export function projects(all) {
       h("span", { class: "grow" }, x.name), h("button", { class: "quiet", onclick: () => act({ type: "pick.set", scope: "shown", id: x.id, mode: "other" }, x.name + " is shown again") }, "Show")))) : null);
 }
 
-/** A project with no task and no overview is quiet: it waits behind a fold, out of the way. */
+/** A project with no task and no overview is quiet: it waits behind a fold, out of the way. One the owner's documents tell of is not: the owner wrote it down. */
 export function isQuiet(p) {
   const g = state.snap.derived.projects[p.id];
-  return !p.brief && !p.briefWriting && !(g && g.done + g.inReview + g.inProgress + g.notStarted);
+  return !p.brief && !p.briefWriting && !p.known && !(g && g.done + g.inReview + g.inProgress + g.notStarted);
+}
+
+/** Where a project was found, in one quiet line: the tracker, a document of the owner's, or both; then what the document says of it that the page does not. */
+function knownFrom(p) {
+  const from = p.from || [], k = p.known;
+  if (!from.length && !k) return null;
+  const parts = [];
+  if (from.includes("tracker")) parts.push("the tracker");
+  if (from.includes("document") || k) parts.push(k?.file ? "a document: " + k.file : "a document");
+  const tickets = (k?.tickets || []), people = (k?.people || []);
+  return h("div", { class: "known muted small" },
+    h("p", {}, "From " + parts.join(" · ")),
+    k?.goal && k.goal !== p.focus ? h("p", {}, k.goal) : null,
+    people.length ? h("p", {}, "People: " + people.join(", ")) : null,
+    tickets.length ? h("p", {}, "Tickets: ", tickets.map((t, i) => [i ? ", " : "", byId(state.snap.tasks, t, "key") ? h("a", { href: "#/task/" + t }, t) : t])) : null);
 }
 
 function projectCards(list) {
@@ -643,6 +658,7 @@ export function project(id) {
           h("button", { class: "quiet", onclick: () => act({ type: "pick.set", scope: "shown", id, mode: "hidden" }, p.name + " is hidden. Projects shows it again") }, "Hide project"))),
       documentOpen(id) ? writeDocument(id) : null,
       h("p", {}, p.focus),
+      knownFrom(p),
       p.brief?.deadline ? deadline(p.brief.deadline) : null,
       h("div", { class: "row" },
         p.nextMeeting ? h("span", { class: "muted" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null,

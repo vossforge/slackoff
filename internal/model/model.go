@@ -130,6 +130,30 @@ type Project struct {
 	Documents    []Document `json:"documents"`
 	BriefWriting bool       `json:"briefWriting,omitempty"`
 	BriefError   string     `json:"briefError,omitempty"`
+	// From says where the project was found, quietly shown on it:
+	// FromTracker, FromDocument, or both. Empty for a repository that stands
+	// for the project of the tasks begun in it, and in older answers.
+	From []string `json:"from,omitempty"`
+	// Known is what the owner's documents say of it; nil when they say
+	// nothing.
+	Known *KnownProject `json:"known,omitempty"`
+}
+
+// Where a project was found.
+const (
+	FromTracker  = "tracker"
+	FromDocument = "document"
+)
+
+// KnownProject is a project as the documents the owner gave describe it:
+// its name, what it is for, the tickets and the people they link to it,
+// and the file that tells most of it.
+type KnownProject struct {
+	Name    string   `json:"name"`
+	Goal    string   `json:"goal,omitempty"`
+	File    string   `json:"file,omitempty"`
+	Tickets []string `json:"tickets"`
+	People  []string `json:"people"`
 }
 
 // HiddenProject is a project the owner put away, by its id and name.
@@ -1591,6 +1615,10 @@ type Knowledge struct {
 	// Pretend: the test data. A file that is chosen stays on the owner's
 	// disk, and only its name and size are shown.
 	Pretend bool `json:"pretend,omitempty"`
+	// Projects are the projects the last reading found in the files; each
+	// is one of the projects shown, the tracker's of the same name or
+	// tickets, or one of its own (MergeKnown).
+	Projects []KnownProject `json:"projects,omitempty"`
 }
 
 // Learned is what an assistant wrote down after studying the owner's

@@ -115,6 +115,8 @@ func TestSeedShowsEveryKindOfTurn(t *testing.T) {
 		"LAN-169": rules.Idle,
 		"LAN-215": rules.NotStarted, "LAN-230": rules.NotStarted, "LAN-150": rules.Done,
 		"LAN-250": rules.NotStarted, "LAN-251": rules.NotStarted,
+		// begun outside the app: what their pull requests say, whatever the tracker calls the state
+		"LAN-252": rules.Colleagues, "LAN-253": rules.Mine, "LAN-254": rules.Idle, "LAN-255": rules.Idle, "LAN-256": rules.Done,
 	}
 	seen := map[rules.Turn]bool{}
 	for key, turn := range want {
@@ -1042,6 +1044,26 @@ func TestAFileGivenToTheDemoIsListedAndNeverKept(t *testing.T) {
 	if k = h.Facts().Knowledge; k.Reading || k.Summary == "" || k.SummaryAt == nil || k.Stale {
 		t.Fatalf("after the reading: %+v", k)
 	}
+	// The projects the notes tell of: one the tracker has, by its tickets,
+	// and one of the notes alone.
+	f := h.Facts()
+	byID := map[string]model.Project{}
+	for _, p := range f.Projects {
+		byID[p.ID] = p
+	}
+	if c := byID["checkout"]; !slices.Equal(c.From, []string{model.FromTracker, model.FromDocument}) || c.Known == nil ||
+		c.Name != "Checkout rewrite, take 3" || c.Known.File != "notes/checkout-decisions.md" {
+		t.Fatalf("the tracker's project found in the notes: %+v", c)
+	}
+	if g := byID["gift-cards"]; !slices.Equal(g.From, []string{model.FromDocument}) || g.Known == nil || g.Focus == "" || len(g.Known.People) != 2 {
+		t.Fatalf("the project of the notes alone: %+v", g)
+	}
+	if s := byID["search"]; !slices.Equal(s.From, []string{model.FromTracker}) || s.Known != nil {
+		t.Fatalf("a project the notes do not tell of: %+v", s)
+	}
+	if n := len(f.Projects); n != len(newHarness(t, "").Facts().Projects)+1 {
+		t.Fatalf("%d projects: one more than before, none twice", n)
+	}
 	// Another file makes the summary an old one; with no file left there is none.
 	h.mustDo(action.Action{Type: "knowledge.try", Text: "more.md", Bytes: 10})
 	if k = h.Facts().Knowledge; !k.Stale || len(k.Archives) != 2 || k.Archives[0].ID == k.Archives[1].ID {
@@ -1053,6 +1075,9 @@ func TestAFileGivenToTheDemoIsListedAndNeverKept(t *testing.T) {
 	}
 	if k = h.Facts().Knowledge; len(k.Archives) != 0 || k.Summary != "" || k.Stale {
 		t.Fatalf("with every file removed: %+v", k)
+	}
+	if slices.ContainsFunc(h.Facts().Projects, func(p model.Project) bool { return p.ID == "gift-cards" }) {
+		t.Fatal("the notes' project stays with no notes")
 	}
 	// Stopped in the middle, nothing is written.
 	h.mustDo(action.Action{Type: "knowledge.try", Text: "notes.zip", Bytes: 1})
@@ -1136,5 +1161,47 @@ func TestEveryReviewOnHomeIsOneThatWaits(t *testing.T) {
 	}
 	if _, d := h.derived(); d.Home.Count != count-1 {
 		t.Errorf("count = %d, want %d", d.Home.Count, count-1)
+	}
+}
+
+func TestTicketsBegunOutsideTheAppStandWhereTheirPullRequestsAre(t *testing.T) {
+	h := newHarness(t, "")
+	f, d := h.derived()
+	f.Tasks = rules.Settle(&f) // as Derive sends them
+	for _, c := range []struct {
+		key   string
+		stage int
+		col   int
+	}{
+		{"LAN-252", 3, 3}, // "Code Review", its pull request waits for reviewers
+		{"LAN-253", 1, 1}, // "Ready for dev", yet changes were asked on its pull request: back at work
+		{"LAN-254", 5, 5}, // "QA": testing, by the kind of its state
+		{"LAN-255", 5, 5}, // "Waiting for deploy", its pull request merged
+	} {
+		tk, v := findTask(f, c.key), d.Tasks[c.key]
+		if !tk.Started || tk.Stage != c.stage || v.Column != c.col {
+			t.Errorf("%s: started %v, stage %d, column %d; want stage %d, column %d", c.key, tk.Started, tk.Stage, v.Column, c.stage, c.col)
+		}
+		for _, a := range v.Actions {
+			if a.Kind == "plan" {
+				t.Errorf("%s offers a plan for written code", c.key)
+			}
+		}
+	}
+	if v := d.Tasks["LAN-256"]; v.Column != -1 {
+		t.Errorf("a ticket the tracker cancelled is on the board: column %d", v.Column)
+	}
+	if v := d.Tasks["LAN-250"]; v.Turn != rules.NotStarted || v.Column != 0 {
+		t.Errorf("a ticket nobody began: %+v", v)
+	}
+	if p := d.Projects["receipts"]; p.NotStarted != 2 || p.InReview != 3 || p.InProgress != 1 || p.Done != 1 {
+		t.Errorf("the receipts' progress: %+v", p)
+	}
+
+	// starting one begun before keeps where it is: no plan is written
+	h.mustDo(action.Action{Type: "task.start", Task: "LAN-252"})
+	f = h.Facts()
+	if tk := findTask(f, "LAN-252"); !tk.Started || tk.Stage != 3 || tk.Plan != "" || slices.ContainsFunc(f.Assistant.Agents, func(a model.Agent) bool { return a.Task == "LAN-252" }) {
+		t.Errorf("started again from nothing: %+v, agents %v", tk, f.Assistant.Agents)
 	}
 }

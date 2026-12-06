@@ -163,6 +163,32 @@ func (l *Live) feedsAnew() {
 	}
 }
 
+// readAgain starts read once the read of this feed that runs now ends: a
+// read asked for with something new, as a project just picked, is not lost
+// to one that began before it. False when none runs: read is to start now.
+func (l *Live) readAgain(id string, read func()) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.feeds[id] {
+		return false
+	}
+	l.again[id] = read
+	return true
+}
+
+// fedDone ends a read of a feed, and starts the one asked for meanwhile.
+func (l *Live) fedDone(id string) {
+	l.mu.Lock()
+	delete(l.feeds, id)
+	delete(l.fedSince, id)
+	next := l.again[id]
+	delete(l.again, id)
+	l.mu.Unlock()
+	if next != nil {
+		go next()
+	}
+}
+
 // feeding says whether a read of this feed runs right now.
 func (l *Live) feeding(id string) bool {
 	l.mu.Lock()
@@ -235,12 +261,7 @@ func (l *Live) readFeed(k feed, r feedRead, fresh bool) {
 	l.mu.Unlock()
 	go func() {
 		defer l.changed()
-		defer func() {
-			l.mu.Lock()
-			delete(l.feeds, k.id)
-			delete(l.fedSince, k.id)
-			l.mu.Unlock()
-		}()
+		defer l.fedDone(k.id)
 		l.feedOnce(k, r, fresh)
 	}()
 	// Not here and now: readFeed is called while the facts are read, and

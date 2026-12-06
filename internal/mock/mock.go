@@ -195,6 +195,9 @@ func (m *Mock) Facts() model.Facts {
 			f.Projects[i].Notes[j].Markdown = ""
 		}
 	}
+	if f.Knowledge != nil { // the projects the notes tell of are projects too
+		model.MergeKnown(&f, f.Knowledge.Projects)
+	}
 	for i := range f.LineNotes {
 		fillDialogue(&f.LineNotes[i])
 	}
@@ -704,6 +707,18 @@ func (m *Mock) do(a action.Action) error {
 		}
 		if t.Started {
 			return refuse("This task is already started")
+		}
+		// work begun before, in the tracker or in a pull request, goes on where it is: no plan for written code
+		for _, s := range rules.Settle(&m.st.Facts) {
+			if s.Key != t.Key || s.Stage == 0 {
+				continue
+			}
+			t.Started, t.Stage = true, s.Stage
+			if t.StageDates[s.Stage] == nil {
+				t.StageDates[s.Stage] = &now
+			}
+			m.say("task:"+t.Key, "event", "Task started where it stands: "+model.Stages[s.Stage]+". It has work on it already, so no plan is written.")
+			return nil
 		}
 		t.Started, t.Stage, t.TrackerState = true, 0, "In progress"
 		t.StageDates[0] = &now
