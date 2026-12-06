@@ -7,6 +7,7 @@
 package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.CLOSE_WHY
 import com.vossforge.slackoff.model.Changes
 import com.vossforge.slackoff.model.CheckRow
 import com.vossforge.slackoff.model.Confirm
@@ -25,6 +26,7 @@ import com.vossforge.slackoff.model.ThreadBox
 import com.vossforge.slackoff.model.ThreadLine
 import com.vossforge.slackoff.model.Turn
 import com.vossforge.slackoff.model.changesPage
+import com.vossforge.slackoff.model.reason
 import com.vossforge.slackoff.model.taskPage
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -282,6 +284,7 @@ class ChangesPageTest {
         assertEquals("Fix the one-cent bug accounting found — lantern/api #405", asks.lines[0])
         assertTrue(asks.lines[1], asks.lines[1].contains("can be reopened there") && asks.lines[1].contains("is kept"))
         assertEquals("Close it", asks.yes)
+        assertEquals("Close asks why", CLOSE_WHY, asks.why)
         assertEquals("the bottom holds no pull request action", nothing, p.offers)
 
         val merged = checkNotNull(page("lantern/api#405", Fixture.changed { tree -> tree.at("pullRequests", 3) { it.with("state", "merged") } }))
@@ -477,5 +480,20 @@ class ChangesPageTest {
         val none = checkNotNull(page("lantern/web#388", Fixture.changed { it.having("pullRequests", "lantern/web#388") { p -> p.with("ci", json("{\"state\":\"none\",\"checks\":[]}")) } })?.tests)
         assertEquals("No checks ran for this pull request.", none.checksEmpty)
         assertEquals(listOf("Checks on the code host", "The assistant's own tests", "Clicked through in the app"), listOf(TestsTab.CHECKS, TestsTab.OWN, TestsTab.CLICKED))
+    }
+
+    @Test
+    fun `a close says why with a pick, the pull request that replaced it, or a few words`() {
+        val why = CLOSE_WHY
+        assertEquals("Why is it closed?", why.question)
+        assertEquals(listOf("Replaced by another PR", "No longer needed", "Done another way", "Duplicate"), why.picks)
+        assertEquals("The reason goes to the pull request as your comment.", why.note)
+        assertEquals("no reason, no close", "", why.reason("", "", "   "))
+        assertEquals("replaced by nothing is no reason", "", why.reason("Replaced by another PR", " ", ""))
+        assertEquals("Replaced by #57", why.reason("Replaced by another PR", " 57 ", ""))
+        assertEquals("Replaced by https://code.example.test/lantern/api/pull/57", why.reason("Replaced by another PR", "https://code.example.test/lantern/api/pull/57", ""))
+        assertEquals("No longer needed", why.reason("No longer needed", "57", ""))
+        assertEquals("Duplicate. of #6", why.reason("Duplicate", "", " of #6 "))
+        assertEquals("the API changed", why.reason("", "", "the API changed"))
     }
 }

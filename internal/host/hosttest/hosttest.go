@@ -51,6 +51,6 @@ func (Silent) AskReviewers(context.Context, string, host.Pull, []string) error {
 	return host.ErrUnreachable
 }
 
-func (Silent) Close(context.Context, string, host.Pull) error { return host.ErrUnreachable }
+func (Silent) Close(context.Context, string, host.Pull, string) error { return host.ErrUnreachable }
 
 func (Silent) RerunChecks(context.Context, string, host.Pull) error { return host.ErrUnreachable }

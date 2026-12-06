@@ -89,4 +89,29 @@ class PullsPageTest {
         assertEquals("", empty.summary)
         assertEquals("pull requests that were not read are not shown", PullsPage(), pullsPage(Fixture.own, Fixture.now))
     }
+
+    @Test
+    fun `the ones closed lately come last, folded, each with why`() {
+        val closed = Fixture.changed { tree ->
+            tree.with(
+                "closedPulls",
+                json(
+                    """[{"id":"lantern/api#401","task":"LAN-176","number":401,"title":"Send the confirmation twice","repo":"lantern/api","state":"closed","host":"GitHub",
+                    "reviewers":[],"link":"https://code.example.test/lantern/api/pull/401","closeReason":"Replaced by #398","closedAt":"${Fixture.snapshot.fetchedAt}"}]""",
+                ),
+            )
+        }
+        val last = pullsPage(closed, Fixture.now).groups.last()
+        assertEquals("Closed lately", last.title)
+        assertFalse("closed ones wait for nobody", last.open)
+        val row = last.rows.single()
+        assertEquals("Closed", row.badge)
+        assertEquals("Closed: Replaced by #398", row.next)
+        assertEquals("lantern/api #401", row.facts[0])
+        assertTrue(row.facts.toString(), row.facts[1].startsWith("closed "))
+        assertNull("there is no page for a closed one in the app", row.to)
+        assertEquals("https://code.example.test/lantern/api/pull/401", row.out)
+        assertTrue("none closed, no group", pullsPage(Fixture.snapshot, Fixture.now).groups.none { it.title == "Closed lately" })
+    }
 }
+

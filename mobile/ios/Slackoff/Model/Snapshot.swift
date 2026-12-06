@@ -12,6 +12,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var people: [Person] = []
     var tasks: [WorkTask] = []
     var pullRequests: [PullRequest] = []
+    /// The ones the owner closed from the app lately, with why.
+    var closedPulls: [PullRequest] = []
     var reviewerThreads: [ReviewerThread] = []
     var questions: [Question] = []
     var outgoingMessages: [OutgoingMessage] = []
@@ -61,6 +63,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         people = c.read("people", or: [])
         tasks = c.read("tasks", or: [])
         pullRequests = c.read("pullRequests", or: [])
+        closedPulls = c.read("closedPulls", or: [])
         reviewerThreads = c.read("reviewerThreads", or: [])
         questions = c.read("questions", or: [])
         outgoingMessages = c.read("outgoingMessages", or: [])
@@ -1085,6 +1088,9 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var testing = false
     /// The assistant's last report on its tests; nil when there is none.
     var tested: TestReport?
+    /// Why the owner closed it from the app, and when; empty while it is open.
+    var closeReason = ""
+    var closedAt = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -1119,6 +1125,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
         publish = c.read("publish", or: "")
         link = c.read("link", or: "")
         fix = c.read("fix", or: nil)
+        closeReason = c.read("closeReason", or: "")
+        closedAt = c.read("closedAt", or: "")
     }
 
     private struct CI: Decodable {
@@ -1710,10 +1718,13 @@ struct TaskPull: Decodable, Equatable, Sendable {
     var review = ""
     var link = ""
     var host = ""
+    /// Why a closed one was closed, when the app closed it.
+    var reason = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         id = c.read("id", or: "")
+        reason = c.read("reason", or: "")
         repo = c.read("repo", or: "")
         number = c.read("number", or: 0)
         title = c.read("title", or: "")

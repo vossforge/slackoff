@@ -100,8 +100,8 @@ func (f *fakeGitHub) AskReviewers(_ context.Context, _ string, p host.Pull, logi
 	return f.changed(fmt.Sprintf("ask %s on %s", strings.Join(logins, " "), hubID(p.Repo, p.Number)))
 }
 
-func (f *fakeGitHub) Close(_ context.Context, _ string, p host.Pull) error {
-	return f.changed("close " + hubID(p.Repo, p.Number))
+func (f *fakeGitHub) Close(_ context.Context, _ string, p host.Pull, reason string) error {
+	return f.changed("close " + hubID(p.Repo, p.Number) + ": " + reason)
 }
 
 func (f *fakeGitHub) RerunChecks(_ context.Context, _ string, p host.Pull) error {

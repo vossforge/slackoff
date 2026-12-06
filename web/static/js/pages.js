@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, closedRow } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -332,7 +332,7 @@ export function pulls() {
     if (needsMe) mine += list.length;
     return box(label, list.map((p) => prRow(p)), { key: "prs:" + group, open: needsMe, count: list.length, tone: group === "problem" ? "warn" : needsMe ? "mine" : "", note: needsMe ? "waits for you" : "" });
   });
-  const requests = s.reviewRequests, asked = requests.filter((r) => !r.verdict).length;
+  const requests = s.reviewRequests, asked = requests.filter((r) => !r.verdict).length, closed = s.closedPulls || [];
   const host = s.codeHost, from = host?.names || "the code host"; // one's own data: how fresh the reading of the code host is
   return h("div", {},
     h("header", { class: "page-head" }, h("div", { class: "head-line" }, h("h1", {}, "My pull requests"),
@@ -341,7 +341,8 @@ export function pulls() {
       open.length ? h("p", { class: "muted" }, mine ? `${mine} of ${open.length} wait for you.` : "None of them waits for you.", " The rest is with reviewers or the assistant.") : null),
     !open.length && !requests.length ? empty(host?.reading ? `Reading your pull requests from ${from}…` : "No open pull requests and nobody is asking for your review.") : null,
     blocks,
-    requests.length ? box("Asked for your review", requests.map(requestRow), { key: "prs:requests", open: true, count: requests.length, tone: asked ? "mine" : "", note: asked ? "waits for you" : "" }) : null);
+    requests.length ? box("Asked for your review", requests.map(requestRow), { key: "prs:requests", open: true, count: requests.length, tone: asked ? "mine" : "", note: asked ? "waits for you" : "" }) : null,
+    closed.length ? box("Closed lately", closed.map(closedRow), { key: "prs:closed", open: false, count: closed.length }) : null);
 }
 
 // --- Projects ---

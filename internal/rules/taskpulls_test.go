@@ -81,3 +81,23 @@ func TestATaskAndItsPullRequestsDisagreeOnlyTwoWays(t *testing.T) {
 		}
 	}
 }
+
+func TestAClosedPullRequestStaysOnItsTaskWithWhy(t *testing.T) {
+	f := model.Facts{
+		Tasks:        []model.Task{{Key: "PAY-12", Started: true}},
+		PullRequests: []model.PullRequest{pr("acme/app#7", model.PRPublished, func(p *model.PullRequest) { p.Task = "PAY-12" })},
+		ClosedPulls: []model.PullRequest{pr("acme/app#6", model.PRClosed, func(p *model.PullRequest) {
+			p.Task, p.CloseReason = "PAY-12", "Replaced by #7"
+		})},
+	}
+	pulls := TaskPulls(&f, &f.Tasks[0])
+	if len(pulls) != 2 || pulls[0].ID != "acme/app#7" || pulls[1].ID != "acme/app#6" {
+		t.Fatalf("pulls = %+v", pulls)
+	}
+	if p := pulls[1]; p.State != PullClosed || p.Reason != "Replaced by #7" {
+		t.Errorf("the closed one: %+v", p)
+	}
+	if pulls[0].Reason != "" {
+		t.Errorf("an open one has no reason: %+v", pulls[0])
+	}
+}

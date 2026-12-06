@@ -655,6 +655,11 @@ button.whole-file { min-height: 0; padding: 1px 8px; font-size: 12.5px; }
 dialog.sheet .record textarea, dialog.sheet .record input[type="text"] { width: 100%; }
 dialog.sheet .record label:not(.button) { display: block; font-weight: 600; margin-bottom: -6px; }
 dialog.sheet .record label .muted { font-weight: 400; }
+dialog.sheet .close-form > * + * { margin-top: 10px; }
+dialog.sheet .close-form textarea, dialog.sheet .close-form input[type="text"] { width: 100%; }
+dialog.sheet .close-picks { gap: 6px; }
+dialog.sheet .close-picks button.chip { border: 1px solid var(--line); cursor: pointer; }
+dialog.sheet .close-other-row[hidden] { display: none; }
 .switch { display: flex; gap: 10px; align-items: center; min-height: 36px; }
 
 /* the first start: the tour, the choice, the login */

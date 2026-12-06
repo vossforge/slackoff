@@ -207,6 +207,19 @@ final class TaskPageTests: XCTestCase {
         XCTAssertNil(TaskPullList(s, key: "LAN-215"), "a task with no pull request lists none")
     }
 
+    func testAPullRequestClosedFromTheAppSaysWhyOnItsTask() throws {
+        let closed = Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any]
+            var tasks = derived["tasks"] as! [String: Any]
+            var task = tasks["LAN-198"] as! [String: Any]
+            task["pulls"] = [["id": "lantern/web#370", "repo": "lantern/web", "number": 370, "title": "Old", "state": "closed", "reason": "No longer needed"]]
+            tasks["LAN-198"] = task
+            derived["tasks"] = tasks
+            tree["derived"] = derived
+        }
+        XCTAssertEqual(TaskPullList(closed, key: "LAN-198")?.groups.first?.rows.first?.facts, "lantern/web · closed · Closed: No longer needed")
+    }
+
     func testTheMarkComesOnlyWhereTheTaskAndItsPullRequestsDisagree() {
         XCTAssertEqual(TaskPullList(Fixture.snapshot, key: "LAN-169")?.off, "All merged, the task is not done")
         XCTAssertEqual(TaskPullList(Fixture.snapshot, key: "LAN-176")?.off, "")

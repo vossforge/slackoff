@@ -199,3 +199,23 @@ func TestWhatGitLabSaysWhenItRefuses(t *testing.T) {
 	f.status[path] = http.StatusTooManyRequests
 	refusal(t, c.Reply(context.Background(), token, pull(), "aaaaaaaa11111111", "x"), "wait a little")
 }
+
+func TestClosingSaysWhyFirst(t *testing.T) {
+	f, c := serve(t, map[string]string{"POST " + mr + "/notes": `{"id":1}`, "PUT " + mr: `{"state":"closed"}`})
+	if err := c.Close(context.Background(), token, pull(), ""); err == nil || f.did("POST "+mr+"/notes")+f.did("PUT "+mr) != 0 {
+		t.Fatalf("closed with no reason: %v", err)
+	}
+	if err := c.Close(context.Background(), token, pull(), "Closing: Done another way"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sent(t, "POST "+mr+"/notes"); got["body"] != "Closing: Done another way" {
+		t.Errorf("the note: %v", got)
+	}
+	if got := f.sent(t, "PUT "+mr); got["state_event"] != "close" {
+		t.Errorf("the close: %v", got)
+	}
+	f.status["POST "+mr+"/notes"] = http.StatusForbidden
+	if err := c.Close(context.Background(), token, pull(), "Closing: Duplicate"); err == nil || f.did("PUT "+mr) != 1 {
+		t.Errorf("it closed although the reason was not posted: %v", err)
+	}
+}

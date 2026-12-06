@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // "My pull requests" as words: the open ones by what happens to them next,
-// then the reviews colleagues ask for. The same blocks, in the same order,
+// then the reviews colleagues ask for, then the ones closed lately with why. The same blocks, in the same order,
 // as the browser client.
 
 import Foundation
@@ -93,6 +93,9 @@ extension PullsPage {
             let asked = requests.contains { !$0.judged }
             groups.append(PullsGroup(title: "Asked for your review", note: asked ? "waits for you" : "", open: true, rows: requests.map { Self.row($0, s, now) }))
         }
+        if !s.closedPulls.isEmpty {
+            groups.append(PullsGroup(title: "Closed lately", rows: s.closedPulls.map { Self.closedRow($0, s, now) }))
+        }
         if open.isEmpty, requests.isEmpty { nothing = "No open pull requests and nobody is asking for your review." }
     }
 
@@ -112,6 +115,16 @@ extension PullsPage {
         let who = s.reviewers(p)
         row.next = v.text + (v.since.isEmpty ? "" : " · " + Words.span(v.since, now: now)) + (who.isEmpty ? "" : " · " + who)
         row.wrong = v.turn == "problem"
+        return row
+    }
+
+    /// One the owner closed from the app lately: why, and when; it opens on its code host only.
+    private static func closedRow(_ p: PullRequest, _ s: Snapshot, _ now: Date) -> PullRow {
+        var row = PullRow(id: "closed:" + p.id, title: p.title, badge: Names.states[p.state] ?? "")
+        row.out = HomePage.secure(p.link)
+        row.facts = [Names.pullRequest(p), p.closedAt.isEmpty ? "" : "closed " + Words.ago(p.closedAt, now: now)].filter { !$0.isEmpty }
+        row.keys = [KeyLink(s, key: p.task.isEmpty ? p.key : p.task, known: true)].compactMap { $0 }
+        row.next = p.closeReason.isEmpty ? "" : "Closed: " + p.closeReason
         return row
     }
 

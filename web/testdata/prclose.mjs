@@ -5,7 +5,11 @@
 // the pull request page's row of actions. It asks first, with the pull
 // request's name and a word that it stays on the code host and can be
 // reopened there; nothing is sent before the yes, and a refused close is one
-// line. The page's row of actions sits under the title: merge, fix, push and
+// line. It asks why, too: a few quick picks, the other pull request's link or
+// number for "Replaced by…", and the owner's own words; "Close it" stays off
+// until there is a reason, which goes along as the action's text and to the
+// pull request as the owner's comment. A closed one shows why in the lists.
+// The page's row of actions sits under the title: merge, fix, push and
 // close together, and the reason it cannot be merged in a calm line. Run by
 // prclose_test.go: node web/testdata/prclose.mjs.
 
@@ -16,6 +20,7 @@ class El {
   getAttribute(k) { return this.attrs.get(k) ?? null; }
   addEventListener(type, f) { (this.on[type] ||= []).push(f); }
   append(...cs) { this.children.push(...cs); }
+  replaceChildren(...cs) { this.children = [...cs]; }
   appendChild(c) { this.children.push(c); return c; }
   remove() { document.body.children = document.body.children.filter((c) => c !== this); }
   showModal() { this.open = true; }
@@ -46,7 +51,7 @@ globalThis.fetch = async (path, req) => {
   return { ok: answer.status < 300, status: answer.status, json: async () => answer.body };
 };
 
-const { newDrawing, prRow, prActions, canClose } = await import("../static/js/parts.js");
+const { newDrawing, prRow, prActions, canClose, closedRow, taskPulls, closeReason } = await import("../static/js/parts.js");
 const { state, onChange } = await import("../static/js/store.js");
 
 let failed = 0;
@@ -57,6 +62,9 @@ const buttons = (n) => all(n).filter((e) => e.tag === "button");
 const button = (n, label) => buttons(n).find((b) => text(b) === label);
 const press = async (b) => { for (const f of b.on.click || []) await f({ preventDefault() {} }); };
 const sheet = () => document.body.children.find((c) => c.tag === "dialog");
+const yes = (d) => button(d, "Close it");
+const field = (d, label) => all(d).find((e) => e.attrs.get("aria-label") === label);
+const type = async (el, v) => { el.value = v; for (const f of el.on.input || []) await f({ target: el }); };
 
 onChange(() => {});
 state.open = {}; state.drafts = {}; state.notices = [];
@@ -107,12 +115,44 @@ check(said.includes("stays on GitHub") && said.includes("can be reopened there")
 await press(button(d, "Cancel"));
 check(sent.length === 0, "Cancel sent " + JSON.stringify(sent));
 
-// the yes sends pr.close and nothing else
+// it asks why: "Close it" stays off until there is a reason
 await press(button(prRow(open), "⋯") || more);
 newDrawing();
 await press(button(prRow(open), "Close…"));
-await press(button(sheet(), "Close it"));
-check(sent.length === 1 && JSON.stringify(sent[0].action) === JSON.stringify({ type: "pr.close", pr: open.id }), "the close sent " + JSON.stringify(sent));
+let s = sheet();
+check(text(s).includes("Why is it closed?"), "the dialog does not ask why: " + text(s));
+check(text(s).includes("The reason goes to the pull request as your comment."), "the dialog does not say where the reason goes: " + text(s));
+for (const c of ["Replaced by another PR", "No longer needed", "Done another way", "Duplicate"]) check(!!button(s, c), "no quick pick " + c);
+check(yes(s).disabled === true, "Close it is on with no reason");
+await press(yes(s));
+check(sent.length === 0, "a close with no reason was sent: " + JSON.stringify(sent));
+const otherRow = () => all(s).find((e) => e.className === "close-other-row");
+check(otherRow().hidden === true, "the other pull request's field shows before Replaced by is picked");
+await press(button(s, "Replaced by another PR"));
+check(otherRow().hidden === false, "Replaced by does not ask for the other pull request");
+check(yes(s).disabled === true, "Replaced by with no other pull request is a reason");
+await type(field(s, "The other pull request"), " 57 ");
+check(yes(s).disabled === false, "Close it stays off with a reason");
+await press(yes(s));
+check(sent.length === 1 && JSON.stringify(sent[0].action) === JSON.stringify({ type: "pr.close", pr: open.id, text: "Replaced by #57" }), "the close sent " + JSON.stringify(sent));
+
+// a pick, one's own words, or both
+check(closeReason("No longer needed", "", "") === "No longer needed", "a pick alone");
+check(closeReason("", "", "  the API changed ") === "the API changed", "words alone");
+check(closeReason("Duplicate", "", "of #3") === "Duplicate. of #3", "a pick and words");
+check(closeReason("Replaced by another PR", "https://github.com/example-org/shop/pull/57", "") === "Replaced by https://github.com/example-org/shop/pull/57", "a link");
+check(closeReason("", "", "   ") === "", "blank words are a reason");
+sent = [];
+newDrawing();
+await press(button(prActions(open), "Close"));
+s = sheet();
+await press(button(s, "Duplicate"));
+await press(button(sheet(), "Duplicate"));
+check(yes(sheet()).disabled === true, "a pick pressed again is not dropped");
+await type(field(sheet(), "Why is it closed?"), "same as #6");
+check(yes(sheet()).disabled === false, "own words are no reason");
+await press(yes(sheet()));
+check(sent.length === 1 && sent[0].action.text === "same as #6", "own words sent " + JSON.stringify(sent));
 
 // a merged pull request has no menu
 newDrawing();
@@ -123,6 +163,7 @@ answer = { status: 403, body: { message: "GitHub did not allow it: the token may
 state.notices = []; sent = [];
 newDrawing();
 await press(button(prActions(open), "Close"));
+await press(button(sheet(), "No longer needed"));
 await press(button(sheet(), "Close it"));
 check(state.notices.length === 1 && state.notices[0].kind === "error" && !state.notices[0].text.includes("\n"), "a refused close says " + JSON.stringify(state.notices));
 
@@ -137,6 +178,17 @@ check(button(acts, "Fix the conflict") && button(acts, "Close"), "the conflicted
 check(prActions(local) === null, "a local branch has a row of code host actions");
 acts = prActions(merged);
 check(acts === null || !button(acts, "Close"), "a merged pull request's row: " + text(acts));
+
+// 4. a closed one shows why: in the list of pull requests and on its task
+const gone = { ...base, id: "example-org/shop#6", number: 6, title: "Old footer", state: "closed", closeReason: "Replaced by #7", closedAt: new Date().toISOString(), link: "https://github.com/example-org/shop/pull/6" };
+newDrawing();
+const cr = closedRow(gone);
+check(text(cr).includes("Old footer") && text(cr).includes("Closed: Replaced by #7") && text(cr).includes("#6"), "the closed row: " + text(cr));
+check(!buttons(cr).some((b) => text(b) === "Close" || text(b) === "Close…"), "a closed one can be closed again");
+state.snap.tasks = [{ key: "LAN-7", title: "Footer" }];
+state.snap.derived.tasks["LAN-7"] = { pulls: [{ id: gone.id, repo: gone.repo, number: 6, title: gone.title, state: "closed", reason: "Replaced by #7" }, { id: open.id, repo: open.repo, number: 7, title: open.title, state: "open" }], repos: 1 };
+const tp = text(taskPulls("LAN-7"));
+check(tp.includes("Closed: Replaced by #7") && tp.split("Closed:").length === 2, "the task's pull requests: " + tp);
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }
 console.log("ok");

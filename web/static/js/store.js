@@ -466,13 +466,16 @@ export const prView = (id) => state.snap.derived.prs[id] || {};
 export const taskView = (key) => state.snap.derived.tasks[key] || { actions: [] };
 export const prsOf = (key) => state.snap.pullRequests.filter((p) => p.task === key);
 
+/** A modal sheet with Cancel and a yes; d.confirm is the yes, so a form in it can hold it off until it is filled in. */
 export function dialog(title, body, confirmLabel, onConfirm, extra) {
+  const yes = h("button", { class: "primary", onclick: async () => { if (!yes.disabled && (await onConfirm(d)) !== false) d.close(); } }, confirmLabel);
   const d = h("dialog", { class: "sheet", "aria-label": title },
     h("h2", {}, title), body,
     h("div", { class: "row end" },
       h("button", { onclick: () => d.close() }, "Cancel"),
-      h("button", { class: "primary", onclick: async () => { if ((await onConfirm(d)) !== false) d.close(); } }, confirmLabel)),
+      yes),
     extra);
+  d.confirm = yes;
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); }); // outside activation
   d.addEventListener("close", () => d.remove());
   document.body.append(d);

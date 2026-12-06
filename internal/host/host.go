@@ -206,9 +206,10 @@ type Client interface {
 	Merge(ctx context.Context, token string, p Pull) error
 	// AskReviewers asks these people for a review.
 	AskReviewers(ctx context.Context, token string, p Pull, logins []string) error
-	// Close closes the pull request and keeps its branch; it can be
-	// reopened on the code host.
-	Close(ctx context.Context, token string, p Pull) error
+	// Close posts the reason as the owner's comment on the pull request,
+	// then closes it and keeps its branch; it can be reopened on the code
+	// host. Nothing is closed when the comment does not go through.
+	Close(ctx context.Context, token string, p Pull, reason string) error
 	// RerunChecks runs the checks of the pull request's head commit again:
 	// what failed or was cancelled, or, when nothing did, the latest runs.
 	RerunChecks(ctx context.Context, token string, p Pull) error

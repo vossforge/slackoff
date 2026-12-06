@@ -111,6 +111,8 @@ struct Asked: Identifiable {
     var confirm: Confirm
     /// Does it; says whether it worked.
     var run: () async -> Bool
+    /// Does it with the reason the question asked for, when it asks for one.
+    var runWhy: ((String) async -> Bool)? = nil
 }
 
 /// The question, on a sheet from the bottom: what will happen, in whose name, and the two ways out.
@@ -118,6 +120,12 @@ struct ConfirmSheet: View {
     var asked: Asked
     @Environment(\.dismiss) private var dismiss
     @State private var busy = false
+    @State private var pick = ""
+    @State private var other = ""
+    @State private var words = ""
+
+    /// The reason as it will be sent; empty while the question asks for one and has none.
+    private var reason: String { asked.confirm.why?.reason(pick: pick, other: other, words: words) ?? "" }
 
     var body: some View {
         ScrollView {
@@ -126,16 +134,24 @@ struct ConfirmSheet: View {
                 ForEach(asked.confirm.lines, id: \.self) { Text($0).font(Type.body) }
                 if !asked.confirm.quote.isEmpty { Quote(text: asked.confirm.quote) }
                 if !asked.confirm.warning.isEmpty { Text(asked.confirm.warning).font(Type.body).foregroundStyle(Palette.warn) }
+                if let why = asked.confirm.why { whyAsked(why) }
                 Flow {
                     Button(busy ? "One moment…" : asked.confirm.yes) {
                         busy = true
+                        let why = reason
                         Task {
-                            let done = await asked.run()
+                            var done = false
+                            if asked.confirm.why != nil, let runWhy = asked.runWhy {
+                                done = await runWhy(why)
+                            } else {
+                                done = await asked.run()
+                            }
                             busy = false
                             if done { dismiss() }
                         }
                     }
                     .buttonStyle(PrimaryButton())
+                    .disabled(asked.confirm.why != nil && reason.isEmpty)
                     Button("Cancel") { dismiss() }.buttonStyle(PlainButton())
                 }
                 .disabled(busy)
@@ -146,6 +162,39 @@ struct ConfirmSheet: View {
         }
         .background(Palette.paper)
         .presentationDetents([.medium, .large])
+    }
+
+    /// The question for the reason: quick picks, the other pull request when one replaced it, the owner's words, and where it goes.
+    private func whyAsked(_ why: Why) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(why.question).font(Type.title)
+            Flow {
+                ForEach(why.picks, id: \.self) { label in
+                    let on = pick == label
+                    Button { pick = on ? "" : label } label: {
+                        Text(label).font(Type.small)
+                            .padding(.horizontal, 12).frame(minHeight: 36)
+                            .background(on ? Palette.accentSoft : .clear, in: Capsule())
+                            .overlay(Capsule().stroke(on ? Palette.accent : Palette.lineStrong))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(on ? Palette.accent : Palette.ink)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            if pick == why.replaced {
+                TextField(why.otherHint, text: $other)
+                    .font(.system(.body))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 12).padding(.vertical, 11)
+                    .fieldFrame()
+                    .accessibilityLabel("The other pull request")
+            }
+            InputBox(placeholder: why.wordsHint, text: $words)
+                .accessibilityLabel(why.question)
+            Text(why.note).font(Type.small).foregroundStyle(Palette.soft)
+        }
     }
 }
 

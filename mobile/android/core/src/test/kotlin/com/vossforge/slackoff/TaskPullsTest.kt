@@ -80,4 +80,19 @@ class TaskPullsTest {
         val failing = pullsPage(s, Fixture.now).groups[0].rows[0]
         assertEquals(listOf(KeyLink("LAN-176", Place.Task("LAN-176"), "https://tracker.example.test/LAN-176")), failing.keys)
     }
+
+    @Test
+    fun `a closed one says why on its task`() {
+        val closed = Fixture.changed { tree ->
+            tree.inside("derived") { d ->
+                d.inside("tasks") { t ->
+                    t.inside("LAN-198") {
+                        it.with("pulls", json("""[{"id":"lantern/web#370","repo":"lantern/web","number":370,"title":"Old","state":"closed","reason":"No longer needed"}]"""))
+                    }
+                }
+            }
+        }
+        assertEquals("lantern/web · closed · Closed: No longer needed", taskPulls(closed, "LAN-198")!!.groups.single().rows.single().facts)
+    }
 }
+

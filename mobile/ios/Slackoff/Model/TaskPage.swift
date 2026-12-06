@@ -40,7 +40,7 @@ struct TaskPullList: Equatable, Sendable {
         guard let v = s.derived.tasks[key], !v.pulls.isEmpty else { return nil }
         let several = v.repos > 1
         let row = { (p: TaskPull) in
-            Row(id: p.id, title: p.title, facts: [several ? "" : p.repo, p.state, p.review].filter { !$0.isEmpty }.joined(separator: " · "),
+            Row(id: p.id, title: p.title, facts: [several ? "" : p.repo, p.state, p.review, p.reason.isEmpty ? "" : "Closed: " + p.reason].filter { !$0.isEmpty }.joined(separator: " · "),
                 to: s.pullRequests.contains { $0.id == p.id } ? .changes(p.id) : nil, out: HomePage.secure(p.link))
         }
         let n = v.pulls.count

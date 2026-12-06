@@ -17,7 +17,45 @@ import java.time.Instant
  * @property quote the owner's own words, as they will be posted.
  * @property yes the button that says yes, in words that name the deed.
  */
-data class Confirm(val title: String, val lines: List<String> = emptyList(), val quote: String = "", val warning: String = "", val yes: String)
+data class Confirm(val title: String, val lines: List<String> = emptyList(), val quote: String = "", val warning: String = "", val yes: String, val why: Why? = null)
+
+/**
+ * The reason a question asks for before its yes: quick picks, the other pull request for [replaced], and the owner's own words.
+ * The yes stays off until [reason] gives something; it is sent as the action's text.
+ */
+data class Why(
+    val question: String,
+    val picks: List<String>,
+    val replaced: String,
+    val otherHint: String,
+    val wordsHint: String,
+    val note: String,
+)
+
+/** The usual reasons a pull request is closed; the first asks for the pull request that replaced it. */
+val CLOSE_WHY = Why(
+    question = "Why is it closed?",
+    picks = listOf("Replaced by another PR", "No longer needed", "Done another way", "Duplicate"),
+    replaced = "Replaced by another PR",
+    otherHint = "Link or number of the other pull request",
+    wordsHint = "A few words",
+    note = "The reason goes to the pull request as your comment.",
+)
+
+/** The reason as it is sent: a pick, the other pull request it was replaced by, and the owner's own words; empty when there is none. */
+fun Why.reason(pick: String, other: String, words: String): String {
+    val o = other.trim()
+    val w = words.trim()
+    val head = when {
+        pick == replaced -> if (o.isEmpty()) "" else "Replaced by " + (if (o.all { it.isDigit() }) "#$o" else o)
+        else -> pick
+    }
+    return when {
+        head.isNotEmpty() && w.isNotEmpty() -> "$head. $w"
+        head.isNotEmpty() -> head
+        else -> w
+    }
+}
 
 /**
  * Something the owner can do to the pull request as a whole.
@@ -92,7 +130,7 @@ data class Testing(val offer: Offer? = null, val running: String = "", val repor
 /** Whether the owner may close it from here: one of their own pull requests, published and still open. */
 fun canClose(p: PullRequest): Boolean = p.number > 0 && p.state != "merged" && p.state != "closed"
 
-/** A quiet Close, asked first: it stays on the code host and can be reopened there; the branch is kept. Null when it cannot be closed. */
+/** A quiet Close, asked first and with why: it stays on the code host and can be reopened there; the branch is kept. The reason goes as the action's text. Null when it cannot be closed. */
 fun closing(p: PullRequest): Offer? {
     if (!canClose(p)) return null
     val there = p.host.ifEmpty { "the code host" }
@@ -103,6 +141,7 @@ fun closing(p: PullRequest): Offer? {
             "Close this pull request?",
             listOf("${p.title} — ${Names.pullRequest(p)}", "It stays on $there and can be reopened there. The branch ${p.head} is kept."),
             yes = "Close it",
+            why = CLOSE_WHY,
         ),
         action = Action("pr.close", pr = p.id),
         done = "Closed " + Names.pullRequest(p),

@@ -25,6 +25,8 @@ type TaskPull struct {
 	Review string `json:"review,omitempty"`
 	Link   string `json:"link,omitempty"`
 	Host   string `json:"host,omitempty"`
+	// Reason is why a closed one was closed, when the app closed it.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Pull request states on a task's page.
@@ -51,7 +53,7 @@ func TaskPulls(f *model.Facts, t *model.Task) []TaskPull {
 		return out
 	}
 	named, seen := keyPattern(t.Key), map[string]bool{}
-	for _, list := range [][]model.PullRequest{f.PullRequests, f.OtherPulls} {
+	for _, list := range [][]model.PullRequest{f.PullRequests, f.OtherPulls, f.ClosedPulls} {
 		for i := range list {
 			p := &list[i]
 			if seen[p.ID] || !pullOf(p, t, named) {
@@ -59,7 +61,7 @@ func TaskPulls(f *model.Facts, t *model.Task) []TaskPull {
 			}
 			seen[p.ID] = true
 			out = append(out, TaskPull{ID: p.ID, Repo: p.Repo, Number: p.Number, Title: p.Title, State: pullState(p.State),
-				Review: pullReview(p), Link: p.Link, Host: p.Host})
+				Review: pullReview(p), Link: p.Link, Host: p.Host, Reason: p.CloseReason})
 		}
 	}
 	open := func(p TaskPull) bool { return p.State == PullOpen || p.State == PullDraft }

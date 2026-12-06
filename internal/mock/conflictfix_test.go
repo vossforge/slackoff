@@ -66,17 +66,22 @@ func TestTheDemoAnswersAQuestionAboutALineOfOnesOwnPullRequest(t *testing.T) {
 // of it; a merged one is refused.
 func TestTheDemoClosesAnOwnPullRequest(t *testing.T) {
 	h := newHarness(t, "")
-	h.refused(action.Action{Type: "pr.close", PR: "lantern/web#9999"}, "")
-	h.mustDo(action.Action{Type: "pr.close", PR: ownConflicted})
+	h.refused(action.Action{Type: "pr.close", PR: "lantern/web#9999", Text: "Duplicate"}, "")
+	h.refused(action.Action{Type: "pr.close", PR: ownConflicted}, "")
+	h.mustDo(action.Action{Type: "pr.close", PR: ownConflicted, Text: "Replaced by #57"})
 	f, _ := h.derived()
 	for _, p := range f.PullRequests {
 		if p.ID == ownConflicted {
 			t.Fatalf("still shown after the close: %+v", p)
 		}
 	}
+	if len(f.ClosedPulls) != 1 || f.ClosedPulls[0].ID != ownConflicted || f.ClosedPulls[0].State != model.PRClosed ||
+		f.ClosedPulls[0].CloseReason != "Replaced by #57" || f.ClosedPulls[0].ClosedAt == nil {
+		t.Fatalf("the closed one keeps its reason: %+v", f.ClosedPulls)
+	}
 	for _, p := range f.PullRequests {
 		if p.State == model.PRMerged {
-			h.refused(action.Action{Type: "pr.close", PR: p.ID}, "already merged")
+			h.refused(action.Action{Type: "pr.close", PR: p.ID, Text: "No longer needed"}, "already merged")
 			break
 		}
 	}
