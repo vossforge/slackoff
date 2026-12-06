@@ -235,7 +235,8 @@ func TestTheOwnersMarkOnAnErrorStaysOnIt(t *testing.T) {
 	if err := f.do(t, action.Action{Type: "error.mark", ID: g[0].ID, Mark: "on_it"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.Facts().Errors.Groups[0]; got.Mark != "on_it" || !got.Reacted {
+	// The owner's own mark is not a reaction in the channel: the row keeps its place.
+	if got := f.Facts().Errors.Groups[0]; got.Mark != "on_it" || got.Reacted {
 		t.Errorf("after the mark: %+v", got)
 	}
 	if err := f.do(t, action.Action{Type: "error.mark", ID: g[0].ID}); err != nil {

@@ -568,8 +568,25 @@ class Store(
 
     // acting
 
-    /** Sends one thing the owner did. Says whether the server took it; a refusal is always put into words. */
-    suspend fun act(action: Action, done: String? = null, undo: Action? = null): Boolean = sent(done, undo) { act(action) }
+    /**
+     * Sends one thing the owner did. Says whether the server took it; a refusal is always put into words.
+     * A mark on an error shows at once, before the server answers, and a refusal takes it back.
+     */
+    suspend fun act(action: Action, done: String? = null, undo: Action? = null): Boolean {
+        val marked = action.type == "error.mark" && action.id != null
+        val before = if (marked) shown.value.snapshot?.errors?.groups?.firstOrNull { it.id == action.id }?.mark else null
+        if (marked) markError(action.id!!, action.mark.orEmpty())
+        val taken = sent(done, undo) { act(action) }
+        if (!taken && before != null && shown.value.snapshot?.errors?.groups?.firstOrNull { it.id == action.id }?.mark == action.mark.orEmpty()) {
+            markError(action.id!!, before)
+        }
+        return taken
+    }
+
+    private fun markError(id: String, mark: String) = change {
+        val snap = snapshot ?: return@change this
+        copy(snapshot = snap.copy(errors = snap.errors.copy(groups = snap.errors.groups.map { if (it.id == id) it.copy(mark = mark) else it })))
+    }
 
     /** Applies the assistant's change to the app's own code ("apply"), or forgets a failed try ("dismiss"). */
     suspend fun applyCode(what: String): Boolean = sent(null, null) { applyCode(what) }

@@ -77,8 +77,12 @@ class PretendServer : Backend {
     val acted = mutableListOf<Action>()
     var actAnswer: Result<Snapshot> = Result.success(Fixture.snapshot)
 
+    /** Runs while the server has the action and has not answered yet. */
+    var whileActing: () -> Unit = {}
+
     override suspend fun act(action: Action): Snapshot {
         acted += action
+        whileActing()
         return actAnswer.getOrThrow()
     }
 
@@ -427,6 +431,22 @@ class StoreTest {
 
         assertTrue(store.act(Action("message.sent", id = "m1"), done = "Noted"))
         assertEquals(Notice("Noted"), store.shown.notice)
+        store.pause()
+    }
+
+    @Test
+    fun `a mark on an error shows at once and a refusal takes it back`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        fun mark() = store.shown.snapshot?.errors?.groups?.first { it.id == "payment-timeout" }?.mark
+        var meanwhile: String? = null
+        server.whileActing = { meanwhile = mark() }
+
+        server.actAnswer = Result.failure(ServerProblem.Refused("This error is not there anymore"))
+        assertFalse(store.act(Action("error.mark", id = "payment-timeout", mark = "on_it")))
+        assertEquals("pressed before the server answered", "on_it", meanwhile)
+        assertEquals("the refusal took it back", "", mark())
+        assertEquals(Notice("This error is not there anymore", wrong = true), store.shown.notice)
         store.pause()
     }
 

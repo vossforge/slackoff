@@ -447,3 +447,41 @@ func TestTheFineMarkStaysOnTheErrorAndOnItEndsWhenItComesAgain(t *testing.T) {
 		}
 	}
 }
+
+// A time ahead of now is a local time read as UTC: it is read as now, not
+// dropped, and an "on it" made now holds. The same error coming again soon
+// after the mark, while the owner looks into it, does not take it away.
+func TestAnAlertFromAheadIsReadAsNowAndOnItHoldsWhileTheErrorKeepsComing(t *testing.T) {
+	f, agent := alerting(t)
+	ahead := strings.Replace(alertsAnswer, "1772355000.000100", "1772373600.000100", 1) // 14:00, two hours ahead
+	soon := strings.Replace(alertsAnswer, "1772355000.000100", "1772370000.000100", 1)  // 13:00
+	agent.answers = []answer{said(ahead), said(soon)}
+	var db model.ErrorGroup
+	for _, g := range settledAlerts(t, f).Errors.Groups {
+		if g.Title == "Database connections run out" {
+			db = g
+		}
+	}
+	if len(db.Alerts) != 1 || !db.Alerts[0].Time.Equal(f.clock) {
+		t.Fatalf("the alert from ahead: %+v", db)
+	}
+	f.clock = f.clock.Add(50 * time.Minute)
+	if err := f.do(t, action.Action{Type: "error.mark", ID: db.ID, Mark: "on_it"}); err != nil {
+		t.Fatal(err)
+	}
+	f.clock = f.clock.Add(10 * time.Minute)
+	for _, g := range settledAlerts(t, f).Errors.Groups {
+		if g.ID == db.ID && g.Mark != "on_it" {
+			t.Errorf("the error came again ten minutes after the mark: %+v", g)
+		}
+	}
+}
+
+func TestClampAlertsReadsTimesAheadAsNow(t *testing.T) {
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	g := []model.ErrorGroup{{Alerts: []model.Alert{{Time: now.Add(3 * time.Hour)}, {Time: now.Add(-time.Hour)}}}}
+	clampAlerts(g, now)
+	if !g[0].Alerts[0].Time.Equal(now) || !g[0].Alerts[1].Time.Equal(now.Add(-time.Hour)) {
+		t.Errorf("clamped: %+v", g[0].Alerts)
+	}
+}

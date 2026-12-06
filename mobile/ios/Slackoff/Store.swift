@@ -479,10 +479,23 @@ final class Store {
     // MARK: acting
 
     /// Sends one thing the owner did. Says whether the server took it; a refusal is always put into words.
+    /// A mark on an error shows at once, before the server answers, and a refusal takes it back.
     @discardableResult
     func act(_ action: Action, done: String? = nil, undo: Action? = nil) async -> Bool {
         guard let backend else { return false }
-        return await sent({ try await backend.act(action) }, done: done, undo: undo)
+        let id = action.type == "error.mark" ? action.id : nil
+        let before = id.flatMap { id in snapshot?.errors.groups.first { $0.id == id }?.mark }
+        if let id, before != nil { markError(id, action.mark ?? "") }
+        let taken = await sent({ try await backend.act(action) }, done: done, undo: undo)
+        if !taken, let id, let before, snapshot?.errors.groups.first(where: { $0.id == id })?.mark == (action.mark ?? "") {
+            markError(id, before)
+        }
+        return taken
+    }
+
+    private func markError(_ id: String, _ mark: String) {
+        guard let i = snapshot?.errors.groups.firstIndex(where: { $0.id == id }) else { return }
+        snapshot?.errors.groups[i].mark = mark
     }
 
     /// Applies the app's own code after a change, or puts the line about it away: "apply" or "dismiss".

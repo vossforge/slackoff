@@ -26,8 +26,16 @@ final class PretendServer: Backend, @unchecked Sendable {
         set { lock.withLock { _actAnswer = newValue } }
     }
 
+    private var _whileActing: (@Sendable () async -> Void)?
+    /// Runs while the server has the action and has not answered yet.
+    var whileActing: (@Sendable () async -> Void)? {
+        get { lock.withLock { _whileActing } }
+        set { lock.withLock { _whileActing = newValue } }
+    }
+
     func act(_ action: Action) async throws -> Snapshot {
         lock.withLock { _acted.append(action) }
+        await whileActing?()
         return try actAnswer.get()
     }
 
@@ -560,6 +568,22 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(store.fullAnswers, "whole answers until the owner chooses")
         store.fullAnswers = false
         XCTAssertFalse(self.store().fullAnswers, "the choice is remembered")
+    }
+
+    func testAMarkOnAnErrorShowsAtOnceAndARefusalTakesItBack() async {
+        let store = store()
+        _ = await store.connect("127.0.0.1")
+        final class Seen: @unchecked Sendable { var mark: String? }
+        let seen = Seen()
+        server.whileActing = { @Sendable in
+            await MainActor.run { seen.mark = store.snapshot?.errors.groups.first { $0.id == "payment-timeout" }?.mark }
+        }
+        server.actAnswer = .failure(.refused("This error is not there anymore"))
+        let taken = await store.act(Action(type: "error.mark", id: "payment-timeout", mark: "on_it"))
+        XCTAssertFalse(taken)
+        XCTAssertEqual(seen.mark, "on_it", "pressed before the server answered")
+        XCTAssertEqual(store.snapshot?.errors.groups.first { $0.id == "payment-timeout" }?.mark, "", "the refusal took it back")
+        XCTAssertEqual(store.notice, Store.Notice(text: "This error is not there anymore", wrong: true))
     }
 
     func testWhatTheServerDoesNotTakeIsSaidInWords() async {

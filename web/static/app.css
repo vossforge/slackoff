@@ -328,7 +328,8 @@ strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amb
 .filters input { width: 200px; margin-left: auto; padding: 4px 10px; min-height: 32px; font-size: 13.5px; border-radius: 9px; }
 .err-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px 110px 160px 110px 190px; gap: 12px; align-items: start; padding: 9px 14px; font-size: 14px; }
 .err-row + .err-row { border-top: 1px solid var(--line); }
-.err-head { font-size: 12px; font-weight: 600; color: var(--soft); background: var(--rail); }
+/* the column names: plain words, not a control, so no rail, button look or pointer */
+.err-head { padding-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--soft); background: none; cursor: default; user-select: none; }
 .err-main { margin: 0; min-width: 0; }
 .err-main summary { padding: 0; font-weight: 500; }
 .err-main pre { margin: 6px 0 2px; white-space: pre-wrap; font-size: 12.5px; }

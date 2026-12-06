@@ -20,6 +20,9 @@ import (
 const (
 	metaErrorMarks = "errors.marks"
 	maxErrorMarks  = 200
+	// markGrace is how long after the owner's "on it" or "checked" the
+	// same error may come again without taking the mark away.
+	markGrace = 30 * time.Minute
 )
 
 type errorMark struct {
@@ -72,8 +75,11 @@ func (l *Live) markError(a action.Action, shown []model.ErrorGroup) error {
 // markGroups shows the owner's word on the error groups. A group is one
 // error, by its fingerprint, over all days; a mark made when groups were
 // still one per day ("2026-03-01-<fingerprint>") counts too, the newest
-// of them. "Fine" holds for good; "on it" and "checked" hold only until
-// the error comes again after the mark.
+// of them. "Fine" holds for good; "on it" and "checked" hold until the
+// error comes again later than markGrace after the mark: an error that
+// keeps firing while the owner looks into it does not take the mark away.
+// The owner's mark is theirs, not a reaction in the channel: the row keeps
+// its place in the list.
 func (l *Live) markGroups(groups []model.ErrorGroup) {
 	marks := l.errorMarks()
 	byID := map[string]errorMark{}
@@ -88,11 +94,10 @@ func (l *Live) markGroups(groups []model.ErrorGroup) {
 	for i := range groups {
 		g := &groups[i]
 		m, ok := byID[g.ID]
-		if !ok || (m.Mark != "fine" && lastAlert(*g).After(m.At)) {
+		if !ok || (m.Mark != "fine" && lastAlert(*g).After(m.At.Add(markGrace))) {
 			continue
 		}
 		g.Mark = m.Mark
-		g.Reacted = g.Reacted || m.Mark == "on_it" || m.Mark == "checked"
 	}
 }
 
