@@ -1,13 +1,28 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// The team lead's view: one row per person, facts only. The words come from
+// The team lead's view: one card per person, its state in a tag or two. The words come from
 // TeamPage; this draws them. It sends nothing but the changes to who is shown.
 
 package com.vossforge.slackoff.ui
 
 import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,11 +50,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.TeamCard
+import com.vossforge.slackoff.model.TeamFilter
 import com.vossforge.slackoff.model.TeamLine
 import com.vossforge.slackoff.model.TeamPage
 import com.vossforge.slackoff.model.TeamPart
-import com.vossforge.slackoff.model.TeamRow
-import com.vossforge.slackoff.model.TeamShown
+import com.vossforge.slackoff.model.TeamTag
 import com.vossforge.slackoff.model.teamPart
 
 @Composable
@@ -49,6 +65,7 @@ fun TeamScreen() {
     val ways = LocalWays.current
     val page = remember(shown.snapshot, shown.team, shown.now) { shown.teamPage }
     val on = page.off == null
+    var filtering by rememberSaveable { mutableStateOf(false) }
     // read when the page opens, then every five minutes while it is on screen
     LaunchedEffect(on) { if (on) phone.store.followTeam() }
     TopPage {
@@ -65,74 +82,124 @@ fun TeamScreen() {
         }
         page.reading?.let { Text(it, style = Type.body, color = palette.soft) }
         page.failed?.let { Text(it, style = Type.body, color = palette.soft) }
+        page.filter?.let { f -> Flow { PlainButton(f.label) { filtering = true } } }
         page.notRead?.let { title -> Fold(title) { Text(page.problems, style = Type.small, color = palette.soft) } }
         page.nobody?.let { Text(it, style = Type.small, color = palette.soft) }
-        for (row in page.rows) PersonRow(row)
-        page.shown?.let { WhoIsShown(it) }
+        if (page.attention.isNotEmpty()) {
+            SectionTitle(TeamPage.ATTENTION)
+            for (card in page.attention) PersonCard(card)
+        }
+        if (page.rest.isNotEmpty()) {
+            if (page.attention.isNotEmpty()) SectionTitle(TeamPage.REST)
+            for (card in page.rest) PersonCard(card)
+        }
     }
+    val filter = page.filter
+    if (filtering && filter != null) FilterSheet(filter) { filtering = false }
 }
 
 /** The part of the System page that holds the team view's settings. */
 const val TEAM = "Team"
 
+/** A word or two of a person's state: red to act, orange to nudge, gray only to know. */
 @Composable
-private fun PersonRow(row: TeamRow) {
-    RowCard {
-        Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(row.name) }
-                row.login?.let { withStyle(SpanStyle(color = palette.soft)) { append(" $it") } }
-            },
-            style = Type.body,
-        )
-        Text(row.facts, style = Type.small, color = palette.soft)
-        if (row.now.isEmpty()) {
-            Text(row.working, style = Type.small, color = palette.soft)
-        } else {
-            Fold(row.working) { Items(row.now) }
+private fun Tag(tag: TeamTag) {
+    val (back, ink) = when (tag.tone) {
+        "act" -> palette.warnSoft to palette.warn
+        "nudge" -> palette.accentSoft to palette.accent
+        else -> palette.raised to palette.soft
+    }
+    Text(
+        tag.text,
+        Modifier.clip(RoundedCornerShape(50)).background(back).padding(horizontal = 10.dp, vertical = 2.dp),
+        style = Type.small, color = ink,
+    )
+}
+
+private fun bar(tone: String, p: Palette) = when (tone) {
+    "act" -> p.warn
+    "nudge" -> p.accent
+    "info" -> p.lineStrong
+    else -> null
+}
+
+/** One person: the name, the load in quiet words and the tags; the whole card opens what they have open. */
+@Composable
+private fun PersonCard(card: TeamCard) {
+    var open by rememberSaveable(card.key) { mutableStateOf(false) }
+    RowCard(onClick = { open = !open }) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(card.name) }
+                    card.login?.let { withStyle(SpanStyle(color = palette.soft, fontSize = Type.small.fontSize)) { append("  $it") } }
+                },
+                Modifier.weight(1f),
+                style = Type.body,
+            )
+            Text(card.load, style = Type.small, color = palette.soft)
         }
-        row.stuckLine?.let { Fold(it, wrong = true) { Items(row.stuck) } }
+        if (card.tags.isNotEmpty()) Flow(Modifier.padding(top = 4.dp), spacing = 6) { for (t in card.tags) Tag(t) }
+        Text(if (open) TeamPage.HIDE else TeamPage.SHOW, Modifier.padding(top = 6.dp), style = Type.small, color = palette.soft)
+        if (open) {
+            Items(card.lines)
+            Text(card.merged, Modifier.padding(top = 4.dp), style = Type.small, color = palette.soft)
+        }
     }
 }
 
-/** Each item in one line: what kind it is, its reference as a link, its title, and why in muted words. */
+/** Each item: what kind it is, its reference as a link, its title, and below why in muted words; a stuck one has a thin bar of its tone. */
 @Composable
 private fun Items(lines: List<TeamLine>) {
     val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val p = palette
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (line in lines) {
             val open = line.link?.let { link -> { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) } }
-            Text(
-                buildAnnotatedString {
-                    if (line.kind.isNotEmpty()) withStyle(SpanStyle(color = palette.soft)) { append(line.kind + " ") }
-                    withStyle(SpanStyle(color = if (open != null) palette.accent else palette.ink)) { append(line.ref) }
-                    if (line.title.isNotEmpty()) append(" " + line.title)
-                    if (line.why.isNotEmpty()) withStyle(SpanStyle(color = palette.soft)) { append(" · " + line.why) }
-                },
-                if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier,
-                style = Type.small,
-            )
+            val colour = bar(line.tone, p)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (colour != null) Modifier.drawBehind { drawRect(colour, size = Size(2.dp.toPx(), size.height)) } else Modifier)
+                    .then(if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier)
+                    .padding(start = 10.dp),
+            ) {
+                Text(
+                    buildAnnotatedString {
+                        if (line.kind.isNotEmpty()) withStyle(SpanStyle(color = p.soft)) { append(line.kind + " ") }
+                        withStyle(SpanStyle(color = if (open != null) p.accent else p.ink)) { append(line.ref) }
+                        if (line.title.isNotEmpty()) append(" " + line.title)
+                        if (line.flag.isNotEmpty()) withStyle(SpanStyle(color = p.soft)) { append(" · " + line.flag) }
+                    },
+                    style = Type.small,
+                )
+                if (line.why.isNotEmpty()) Text(line.why, style = Type.small, color = p.soft)
+            }
         }
     }
 }
 
-/** Who is shown, folded at the bottom: a box per login, and the way back to everyone. */
+/** Who is shown, on a sheet from the bottom: a box per login. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WhoIsShown(who: TeamShown) {
+private fun FilterSheet(filter: TeamFilter, close: () -> Unit) {
     val phone = LocalPhone.current
     val busy = rememberBusy()
     fun change(action: Action) = phone.run(busy, { changeTeam(action, "Saved") })
-    Fold(who.label) {
-        for (pick in who.people) {
-            Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Checkbox, enabled = !busy.on) { change(pick.press) }.heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(pick.on, null, enabled = !busy.on, colors = CheckboxDefaults.colors(checkedColor = palette.clay))
-                Text(pick.login, Modifier.padding(start = 4.dp), style = Type.body)
+    ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = close, containerColor = palette.paper) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
+            Text(TeamFilter.TITLE, Modifier.semantics { heading() }, style = Type.heading)
+            for (pick in filter.people) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Checkbox, enabled = !busy.on) { change(pick.press) }.heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(pick.on, null, enabled = !busy.on, colors = CheckboxDefaults.colors(checkedColor = palette.clay))
+                    Text(pick.login, Modifier.padding(start = 4.dp), style = Type.body)
+                }
             }
+            Flow(Modifier.padding(top = 8.dp)) { PrimaryButton(TeamFilter.DONE, onClick = close) }
         }
-        who.everyone?.let { all -> Flow { PlainButton(TeamShown.EVERYONE, !busy.on) { change(all) } } }
     }
 }
 

@@ -14,6 +14,7 @@ import com.vossforge.slackoff.model.TeamPage
 import com.vossforge.slackoff.model.TeamPerson
 import com.vossforge.slackoff.model.TeamRead
 import com.vossforge.slackoff.model.TeamSettings
+import com.vossforge.slackoff.model.TeamTag
 import com.vossforge.slackoff.model.jsonObject
 import com.vossforge.slackoff.model.teamPage
 import com.vossforge.slackoff.model.teamPart
@@ -29,13 +30,16 @@ class TeamPageTest {
         {"readAt":"2026-12-05T10:00:00Z","stuckDays":3,"from":["GitHub","YouTrack"],"problems":["GitLab is not read yet."],
          "everyone":["bo","ada-l","cy"],
          "people":[
-          {"login":"cy","now":[],"merged7":0,"merged30":1,"closed7":0,"closed30":0,"stuck":[]},
+          {"login":"cy","now":[],"merged7":0,"merged30":1,"closed7":0,"closed30":0,"stuck":[],"tags":[],"load":"Clear","attention":false},
           {"login":"bo","name":"Bo Example","now":[
-             {"kind":"pull","title":"Add the export","ref":"acme/app#12","link":"https://example.com/acme/app/pull/12","since":"2026-12-04T10:00:00Z"},
-             {"kind":"task","title":"Write the import","ref":"APP-3","link":"javascript:alert(1)","since":"2026-12-03T10:00:00Z"}],
+             {"kind":"pull","title":"Add the export","ref":"acme/app#12","link":"https://example.com/acme/app/pull/12","since":"2026-12-04T10:00:00Z","draft":true},
+             {"kind":"task","title":"Write the import","ref":"APP-3","link":"javascript:alert(1)","since":"2026-12-03T10:00:00Z","blocked":true}],
            "merged7":2,"merged30":9,"closed7":1,"closed30":4,
-           "stuck":[{"kind":"review","title":"Fix the login","ref":"acme/app#9","link":"https://example.com/acme/app/pull/9","since":"2026-11-30T10:00:00Z","why":"review asked 5 days ago"}]},
-          {"login":"ada-l","name":"ada Sample","now":[],"merged7":1,"merged30":3,"closed7":0,"closed30":2,"stuck":[]}
+           "stuck":[{"kind":"review","title":"Fix the login","ref":"acme/app#9","link":"https://example.com/acme/app/pull/9","since":"2026-11-30T10:00:00Z","why":"review asked 5 days ago","tone":"nudge"},
+                    {"kind":"task","title":"Write the import","ref":"APP-3","link":"javascript:alert(1)","since":"2026-12-03T10:00:00Z","why":"blocked 2 days","tone":"act","blocked":true}],
+           "tags":[{"tone":"act","text":"Blocked"},{"tone":"nudge","text":"Owes 1 review"}],"load":"In work","attention":true},
+          {"login":"ada-l","name":"ada Sample","now":[{"kind":"pull","title":"Tidy up","ref":"acme/app#4","since":"2026-12-01T10:00:00Z","approved":true,"checksFail":false}],
+           "merged7":1,"merged30":3,"closed7":0,"closed30":2,"stuck":[],"tags":[{"tone":"info","text":"Waiting on review"}],"load":"In work","attention":false}
          ]}
     """.trimIndent()
     private val team = checkNotNull(Team.of(checkNotNull(jsonObject(answer))))
@@ -55,9 +59,14 @@ class TeamPageTest {
         assertEquals(listOf("GitLab is not read yet."), team.problems)
         assertEquals(listOf("bo", "ada-l", "cy"), team.everyone)
         val bo = team.people[1]
-        assertEquals(TeamPerson("bo", "Bo Example", bo.now, 2, 9, 1, 4, bo.stuck), bo)
-        assertEquals(TeamItem("pull", "Add the export", "acme/app#12", "https://example.com/acme/app/pull/12", "2026-12-04T10:00:00Z"), bo.now[0])
+        assertEquals(TeamPerson("bo", "Bo Example", bo.now, 2, 9, 1, 4, bo.stuck, bo.tags, "In work", true), bo)
+        assertEquals(TeamItem("pull", "Add the export", "acme/app#12", "https://example.com/acme/app/pull/12", "2026-12-04T10:00:00Z", draft = true), bo.now[0])
+        assertTrue(bo.now[1].blocked)
         assertEquals("review asked 5 days ago", bo.stuck[0].why)
+        assertEquals("nudge", bo.stuck[0].tone)
+        assertEquals(listOf(TeamTag("act", "Blocked"), TeamTag("nudge", "Owes 1 review")), bo.tags)
+        assertTrue(team.people[2].now[0].approved)
+        assertFalse(team.people[2].now[0].checksFail)
         assertEquals("", team.people[0].name)
         assertNull("an answer without people is no team", Team.of(JsonObject(emptyMap())))
     }
@@ -79,30 +88,35 @@ class TeamPageTest {
     @Test
     fun `one line on top says where from, when and what counts`() {
         val page = teamPage(on(), TeamRead.Read(team), now)
-        assertEquals("From GitHub, YouTrack · read 5 min ago · merged and closed: 7 / 30 days · stuck after 3 days", page.top)
+        assertEquals("From GitHub, YouTrack · read 5 min ago · stuck after 3 days", page.top)
         assertEquals("1 not read", page.notRead)
         assertEquals("GitLab is not read yet.", page.problems)
 
         val bare = teamPage(on(), TeamRead.Read(team.copy(from = emptyList(), problems = emptyList(), stuckDays = 1)), now)
-        assertEquals("read 5 min ago · merged and closed: 7 / 30 days · stuck after 1 day", bare.top)
+        assertEquals("read 5 min ago · stuck after 1 day", bare.top)
         assertNull(bare.notRead)
     }
 
     @Test
-    fun `one row per person, by name, facts only`() {
+    fun `one card per person, who needs attention on top, the rest by name`() {
         val page = teamPage(on(), TeamRead.Read(team), now)
-        assertEquals("by name, or the login where there is none, whatever the case", listOf("ada Sample", "Bo Example", "cy"), page.rows.map { it.name })
-        assertEquals(listOf("ada-l", "bo", null), page.rows.map { it.login })
-        val bo = page.rows[1]
-        assertEquals("Merged 2 / 9 · Closed 1 / 4", bo.facts)
-        assertEquals("2 in work", bo.working)
-        assertEquals(TeamLine("PR", "acme/app#12", "https://example.com/acme/app/pull/12", "Add the export"), bo.now[0])
-        assertNull("only a safe link is a link", bo.now[1].link)
-        assertEquals("Task", bo.now[1].kind)
-        assertEquals("1 stuck", bo.stuckLine)
-        assertEquals(TeamLine("Review", "acme/app#9", "https://example.com/acme/app/pull/9", "Fix the login", "review asked 5 days ago"), bo.stuck[0])
-        assertEquals("Nothing in work", page.rows[0].working)
-        assertNull("nothing stuck is not said", page.rows[0].stuckLine)
+        assertEquals(listOf("Bo Example"), page.attention.map { it.name })
+        assertEquals("by name, or the login where there is none, whatever the case", listOf("ada Sample", "cy"), page.rest.map { it.name })
+        assertEquals(listOf("ada-l", null), page.rest.map { it.login })
+        val bo = page.attention[0]
+        assertEquals("In work", bo.load)
+        assertEquals(listOf("Blocked", "Owes 1 review"), bo.tags.map { it.text })
+        assertEquals("Merged 2 in 7 days · 9 in 30 days", bo.merged)
+        // the stuck first, in the server's order, then the rest of what is open, each once
+        assertEquals(listOf("acme/app#9", "APP-3", "acme/app#12"), bo.lines.map { it.ref })
+        assertEquals(TeamLine("Review", "acme/app#9", "https://example.com/acme/app/pull/9", "Fix the login", "review asked 5 days ago", "nudge"), bo.lines[0])
+        assertNull("only a safe link is a link", bo.lines[1].link)
+        assertEquals("act", bo.lines[1].tone)
+        assertEquals(TeamLine("PR", "acme/app#12", "https://example.com/acme/app/pull/12", "Add the export", flag = "Draft"), bo.lines[2])
+        assertEquals("Approved", page.rest[0].lines[0].flag)
+        assertEquals("Clear", page.rest[1].load)
+        assertTrue(page.rest[1].tags.isEmpty())
+        assertTrue(page.rest[1].lines.isEmpty())
         assertNull(page.nobody)
     }
 
@@ -112,25 +126,27 @@ class TeamPageTest {
         assertEquals("Nobody chosen has anything open or done.", chosen.nobody)
         val none = teamPage(on(), TeamRead.Read(team.copy(people = emptyList(), everyone = emptyList())), now)
         assertEquals("Nobody found yet. Pick the repositories and projects you work on in Settings.", none.nobody)
-        assertNull("with nobody at all there is nobody to choose", none.shown)
+        assertNull("with nobody at all there is nobody to choose", none.filter)
     }
 
     @Test
-    fun `who is shown can be narrowed and widened again`() {
-        val all = checkNotNull(teamPage(on(), TeamRead.Read(team), now).shown)
-        assertEquals("Shown: everyone", all.label)
+    fun `who is shown is behind one button`() {
+        val all = checkNotNull(teamPage(on(), TeamRead.Read(team), now).filter)
+        assertEquals("Filter team (3/3)", all.label)
         assertEquals(listOf("bo", "ada-l", "cy"), all.people.map { it.login })
-        assertFalse(all.people.any { it.on })
-        assertNull(all.everyone)
-        assertEquals(Action("settings.update", settings = Action.Change(teamPeople = listOf("bo"))), all.people[0].press)
+        assertTrue("everyone is shown", all.people.all { it.on })
+        assertEquals(Action("settings.update", settings = Action.Change(teamPeople = listOf("ada-l", "cy"))), all.people[0].press)
 
         // a login chosen before that is not found now still counts
-        val some = checkNotNull(teamPage(on(listOf("bo", "dee")), TeamRead.Read(team), now).shown)
-        assertEquals("Shown: 2 of 4", some.label)
+        val some = checkNotNull(teamPage(on(listOf("bo", "dee")), TeamRead.Read(team), now).filter)
+        assertEquals("Filter team (2/4)", some.label)
         assertEquals(listOf(true, false, false, true), some.people.map { it.on })
         assertEquals(Action("settings.update", settings = Action.Change(teamPeople = listOf("dee"))), some.people[0].press)
         assertEquals(Action("settings.update", settings = Action.Change(teamPeople = listOf("bo", "dee", "cy"))), some.people[2].press)
-        assertEquals(Action("settings.update", settings = Action.Change(teamPeople = emptyList())), some.everyone)
+
+        // choosing the last one left out is everyone again
+        val three = checkNotNull(teamPage(on(listOf("bo", "ada-l", "cy")), TeamRead.Read(team.copy(everyone = listOf("bo", "ada-l", "cy", "dee"))), now).filter)
+        assertEquals(Action("settings.update", settings = Action.Change(teamPeople = emptyList())), three.people[3].press)
     }
 
     @Test

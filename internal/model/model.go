@@ -1053,6 +1053,27 @@ type TeamPerson struct {
 	Closed30 int `json:"closed30"`
 	// Stuck is what waits longer than it should, each with the reason.
 	Stuck []TeamItem `json:"stuck"`
+	// Tags are the person's state in a word or two each, the most urgent
+	// first; at most two.
+	Tags []TeamTag `json:"tags"`
+	// Load says in a word how much they have open: Overloaded, In work or
+	// Clear.
+	Load string `json:"load"`
+	// Attention: a tag asks the lead to act or to nudge.
+	Attention bool `json:"attention"`
+}
+
+// Tones of a TeamTag and of a stuck TeamItem.
+const (
+	TeamAct   = "act"   // the lead should step in: blocked, checks fail
+	TeamNudge = "nudge" // the person holds up others: reviews owed
+	TeamInfo  = "info"  // only to know: waits on a review, takes long
+)
+
+// TeamTag is one word or two about a person's state.
+type TeamTag struct {
+	Tone string `json:"tone"`
+	Text string `json:"text"`
 }
 
 // Kinds of a TeamItem.
@@ -1071,6 +1092,14 @@ type TeamItem struct {
 	Since time.Time `json:"since"`
 	// Why says why it is stuck, in a few words; empty in Now.
 	Why string `json:"why,omitempty"`
+	// Tone is how much a stuck item asks of the lead; empty in Now.
+	Tone string `json:"tone,omitempty"`
+	// What the source says of it: a draft or approved pull request, one
+	// whose checks fail, a task the tracker marks blocked.
+	Draft      bool `json:"draft,omitempty"`
+	Approved   bool `json:"approved,omitempty"`
+	ChecksFail bool `json:"checksFail,omitempty"`
+	Blocked    bool `json:"blocked,omitempty"`
 }
 
 // StageRule says which stage of a task a state of the tracker is.
