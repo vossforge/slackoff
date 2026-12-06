@@ -225,13 +225,18 @@ struct WithPicker: View {
             (primary ? Color.white.opacity(0.35) : Palette.lineStrong).frame(width: 1)
             Button { open = true } label: {
                 HStack(spacing: 5) {
-                    ModelMark(kind: picker.mark, size: 13)
-                    Text(picker.short).font(.system(.footnote, weight: picker.chosen ? .semibold : .medium))
+                    if picker.starOnly {
+                        // Auto is the accent's star alone; on the filled look the accent would vanish, so it stays white
+                        ModelMark(kind: picker.mark, size: 13).foregroundStyle(primary ? Color.white : Palette.accent)
+                    } else {
+                        ModelMark(kind: picker.mark, size: 13)
+                        Text(picker.short).font(.system(.footnote, weight: picker.chosen ? .semibold : .medium))
+                    }
                     Text("▾").font(.system(size: 11)).opacity(0.8).accessibilityHidden(true)
                 }
                 .padding(.leading, 8).padding(.trailing, 9).frame(minHeight: 44).contentShape(Rectangle())
             }
-            .accessibilityLabel(picker.label)
+            .accessibilityLabel(picker.joinedLabel)
         }
         .fixedSize()
         .buttonStyle(.plain)

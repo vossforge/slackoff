@@ -247,12 +247,21 @@ class ChangesPageTest {
     fun `the owner's own conflicted pull request is fixed by the assistant and pushed after one more yes`() {
         val ask = checkNotNull(page("lantern/web#388", ownConflict()))
         // the assistant does it: the choice of who does it is joined to the button
-        assertEquals(listOf(Offer("Fix the conflict", primary = false, action = Action("pr.fixConflicts", pr = "lantern/web#388"), picks = true)), ask.actions.dropLast(2))
+        assertEquals(listOf(Offer("Fix the conflict", action = Action("pr.fixConflicts", pr = "lantern/web#388"), picks = true)), ask.actions.dropLast(2))
         assertTrue("on the Home card too", CardButton(ask.actions.first()).picks)
 
-        val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Merging main into mia/footer"}""")))
-        assertEquals(nothing, running.actions.dropLast(2))
-        assertTrue(running.actionNotes.toString(), "The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer" in running.actionNotes)
+        val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"stop":"conflict:lantern/web#388","files":["a.txt","b.txt","c.txt"]}""")))
+        // one short line, the files and the time, and Stop; what it does is in its chat
+        assertEquals(listOf(Offer("Stop", primary = false, action = Action("assistant.stop", id = "conflict:lantern/web#388"))), running.actions.dropLast(2))
+        assertEquals(listOf("Resolving 3 files · 3 min"), running.actionNotes.filter { "Resolving" in it || "asked" in it })
+        val slow = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:40:50Z","running":true,"stop":"conflict:lantern/web#388"}""")))
+        assertTrue(slow.actionNotes.toString(), "Taking longer than usual · 17 min" in slow.actionNotes)
+        val stopped = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","problem":"Stopped before the conflict was fixed."}""")))
+        assertTrue(stopped.actionNotes.toString(), "Stopped before the conflict was fixed." in stopped.actionNotes)
+        assertEquals(listOf("Try again"), stopped.actions.dropLast(2).map { it.label })
+        val pushed = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","pushed":"2026-12-04T18:56:50Z"}""")))
+        assertTrue(pushed.actionNotes.toString(), "Pushed · waiting for GitHub to check again" in pushed.actionNotes)
+        assertEquals(nothing, pushed.actions.dropLast(2))
 
         val ready = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","ready":true,"files":["footer.txt"],"tests":"passed","diff":"+links"}""")))
         assertTrue(ready.actionNotes.toString(), "Fixed: 1 file resolved, the tests passed" in ready.actionNotes)
@@ -352,7 +361,7 @@ class ChangesPageTest {
     @Test
     fun `the assistant tests one's own pull request and its report stands with the checks`() {
         val p = checkNotNull(page("lantern/api#405"))
-        assertEquals(Offer("Test it", primary = false, action = Action("pr.test", pr = "lantern/api#405"), done = "The assistant is testing it", picks = true), p.testing?.offer)
+        assertEquals(Offer("Test it", action = Action("pr.test", pr = "lantern/api#405"), done = "The assistant is testing it", picks = true), p.testing?.offer)
         assertNull(p.testing?.report)
 
         val running = checkNotNull(page("lantern/api#405", ownPull { it.with("testing", json("true")) }))

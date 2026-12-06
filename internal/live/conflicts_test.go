@@ -212,3 +212,30 @@ func TestAConflictIsResolvedByTheStrongestModel(t *testing.T) {
 		t.Errorf("the conflict was resolved with %q at %q", req.Model, req.Effort)
 	}
 }
+
+// While the assistant resolves, the pull request says how many files and
+// what stops it, and nothing of what the assistant says; stopped, it says
+// so at once, with the way to ask again.
+func TestARunningFixShowsItsFilesAndStops(t *testing.T) {
+	f, agent, _, _ := ownConflict(t)
+	started := make(chan struct{})
+	agent.answers = append(agent.answers, func(ctx context.Context, _ runner.Request, _ func(string)) (runner.Result, error) {
+		close(started)
+		<-ctx.Done()
+		return runner.Result{}, ctx.Err()
+	})
+	if err := f.do(t, action.Action{Type: "pr.fixConflicts", PR: prices}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	pr := hosted(f.Facts(), prices)
+	if pr.Fix == nil || !pr.Fix.Running || pr.Fix.Stop != "conflict:"+prices || len(pr.Fix.Files) != 1 || pr.Fix.Files[0] != "footer.txt" || pr.Fix.Ready || pr.Fix.Problem != "" {
+		t.Fatalf("while it runs: %+v", pr.Fix)
+	}
+	if err := f.do(t, action.Action{Type: "assistant.stop", ID: pr.Fix.Stop}); err != nil {
+		t.Fatal(err)
+	}
+	if fx := fixOf(t, f); fx.Ready || !strings.Contains(fx.Problem, "Stopped") {
+		t.Fatalf("after Stop: %+v", fx)
+	}
+}

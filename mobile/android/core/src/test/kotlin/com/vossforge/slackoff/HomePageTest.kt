@@ -235,8 +235,9 @@ class HomePageTest {
         )
         val card = blocked.sections[1].cards.first { it.id == "merge:lantern/api#405" }
         assertEquals(Muted("Waits for a second approval"), card.pieces.last())
-        assertEquals(listOf(CardButton("Fix the conflict", does = Send(Action("task.fixConflicts", task = "LAN-187")))), card.buttons)
+        assertEquals(listOf(CardButton("Fix the conflict", primary = true, does = Send(Action("task.fixConflicts", task = "LAN-187")))), card.buttons)
 
+        // an old ask is no timer: what shows is the task's run, from the server
         val asked = blocks(
             Fixture.changed { tree ->
                 tree.having("pullRequests", "lantern/api#398") { it.with("conflict", JsonPrimitive(true)) }
@@ -244,9 +245,32 @@ class HomePageTest {
             },
             Fixture.now,
         )
-        val problem = asked.sections[1].cards.first { it.id == "problem:lantern/api#398" }
-        assertEquals(Muted("The assistant was asked to fix the conflict 1 hour ago"), problem.pieces.last())
-        assertEquals("it is not asked twice within six hours", emptyList<CardButton>(), problem.buttons)
+        assertEquals(listOf("Fix the conflict"), asked.sections[1].cards.first { it.id == "problem:lantern/api#398" }.buttons.map { it.label })
+
+        // while the task's assistant works: a few words, the time, and Stop; its live words stay in its chat
+        val working = blocks(
+            Fixture.changed { tree ->
+                tree.having("pullRequests", "lantern/api#398") {
+                    it.with("conflict", JsonPrimitive(true)).with("fix", json("""{"asked":"2026-12-04T18:55:50Z","running":true,"stop":"task:LAN-176"}"""))
+                }
+            },
+            Fixture.now,
+        )
+        val workingCard = working.sections[1].cards.first { it.id == "problem:lantern/api#398" }
+        assertEquals(Muted("Resolving… · 2 min"), workingCard.pieces.last())
+        assertEquals(listOf(CardButton("Stop", primary = false, does = Send(Action("assistant.stop", id = "task:LAN-176")))), workingCard.buttons)
+
+        // what came of it shows at once
+        val failed = blocks(
+            Fixture.changed { tree ->
+                tree.having("pullRequests", "lantern/api#398") {
+                    it.with("conflict", JsonPrimitive(true)).with("fix", json("""{"asked":"2026-12-04T18:55:50Z","problem":"The assistant finished without a fix. Its chat says why."}"""))
+                }
+            },
+            Fixture.now,
+        ).sections[1].cards.first { it.id == "problem:lantern/api#398" }
+        assertEquals(Muted("The assistant finished without a fix. Its chat says why."), failed.pieces.last())
+        assertEquals(listOf(CardButton("Try again", primary = true, does = Send(Action("task.fixConflicts", task = "LAN-176")))), failed.buttons)
     }
 
     @Test

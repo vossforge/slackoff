@@ -20,6 +20,7 @@ import (
 	"github.com/vossforge/slackoff/internal/playbook"
 	"github.com/vossforge/slackoff/internal/repo"
 	"github.com/vossforge/slackoff/internal/runner"
+	"github.com/vossforge/slackoff/internal/store"
 )
 
 // A merge conflict on one of the owner's own pull requests, one no task
@@ -37,6 +38,13 @@ const (
 	maxFixDiff = 64 << 10
 	// maxConflictFixes is how many fixes are remembered; the oldest go.
 	maxConflictFixes = 50
+	// pushedFor is how long a pushed fix waits for the code host to look
+	// at the pull request again; a conflict it still sees after that is a
+	// new one, with its button.
+	pushedFor = time.Hour
+	// taskFixFor is how long what came of a task's fix is shown; after
+	// that the conflict is asked about afresh.
+	taskFixFor = 24 * time.Hour
 )
 
 // conflictFix is what is kept about one fix.
@@ -201,7 +209,7 @@ func (l *Live) fixPull(a action.Action) error {
 	go func() {
 		defer l.changed()
 		defer l.done(scope, tk)
-		fx, problem := l.mergeFix(ctx, tk, j, r, remote, conflictFix{PR: a.PR, Head: p.Head, Base: p.Base, Folder: folder})
+		fx, problem := l.mergeFix(ctx, tk, j, r, remote, conflictFix{PR: a.PR, Head: p.Head, Base: p.Base, Folder: folder, Asked: now})
 		if ctx.Err() != nil {
 			problem = "Stopped before the conflict was fixed."
 		}
@@ -242,6 +250,13 @@ func (l *Live) mergeFix(ctx context.Context, tk *talk, j job, r repo.Repo, remot
 		return fx, sentence(err.Error())
 	}
 	fx.Tests = "none"
+	// the page says how many files while the assistant resolves them
+	_ = l.keepFix(fx.PR, func(kept *conflictFix) {
+		if kept.Asked.Equal(fx.Asked) {
+			kept.Files = fx.Files
+		}
+	})
+	l.changed()
 	if len(fx.Files) > 0 {
 		files := "1 file"
 		if len(fx.Files) != 1 {
@@ -339,34 +354,92 @@ func (l *Live) pushFix(a action.Action) error {
 }
 
 // fixFacts shows on the owner's pull requests what became of the fixes of
-// their conflicts: being made, ready to push, or why there is none.
+// their conflicts: being made, with the files it resolves; ready to push;
+// pushed, while the code host has not looked again; or why there is none.
+// What the assistant does meanwhile is in its chat, never here.
 func (l *Live) fixFacts(f *model.Facts) {
 	fixes := l.conflictFixes()
-	if len(fixes) == 0 {
-		return
-	}
+	now := l.o.Now().UTC()
 	for i := range f.PullRequests {
 		pr := &f.PullRequests[i]
+		if pr.Task != "" {
+			l.taskFixFacts(pr, now)
+			continue
+		}
 		fx, ok := fixes[pr.ID]
-		if !ok || pr.Task != "" || fx.Pushed != nil {
+		if !ok {
 			continue
 		}
 		scope := scopeConflict + pr.ID
-		running, step := l.answering(scope), ""
-		if running {
-			l.mu.Lock()
-			if t := l.talks[scope]; t != nil {
-				step = t.text
+		running := l.answering(scope)
+		if fx.Pushed != nil {
+			if pr.Conflict && now.Sub(*fx.Pushed) < pushedFor {
+				pr.Fix = &model.ConflictFix{Asked: fx.Asked, Files: fx.Files, Tests: fx.Tests, Pushed: fx.Pushed}
 			}
-			l.mu.Unlock()
+			continue
 		}
 		if !running && !pr.Conflict {
 			continue // fixed some other way
 		}
-		pr.Fix = &model.ConflictFix{Asked: fx.Asked, Running: running, Step: step, Files: fx.Files, Tests: fx.Tests, Diff: fx.Diff,
+		pr.Fix = &model.ConflictFix{Asked: fx.Asked, Running: running, Files: fx.Files, Tests: fx.Tests, Diff: fx.Diff,
 			Problem: fx.Problem, Ready: !running && fx.Tip != "" && fx.Problem == "", PushNote: fx.PushNote}
 		if running {
-			pr.Fix.Files, pr.Fix.Tests, pr.Fix.Diff, pr.Fix.Problem, pr.Fix.PushNote = nil, "", "", "", ""
+			pr.Fix.Stop, pr.Fix.Tests, pr.Fix.Diff, pr.Fix.Problem, pr.Fix.PushNote = scope, "", "", "", ""
 		}
 	}
+}
+
+// taskFixFacts says the same of a task's pull request, from the task's own
+// run: its assistant at work in the task's chat, a merge it committed and
+// pushed (or not yet), or that the run ended without one.
+func (l *Live) taskFixFacts(pr *model.PullRequest, now time.Time) {
+	if !pr.Conflict {
+		return
+	}
+	t, ok, _ := l.o.Store.Task(pr.Task)
+	if !ok || t.ConflictAsked == nil || now.Sub(*t.ConflictAsked) >= taskFixFor {
+		return
+	}
+	fx := &model.ConflictFix{Asked: *t.ConflictAsked}
+	scope := taskScope(t.Key)
+	switch moved := t.ConflictTip != "" && pr.Tip != "" && pr.Tip != t.ConflictTip; {
+	case l.answering(scope):
+		fx.Running, fx.Stop = true, scope
+	case moved && pr.ToPush == 0 && pr.Unpublished == "":
+		fx.Pushed = latestDone(t, *t.ConflictAsked)
+		if fx.Pushed == nil {
+			fx.Pushed = t.ConflictAsked
+		}
+		if now.Sub(*fx.Pushed) >= pushedFor {
+			return // the code host still sees a conflict: a new one
+		}
+	case moved:
+		fx.Committed = true
+	case failedSince(t, *t.ConflictAsked):
+		fx.Problem = "The assistant stopped before the conflict was fixed. Its chat says why."
+	default:
+		fx.Problem = "The assistant finished without a fix. Its chat says why."
+	}
+	pr.Fix = fx
+}
+
+// latestDone is when the task's last step after since ended, if one did.
+func latestDone(t store.Task, since time.Time) *time.Time {
+	for i := len(t.Steps) - 1; i >= 0; i-- {
+		if st := t.Steps[i]; !st.Time.Before(since) && st.State != "working" {
+			at := st.Time
+			return &at
+		}
+	}
+	return nil
+}
+
+// failedSince says whether the task's last step after since failed.
+func failedSince(t store.Task, since time.Time) bool {
+	for i := len(t.Steps) - 1; i >= 0; i-- {
+		if st := t.Steps[i]; !st.Time.Before(since) && st.State != "working" {
+			return st.State == "failed"
+		}
+	}
+	return false
 }

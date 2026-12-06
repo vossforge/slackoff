@@ -840,23 +840,29 @@ internal fun testReport(v: Any?): TestReport? =
  * The assistant's merge of the fresh base into a pull request's branch, made in a folder of its own.
  * Nothing is pushed until the owner presses "Push the fix".
  *
- * @property step what it does now, while it runs.
- * @property files the files whose conflicts it resolved.
+ * The same of a task's pull request comes from the task's own run, and is never ready there.
+ *
+ * @property stop what assistant.stop takes to stop it, while it runs.
+ * @property files the files whose conflicts it resolves, known once the merge stopped at them.
  * @property tests "passed", "failed" or "none".
  * @property problem why there is no fix, in one sentence.
  * @property ready the merge is committed and can be pushed.
  * @property pushNote why the last push was refused, in one line.
+ * @property committed a task's assistant committed the merge, and it waits for its push.
+ * @property pushed when the fix was pushed, while the code host still says it conflicts.
  */
 data class ConflictFix(
     val asked: String = "",
     val running: Boolean = false,
-    val step: String = "",
+    val stop: String = "",
     val files: List<String> = emptyList(),
     val tests: String = "",
     val diff: String = "",
     val problem: String = "",
     val ready: Boolean = false,
     val pushNote: String = "",
+    val committed: Boolean = false,
+    val pushed: String = "",
 )
 
 /** `detail` says why it failed, in the code host's words. */
@@ -1239,8 +1245,8 @@ private fun pullRequest(p: JsonObject) = PullRequest(
     link = p.text("link"), key = p.text("key"), review = p.text("review"),
     fix = (p["fix"] as? JsonObject)?.let {
         ConflictFix(
-            it.text("asked"), it.flag("running"), it.text("step"), it.texts("files"), it.text("tests"), it.text("diff"),
-            it.text("problem"), it.flag("ready"), it.text("pushNote"),
+            it.text("asked"), it.flag("running"), it.text("stop"), it.texts("files"), it.text("tests"), it.text("diff"),
+            it.text("problem"), it.flag("ready"), it.text("pushNote"), it.flag("committed"), it.text("pushed"),
         )
     },
     checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),

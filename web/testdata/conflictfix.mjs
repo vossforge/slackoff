@@ -81,13 +81,23 @@ let row = draw(own);
 const ask = button(row, "Fix the conflict");
 check(!!ask, "own data: no Fix the conflict on the pull request: " + text(row));
 check(all(row).some((e) => e.className.startsWith("pick-button joined")), "own data: no model picker beside the button");
-// one split button: the picker has the outlined look of the button beside it, not a filled one of its own
-check(all(row).some((e) => e.className === "joined plain") && all(row).some((e) => e.className === "pick-button joined plain"), "the button and its picker do not share one look: " + all(row).map((e) => e.className).filter((c) => c.includes("joined")).join(" | "));
+// one split button, filled: the main action is orange as it was, and its picker shares that look
+check(all(row).some((e) => e.className === "joined primary") && all(row).some((e) => e.className === "pick-button joined primary"), "the button and its picker are not one filled button: " + all(row).map((e) => e.className).filter((c) => c.includes("joined")).join(" | "));
 {
   const { withPicker } = await import("../static/js/parts.js");
   const { h } = await import("../static/js/dom.js");
   const looks = ["primary", "quiet small", ""].map((cls) => all(withPicker("look:" + cls, h("button", { class: cls }, "Go"))).find((e) => e.className.startsWith("pick-button"))?.className);
   check(looks[0] === "pick-button joined primary" && looks[1] === "pick-button joined quiet" && looks[2] === "pick-button joined plain", "each button's picker takes its look: " + looks.join(" | "));
+  // Auto is the accent's star alone, with the caret, and is still named Auto; a chosen model shows its name
+  const half = (k) => all(withPicker(k, h("button", {}, "Go"))).find((e) => e.className.startsWith("pick-button"));
+  const auto = half("star:auto");
+  check(!text(auto).includes("Auto") && text(auto).includes("▾") && all(auto).some((e) => e.className === "auto-star"), "Auto shows more than its star: " + text(auto));
+  check(auto.getAttribute("aria-label") === "Auto" && auto.getAttribute("title") === "Auto", "Auto is not named Auto: " + auto.getAttribute("aria-label"));
+  state.drafts["star:opus:model"] = "opus";
+  const opus = half("star:opus");
+  check(text(opus).includes("Opus") && !all(opus).some((e) => e.className === "auto-star"), "a chosen model does not show its name: " + text(opus));
+  state.drafts["star:high:effort"] = "high";
+  check(half("star:high").getAttribute("aria-label") === "Auto · effort: High", "Auto with an effort is named " + half("star:high").getAttribute("aria-label"));
 }
 state.drafts["fix:" + own.id + ":model"] = "opus";
 if (ask) await press(ask);
@@ -104,14 +114,65 @@ check(sent.length === 1 && sent[0].action.type === "task.fixConflicts" && sent[0
 // no conflict, no button
 check(conflictControl({ ...own, conflict: false }) === null, "a button without a conflict");
 
-// 2. running: one quiet line, the asked line; no button
+// 2. running: one line the button's height, in its place: how many files and for how long, never what the
+// assistant is saying (that is in its chat), and a Stop; nothing in it changes as the assistant works
 const asked = new Date(Date.now() - 3 * 60 * 1000).toISOString();
-const running = { ...own, fix: { asked, running: true, step: "Merging main into mia/footer" } };
+const running = { ...own, fix: { asked, running: true, stop: "conflict:" + own.id, files: ["src/footer.tsx", "src/nav.tsx", "README.md"] } };
 load(running);
 row = draw(running);
 let said = text(row);
-check(said.includes("The assistant was asked to fix the conflict") && said.includes("Merging main into mia/footer"), "running: " + said);
+const note = all(row).find((e) => e.getAttribute("role") === "status");
+check(note && text(note) === "Resolving 3 files · 3 min" && note.className.split(" ").includes("busy"), "running: " + said);
+check(!/·\s*$/.test(text(note)) && !said.includes(" · ·"), "running: a bare dot: " + said);
 check(!button(row, "Fix the conflict") && !button(row, "Push the fix"), "running: a button shows");
+sent = [];
+await press(button(row, "Stop"));
+check(sent.length === 1 && JSON.stringify(sent[0].action) === JSON.stringify({ type: "assistant.stop", id: "conflict:" + own.id }), "Stop sent " + JSON.stringify(sent));
+// just asked: no files yet, no time yet, no dot
+const fresh = { ...own, fix: { asked: new Date().toISOString(), running: true, stop: "conflict:" + own.id } };
+load(fresh);
+check(text(all(draw(fresh)).find((e) => e.getAttribute("role") === "status")) === "Resolving…", "just asked: " + text(draw(fresh)));
+// longer than usual: said calmly, with Stop still there
+const slow = { ...running, fix: { ...running.fix, asked: new Date(Date.now() - 17 * 60 * 1000).toISOString() } };
+load(slow);
+row = draw(slow);
+const slowNote = all(row).find((e) => e.getAttribute("role") === "status");
+check(text(slowNote) === "Taking longer than usual · 17 min" && slowNote.getAttribute("title").includes("30 minutes") && !!button(row, "Stop"), "slow: " + text(row) + " / " + slowNote?.getAttribute("title"));
+
+// what came of it, at once: stopped or failed says why with Try again; pushed waits for the code host
+const failedFix = { ...own, fix: { asked, problem: "Stopped before the conflict was fixed." } };
+load(failedFix);
+row = draw(failedFix);
+check(all(row).some((e) => e.className === "warn" && text(e) === "Stopped before the conflict was fixed.") && !!button(row, "Try again"), "failed: " + text(row));
+const pushedFix = { ...own, fix: { asked, pushed: new Date().toISOString() } };
+load(pushedFix);
+said = text(draw(pushedFix));
+check(said.includes("Pushed · waiting for GitHub to check again") && !button(draw(pushedFix), "Fix the conflict"), "pushed: " + said);
+
+// a task's pull request: the same, from its task's run, not from a timer
+state.snap.tasks = [{ key: "LAN-1", title: "Cart total", conflictAskedAt: asked }];
+const taskRun = { ...tasks, fix: { asked, running: true, stop: "task:LAN-1" } };
+load(taskRun);
+row = conflictControl(taskRun);
+check(text(row) === "Resolving… · 3 minStop", "a task's fix while it works: " + text(row));
+sent = [];
+await press(button(row, "Stop"));
+check(sent[0]?.action.id === "task:LAN-1", "a task's Stop sent " + JSON.stringify(sent));
+const taskDone = { ...tasks, fix: { asked, committed: true } };
+load(taskDone);
+check(text(conflictControl(taskDone)) === "Merged · waiting for your push", "a task's committed fix: " + text(conflictControl(taskDone)));
+const taskFailed = { ...tasks, fix: { asked, problem: "The assistant finished without a fix. Its chat says why." } };
+load(taskFailed);
+sent = [];
+row = conflictControl(taskFailed);
+await press(button(row, "Try again"));
+check(text(row).includes("without a fix") && sent[0]?.action.type === "task.fixConflicts", "a task's failed fix: " + text(row));
+// the task's page finds the pull request itself
+const { fixConflicts } = await import("../static/js/parts.js");
+load(taskRun);
+check(text(fixConflicts({ key: "LAN-1" })).startsWith("Resolving…"), "the task's page: " + text(fixConflicts({ key: "LAN-1" })));
+load(tasks);
+check(text(fixConflicts({ key: "LAN-1", conflictAskedAt: asked })) === "Fix the conflict", "an old ask still shows a timer: " + text(fixConflicts({ key: "LAN-1" })));
 
 // 3. ready: what was resolved, the tests, one Push the fix
 const ready = { ...own, fix: { asked, ready: true, files: ["footer.txt"], tests: "passed", diff: "+links: home, about, help\n" } };

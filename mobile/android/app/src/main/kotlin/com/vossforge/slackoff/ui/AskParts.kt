@@ -177,13 +177,14 @@ fun StartButton(text: String, picker: Picker, enabled: Boolean = true, startOpen
             Modifier
                 .fillMaxHeight()
                 .clickable(enabled = enabled, role = Role.Button) { open = true }
-                .semantics { contentDescription = picker.label }
+                .semantics { contentDescription = picker.joinedLabel }
                 .padding(start = 10.dp, end = 9.dp),
             Arrangement.spacedBy(5.dp),
             Alignment.CenterVertically,
         ) {
-            LineIcon(LineIcons.spark, 15, ink)
-            Text(picker.face, Modifier.clearAndSetSemantics {}, style = Type.small.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = ink)
+            // Auto is the accent's star alone; on the filled look the accent would vanish, so it stays white
+            LineIcon(LineIcons.spark, 15, if (picker.starOnly && !primary) palette.accent else ink)
+            if (!picker.starOnly) Text(picker.face, Modifier.clearAndSetSemantics {}, style = Type.small.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = ink)
             Text("▾", Modifier.clearAndSetSemantics {}, style = Type.small.copy(fontSize = 11.sp), color = ink.copy(alpha = 0.8f))
         }
     }

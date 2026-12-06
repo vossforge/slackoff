@@ -127,7 +127,7 @@ data class Testing(val offer: Offer? = null, val running: String = "", val repor
             }
             if (testing) return Testing(running = "Testing…", report = report)
             val label = if (tested == null) "Test it" else "Test it again"
-            return Testing(Offer(label, primary = false, action = Action("pr.test", pr = id), done = "The assistant is testing it", picks = true), report = report)
+            return Testing(Offer(label, action = Action("pr.test", pr = id), done = "The assistant is testing it", picks = true), report = report)
         }
     }
 }
@@ -188,6 +188,39 @@ fun Snapshot.pullActions(p: PullRequest, now: Instant, more: List<Offer> = empty
     )
 }
 
+/** The few words a conflict being fixed starts with, before the assistant has found the files. */
+const val RESOLVING = "Resolving…"
+
+/** A fix that runs this long takes longer than usual; the run stops by itself at 30 minutes. */
+private val slowFix = Duration.ofMinutes(15)
+
+/**
+ * Where a conflict's fix stands, the same for a task's pull request and one no task holds: being resolved,
+ * one line with the files and the time, and Stop; pushed and waiting for the code host to look again;
+ * committed and waiting for the owner's push; or why there is none, with Try again. Null when there is
+ * nothing to say, or a fix is ready to push. What the assistant does is in its chat, never here.
+ */
+fun fixState(p: PullRequest, now: Instant, again: (String) -> WayOn): List<WayOn>? {
+    val fix = p.fix ?: return null
+    if (fix.running) {
+        val took = Words.instant(fix.asked)?.let { Duration.between(it, now) } ?: Duration.ZERO
+        val n = fix.files.size
+        val words = when {
+            took >= slowFix -> "Taking longer than usual"
+            n > 0 -> "Resolving $n file" + if (n == 1) "" else "s"
+            else -> RESOLVING
+        }
+        return listOfNotNull(
+            WayOn.Note(if (took >= Duration.ofMinutes(1)) words + " · " + Words.span(fix.asked, now) else words),
+            fix.stop.takeIf { it.isNotEmpty() }?.let { WayOn.Button(Offer("Stop", primary = false, action = Action("assistant.stop", id = it))) },
+        )
+    }
+    if (fix.pushed.isNotEmpty()) return listOf(WayOn.Note("Pushed · waiting for ${p.host.ifEmpty { "the code host" }} to check again"))
+    if (fix.committed) return listOf(WayOn.Note("Merged · waiting for your push"))
+    if (fix.problem.isNotEmpty()) return listOf(WayOn.Note(fix.problem), again("Try again"))
+    return null
+}
+
 /**
  * The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
  * a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
@@ -196,21 +229,12 @@ fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
     if (!p.conflict) return emptyList()
     if (p.task.isNotEmpty()) {
         val t = tasks.firstOrNull { it.key == p.task } ?: return emptyList()
-        val asked = Words.instant(t.conflictAskedAt)?.takeIf { Duration.between(it, now) < conflictAskedFor }
-        return listOf(
-            if (asked != null) {
-                WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now))
-            } else {
-                WayOn.Button(Offer("Fix the conflict", primary = false, action = Action("task.fixConflicts", task = t.key)))
-            },
-        )
+        fun ask(label: String) = WayOn.Button(Offer(label, action = Action("task.fixConflicts", task = t.key)))
+        return fixState(p, now, ::ask) ?: listOf(ask("Fix the conflict"))
     }
-    fun ask(label: String) = WayOn.Button(Offer(label, primary = false, action = Action("pr.fixConflicts", pr = p.id), picks = true))
+    fun ask(label: String) = WayOn.Button(Offer(label, action = Action("pr.fixConflicts", pr = p.id), picks = true))
     val fix = p.fix ?: return listOf(ask("Fix the conflict"))
-    if (fix.running) {
-        return listOf(WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now) + if (fix.step.isEmpty()) "" else " · " + fix.step))
-    }
-    if (!fix.ready) return listOfNotNull(fix.problem.takeIf { it.isNotEmpty() }?.let(WayOn::Note), ask(if (fix.problem.isEmpty()) "Fix the conflict" else "Try again"))
+    if (!fix.ready) return fixState(p, now, ::ask) ?: listOf(ask("Fix the conflict"))
     val said = fixed(fix)
     val where = if (p.host.isEmpty()) ", under your name." else " on ${p.host}, under your name."
     return listOfNotNull(
@@ -462,7 +486,6 @@ private val noteStates = mapOf(
     "posted" to "posted on the code host", "waiting" to "posted when you publish this",
 )
 private val checkWords = mapOf("ok" to "passed", "fail" to "failed", "running" to "running")
-private val conflictAskedFor = Duration.ofHours(6)
 
 /** Null when the pull request is not there any more. */
 fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean = false, thread: String? = null, now: Instant): ChangesPage? {

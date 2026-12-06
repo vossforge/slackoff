@@ -308,6 +308,12 @@ class ProjectsPageTest {
             Action("document.write", scope = "checkout", task = "", mode = "other", text = "A map", model = "opus", effort = "high"),
             ask.action("other", " A map ", Picker("opus", "high")),
         )
+        assertTrue("Auto beside a button is its star alone", Picker().starOnly)
+        assertEquals("Auto", Picker().joinedLabel)
+        assertEquals("Auto · effort: High", Picker(effort = "high").joinedLabel)
+        assertFalse("a chosen model shows its name", Picker("opus").starOnly)
+        assertEquals("Opus", Picker("opus").face)
+        assertEquals("Model: Opus · effort: Automatic", Picker("opus").joinedLabel)
         assertEquals("A document about this task", DocumentAsk("checkout", "LAN-204").title)
         assertEquals("a document is asked for with one's own data too, overview or not", DocumentAsk("other"), project("other", Fixture.own)?.writeDocument)
         assertEquals(DocumentAsk("checkout"), project("checkout", Fixture.own)?.writeDocument)

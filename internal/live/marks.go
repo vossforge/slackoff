@@ -316,7 +316,7 @@ func (l *Live) fixConflicts(a action.Action) error {
 	if err := l.tellTaskAs(action.Action{Type: "task.message", Task: t.Key, Text: fixConflictsRequest}, "event", "You asked the assistant to resolve the merge conflicts."); err != nil {
 		return err
 	}
-	now := l.o.Now().UTC()
-	l.update(t.Key, func(t *store.Task) { t.ConflictAsked = &now })
+	now, tip := l.o.Now().UTC(), l.look(t, false).Tip
+	l.update(t.Key, func(t *store.Task) { t.ConflictAsked, t.ConflictTip = &now, tip })
 	return nil
 }

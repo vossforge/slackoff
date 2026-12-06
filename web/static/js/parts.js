@@ -601,9 +601,9 @@ export function rerunControl(p) {
 /** "Test it": the assistant runs the tests and lint on its head in a folder of its own, and reports; it pushes and posts nothing. */
 export function testControl(p) {
   if (!p.number || p.state === "merged" || p.state === "closed") return null;
-  if (p.testing) return h("span", { class: "muted row", role: "status" }, h("span", { class: "dot working", "aria-hidden": "true" }), "Testing…");
+  if (p.testing) return workingNote("Testing…");
   const key = "test:" + p.id;
-  return withPicker(key, h("button", { title: "The assistant runs the tests and lint on its latest commit and reports here. It pushes and posts nothing.",
+  return withPicker(key, h("button", { class: "primary", title: "The assistant runs the tests and lint on its latest commit and reports here. It pushes and posts nothing.",
     onclick: () => act({ type: "pr.test", pr: p.id, ...picked(key) }) }, p.tested ? "Test it again" : "Test it"));
 }
 
@@ -660,21 +660,51 @@ export function mergeControl(p) {
   }, "Merge into " + p.base);
 }
 
-const SIX_HOURS = 6 * 3600 * 1000;
+// a fix that runs this long takes longer than usual; the run stops by itself at 30 minutes
+const SLOW_FIX = 15 * 60 * 1000;
+
+/**
+ * What stands in a button's place while the assistant does what it was asked: a few words that do not
+ * change and keep the button's height, so the row does not move. What it is doing is in its chat.
+ */
+export function workingNote(words, title = "") {
+  return h("span", { class: "muted busy", role: "status", ...(title ? { title } : {}) }, h("span", { class: "dot working", "aria-hidden": "true" }), words);
+}
 
 /** The way out of a merge conflict: a task's assistant fixes its own branch; a pull request no task holds gets a fix of its own, pushed only when the owner says so. */
 export function conflictControl(p) {
   if (!p.conflict) return null;
-  return p.task ? fixConflicts(task(p.task)) : ownFix(p);
+  return p.task ? fixConflicts(task(p.task), p) : ownFix(p);
 }
 
 const FIX_TESTS = { passed: "the tests passed", failed: "the tests failed", none: "no tests were run" };
 
+/**
+ * Where a conflict's fix stands, the same for a task's pull request and one no task holds: being resolved,
+ * one line the button's height with the files and the time and a Stop; pushed and waiting for the code
+ * host to look again; committed and waiting for the owner's push; or why there is none, with Try again.
+ * Null when there is nothing to say, or a fix is ready to push (that is the owner's own fix's to show).
+ */
+export function fixState(p, again) {
+  const f = p.fix;
+  if (!f) return null;
+  if (f.running) {
+    const took = Date.now() - new Date(f.asked), n = f.files?.length || 0;
+    const words = took >= SLOW_FIX ? "Taking longer than usual" : n ? `Resolving ${n} file${n === 1 ? "" : "s"}` : "Resolving…";
+    const title = took >= SLOW_FIX ? "The run stops by itself after 30 minutes, or stop it now." : "What the assistant does is in its chat.";
+    return [workingNote(took >= 60 * 1000 ? words + " · " + span(f.asked) : words, title),
+      f.stop ? h("button", { onclick: () => act({ type: "assistant.stop", id: f.stop }) }, "Stop") : null];
+  }
+  if (f.pushed) return h("span", { class: "muted busy" }, `Pushed · waiting for ${p.host || "the code host"} to check again`);
+  if (f.committed) return h("span", { class: "muted busy" }, "Merged · waiting for your push");
+  if (f.problem) return [h("span", { class: "warn" }, f.problem), again("Try again")];
+  return null;
+}
+
 function ownFix(p) {
   const f = p.fix, key = "fix:" + p.id;
-  const ask = (label) => withPicker(key, h("button", { onclick: () => act({ type: "pr.fixConflicts", pr: p.id, ...picked(key) }) }, label));
-  if (f?.running) return h("span", { class: "muted", role: "status" }, "The assistant was asked to fix the conflict " + ago(f.asked) + (f.step ? " · " + f.step : ""));
-  if (!f?.ready) return [f?.problem ? h("span", { class: "warn" }, f.problem) : null, ask(f?.problem ? "Try again" : "Fix the conflict")];
+  const ask = (label) => withPicker(key, h("button", { class: "primary", onclick: () => act({ type: "pr.fixConflicts", pr: p.id, ...picked(key) }) }, label));
+  if (!f?.ready) return fixState(p, ask) || ask("Fix the conflict");
   const files = f.files?.length ? (f.files.length === 1 ? "1 file resolved" : `${f.files.length} files resolved`) : "merged without conflicts";
   const tests = FIX_TESTS[f.tests] || "the tests were not mentioned";
   const push = () => dialog("Push the fix?",
@@ -691,11 +721,11 @@ function ownFix(p) {
     h("button", { class: "primary", onclick: push }, "Push the fix")];
 }
 
-export function fixConflicts(t) {
+/** A task's way out of a conflict: its assistant fixes its own branch, in the task's chat; what came of it is on its pull request. */
+export function fixConflicts(t, p = (state.snap?.pullRequests || []).find((q) => q.task === t?.key && q.conflict)) {
   if (!t) return null;
-  if (t.conflictAskedAt && Date.now() - new Date(t.conflictAskedAt) < SIX_HOURS)
-    return h("span", { class: "muted" }, "The assistant was asked to fix the conflict " + ago(t.conflictAskedAt));
-  return h("button", { onclick: () => act({ type: "task.fixConflicts", task: t.key }) }, "Fix the conflict");
+  const ask = (label) => h("button", { class: "primary", onclick: () => act({ type: "task.fixConflicts", task: t.key }) }, label);
+  return (p && fixState(p, ask)) || ask("Fix the conflict");
 }
 
 export function checksLine(t) {
@@ -719,8 +749,12 @@ export function picker(key, joined = false, look = "") {
   const [, name, kind] = MODELS.find(([v]) => v === model) || MODELS[0];
   const says = `Model: ${name} · effort: ${EFFORTS.find(([v]) => v === effort)?.[1] || "Automatic"}`;
   const set = (what, v) => { state.drafts[key + ":" + what] = v; changed(); };
-  const shown = joined ? [face(kind), h("span", {}, model ? name : "Auto"), h("span", { class: "caret", "aria-hidden": "true" }, "▾")] : face(kind);
-  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" + (look ? " " + look : "") : "") + (model || effort ? " chosen" : ""), title: says, "aria-label": says }, shown, () => [
+  // beside a button, Auto is the accent's star alone; its name stays for those who listen
+  const auto = joined && !model;
+  const label = auto ? "Auto" + (effort ? ` · effort: ${EFFORTS.find(([v]) => v === effort)?.[1]}` : "") : says;
+  const caret = h("span", { class: "caret", "aria-hidden": "true" }, "▾");
+  const shown = auto ? [h("span", { class: "auto-star" }, icon("spark")), caret] : joined ? [face(kind), h("span", {}, name), caret] : face(kind);
+  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" + (look ? " " + look : "") : "") + (model || effort ? " chosen" : ""), title: label, "aria-label": label }, shown, () => [
     h("p", { class: "popup-title" }, "Who answers"),
     h("div", { role: "radiogroup", "aria-label": "Model", onkeydown: arrows }, MODELS.map(([v, text, k]) =>
       choice("radio", "Model:" + key, v, model === v, false, { class: model === v ? "pick-row on" : "pick-row", onclick: () => set("model", v) },
