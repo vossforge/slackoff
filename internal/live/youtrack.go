@@ -175,6 +175,7 @@ const (
 	ytRefused     = "refused"
 	ytNoAccess    = "no access"
 	ytAddress     = "address"
+	ytQuery       = "query"
 	ytUnreachable = "unreachable"
 )
 
@@ -186,6 +187,8 @@ func youtrackProblem(err error) string {
 		return ytNoAccess
 	case errors.Is(err, youtrack.ErrAddress):
 		return ytAddress
+	case errors.Is(err, youtrack.ErrQuery):
+		return ytQuery
 	}
 	return ytUnreachable
 }
@@ -209,6 +212,9 @@ func (l *Live) youtrackNote(s fed) model.Note {
 	case ytNoAccess:
 		return model.Note{Text: "YouTrack: no access", Detail: "The token may not read issues or projects on " + where + ". Make one with access to YouTrack and connect again.",
 			Link: trackerPage, Label: "Fix", Broken: true}
+	case ytQuery:
+		return model.Note{Text: "YouTrack: search not taken", Detail: where + " did not take the search for your issues. It is tried again later; if it stays, tell the app's developer which YouTrack version this is.",
+			Link: trackerPage, Label: "Check", Broken: true}
 	case ytAddress:
 		return model.Note{Text: "YouTrack: wrong address", Detail: "No YouTrack answers at " + where + ". Check the address and connect again.",
 			Link: trackerPage, Label: "Fix", Broken: true}
@@ -216,15 +222,16 @@ func (l *Live) youtrackNote(s fed) model.Note {
 	return model.Note{Text: "YouTrack: not reachable", Detail: where + " could not be reached. It is tried again later.", Broken: true}
 }
 
-// readYouTrack reads the owner's open issues in the projects worked on.
+// readYouTrack reads the owner's open issues in the projects worked on,
+// with their parents and subtasks.
 func (l *Live) readYouTrack(only []string) {
 	c, token, ok := l.youtrackClient()
 	if !ok {
 		return
 	}
-	site := youtrack.Host(c.Base)
+	site, me := youtrack.Host(c.Base), l.youtrackLogin()
 	l.readDirect(feedTracker, func(ctx context.Context) (json.RawMessage, error) {
-		issues, _, err := c.Issues(ctx, token, only)
+		issues, _, err := c.Issues(ctx, token, me, only)
 		if err != nil {
 			return nil, err
 		}
@@ -232,28 +239,56 @@ func (l *Live) readYouTrack(only []string) {
 	})
 }
 
-// keepYouTrack keeps the issues as every tracker's tasks are kept.
+// youtrackLogin is the login of the account the token belongs to, as
+// YouTrack said it when the token was checked.
+func (l *Live) youtrackLogin() string {
+	if rec := l.integration(youtrackID); rec != nil {
+		return rec.Account
+	}
+	return ""
+}
+
+// keepYouTrack keeps the issues as every tracker's tasks are kept: the
+// owner's own first, each subtask with its parent's key and title, then
+// the open subtasks of the owner's issues, under their parent.
 func keepYouTrack(site string, issues []youtrack.Issue) (json.RawMessage, error) {
 	t := tracked{System: youtrackID, Site: site, Issues: []trackedIssue{}}
 	seen := map[string]bool{}
-	for _, i := range issues {
+	add := func(i youtrack.Issue) {
 		key := strings.TrimSpace(i.ID)
 		title := oneLine(i.Summary, 160)
-		if !youtrackKey.MatchString(key) || seen[key] || title == "" {
-			continue
+		if !youtrackKey.MatchString(key) || seen[key] || title == "" || len(t.Issues) == MaxTrackerTasks {
+			return
 		}
 		seen[key] = true
 		state := oneLine(i.State, 40)
-		t.Issues = append(t.Issues, trackedIssue{Key: key, Title: title, State: state, Category: youtrackCategory(state)})
-		if len(t.Issues) == MaxTrackerTasks {
-			break
+		it := trackedIssue{Key: key, Title: title, State: state, Category: youtrackCategory(state), Assignee: oneLine(i.Assignee, 80)}
+		if !i.Open() {
+			at := i.Resolved
+			it.Category, it.Resolved = "done", &at
+		}
+		if p := i.Parent; p != nil && youtrackKey.MatchString(p.ID) && p.ID != key {
+			it.Parent, it.ParentTitle = p.ID, oneLine(p.Summary, 160)
+		}
+		t.Issues = append(t.Issues, it)
+	}
+	for _, i := range issues {
+		add(i)
+	}
+	// a parent holds its subtasks: the open ones are shown under it, whoever
+	// they are assigned to
+	for _, i := range issues {
+		for _, sub := range i.Subtasks {
+			if sub.Open() {
+				add(sub)
+			}
 		}
 	}
 	return json.Marshal(t)
 }
 
 // youtrackCategory guesses the kind of a state from its name, for a state
-// the stage rules do not name. Only open issues are read, so none is done.
+// the stage rules do not name. A resolved issue is done whatever its state.
 func youtrackCategory(state string) string {
 	s := strings.ToLower(state)
 	switch {
@@ -273,14 +308,14 @@ func (l *Live) listYouTrackProjects() {
 	if !ok {
 		return
 	}
-	since := l.o.Now().Add(-ActivityFor)
+	since, me := l.o.Now().Add(-ActivityFor), l.youtrackLogin()
 	l.readDirect(feedProjects, func(ctx context.Context) (json.RawMessage, error) {
 		list, _, err := c.Projects(ctx, token)
 		if err != nil {
 			return nil, err
 		}
 		// what the owner has in each proposes it; a failed reading proposes nothing
-		mine, err := c.Involvement(ctx, token, since)
+		mine, err := c.Involvement(ctx, token, me, since)
 		if err != nil {
 			mine = nil
 		}
