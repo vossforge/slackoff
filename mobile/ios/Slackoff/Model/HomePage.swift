@@ -542,7 +542,7 @@ private struct Builder {
         guard let p = pullRequest(id) else { return nil }
         let n = threads.count
         var card = HomeCard(id: "replies:" + id, source: .codeHost(p.host), what: "Needs your reply",
-                            facts: [n == 1 ? "1 comment from a reviewer" : "\(n) comments from reviewers", n == 1 ? "a reply is drafted" : "replies are drafted"],
+                            facts: [name(p), n == 1 ? "1 comment from a reviewer" : "\(n) comments from reviewers", n == 1 ? "a reply is drafted" : "replies are drafted"],
                             pieces: [.title(p.title)])
         card.pieces += threads.prefix(2).map { .said(who: person($0.person), text: $0.text) }
         if n > 2 { card.pieces.append(.muted("and \(n - 2) more \(Words.plural(n - 2, "comment", "comments"))")) }

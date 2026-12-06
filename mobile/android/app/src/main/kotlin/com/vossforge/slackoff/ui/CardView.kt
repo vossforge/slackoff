@@ -58,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Names
 import com.vossforge.slackoff.model.CardPiece
 import com.vossforge.slackoff.model.ChatRead
 import com.vossforge.slackoff.model.Words
@@ -93,10 +94,7 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Text(card.what, style = Type.what, color = if (card.wrong) palette.warn else palette.ink)
             if (card.facts.isNotEmpty() || card.out.isNotEmpty()) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(card.facts.joinToString(" · "), Modifier.weight(1f, fill = false), style = Type.small, color = palette.soft)
-                    OutMark(card.out)
-                }
+                Facts(card.facts, card.out)
             }
             for (piece in card.pieces) Piece(piece)
             // the message's original, opened outside the app: under a colleague's words, before the ways to answer
@@ -388,12 +386,90 @@ private fun DrawScope.bubble(colour: Color) {
 fun OutMark(link: String, label: String = "Open on the code host") {
     if (link.isEmpty()) return
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    LeadLink("↗", small = true, modifier = Modifier.padding(start = 6.dp).semantics { contentDescription = label }) { runCatching { uri.openUri(link) } }
+    // the "↗" alone, as on the web: no second arrow after it
+    Text(
+        "↗",
+        Modifier
+            .semantics { contentDescription = label }
+            .clickable(role = Role.Button) { runCatching { uri.openUri(link) } }
+            .heightIn(min = 48.dp)
+            .padding(start = 6.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+        style = Type.small.copy(fontWeight = FontWeight.SemiBold),
+        color = palette.accent,
+    )
+}
+
+/**
+ * Facts about a pull request in a row, "·" between them. When they do not fit they go on to the next line whole,
+ * and a line never starts or ends with a "·". [out]'s "↗" stays right after the pull request's name; [lead] (its
+ * tracker keys) comes first, as one more fact.
+ */
+@Composable
+fun Facts(facts: List<String>, out: String = "", modifier: Modifier = Modifier, lead: (@Composable () -> Unit)? = null) {
+    val at = Names.nameAt(facts)
+    val items = buildList<@Composable () -> Unit> {
+        if (lead != null) add { Row(verticalAlignment = Alignment.CenterVertically) { lead() } }
+        facts.forEachIndexed { i, f ->
+            add {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(f, style = Type.small, color = palette.soft)
+                    if (i == at) OutMark(out)
+                }
+            }
+        }
+        if (facts.isEmpty() && out.isNotEmpty()) add { OutMark(out) }
+    }
+    if (items.isEmpty()) return
+    val dot = palette.lineStrong
+    androidx.compose.ui.layout.Layout(
+        content = {
+            for (item in items) item()
+            repeat(items.size - 1) { Text("·", Modifier.padding(horizontal = 6.dp), style = Type.small, color = dot) }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val n = items.size
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placed = measurables.take(n).map { it.measure(loose) }
+        val dots = measurables.drop(n).map { it.measure(loose) }
+        val max = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+        // lines of item indices; a dot goes before an item only when it shares the line with the one before
+        val lines = mutableListOf(mutableListOf(0))
+        var x = placed[0].width
+        for (i in 1 until n) {
+            val w = dots[i - 1].width + placed[i].width
+            if (x + w <= max) {
+                lines.last() += i
+                x += w
+            } else {
+                lines += mutableListOf(i)
+                x = placed[i].width
+            }
+        }
+        val heights = lines.map { line -> line.maxOf { i -> maxOf(placed[i].height, if (i > 0) dots[i - 1].height else 0) } }
+        val width = lines.maxOf { line -> line.sumOf { i -> placed[i].width + if (i != line.first()) dots[i - 1].width else 0 } }
+        layout(width.coerceAtMost(max), heights.sum()) {
+            var y = 0
+            lines.forEachIndexed { l, line ->
+                var lx = 0
+                for (i in line) {
+                    if (i != line.first()) {
+                        val d = dots[i - 1]
+                        d.placeRelative(lx, y + (heights[l] - d.height) / 2)
+                        lx += d.width
+                    }
+                    placed[i].placeRelative(lx, y + (heights[l] - placed[i].height) / 2)
+                    lx += placed[i].width
+                }
+                y += heights[l]
+            }
+        }
+    }
 }
 
 /** Tracker keys: each leads to its task in the app, and a small "↗" opens it in the tracker. */
 @Composable
-fun KeyLinks(keys: List<KeyLink>) {
+fun KeyLinks(keys: List<KeyLink>, gap: Boolean = true) {
     val ways = LocalWays.current
     for (k in keys) {
         val to = k.to
@@ -403,7 +479,7 @@ fun KeyLinks(keys: List<KeyLink>) {
             LeadLink(k.key, underline = true, small = true) { ways.go(to) }
         }
         OutMark(k.tracker, "Open ${k.key} in the tracker")
-        Text("  ", style = Type.small)
+        if (gap || k != keys.last()) Text("  ", style = Type.small)
     }
 }
 
@@ -452,13 +528,10 @@ fun TaskPullsView(list: TaskPullList) {
         for (g in list.groups) {
             if (g.repo.isNotEmpty()) Text(g.repo, Modifier.padding(top = 4.dp), style = Type.small, color = palette.soft)
             for (r in g.rows) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val to = r.to
-                    Column(Modifier.weight(1f, fill = false)) {
-                        if (to == null) Text(r.title, style = Type.body) else LeadLink(r.title, underline = true) { ways.go(to) }
-                        Text(r.facts, style = Type.small, color = palette.soft)
-                    }
-                    OutMark(r.out)
+                val to = r.to
+                Column {
+                    if (to == null) Text(r.title, style = Type.body) else LeadLink(r.title, underline = true) { ways.go(to) }
+                    Facts(r.facts, r.out)
                 }
                 r.merge?.let { Offers(listOf(it)) }
             }

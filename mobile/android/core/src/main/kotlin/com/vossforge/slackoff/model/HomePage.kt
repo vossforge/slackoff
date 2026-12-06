@@ -444,7 +444,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
         val n = threads.size
         return HomeCard(
             "replies:$id", CardSource.CodeHost(p.host), "Needs your reply",
-            facts = listOf(if (n == 1) "1 comment from a reviewer" else "$n comments from reviewers", if (n == 1) "a reply is drafted" else "replies are drafted"),
+            facts = listOf(name(p), if (n == 1) "1 comment from a reviewer" else "$n comments from reviewers", if (n == 1) "a reply is drafted" else "replies are drafted"),
             pieces = listOf(CardPiece.Title(p.title)) + threads.take(2).map { CardPiece.Said(person(it.person), it.text) } +
                 if (n > 2) listOf(CardPiece.Muted("and ${n - 2} more ${Words.plural(n - 2, "comment", "comments")}")) else emptyList(),
             leads = Lead(if (n == 1) "Open the reply" else "Open the replies", Place.Changes(id, thread = threads.firstOrNull()?.id)), out = codeHostLink(p.link),

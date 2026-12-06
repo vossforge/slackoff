@@ -375,6 +375,13 @@ export function prName(p) {
   return p.number ? `${p.repo} ${numberOf(p)}` : `${p.repo} · local branch`;
 }
 
+/** A pull request's name and its "↗" to the code host, kept together on one line (.pr-tag): only a very long
+ * repository name gives way, shortened. Without repo, the number alone, for a list under its repository. */
+export function prTag(p, { repo = true } = {}) {
+  return h("span", { class: "pr-tag", title: prName(p) }, repo ? h("span", { class: "pr-repo" }, p.repo) : null,
+    h("span", {}, p.number ? numberOf(p) : repo ? "· local branch" : "local branch"), outLink(p.link, p.host));
+}
+
 export function reviewersLine(p) {
   if (!p.reviewers?.length) return null;
   return h("span", { class: "muted" }, p.reviewers.map((r, i) => [i ? ", " : "", person(r.person), " ", VERDICT[r.verdict] || r.verdict]));
@@ -437,19 +444,22 @@ export function ticketGroup(key, rows, count) {
 /** "also KITE-14": quietly, the other tickets a pull request is for, where it shows under one of them. */
 export function alsoFor(id, but, others = null) {
   const rest = (others || ticketsOf(id)).filter((k) => k !== but);
-  return rest.length ? h("span", { class: "muted small also" }, "also ", rest.map((k, i) => [i ? ", " : "", keyLink(k)])) : null;
+  return rest.length ? h("span", { class: "muted small also" }, "also\u00a0", rest.map((k, i) => [i ? ", " : "", keyLink(k)])) : null;
 }
 
 /** The pull requests of a task, from every code host and repository: grouped by repository when there are several. */
 export function taskPulls(key) {
   const v = taskView(key), pulls = v.pulls || [];
   if (!pulls.length) return null;
-  const row = (p, repo) => h("p", { class: "line-item pull-line" },
-    repo ? h("span", { class: "muted" }, p.repo + " · ") : null,
-    prById(p.id) ? h("a", { href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", {}, p.title),
-    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "") + (toPushLine(prById(p.id)) ? " · " + toPushLine(prById(p.id)) : "")), " ", outLink(p.link, p.host),
-    p.reason ? h("span", { class: "muted close-reason" }, " · Closed: " + p.reason) : null,
-    p.also?.length ? [" ", alsoFor(p.id, key, p.also)] : null,
+  // its title, and under it the facts in a row (.pull-facts): the name with its "↗" together, the dots between them
+  // never at a line's edge, the other tickets quietly last
+  const row = (p, repo) => h("div", { class: "line-item pull-line" }, h("div", { class: "grow" },
+    prById(p.id) ? h("a", { class: "pull-title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", { class: "pull-title" }, p.title),
+    h("p", { class: "pull-facts" }, prTag(p, { repo }),
+      h("span", { class: "muted" }, p.state), p.review ? h("span", { class: "muted" }, p.review) : null,
+      toPushLine(prById(p.id)) ? h("span", { class: "muted" }, toPushLine(prById(p.id))) : null,
+      p.reason ? h("span", { class: "muted close-reason" }, "Closed: " + p.reason) : null,
+      p.also?.length ? alsoFor(p.id, key, p.also) : null)),
     prById(p.id) ? mergeControl(prById(p.id)) : null);
   const repos = [...new Set(pulls.map((p) => p.repo))];
   return h("div", { class: "task-pulls" },
@@ -480,10 +490,11 @@ export function prRow(p, { ticket = "" } = {}) {
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("a", { class: "title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title), stateBadge(p), p.number ? ciBadge(p) : null),
       h("div", { class: "meta" },
-        ticket ? alsoFor(p.id, ticket) : keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
+        ticket ? null : keyLink(p.task || p.key, true), prTag(p), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)),
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
         p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null,
-        p.toPush ? h("span", {}, toPushLine(p)) : null),
+        p.toPush ? h("span", {}, toPushLine(p)) : null,
+        ticket ? alsoFor(p.id, ticket) : null),
       h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),
     h("div", { class: "actions" }, mergeControl(p), conflictControl(p), prMenu(p)));
 }
@@ -493,7 +504,7 @@ export function closedRow(p) {
   return h("article", { class: "pr-row closed" }, source("pr", p.host),
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("span", { class: "title" }, p.title), stateBadge(p)),
-      h("div", { class: "meta" }, keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.closedAt ? h("span", {}, "closed " + ago(p.closedAt)) : null, outLink(p.link, p.host)),
+      h("div", { class: "meta" }, keyLink(p.task || p.key, true), prTag(p), p.closedAt ? h("span", {}, "closed " + ago(p.closedAt)) : null),
       p.closeReason ? h("p", { class: "next close-reason" }, "Closed: " + p.closeReason) : null));
 }
 

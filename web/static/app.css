@@ -244,7 +244,6 @@ ul.plain { list-style: none; padding: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .block > .under-title { margin: -4px 0 8px; }
 .meta .what { color: var(--ink); flex-basis: 100%; font-size: 13.5px; }
-.meta .what::after { display: none; }
 .row-item.problem .what { color: var(--warn); }
 /* what a reviewer asked: their own words as they wrote them, and the code they are on */
 .asked-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -266,8 +265,19 @@ button.subtle { background: none; border-color: var(--line-strong); color: var(-
 button.subtle:hover { background: var(--accent-soft); border-color: color-mix(in srgb, var(--clay) 45%, transparent); }
 .title { font-weight: 600; font-size: 15.5px; text-decoration: none; display: block; margin-bottom: 2px; }
 a.title:hover { text-decoration: underline; }
-.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--soft); margin-bottom: 4px; }
-.meta > *:not(:last-child)::after { content: "·"; display: inline-block; margin-left: 10px; color: var(--line-strong); font-weight: 400; }
+.meta { font-size: 13px; color: var(--soft); margin-bottom: 4px; }
+/* Facts in a row, a quiet "·" between them. The dot goes before each fact, in the room left of it; the row is
+ * drawn that room further left and that strip cut off, so the dot of a fact that starts a line is never seen:
+ * no dot hangs at the end of a line or begins one when the facts wrap. */
+.meta, .pull-facts { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 4px; margin-left: -21px; clip-path: inset(-100vmax -100vmax -100vmax 19px); }
+.meta > *, .pull-facts > * { flex: none; max-width: calc(100% - 21px); margin-left: 21px; }
+.meta > *::before, .pull-facts > *::before { content: "·"; display: inline-block; width: 21px; margin-left: -21px; text-align: center; color: var(--line-strong); font-weight: 400; font-style: normal; text-decoration: none; pointer-events: none; }
+/* A pull request's name and its "↗" to the code host stay together; only a very long repository name gives way. */
+.pr-tag { display: inline-flex; align-items: baseline; max-width: 100%; white-space: nowrap; }
+.pr-tag > .pr-repo { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pr-tag > * + * { margin-left: 0.3em; flex: none; }
+.pr-tag > a { text-decoration: none; }
+.key-link { white-space: nowrap; }
 .line-item { padding: 9px 0; border-top: 1px solid var(--line); margin: 0; }
 .block > .line-item:first-of-type, ul.plain > .line-item:first-child { border-top: 0; }
 .task-group h3 { font-weight: 500; color: var(--soft); margin-top: 16px; }
@@ -580,11 +590,16 @@ a.go-row:hover { background: var(--raised); }
 .group .ticket-group { margin: 8px; }
 .also .key { color: inherit; }
 .task-pulls .line-item { padding: 5px 0; font-size: 13.5px; }
+.pull-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.pull-line > .grow { flex: 1 1 12em; min-width: 0; }
+.pull-line .pull-facts { margin-top: 1px; margin-bottom: 0; font-size: 12.5px; }
+.pull-line .pull-title { display: block; overflow-wrap: anywhere; }
+.pull-facts > .pr-tag { color: var(--soft); }
 .commit { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; font-size: 13.5px; }
 .commit code { color: var(--soft); flex: none; }
 .commit .grow { min-width: 0; overflow-wrap: anywhere; }
 .commit > .small { flex: none; white-space: nowrap; }
-.task-pulls .line-item button { margin-left: 8px; padding: 2px 10px; font-size: 12.5px; }
+.task-pulls .line-item button { padding: 2px 10px; font-size: 12.5px; }
 .small-card .task-pulls .line-item { font-size: 12.5px; padding: 3px 0; }
 .pull-repo > .small { margin: 6px 0 0; }
 .key-link .out, .key-link a:not(.key) { text-decoration: none; }

@@ -20,11 +20,13 @@ struct TaskPullList: Equatable, Sendable {
         var id: String { repo }
     }
 
-    /// `to` opens the changes in the app when the pull request is there; `out` opens it on its code host.
+    /// `facts`: its name (the number only, under its repository), state, review, what is to push, why it was closed,
+    /// and the other tickets it is for, quietly last. `to` opens the changes in the app when the pull request is there;
+    /// `out` opens it on its code host, beside its name.
     struct Row: Equatable, Identifiable, Sendable {
         var id: String
         var title: String
-        var facts: String
+        var facts: [String]
         var to: Place?
         var out = ""
         /// The Merge button, with its confirm, when it can merge now; nil otherwise.
@@ -42,7 +44,8 @@ struct TaskPullList: Equatable, Sendable {
         guard let v = s.derived.tasks[key], !v.pulls.isEmpty else { return nil }
         let several = v.repos > 1
         let row = { (p: TaskPull) in
-            Row(id: p.id, title: p.title, facts: [several ? "" : p.repo, p.state, p.review, toPushLine(s.pullRequests.first { $0.id == p.id }?.toPush ?? 0), TicketHead.also(p.also), p.reason.isEmpty ? "" : "Closed: " + p.reason].filter { !$0.isEmpty }.joined(separator: " · "),
+            Row(id: p.id, title: p.title, facts: [several ? Names.pullNumber(p.number, host: p.host) : Names.pullRequest(repo: p.repo, number: p.number, host: p.host), p.state, p.review,
+                                                     toPushLine(s.pullRequests.first { $0.id == p.id }?.toPush ?? 0), p.reason.isEmpty ? "" : "Closed: " + p.reason, TicketHead.also(p.also)].filter { !$0.isEmpty },
                 to: s.pullRequests.contains { $0.id == p.id } ? .changes(p.id) : nil, out: HomePage.secure(p.link),
                 merge: s.pullRequests.first { $0.id == p.id }.flatMap { s.mergeOffer($0) })
         }

@@ -30,14 +30,14 @@ class TaskPullsTest {
                         "lantern/api",
                         listOf(
                             TaskPullList.Row(
-                                "Order confirmation, sent only once", "open", Place.Changes("lantern/api#398"), "https://code.example.test/lantern/api/pull/398",
+                                "Order confirmation, sent only once", listOf("#398", "open"), Place.Changes("lantern/api#398"), "https://code.example.test/lantern/api/pull/398",
                             ),
                         ),
                     ),
                     // read from a repository not worked on: there is no page for it in the app, only the code host
                     TaskPullList.Group(
                         "lantern/web",
-                        listOf(TaskPullList.Row("Order confirmation page reads the sent flag", "merged", null, "https://code.example.test/lantern/web/pull/379")),
+                        listOf(TaskPullList.Row("Order confirmation page reads the sent flag", listOf("#379", "merged"), null, "https://code.example.test/lantern/web/pull/379")),
                     ),
                 ),
             ),
@@ -50,7 +50,7 @@ class TaskPullsTest {
         val one = taskPulls(s, "LAN-198")!!
         assertEquals("1 pull request", one.count)
         assertEquals("", one.groups.single().repo)
-        assertEquals("lantern/web · open", one.groups.single().rows.single().facts)
+        assertEquals(listOf("lantern/web #388", "open"), one.groups.single().rows.single().facts)
         assertNull("a task with no pull request lists none", taskPulls(s, "LAN-215"))
     }
 
@@ -92,7 +92,7 @@ class TaskPullsTest {
                 }
             }
         }
-        assertEquals("lantern/web · closed · Closed: No longer needed", taskPulls(closed, "LAN-198")!!.groups.single().rows.single().facts)
+        assertEquals(listOf("lantern/web #370", "closed", "Closed: No longer needed"), taskPulls(closed, "LAN-198")!!.groups.single().rows.single().facts)
     }
 }
 

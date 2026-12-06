@@ -101,7 +101,7 @@ final class HomePageTests: XCTestCase {
             .title("Order confirmation, sent only once"),
             .muted("Failed: integration tests"),
         ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398")), out: "https://code.example.test/lantern/api/pull/398"))
-        XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["1 comment from a reviewer", "a reply is drafted"], pieces: [
+        XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["lantern/web #388", "1 comment from a reviewer", "a reply is drafted"], pieces: [
             .title("Autocomplete that knows where you live"),
             .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
         ], leads: Lead(label: "Open the reply", to: .changes("lantern/web#388", thread: "t1")), out: "https://code.example.test/lantern/web/pull/388"))
@@ -284,7 +284,7 @@ final class HomePageTests: XCTestCase {
             tree["derived"] = derived
         }
         let card = blocks(apart, now: Fixture.now).sections[1].cards[0]
-        XCTAssertEqual(card.facts, ["4 comments from reviewers", "replies are drafted"])
+        XCTAssertEqual(card.facts, ["lantern/web #388", "4 comments from reviewers", "replies are drafted"])
         XCTAssertEqual(card.pieces.dropFirst(), [
             .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
             .said(who: "Tomas Lind", text: "Note t7."),

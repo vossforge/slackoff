@@ -191,7 +191,7 @@ class HomePageTest {
         )
         assertEquals(
             HomeCard(
-                "replies:lantern/web#388", CodeHost(""), "Needs your reply", facts = listOf("1 comment from a reviewer", "a reply is drafted"),
+                "replies:lantern/web#388", CodeHost(""), "Needs your reply", facts = listOf("lantern/web #388", "1 comment from a reviewer", "a reply is drafted"),
                 pieces = listOf(
                     Title("Autocomplete that knows where you live"),
                     Said("Priya Raman", "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
@@ -381,7 +381,7 @@ class HomePageTest {
 
         val apart = commented(listOf("t7", "t8", "t9").map { Triple(it, "tomas-lind", "Note $it.") }, """["t1","t7","t8","t9"]""", "[]")
         val card = blocks(apart, Fixture.now).sections[1].cards[0]
-        assertEquals(listOf("4 comments from reviewers", "replies are drafted"), card.facts)
+        assertEquals(listOf("lantern/web #388", "4 comments from reviewers", "replies are drafted"), card.facts)
         assertEquals(
             listOf(
                 Said("Priya Raman", "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),

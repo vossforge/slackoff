@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, loadChat, signOut, isOwn, newest } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark, byTicket, ticketGroup, alsoFor, closedRow } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, prTag, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark, byTicket, ticketGroup, alsoFor, closedRow } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -208,7 +208,7 @@ function messageCard(m) {
 
 function reviewCard(r) {
   const to = reviewHref(r);
-  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [(r.tickets || []).map((k) => keyLink(k)), h("span", {}, prName(r)), h("span", {}, ago(r.time)), outLink(r.link, r.host)],
+  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [(r.tickets || []).map((k) => keyLink(k)), prTag(r), h("span", {}, ago(r.time))],
     h("a", { class: "title", href: to }, r.title), h("p", { class: "muted" }, r.explanation)),
   to, "Open the review");
 }
@@ -216,7 +216,7 @@ function reviewCard(r) {
 // One card for a pull request, however many comments wait on it.
 function repliesCard(p, threads) {
   const n = threads.length, first = changesOf(p.id, threads[0].id);
-  return leading(card(source("pr", p.host), "Needs your reply", [h("span", {}, n === 1 ? "1 comment from a reviewer" : `${n} comments from reviewers`), h("span", {}, n === 1 ? "a reply is drafted" : "replies are drafted"), outLink(p.link, p.host)],
+  return leading(card(source("pr", p.host), "Needs your reply", [prTag(p), h("span", {}, n === 1 ? "1 comment from a reviewer" : `${n} comments from reviewers`), h("span", {}, n === 1 ? "a reply is drafted" : "replies are drafted")],
     h("a", { class: "title", href: first }, p.title),
     threads.slice(0, 2).map((th) => h("p", { class: "one-line" }, h("strong", {}, person(th.person)), ": ", th.text)),
     n > 2 ? h("p", { class: "muted small" }, `and ${n - 2} more ${n - 2 === 1 ? "comment" : "comments"}`) : null),
@@ -226,7 +226,7 @@ function repliesCard(p, threads) {
 // A pull request that cannot go on as it is: failing checks or a conflict.
 function problemCard(p, threads) {
   const failed = (p.ci?.checks || []).filter((c) => c.state === "fail"), fix = conflictControl(p);
-  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), h("span", {}, prName(p)), outLink(p.link, p.host)],
+  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), prTag(p)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     failed.length ? h("p", { class: "muted" }, "Failed: ", failed.map((c, i) => [i ? ", " : "", link(c.link, c.name)])) : null,
     threads ? h("p", { class: "muted" }, threads.length === 1 ? "1 comment from a reviewer also waits for your reply." : `${threads.length} comments from reviewers also wait for your reply.`) : null,
@@ -236,7 +236,7 @@ function problemCard(p, threads) {
 }
 
 function mergeCard(p) {
-  return card(source("pr", p.host), "Ready to merge", [taskLink(p), h("span", {}, prName(p)), outLink(p.link, p.host)],
+  return card(source("pr", p.host), "Ready to merge", [taskLink(p), prTag(p)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     reviewersLine(p),
     h("div", { class: "row" }, mergeControl(p), conflictControl(p)));
@@ -249,7 +249,7 @@ const taskLink = (p) => keyLink(p.task, true);
 function pullCard(p) {
   // a task of the same tracker key is the same piece of work: its key leads there
   const a = p.changesAsked;
-  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), a ? h("span", {}, ago(a.time)) : null, keyLink(p.key, true), outLink(p.link, p.host)],
+  return leading(card(source("pr", p.host), prView(p.id).text, [prTag(p), a ? h("span", {}, ago(a.time)) : null, keyLink(p.key, true)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title), asksShort(a),
     prView(p.id).mergeable ? h("div", { class: "row" }, mergeControl(p)) : null), changesOf(p.id), "Open the pull request");
 }
@@ -422,7 +422,7 @@ function requestRow(r) {
   return h("article", { class: "pr-row" }, source("pr", r.host),
     h("div", { class: "grow" },
       h("a", { class: "title", href: reviewHref(r) }, r.title),
-      h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time)), outLink(r.link, r.host)),
+      h("div", { class: "meta" }, h("span", {}, person(r.author)), prTag(r), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time))),
       h("p", { class: "next" }, r.verdict ? (r.verdict.kind === "approve" ? "You approved it " : "You asked for changes ") + ago(r.verdict.time)
         : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : isOwn() ? "Waits for your review" : REVIEW_STATE[r.status] || r.status)),
     r.verdict ? null : way(reviewHref(r), "Open the review"));

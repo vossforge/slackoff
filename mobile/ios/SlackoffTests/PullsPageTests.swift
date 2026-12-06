@@ -683,6 +683,6 @@ final class ByTicketTests: XCTestCase {
     }
 
     func testATasksPullRequestNamesTheOtherTicketsItIsFor() {
-        XCTAssertEqual(TaskPullList(s, key: "KITE-12")?.groups.first?.rows.first?.facts, "acme/api · open · also KITE-14")
+        XCTAssertEqual(TaskPullList(s, key: "KITE-12")?.groups.first?.rows.first?.facts, ["acme/api #2", "open", "also KITE-14"])
     }
 }

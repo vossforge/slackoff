@@ -194,16 +194,16 @@ final class TaskPageTests: XCTestCase {
     func testPullRequestsInTwoRepositoriesAreListedByRepositoryUnderOneTask() throws {
         let s = Fixture.snapshot
         XCTAssertEqual(TaskPullList(s, key: "LAN-176"), TaskPullList(count: "2 pull requests · 2 repos", groups: [
-            .init(repo: "lantern/api", rows: [.init(id: "lantern/api#398", title: "Order confirmation, sent only once", facts: "open",
+            .init(repo: "lantern/api", rows: [.init(id: "lantern/api#398", title: "Order confirmation, sent only once", facts: ["#398", "open"],
                                                     to: .changes("lantern/api#398"), out: "https://code.example.test/lantern/api/pull/398")]),
             // read from a repository not worked on: there is no page for it in the app, only the code host
-            .init(repo: "lantern/web", rows: [.init(id: "lantern/web#379", title: "Order confirmation page reads the sent flag", facts: "merged",
+            .init(repo: "lantern/web", rows: [.init(id: "lantern/web#379", title: "Order confirmation page reads the sent flag", facts: ["#379", "merged"],
                                                     to: nil, out: "https://code.example.test/lantern/web/pull/379")]),
         ]))
         let one = try XCTUnwrap(TaskPullList(s, key: "LAN-198"))
         XCTAssertEqual(one.count, "1 pull request")
         XCTAssertEqual(one.groups.first?.repo, "")
-        XCTAssertEqual(one.groups.first?.rows.first?.facts, "lantern/web · open", "one repository is named on each row")
+        XCTAssertEqual(one.groups.first?.rows.first?.facts, ["lantern/web #388", "open"], "one repository is named on each row")
         XCTAssertNil(TaskPullList(s, key: "LAN-215"), "a task with no pull request lists none")
     }
 
@@ -217,7 +217,7 @@ final class TaskPageTests: XCTestCase {
             derived["tasks"] = tasks
             tree["derived"] = derived
         }
-        XCTAssertEqual(TaskPullList(closed, key: "LAN-198")?.groups.first?.rows.first?.facts, "lantern/web · closed · Closed: No longer needed")
+        XCTAssertEqual(TaskPullList(closed, key: "LAN-198")?.groups.first?.rows.first?.facts, ["lantern/web #370", "closed", "Closed: No longer needed"])
     }
 
     func testTheMarkComesOnlyWhereTheTaskAndItsPullRequestsDisagree() {

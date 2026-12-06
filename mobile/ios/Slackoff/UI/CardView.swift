@@ -21,10 +21,7 @@ struct CardView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(card.what).font(Type.what).foregroundStyle(card.wrong ? Palette.warn : Palette.ink)
                 if !card.facts.isEmpty || !card.out.isEmpty {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(card.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft)
-                        OutMark(link: card.out)
-                    }
+                    Facts(facts: card.facts, out: card.out)
                 }
                 // the task of the same tracker key: a quiet word among the facts, not one more button
                 if let key = card.key {
@@ -358,6 +355,85 @@ struct OutMark: View {
     }
 }
 
+/// Facts about a pull request in a row, "·" between them. When they do not fit they go on to the next line whole,
+/// and a line never starts or ends with a "·". `out`'s "↗" stays right after the pull request's name; `keys` (its
+/// tracker keys) come first, as one more fact.
+struct Facts: View {
+    var facts: [String]
+    var out = ""
+    var keys: [KeyLink] = []
+
+    var body: some View {
+        let at = Names.nameAt(facts)
+        let n = (keys.isEmpty ? 0 : 1) + facts.count + (facts.isEmpty && !out.isEmpty ? 1 : 0)
+        if n > 0 {
+            FactsLayout {
+                if !keys.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 6) { KeyLinks(keys: keys) } }
+                ForEach(Array(facts.enumerated()), id: \.offset) { i, f in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(f).font(Type.small).foregroundStyle(Palette.soft)
+                        if i == at { OutMark(link: out) }
+                    }
+                }
+                if facts.isEmpty && !out.isEmpty { OutMark(link: out) }
+                ForEach(1..<n, id: \.self) { _ in
+                    Text("·").font(Type.small).foregroundStyle(Palette.lineStrong).padding(.horizontal, 6).accessibilityHidden(true)
+                }
+            }
+        }
+    }
+}
+
+/// The facts first, then one "·" fewer than there are of them; a "·" goes before a fact only when it shares
+/// the line with the one before.
+private struct FactsLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let lines = arrange(proposal.width ?? .infinity, subviews)
+        return CGSize(width: lines.map(\.width).max() ?? 0, height: lines.last.map { $0.y + $0.height } ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let n = (subviews.count + 1) / 2
+        for line in arrange(bounds.width, subviews) {
+            var x = bounds.minX
+            for i in line.items {
+                for v in (i == line.items.first ? [i] : [n + i - 1, i]) {
+                    let size = subviews[v].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                    subviews[v].place(at: CGPoint(x: x, y: bounds.minY + line.y + (line.height - size.height) / 2), proposal: ProposedViewSize(size))
+                    x += size.width
+                }
+            }
+        }
+    }
+
+    private struct Line {
+        var items: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+        var y: CGFloat = 0
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> [Line] {
+        let n = (subviews.count + 1) / 2
+        var lines = [Line()]
+        for i in 0..<n {
+            let size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let dot = i == 0 ? CGSize.zero : subviews[n + i - 1].sizeThatFits(.unspecified)
+            var line = lines[lines.count - 1]
+            // a hair of slack, as in Flow: the parent rounds the width it measured before placing
+            if !line.items.isEmpty, line.width + dot.width + size.width > width + 0.5 {
+                lines.append(Line(y: line.y + line.height))
+                line = lines[lines.count - 1]
+            }
+            line.width += (line.items.isEmpty ? 0 : dot.width) + size.width
+            line.height = max(line.height, size.height, line.items.isEmpty ? 0 : dot.height)
+            line.items.append(i)
+            lines[lines.count - 1] = line
+        }
+        return lines
+    }
+}
+
 /// Tracker keys: each leads to its task in the app, and a small "↗" opens it in the tracker.
 struct KeyLinks: View {
     var keys: [KeyLink]
@@ -442,16 +518,13 @@ struct TaskPullsView: View {
             ForEach(list.groups) { g in
                 if !g.repo.isEmpty { Text(g.repo).font(Type.small).foregroundStyle(Palette.soft).padding(.top, 4) }
                 ForEach(g.rows) { r in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if let to = r.to {
-                                Button(r.title) { ways.go(to) }.font(Type.body).tint(Palette.accent).buttonStyle(.borderless).multilineTextAlignment(.leading)
-                            } else {
-                                Text(r.title).font(Type.body).multilineTextAlignment(.leading)
-                            }
-                            Text(r.facts).font(Type.small).foregroundStyle(Palette.soft)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let to = r.to {
+                            Button(r.title) { ways.go(to) }.font(Type.body).tint(Palette.accent).buttonStyle(.borderless).multilineTextAlignment(.leading)
+                        } else {
+                            Text(r.title).font(Type.body).multilineTextAlignment(.leading)
                         }
-                        OutMark(link: r.out)
+                        Facts(facts: r.facts, out: r.out)
                     }
                     if let merge = r.merge { MergeButton(offer: merge).padding(.vertical, 2) }
                 }

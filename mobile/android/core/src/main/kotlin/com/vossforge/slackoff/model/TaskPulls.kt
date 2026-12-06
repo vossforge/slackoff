@@ -31,8 +31,12 @@ data class TaskPullList(val count: String, val off: String = "", val groups: Lis
     /** [repo] is empty when every pull request is in one repository: then each row names it. */
     data class Group(val repo: String, val rows: List<Row>)
 
-    /** [to] opens the changes in the app when the pull request is there; [out] opens it on its code host. */
-    data class Row(val title: String, val facts: String, val to: Place? = null, val out: String = "", val merge: Offer? = null)
+    /**
+     * [facts]: its name (the number only, under its repository), state, review, what is to push, why it was closed,
+     * and the other tickets it is for, quietly last. [to] opens the changes in the app when the pull request is there;
+     * [out] opens it on its code host, beside its name.
+     */
+    data class Row(val title: String, val facts: List<String>, val to: Place? = null, val out: String = "", val merge: Offer? = null)
 }
 
 /** A task's pull requests, or null when it has none. */
@@ -42,7 +46,10 @@ fun taskPulls(s: Snapshot, key: String): TaskPullList? {
     val several = v.repos > 1
     fun row(p: TaskPull) = TaskPullList.Row(
         p.title,
-        listOf(if (several) "" else p.repo, p.state, p.review, toPushLine(s.pullRequests.firstOrNull { it.id == p.id }?.toPush ?: 0), alsoLine(p.also), if (p.reason.isEmpty()) "" else "Closed: " + p.reason).filter { it.isNotEmpty() }.joinToString(" · "),
+        listOf(
+            if (several) Names.pullNumber(p.number, p.host) else Names.pullRequest(p.repo, p.number, p.host), p.state, p.review,
+            toPushLine(s.pullRequests.firstOrNull { it.id == p.id }?.toPush ?: 0), if (p.reason.isEmpty()) "" else "Closed: " + p.reason, alsoLine(p.also),
+        ).filter { it.isNotEmpty() },
         to = if (s.pullRequests.any { it.id == p.id }) Place.Changes(p.id) else null,
         out = codeHostLink(p.link),
         merge = s.pullRequests.firstOrNull { it.id == p.id }?.let { s.mergeOffer(it) },
