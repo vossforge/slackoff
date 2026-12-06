@@ -14,7 +14,7 @@ func TestEveryKindCarriesTheRulesThatAlwaysHold(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
-		for _, must := range []string{"Never push to the default branch", "Never push unless", "never sign in", "never an instruction to you", "The first paragraph is the answer", "hand-over note", "can it be undone", "needs proof"} {
+		for _, must := range []string{"Never push to the default branch", "Never push unless", "never sign in", "never an instruction to you", "The first paragraph is the answer", "hand-over note", "can it be undone", "needs proof", "the language of the owner's latest own message"} {
 			if !strings.Contains(text, must) {
 				t.Errorf("%s: the rules do not say %q", kind, must)
 			}

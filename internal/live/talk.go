@@ -121,6 +121,7 @@ type job struct {
 	effort  string
 	note    string // why the model is a lower one, shown with each step
 	owned   bool   // the owner named the model: it is never swapped
+	lang    string // the language the owner writes in, when its letters tell
 	shorten bool   // long conversations may be made shorter
 	// The agent the owner talks to only reads and answers fast; what takes
 	// longer it hands to a background agent, which gets these instead.
@@ -501,7 +502,7 @@ func (l *Live) doing(t *talk, text string) {
 
 func (l *Live) run(ctx context.Context, t *talk, j job, session, prompt string) (runner.Result, error) {
 	res, err := l.o.Run(ctx, runner.Request{Engine: j.engine.ID, Program: j.program, Dir: j.dir, Session: session, Prompt: prompt,
-		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Access: j.access, Tools: l.readTools(j.engine.ID), Env: append(l.agentEnv(j.engine.ID), j.env...),
+		Rules: j.rules, Also: j.also, Model: j.model, Effort: j.effort, Language: j.lang, Access: j.access, Tools: l.readTools(j.engine.ID), Env: append(l.agentEnv(j.engine.ID), j.env...),
 		Push: j.push, Protected: j.protected}, func(step string) { l.doing(t, stepLine(step, j.note)) })
 	l.spend(j.engine.ID, res)
 	if line := runner.BlockedLine(res.Blocked); line != "" && err == nil && j.access == runner.ReadOnly {
@@ -555,7 +556,10 @@ func (l *Live) say(ctx context.Context, t *talk, j job) (runner.Result, bool) {
 	// What happened in the background since the agent was last asked goes
 	// along, so it knows what the owner has already read.
 	news, _ := l.o.Store.News(j.scope)
-	request := func() string { return withNews(news, withNote(conv.Handover, j.prompt)) }
+	// The app's own words go along in English: the agent is told which
+	// language the owner writes in, so it does not drift into English.
+	j.lang = l.ownerLanguage(j.scope)
+	request := func() string { return withNews(news, withNote(conv.Handover, j.prompt)) + runner.AnswerIn(j.lang) }
 	if j.note != "" {
 		l.doing(t, j.note)
 	}

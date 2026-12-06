@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vossforge/slackoff/internal/action"
+	"github.com/vossforge/slackoff/internal/agents"
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/runner"
 	"github.com/vossforge/slackoff/internal/store"
@@ -142,4 +143,51 @@ func models(rs []runner.Request) []string {
 		out = append(out, r.Model)
 	}
 	return out
+}
+
+const answerInRussian = "Answer the owner in Russian.)"
+
+func TestEveryAgentIsToldToKeepTheOwnersLanguage(t *testing.T) {
+	f, agent := talking(t)
+	f.found[1].Installed = true
+	ask(t, f, action.Action{Text: "Где меню?"})
+	ask(t, f, action.Action{Text: "А цены?", Model: "codex"})
+	f.mu.Lock()
+	f.engines = append(f.engines, agents.Found{ID: "gemini", Name: "Gemini", Command: "gemini", Installed: true, ReadsOnly: true})
+	f.mu.Unlock()
+	ask(t, f, action.Action{Text: "А скидки?", Model: "gemini"})
+	got := agent.requests()
+	if len(got) != 3 || got[1].Engine != "codex" || got[2].Engine != "gemini" {
+		t.Fatalf("the requests: %d", len(got))
+	}
+	for _, r := range got {
+		if !strings.Contains(r.Rules, "the language of the owner's latest own message") {
+			t.Errorf("%s was not given the language rule", r.Engine)
+		}
+		if !strings.HasSuffix(r.Prompt, answerInRussian) || r.Language != "Russian" {
+			t.Errorf("%s was asked: %q (%q)", r.Engine, r.Prompt, r.Language)
+		}
+	}
+
+	// In English, nothing is added: the rule alone holds.
+	ask(t, f, action.Action{Text: "Where is the menu?"})
+	if r := agent.requests()[3]; strings.Contains(r.Prompt, "Answer the owner in") || r.Language != "" {
+		t.Errorf("an English question: %q", r.Prompt)
+	}
+}
+
+func TestTheAppsOwnFollowUpCarriesTheOwnersLanguage(t *testing.T) {
+	f, agent, _ := working(t)
+	agent.answers = append(agent.answers, said(thePlan), said("Да, и возвраты тоже."))
+	do(t, f, action.Action{Type: "task.start", Task: taskKey})
+	if r := agent.requests()[0]; strings.Contains(r.Prompt, "Answer the owner in") {
+		t.Errorf("an English task was asked for another language: %q", r.Prompt)
+	}
+	do(t, f, action.Action{Type: "task.message", Task: taskKey, Text: "А возвраты?"})
+	agent.answers = append(agent.answers, commits(t, "round half up", built), said(minor), said(describe))
+	do(t, f, action.Action{Type: "task.build", Task: taskKey})
+	build := agent.requests()[2]
+	if build.Access != runner.Write || !strings.Contains(build.Prompt, "The owner agreed with this plan") || !strings.HasSuffix(build.Prompt, answerInRussian) {
+		t.Errorf("the build after a Russian message: %q", build.Prompt)
+	}
 }

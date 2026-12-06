@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vossforge/slackoff/internal/playbook"
+	"github.com/vossforge/slackoff/internal/runner"
 	"github.com/vossforge/slackoff/internal/store"
 )
 
@@ -68,4 +69,22 @@ func stepLine(step, note string) string {
 		return step
 	}
 	return step + " · " + note
+}
+
+// ownerLanguage is the language of the owner's last own message in a
+// conversation; for a task the owner has not written in yet, the language
+// of the task itself. Empty when its letters do not tell.
+func (l *Live) ownerLanguage(scope string) string {
+	turns, _ := l.o.Store.Turns(scope)
+	for i := len(turns) - 1; i >= 0; i-- {
+		if turns[i].Role == "owner" {
+			return runner.Language(turns[i].Text)
+		}
+	}
+	if key, ok := strings.CutPrefix(scope, taskPrefix); ok {
+		if t, found, _ := l.o.Store.Task(key); found {
+			return runner.Language(t.Title + "\n" + t.Text)
+		}
+	}
+	return ""
 }

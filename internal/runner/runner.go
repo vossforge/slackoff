@@ -64,7 +64,10 @@ type Request struct {
 	Rules   string // what the agent must follow, see package playbook
 	Model   string // empty: the agent's own default
 	Effort  string // empty: the agent's own default
-	Access  Access
+	// Language is the one the owner writes in, when it is known: the
+	// app's own follow-up prompts ask the agent to answer in it.
+	Language string
+	Access   Access
 	// Connectors names the agent's own connections (MCP servers, by the
 	// names the agent lists them under) a read-only run may use, such as the
 	// team chat. Other runs use none of them.
@@ -254,7 +257,7 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 				again.Tools = append(again.Tools, t)
 			}
 		}
-		again.Prompt = "The app now allows " + strings.Join(late, ", ") + " and the other tools of the same connectors that only read: they were refused before only because the app did not know them yet. Carry on with the last request."
+		again.Prompt = "The app now allows " + strings.Join(late, ", ") + " and the other tools of the same connectors that only read: they were refused before only because the app did not know them yet. Carry on with the last request." + AnswerIn(req.Language)
 		if more, err := runOnce(ctx, d, again, timeout, onStep); err == nil {
 			return merged(res, more, late), nil
 		}
