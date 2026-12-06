@@ -39,6 +39,37 @@ func TestAChosenPillDoesNotLookLikeTheCardItIsOn(t *testing.T) {
 	}
 }
 
+// A start button and its model picker are one split button: the picker is
+// not a filled orange half glued to an outlined button, each look has its
+// own picker, and a card on the board breaks a long word instead of running
+// past its edge.
+func TestASplitButtonHasOneLookAndBoardCardsBreakLongWords(t *testing.T) {
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := func(sel string) string {
+		return string(regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(sel) + ` \{[^}]*\}`).Find(css))
+	}
+	if r := rule(".pick-button.joined, .pick-button.joined.chosen"); !strings.Contains(r, "background: var(--surface)") || strings.Contains(r, "var(--clay)") {
+		t.Errorf("the picker beside an outlined button: %s", r)
+	}
+	if r := rule(".joined > button"); !strings.Contains(r, "border-radius: 8px 0 0 8px") {
+		t.Errorf("every joined button shares the border: %s", r)
+	}
+	for _, sel := range []string{".pick-button.joined.primary", ".pick-button.joined.quiet"} {
+		if rule(sel) == "" {
+			t.Errorf("no picker for %s", sel)
+		}
+	}
+	if r := rule(".small-card .title, .small-card .key, .small-card .task-pulls"); !strings.Contains(r, "overflow-wrap: anywhere") {
+		t.Errorf("a board card's long words: %s", r)
+	}
+	if r := rule(".column, .small-card .card-top > *, .small-card .task-pulls"); !strings.Contains(r, "min-width: 0") {
+		t.Errorf("a board card's flex children: %s", r)
+	}
+}
+
 // When the assistant changed the app's code, the chat that changes the app
 // offers to apply it in one line above its input, and says how it went;
 // the top of the page stays as it is. It needs node.

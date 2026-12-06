@@ -50,7 +50,8 @@ check(!!button("Write overview"), "a project with no overview offers to write on
 button("Write overview").click();
 await settle();
 check(sent().some((a) => a.type === "project.overview" && a.scope === "shop"), "Write overview asks for it");
-button("Hide").click();
+check(!button("Hide") && button("Hide project")?.parentNode?.className === "row head-actions", "Hide is one of the project's actions in its head, not a lone link under the board");
+button("Hide project").click();
 await settle();
 check(sent().some((a) => a.type === "pick.set" && a.scope === "shown" && a.id === "shop" && a.mode === "hidden"), "Hide puts the project away");
 

@@ -90,7 +90,9 @@ struct CardView: View {
     @ViewBuilder
     private var buttons: some View {
         ForEach(card.buttons) { button in
-            if button.primary {
+            if button.picks, case .send = button.does {
+                PickingButton(label: button.label, primary: button.primary) { press(button, picker: $0) }
+            } else if button.primary {
                 Button(button.label) { press(button) }.buttonStyle(PrimaryButton())
             } else {
                 Button(button.label) { press(button) }.buttonStyle(PlainButton())
@@ -116,9 +118,10 @@ struct CardView: View {
         .padding(.top, 4)
     }
 
-    private func press(_ button: CardButton) {
+    private func press(_ button: CardButton, picker: Picker = Picker()) {
         switch button.does {
-        case .send(let action):
+        case .send(let chosen):
+            let action = picker.on(chosen)
             if let confirm = button.confirm { // it leaves the phone for good: asked once more
                 asked = Asked(confirm: confirm) { [store] in await store.act(action, done: button.done) }
             } else {

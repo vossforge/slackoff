@@ -351,9 +351,9 @@ private fun Bottom(page: ChangesPage) {
     val ways = LocalWays.current
     val busy = rememberBusy()
     val asking = rememberAsking()
-    fun take(offer: Offer) {
+    fun take(offer: Offer, action: Action = offer.action) {
         val run: suspend com.vossforge.slackoff.Store.() -> Boolean = {
-            val done = act(offer.action, offer.done)
+            val done = act(action, offer.done)
             if (done) offer.then?.let { ways.go(it) }
             done
         }
@@ -366,7 +366,13 @@ private fun Bottom(page: ChangesPage) {
             Flow {
                 for (offer in page.offers) {
                     val enabled = !busy.on && !(page.approveDisabled && offer.action.type == "pr.approve")
-                    if (offer.primary) PrimaryButton(offer.label, enabled) { take(offer) } else PlainButton(offer.label, enabled) { take(offer) }
+                    if (offer.picks) {
+                        PickingButton(offer.label, offer.primary, enabled, offer.action) { take(offer, it) }
+                    } else if (offer.primary) {
+                        PrimaryButton(offer.label, enabled) { take(offer) }
+                    } else {
+                        PlainButton(offer.label, enabled) { take(offer) }
+                    }
                 }
             }
         }
@@ -382,16 +388,23 @@ internal fun Offers(offers: List<Offer>) {
     val asking = rememberAsking()
     Flow {
         for (offer in offers) {
-            val take = {
+            val take = { action: Action ->
                 val run: suspend com.vossforge.slackoff.Store.() -> Boolean = {
-                    val done = act(offer.action, offer.done)
+                    val done = act(action, offer.done)
                     if (done) offer.then?.let { ways.go(it) }
                     done
                 }
                 val confirm = offer.confirm
                 if (confirm != null) asking.ask(confirm, run) else phone.run(busy, run)
             }
-            if (offer.primary) PrimaryButton(offer.label, !busy.on) { take() } else PlainButton(offer.label, !busy.on) { take() }
+            if (offer.picks) {
+                // the assistant does it: who does it is joined to the button, in the button's look
+                PickingButton(offer.label, offer.primary, !busy.on, offer.action) { take(it) }
+            } else if (offer.primary) {
+                PrimaryButton(offer.label, !busy.on) { take(offer.action) }
+            } else {
+                PlainButton(offer.label, !busy.on) { take(offer.action) }
+            }
         }
     }
 }

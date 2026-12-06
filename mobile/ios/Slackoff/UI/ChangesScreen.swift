@@ -119,7 +119,9 @@ struct ChangesScreen: View {
             if !page.actions.isEmpty {
                 Flow {
                     ForEach(page.actions, id: \.label) { offer in
-                        if offer.primary {
+                        if offer.picks {
+                            PickingButton(label: offer.label, primary: offer.primary) { take(offer, picker: $0) }
+                        } else if offer.primary {
                             Button(offer.label) { take(offer) }.buttonStyle(PrimaryButton())
                         } else {
                             Button(offer.label) { take(offer) }.buttonStyle(PlainButton())
@@ -278,7 +280,9 @@ struct ChangesScreen: View {
                     if !page.offers.isEmpty {
                         Flow {
                             ForEach(page.offers, id: \.label) { offer in
-                                if offer.primary {
+                                if offer.picks {
+                                    PickingButton(label: offer.label, primary: offer.primary) { take(offer, picker: $0) }
+                                } else if offer.primary {
                                     Button(offer.label) { take(offer) }.buttonStyle(PrimaryButton()).disabled(offer.label == "Approve" && page.approveDisabled)
                                 } else {
                                     Button(offer.label) { take(offer) }.buttonStyle(PlainButton())
@@ -294,9 +298,9 @@ struct ChangesScreen: View {
     }
 
     /// Does what an offer names: at once, or after the owner's yes to its question.
-    private func take(_ offer: Offer) {
+    private func take(_ offer: Offer, picker: Picker = Picker()) {
         let run = {
-            let done = await store.act(offer.action, done: offer.done)
+            let done = await store.act(picker.on(offer.action), done: offer.done)
             if done, let then = offer.then { ways.go(then) }
             return done
         }

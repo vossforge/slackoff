@@ -470,11 +470,19 @@ strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amb
 .pick-button { width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--soft); background: var(--surface); }
 .pick-button:hover { border-color: var(--soft); color: var(--ink); }
 .pick-button.chosen { border-color: var(--clay); box-shadow: 0 0 0 2px var(--accent-soft); }
-/* a start button and the choice of who does the work, as one control */
-.joined { display: inline-flex; align-items: stretch; }
-.joined > button.primary { border-radius: 8px 0 0 8px; }
-.pick-button.joined, .pick-button.joined.chosen { width: auto; height: auto; align-items: center; gap: 5px; padding: 0 9px 0 10px; border-radius: 0 8px 8px 0; font-size: 13px; background: var(--clay); color: #fff; border-color: var(--clay); border-left-color: color-mix(in srgb, #fff 35%, var(--clay)); box-shadow: none; }
-.pick-button.joined:hover { opacity: 0.86; color: var(--paper); border-color: var(--ink); border-left-color: color-mix(in srgb, var(--paper) 35%, var(--ink)); }
+/* a start button and the choice of who does the work, as one split button: the picker takes the button's look,
+   its height, one border and radius, and a thin divider between the two halves */
+.joined { display: inline-flex; align-items: stretch; vertical-align: middle; }
+.joined > button { border-radius: 8px 0 0 8px; border-right-width: 0; }
+.joined > .popup-anchor { display: inline-flex; align-items: stretch; }
+.pick-button.joined, .pick-button.joined.chosen { width: auto; height: auto; min-height: 34px; align-items: center; gap: 5px; padding: 0 9px 0 10px; border-radius: 0 8px 8px 0; font-size: 13px; box-shadow: none;
+  background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
+.pick-button.joined:hover { background: var(--raised); color: var(--ink); border-color: var(--line-strong); }
+.pick-button.joined.primary { background: var(--clay); color: #fff; border-color: var(--clay); border-left-color: color-mix(in srgb, #fff 40%, var(--clay)); }
+.pick-button.joined.primary:hover { background: var(--clay); filter: brightness(0.92); }
+.pick-button.joined.quiet { background: none; color: var(--soft); border-color: transparent; border-left-color: var(--line-strong); }
+.pick-button.joined.quiet:hover { background: var(--accent-soft); color: var(--accent); }
+.joined > button.small + .popup-anchor .pick-button.joined { min-height: 28px; }
 .pick-button.joined .caret { font-size: 11px; line-height: 1; opacity: 0.8; }
 .joined .popup { right: auto; left: 0; }
 .pick-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 0; padding: 6px 8px; border: 0; background: none; border-radius: 8px; text-align: left; font-weight: 400; }
@@ -549,8 +557,11 @@ a.go-row:hover { background: var(--raised); }
 
 /* a mark on a board card that says more when pointed at */
 .card-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
-.small-card { position: relative; }
+.small-card { position: relative; min-width: 0; }
 .small-card .title { display: block; color: inherit; text-decoration: none; }
+/* a long unbroken word (a code identifier, a branch) breaks inside the card instead of running past its edge */
+.column, .small-card .card-top > *, .small-card .task-pulls { min-width: 0; }
+.small-card .title, .small-card .key, .small-card .task-pulls { overflow-wrap: anywhere; }
 .task-pulls { margin: 8px 0; }
 .task-pulls .line-item { padding: 5px 0; font-size: 13.5px; }
 .small-card .task-pulls .line-item { font-size: 12.5px; padding: 3px 0; }

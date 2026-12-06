@@ -102,7 +102,7 @@ struct ReviewScreen: View {
                     }
                 }
                 if let offer = testing.offer {
-                    Flow { Button(offer.label) { run(offer.action, done: offer.done) }.buttonStyle(PlainButton()) }.disabled(busy)
+                    Flow { PickingButton(label: offer.label, primary: offer.primary) { run($0.on(offer.action), done: offer.done) } }.disabled(busy)
                 }
                 if let report = testing.report { TestReportView(report: report) }
             }

@@ -66,6 +66,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vossforge.slackoff.Attaching
+import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Attached
 import com.vossforge.slackoff.model.AskPanel
 import com.vossforge.slackoff.model.ChatLine
@@ -144,30 +145,34 @@ private fun PickerSheet(picker: Picker, choose: (Picker) -> Unit, close: () -> U
 }
 
 /**
- * A button that starts the assistant and, joined to it as one control, the choice of who does it,
+ * A button that starts the assistant and, joined to it as one split button, the choice of who does it,
  * as the browser client draws it: the model's mark, its name or "Auto", and ▾, behind a thin line.
+ * Both halves have the button's look, filled for the one the page expects and outlined for the others,
+ * with one height, one border and one rounded shape.
  */
 @Composable
-fun StartButton(text: String, picker: Picker, enabled: Boolean = true, startOpen: Boolean = false, choose: (Picker) -> Unit, start: () -> Unit) {
+fun StartButton(text: String, picker: Picker, enabled: Boolean = true, startOpen: Boolean = false, primary: Boolean = true, choose: (Picker) -> Unit, start: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(startOpen) }
-    val white = Color.White
+    val shape = RoundedCornerShape(8.dp)
+    val ink = if (primary) Color.White else palette.ink
     Row(
         Modifier
             .height(IntrinsicSize.Min)
             .heightIn(min = 48.dp)
             .alpha(if (enabled) 1f else 0.5f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(palette.clay),
+            .clip(shape)
+            .background(if (primary) palette.clay else palette.surface)
+            .then(if (primary) Modifier else Modifier.border(1.dp, palette.lineStrong, shape)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.fillMaxHeight().clickable(enabled = enabled, role = Role.Button, onClick = start).padding(horizontal = 16.dp),
+            Modifier.fillMaxHeight().clickable(enabled = enabled, role = Role.Button, onClick = start).padding(horizontal = if (primary) 16.dp else 14.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text, style = Type.button, color = white)
+            Text(text, style = Type.button, color = ink)
         }
         // the thin line between the two halves
-        Box(Modifier.fillMaxHeight().width(1.dp).background(white.copy(alpha = 0.35f)))
+        Box(Modifier.fillMaxHeight().width(1.dp).background(if (primary) ink.copy(alpha = 0.4f) else palette.lineStrong))
         Row(
             Modifier
                 .fillMaxHeight()
@@ -177,12 +182,22 @@ fun StartButton(text: String, picker: Picker, enabled: Boolean = true, startOpen
             Arrangement.spacedBy(5.dp),
             Alignment.CenterVertically,
         ) {
-            LineIcon(LineIcons.spark, 15, white)
-            Text(picker.face, Modifier.clearAndSetSemantics {}, style = Type.small.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = white)
-            Text("▾", Modifier.clearAndSetSemantics {}, style = Type.small.copy(fontSize = 11.sp), color = white.copy(alpha = 0.8f))
+            LineIcon(LineIcons.spark, 15, ink)
+            Text(picker.face, Modifier.clearAndSetSemantics {}, style = Type.small.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = ink)
+            Text("▾", Modifier.clearAndSetSemantics {}, style = Type.small.copy(fontSize = 11.sp), color = ink.copy(alpha = 0.8f))
         }
     }
     if (open) PickerSheet(picker, choose) { open = false }
+}
+
+/** A button the assistant answers with its own choice of who does it, for one press: [press] gets the action with that choice. */
+@Composable
+fun PickingButton(text: String, primary: Boolean, enabled: Boolean, action: Action, press: (Action) -> Unit) {
+    var picker by remember(text, action) { mutableStateOf(Picker()) }
+    StartButton(text, picker, enabled, primary = primary, choose = { picker = it }) {
+        press(picker.apply(action))
+        picker = Picker()
+    }
 }
 
 // --- files with a message ---

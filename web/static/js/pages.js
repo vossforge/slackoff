@@ -515,7 +515,9 @@ export function project(id) {
   return h("div", {},
     h("header", { class: "page-head" },
       h("div", { class: "head-line" }, h("div", { class: "title-row" }, h("h1", {}, p.name), star(id)),
-        !documentOpen(id) ? h("span", { class: "row head-actions" }, !written ? overviewButton(p) : null, writeDocument(id)) : null), // page actions; the document's form opens under the head
+        // page actions; the document's form opens under the head. Hide puts the project away: it leaves every page and is not proposed again; Projects brings it back
+        h("span", { class: "row head-actions" }, !documentOpen(id) && !written ? overviewButton(p) : null, !documentOpen(id) ? writeDocument(id) : null,
+          h("button", { class: "quiet", onclick: () => act({ type: "pick.set", scope: "shown", id, mode: "hidden" }, p.name + " is hidden. Projects shows it again") }, "Hide project"))),
       documentOpen(id) ? writeDocument(id) : null,
       h("p", {}, p.focus),
       p.brief?.deadline ? deadline(p.brief.deadline) : null,
@@ -533,9 +535,7 @@ export function project(id) {
     // one list of what there is to read, whatever the source, newest first; a note being written says so
     !((p.documents || []).length || p.notes.some((n) => n.writing)) ? null : section("Documents",
       (p.documents || []).map((d) => docRow(d, true)),
-      p.notes.filter((n) => n.writing).map((n) => h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…")))),
-    // put away: it leaves every page and is not proposed again; Projects brings it back
-    h("p", { class: "row" }, h("button", { class: "quiet small", onclick: () => act({ type: "pick.set", scope: "shown", id, mode: "hidden" }, p.name + " is hidden. Projects shows it again") }, "Hide")));
+      p.notes.filter((n) => n.writing).map((n) => h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…")))));
 }
 
 export function note(projectId, noteId) {

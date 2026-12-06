@@ -24,8 +24,9 @@ data class Confirm(val title: String, val lines: List<String> = emptyList(), val
  *
  * @property done said when the server took it.
  * @property then where the app goes afterwards.
+ * @property picks the assistant does it: the choice of who does it is joined to the button as one split button, in the button's look.
  */
-data class Offer(val label: String, val primary: Boolean = true, val confirm: Confirm? = null, val action: Action, val done: String? = null, val then: Place? = null)
+data class Offer(val label: String, val primary: Boolean = true, val confirm: Confirm? = null, val action: Action, val done: String? = null, val then: Place? = null, val picks: Boolean = false)
 
 /** A way on for a pull request: a button, or the sentence that says why there is none. */
 sealed interface WayOn {
@@ -84,7 +85,7 @@ data class Testing(val offer: Offer? = null, val running: String = "", val repor
             }
             if (testing) return Testing(running = "Testing…", report = report)
             val label = if (tested == null) "Test it" else "Test it again"
-            return Testing(Offer(label, primary = false, action = Action("pr.test", pr = id), done = "The assistant is testing it"), report = report)
+            return Testing(Offer(label, primary = false, action = Action("pr.test", pr = id), done = "The assistant is testing it", picks = true), report = report)
         }
     }
 }
@@ -158,7 +159,7 @@ fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
             },
         )
     }
-    fun ask(label: String) = WayOn.Button(Offer(label, primary = false, action = Action("pr.fixConflicts", pr = p.id)))
+    fun ask(label: String) = WayOn.Button(Offer(label, primary = false, action = Action("pr.fixConflicts", pr = p.id), picks = true))
     val fix = p.fix ?: return listOf(ask("Fix the conflict"))
     if (fix.running) {
         return listOf(WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now) + if (fix.step.isEmpty()) "" else " · " + fix.step))

@@ -80,7 +80,15 @@ load(own, tasks);
 let row = draw(own);
 const ask = button(row, "Fix the conflict");
 check(!!ask, "own data: no Fix the conflict on the pull request: " + text(row));
-check(all(row).some((e) => e.className === "pick-button joined" || e.className.startsWith("pick-button")), "own data: no model picker beside the button");
+check(all(row).some((e) => e.className.startsWith("pick-button joined")), "own data: no model picker beside the button");
+// one split button: the picker has the outlined look of the button beside it, not a filled one of its own
+check(all(row).some((e) => e.className === "joined plain") && all(row).some((e) => e.className === "pick-button joined plain"), "the button and its picker do not share one look: " + all(row).map((e) => e.className).filter((c) => c.includes("joined")).join(" | "));
+{
+  const { withPicker } = await import("../static/js/parts.js");
+  const { h } = await import("../static/js/dom.js");
+  const looks = ["primary", "quiet small", ""].map((cls) => all(withPicker("look:" + cls, h("button", { class: cls }, "Go"))).find((e) => e.className.startsWith("pick-button"))?.className);
+  check(looks[0] === "pick-button joined primary" && looks[1] === "pick-button joined quiet" && looks[2] === "pick-button joined plain", "each button's picker takes its look: " + looks.join(" | "));
+}
 state.drafts["fix:" + own.id + ":model"] = "opus";
 if (ask) await press(ask);
 check(sent.length === 1 && sent[0].action.type === "pr.fixConflicts" && sent[0].action.pr === own.id && sent[0].action.model === "opus", "the fix was asked as " + JSON.stringify(sent));

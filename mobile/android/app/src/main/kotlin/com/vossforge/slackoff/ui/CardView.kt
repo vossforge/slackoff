@@ -114,7 +114,18 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
                                 }
                             }
                         }
-                        if (button.primary) PrimaryButton(button.label, enabled = !busy.on, onClick = press) else PlainButton(button.label, enabled = !busy.on, onClick = press)
+                        val send = button.does as? Deed.Send
+                        if (button.picks && send != null) {
+                            // the assistant does it: who does it is joined to the button, in the button's look
+                            PickingButton(button.label, button.primary, !busy.on, send.action) { action ->
+                                val confirm = button.confirm
+                                if (confirm != null) asking.ask(confirm) { act(action, button.done) } else phone.send(busy, action, button.done)
+                            }
+                        } else if (button.primary) {
+                            PrimaryButton(button.label, enabled = !busy.on, onClick = press)
+                        } else {
+                            PlainButton(button.label, enabled = !busy.on, onClick = press)
+                        }
                     }
                 }
             }

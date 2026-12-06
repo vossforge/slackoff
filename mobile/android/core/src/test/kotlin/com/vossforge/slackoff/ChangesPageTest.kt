@@ -7,6 +7,7 @@
 package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.CardButton
 import com.vossforge.slackoff.model.Changes
 import com.vossforge.slackoff.model.CheckRow
 import com.vossforge.slackoff.model.Confirm
@@ -239,7 +240,9 @@ class ChangesPageTest {
     @Test
     fun `the owner's own conflicted pull request is fixed by the assistant and pushed after one more yes`() {
         val ask = checkNotNull(page("lantern/web#388", ownConflict()))
-        assertEquals(listOf(Offer("Fix the conflict", primary = false, action = Action("pr.fixConflicts", pr = "lantern/web#388"))), ask.actions.dropLast(2))
+        // the assistant does it: the choice of who does it is joined to the button
+        assertEquals(listOf(Offer("Fix the conflict", primary = false, action = Action("pr.fixConflicts", pr = "lantern/web#388"), picks = true)), ask.actions.dropLast(2))
+        assertTrue("on the Home card too", CardButton(ask.actions.first()).picks)
 
         val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Merging main into mia/footer"}""")))
         assertEquals(nothing, running.actions.dropLast(2))
@@ -342,7 +345,7 @@ class ChangesPageTest {
     @Test
     fun `the assistant tests one's own pull request and its report stands with the checks`() {
         val p = checkNotNull(page("lantern/api#405"))
-        assertEquals(Offer("Test it", primary = false, action = Action("pr.test", pr = "lantern/api#405"), done = "The assistant is testing it"), p.testing?.offer)
+        assertEquals(Offer("Test it", primary = false, action = Action("pr.test", pr = "lantern/api#405"), done = "The assistant is testing it", picks = true), p.testing?.offer)
         assertNull(p.testing?.report)
 
         val running = checkNotNull(page("lantern/api#405", ownPull { it.with("testing", json("true")) }))

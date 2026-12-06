@@ -158,10 +158,7 @@ struct ProjectScreen: View {
         SubPage(title: "Project") {
             if let page {
                 head(page)
-                if !page.hasOverview {
-                    if !page.overviewError.isEmpty { Text(page.overviewError).font(Type.small).foregroundStyle(Palette.soft) }
-                    overviewButton(page)
-                }
+                if !page.hasOverview, !page.overviewError.isEmpty { Text(page.overviewError).font(Type.small).foregroundStyle(Palette.soft) }
                 switch view {
                 case "overview": overview(page)
                 case "list": list(page)
@@ -169,10 +166,6 @@ struct ProjectScreen: View {
                 }
                 if view != "overview" { below(page) }
                 documents(page)
-                if let hide = page.hide {
-                    Button(ProjectPage.hideLabel) { Task { await store.act(hide, done: page.name + ProjectPage.hidden) } }
-                        .buttonStyle(PlainButton()).padding(.top, 12)
-                }
             } else {
                 Text("This project no longer exists.").font(Type.body).foregroundStyle(Palette.soft)
             }
@@ -215,8 +208,16 @@ struct ProjectScreen: View {
                 (Text("Deadline: ") + Text(deadline.what).fontWeight(.semibold)).font(Type.body)
             }
             ForEach(page.facts, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.soft) }
-            if page.writeDocument != nil { // a page action; its form opens on a sheet
-                Button(DocumentAsk.open) { writing = true }.buttonStyle(PlainButton()).padding(.top, 2)
+            // the project's own actions in one row under its head: the overview, a document (its form opens on a sheet), and hiding it
+            if !page.hasOverview || page.writeDocument != nil || page.hide != nil {
+                Flow {
+                    if !page.hasOverview { overviewButton(page) }
+                    if page.writeDocument != nil { Button(DocumentAsk.open) { writing = true }.buttonStyle(PlainButton()) }
+                    if let hide = page.hide {
+                        Button(ProjectPage.hideLabel) { Task { await store.act(hide, done: page.name + ProjectPage.hidden) } }.buttonStyle(PlainButton())
+                    }
+                }
+                .padding(.top, 2)
             }
         }
         Segments(label: "How the project is shown",
@@ -241,8 +242,11 @@ struct ProjectScreen: View {
                                     Text(card.mark).font(Type.small).foregroundStyle(card.wrong ? Palette.warn : Palette.waiting).accessibilityLabel(card.says)
                                 }
                             }
-                            Text(card.title).font(Type.title).multilineTextAlignment(.leading)
-                            if card.wrong { Text(card.says).font(Type.small).foregroundStyle(Palette.warn).multilineTextAlignment(.leading) }
+                            // a long word (a code name) breaks inside the card instead of being cut
+                            Text(card.title).font(Type.title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            if card.wrong {
+                                Text(card.says).font(Type.small).foregroundStyle(Palette.warn).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            }
                             if let pulls = card.pulls { TaskPullsView(list: pulls) }
                         }
                     }
@@ -289,15 +293,9 @@ struct ProjectScreen: View {
                     asking = false
                 }
             }
-            if page.overviewButton == ProjectPage.refresh {
-                HStack(spacing: 8) {
-                    Button(page.overviewButton) { go() }.buttonStyle(PlainButton())
-                    PickerButton(picker: $picker, open: $pickerOpen)
-                }
+            // filled while there is none; once written, Refresh is a quiet outlined one, the choice joined to it all the same
+            WithPicker(label: page.overviewButton, primary: page.overviewButton != ProjectPage.refresh, picker: $picker, open: $pickerOpen) { go() }
                 .disabled(asking)
-            } else {
-                WithPicker(label: page.overviewButton, picker: $picker, open: $pickerOpen) { go() }.disabled(asking)
-            }
         }
     }
 
