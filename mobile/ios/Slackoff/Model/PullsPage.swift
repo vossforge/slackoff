@@ -105,7 +105,7 @@ extension PullsPage {
             row.checks = (Names.checkGlyphs[checks] ?? "") + " " + (Names.checkStates[checks] ?? "")
             row.checksFail = checks == "fail"
         }
-        row.facts = [Names.pullRequest(p), p.yours ? "" : p.kind, "updated " + Words.ago(p.updated, now: now)].filter { !$0.isEmpty }
+        row.facts = [Names.pullRequest(p), p.yours ? "" : p.kind, "updated " + Words.ago(p.updated, now: now), toPushLine(p.toPush)].filter { !$0.isEmpty }
         row.keys = [KeyLink(s, key: p.task.isEmpty ? p.key : p.task, known: true)].compactMap { $0 }
         if !p.base.isEmpty, p.base != s.defaultBranch(p.repo) { row.warnings.append("merges into " + p.base) }
         if !p.baseWarning.isEmpty { row.warnings.append(p.baseWarning) }

@@ -234,6 +234,9 @@ data class ChangesPage(
     val askFix: Offer? = null,
     val bare: Boolean = false,
     val description: String = "",
+    /** The branch's commits as the local folder holds them, the ones not pushed yet first; [commitsNote] says how many wait to be pushed. */
+    val commits: List<CommitLine> = emptyList(),
+    val commitsNote: String = "",
     val checks: List<CheckRow> = emptyList(),
     val checksEmpty: String = "",
     val checksNote: String = "",
@@ -265,13 +268,16 @@ data class ChangesPage(
     val tests: TestsTab? = null,
 )
 
-/** An approved branch: publishing is the owner's, so the page hands over the command. */
-data class Publish(val words: String, val command: String) {
+/** One commit of the branch; [note] is "not pushed · 5 min ago" while only the local folder has it, else just when. */
+data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false)
+
+/** An approved branch: publishing is the owner's, so the page hands over the command; [toPush] says how many commits it sends. */
+data class Publish(val words: String, val command: String, val toPush: String = "") {
     companion object {
         fun of(p: PullRequest): Publish? {
             if (!p.approved || p.publish.isEmpty()) return null
             val after = if (p.number != 0) "; its pull request picks the new commits up." else ", then open the pull request on the code host."
-            return Publish("You approved “${p.title}”. Publishing is yours: run this in a terminal$after", p.publish)
+            return Publish("You approved “${p.title}”. Publishing is yours: run this in a terminal$after", p.publish, toPushLine(p.toPush))
         }
     }
 }
@@ -438,6 +444,8 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         testing = testing,
         checksRunning = p.rerunning || p.checksState == "running",
         description = p.description,
+        commits = p.commits.map { CommitLine(it.hash, it.title, (if (it.unpushed) "not pushed · " else "") + Words.ago(it.time, now), it.unpushed) },
+        commitsNote = toPushLine(p.toPush),
         checks = p.checks.map {
             CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")
         },
@@ -489,6 +497,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
                 else -> "The assistant is still fixing $unfixed notes."
             },
             "You approved this; the command to publish it is above.".takeIf { toApprove(p) && p.approved },
+            toPushLine(p.toPush).ifEmpty { null },
         ) + ways.filterIsInstance<WayOn.Note>().map { it.text },
         offers = listOfNotNull(if (approves) approval(p, ready) else null) + ways.filterIsInstance<WayOn.Button>().map { it.offer },
         approveDisabled = approves && unfixed > 0,

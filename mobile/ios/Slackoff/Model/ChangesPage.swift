@@ -199,6 +199,9 @@ struct ChangesPage: Equatable, Sendable {
     var bare = false
 
     var description = ""
+    /// The branch's commits as the local folder holds them, the ones not pushed yet first; commitsNote says how many wait to be pushed.
+    var commits: [CommitLine] = []
+    var commitsNote = ""
     var checks: [CheckRow] = []
     var checksEmpty = ""
     /// "2 failing", "all passed": the checks in two words.
@@ -342,10 +345,20 @@ struct TestsTab: Equatable, Sendable {
     }
 }
 
-/// An approved branch: publishing is the owner's, so the page hands over the command.
+/// One commit of the branch; note is "not pushed · 5 min ago" while only the local folder has it, else just when.
+struct CommitLine: Equatable, Identifiable, Sendable {
+    var hash: String
+    var title: String
+    var note: String
+    var unpushed = false
+    var id: String { hash }
+}
+
+/// An approved branch: publishing is the owner's, so the page hands over the command; toPush says how many commits it sends.
 struct Publish: Equatable, Identifiable, Sendable {
     var words: String
     var command: String
+    var toPush: String
     var id: String { command }
 
     init?(_ p: PullRequest) {
@@ -353,6 +366,7 @@ struct Publish: Equatable, Identifiable, Sendable {
         words = "You approved “\(p.title)”. Publishing is yours: run this in a terminal"
             + (p.number != 0 ? "; its pull request picks the new commits up." : ", then open the pull request on the code host.")
         command = p.publish
+        toPush = toPushLine(p.toPush)
     }
 }
 
@@ -523,6 +537,8 @@ extension ChangesPage {
         if v.turn == "assistant", files?.isEmpty ?? true { bare = true; return }
 
         description = p.description
+        commits = p.commits.map { CommitLine(hash: $0.hash, title: $0.title, note: ($0.unpushed ? "not pushed · " : "") + Words.ago($0.time, now: now), unpushed: $0.unpushed) }
+        commitsNote = toPushLine(p.toPush)
         checks = p.checks.map { CheckRow(glyph: Names.checkGlyphs[$0.state] ?? "○", name: $0.name, state: Self.checkWords[$0.state] ?? $0.state,
                                          failed: $0.state == "fail", why: $0.state == "fail" ? $0.detail : "") }
         checksEmpty = !checks.isEmpty ? "" : local ? "They start when it is published." : "No checks ran on the code host."
@@ -587,6 +603,7 @@ extension ChangesPage {
         let unfixed = siblings.reduce(0) { $0 + (s.derived.prs[$1.id]?.unfixedNotes ?? 0) }
         if unfixed > 0 { bottomNotes.append(unfixed == 1 ? "The assistant is still fixing one note." : "The assistant is still fixing \(unfixed) notes.") }
         if toApprove(p), p.approved { bottomNotes.append("You approved this; the command to publish it is above.") }
+        if p.toPush > 0 { bottomNotes.append(toPushLine(p.toPush)) }
         if toApprove(p), !p.approved, !p.task.isEmpty {
             approveDisabled = unfixed > 0
             let approve = Action(type: "task.approve", task: p.task)

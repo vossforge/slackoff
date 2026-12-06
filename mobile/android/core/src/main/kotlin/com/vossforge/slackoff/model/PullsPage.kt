@@ -80,7 +80,7 @@ private fun row(p: PullRequest, s: Snapshot, now: Instant): PullRow {
         id = p.id, title = p.title, badge = Names.badge(p),
         checks = if (published) Names.checkGlyphs[checks].orEmpty() + " " + Names.checkStates[checks].orEmpty() else "",
         checksFail = published && checks == "fail",
-        facts = listOf(Names.pullRequest(p), if (p.yours) "" else p.kind, "updated " + Words.ago(p.updated, now)).filter { it.isNotEmpty() },
+        facts = listOf(Names.pullRequest(p), if (p.yours) "" else p.kind, "updated " + Words.ago(p.updated, now), toPushLine(p.toPush)).filter { it.isNotEmpty() },
         keys = listOfNotNull(keyLink(s, p.task.ifEmpty { p.key }, known = true)),
         warnings = listOfNotNull(("merges into " + p.base).takeIf { p.base.isNotEmpty() && p.base != s.defaultBranch(p.repo) }, p.baseWarning.ifEmpty { null }),
         next = v.text + (if (v.since.isEmpty()) "" else " · " + Words.span(v.since, now)) + (if (who.isEmpty()) "" else " · $who"),

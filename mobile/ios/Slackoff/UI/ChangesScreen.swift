@@ -194,6 +194,17 @@ struct ChangesScreen: View {
             if !page.description.isEmpty {
                 Fold("Description") { Text(page.description.marked).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
             }
+            if !page.commits.isEmpty {
+                Fold("Commits · \(page.commits.count)" + (page.commitsNote.isEmpty ? "" : " · " + page.commitsNote), open: !page.commitsNote.isEmpty) {
+                    ForEach(page.commits) { c in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.title).font(Type.body)
+                            Text(c.hash + " · " + c.note).font(Type.small).foregroundStyle(Palette.soft)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
             Fold("Checks · " + page.checksNote, open: page.checksWrong || page.testing?.report != nil, wrong: page.checksWrong, busy: page.checksRunning) {
                 if !page.checksEmpty.isEmpty { Text(page.checksEmpty).font(Type.body).foregroundStyle(Palette.soft) }
                 ForEach(page.checks) { check in
@@ -330,6 +341,7 @@ struct PublishBox: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.line))
+            if !publish.toPush.isEmpty { Text(publish.toPush).font(Type.small).foregroundStyle(Palette.soft) }
             Button("Copy the command") {
                 UIPasteboard.general.string = publish.command
                 store.say("Copied")

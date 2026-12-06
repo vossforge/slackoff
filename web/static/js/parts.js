@@ -382,13 +382,25 @@ export function taskPulls(key) {
   const row = (p, repo) => h("p", { class: "line-item pull-line" },
     repo ? h("span", { class: "muted" }, p.repo + " · ") : null,
     prById(p.id) ? h("a", { href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", {}, p.title),
-    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "")), " ", outLink(p.link, p.host));
+    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "") + (toPushLine(prById(p.id)) ? " · " + toPushLine(prById(p.id)) : "")), " ", outLink(p.link, p.host));
   const repos = [...new Set(pulls.map((p) => p.repo))];
   return h("div", { class: "task-pulls" },
     h("p", { class: "muted small" }, pulls.length === 1 ? "1 pull request" : pulls.length + " pull requests", v.repos > 1 ? " · " + v.repos + " repos" : "",
       v.pullsOff ? h("span", { class: "pulls-off", title: v.pullsOff }, " · " + v.pullsOff) : null),
     v.repos > 1 ? repos.map((r) => h("div", { class: "pull-repo" }, h("p", { class: "small muted" }, r), pulls.filter((p) => p.repo === r).map((p) => row(p, false))))
       : pulls.map((p) => row(p, true)));
+}
+
+/** "3 commits to push": what the local branch holds that the code host does not have yet. */
+export const toPushLine = (p) => (p?.toPush ? (p.toPush === 1 ? "1 commit to push" : p.toPush + " commits to push") : "");
+
+/** The branch's commits as the local folder holds them: the ones not pushed yet first, marked quietly. */
+export function commitList(p) {
+  const cs = p.commits || [];
+  if (!cs.length) return null;
+  return box("Commits", cs.map((c) => h("p", { class: c.unpushed ? "line-item commit unpushed" : "line-item commit" },
+    h("code", {}, c.hash), " ", h("span", { class: "grow" }, c.title), " ", h("span", { class: "muted small" }, (c.unpushed ? "not pushed · " : "") + ago(c.time)))),
+  { key: "commits:" + p.id, open: p.toPush > 0, count: cs.length, note: toPushLine(p), pad: true });
 }
 
 /** One pull request as a line of a list: what it is, where it lives, what happens next. */
@@ -401,7 +413,8 @@ export function prRow(p) {
       h("div", { class: "meta" },
         keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
-        p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null),
+        p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null,
+        p.toPush ? h("span", {}, toPushLine(p)) : null),
       h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),
     h("div", { class: "actions" }, mergeControl(p), conflictControl(p), prMenu(p)));
 }

@@ -257,6 +257,16 @@ private fun Code(
         if (page.description.isNotEmpty()) {
             Fold("Description") { Text(marked(page.description, palette.raised), style = Type.body) }
         }
+        if (page.commits.isNotEmpty()) {
+            Fold("Commits · ${page.commits.size}" + if (page.commitsNote.isNotEmpty()) " · " + page.commitsNote else "", open = page.commitsNote.isNotEmpty()) {
+                for (c in page.commits) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(c.title, style = Type.body)
+                        Text(c.hash + " · " + c.note, style = Type.small, color = palette.soft)
+                    }
+                }
+            }
+        }
         val report = page.testing?.report
         Fold(
             "Checks" + if (page.checksNote.isNotEmpty()) " · " + page.checksNote else "",
@@ -425,6 +435,7 @@ fun PublishBox(publish: Publish) {
             Modifier.fillMaxWidth().background(palette.surface, shape).border(1.dp, palette.line, shape).padding(10.dp),
             style = Type.small.copy(fontFamily = FontFamily.Monospace),
         )
+        if (publish.toPush.isNotEmpty()) Text(publish.toPush, style = Type.small, color = palette.soft)
         Flow {
             PlainButton("Copy the command") {
                 clipboard.setText(AnnotatedString(publish.command))

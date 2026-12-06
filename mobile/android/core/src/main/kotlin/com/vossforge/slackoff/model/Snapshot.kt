@@ -115,6 +115,7 @@ data class Snapshot(
                     },
                     checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),
                     testing = p.flag("testing"), tested = testReport(p["tested"]),
+                    commits = p.list("commits") { Commit(it.text("hash"), it.text("title"), it.text("time"), it.flag("unpushed")) }, toPush = p.number("toPush"),
                 )
             },
             reviewerThreads = o.list("reviewerThreads") {
@@ -779,7 +780,21 @@ data class PullRequest(
     val testing: Boolean = false,
     /** The assistant's last report on its tests; null when there is none. */
     val tested: TestReport? = null,
+    /** The branch's commits as the local folder holds them, the ones not pushed yet first; empty without a local branch. */
+    val commits: List<Commit> = emptyList(),
+    /** How many of [commits] the code host does not have yet. */
+    val toPush: Int = 0,
 )
+
+/** One commit of a branch: [hash] shortened, [unpushed] while only the local folder has it. */
+data class Commit(val hash: String, val title: String, val time: String = "", val unpushed: Boolean = false)
+
+/** "3 commits to push", or empty when nothing waits to be pushed. */
+fun toPushLine(n: Int): String = when {
+    n <= 0 -> ""
+    n == 1 -> "1 commit to push"
+    else -> "$n commits to push"
+}
 
 /**
  * What the assistant found when it ran a pull request's tests and lint.

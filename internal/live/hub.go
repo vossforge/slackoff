@@ -506,10 +506,14 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 			}
 		}
 		if at < 0 {
+			if r, ok := l.localRepo(found{site: s, pull: p}); ok && pr.State != model.PRMerged {
+				pr.Commits, pr.ToPush = shownCommits(l.ownCommits(r, p.Head, p.Base))
+			}
 			f.PullRequests = append(f.PullRequests, pr)
 		} else {
 			local := f.PullRequests[at]
 			pr.Tip = local.Tip // the changes shown are the ones in the task's folder
+			pr.Commits, pr.ToPush = local.Commits, local.ToPush
 			if pr.Description == "" {
 				pr.Description = local.Description
 			}
