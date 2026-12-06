@@ -196,7 +196,7 @@ fun DiffList(
                             },
                             Modifier.width(16.dp), style = mono, color = palette.soft, textAlign = TextAlign.Center,
                         )
-                        Text(l.text.ifEmpty { " " }, Modifier.weight(1f), style = mono)
+                        Text(CodeWords.untab(l.text).ifEmpty { " " }, Modifier.weight(1f), style = mono)
                     }
                     Column { under(spot, here) }
                 }

@@ -140,7 +140,7 @@ private fun WholeFileView(file: String, answer: CodeAnswer, diff: List<com.vossf
                         line.number.toString(), Modifier.widthIn(min = 40.dp).padding(end = 8.dp),
                         style = Type.small.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp), color = palette.soft,
                     )
-                    Text(line.text, style = Type.small.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp), color = palette.ink, softWrap = false)
+                    Text(CodeWords.untab(line.text), style = Type.small.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp), color = palette.ink, softWrap = false)
                 }
             }
         }
