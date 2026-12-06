@@ -642,3 +642,33 @@ final class ThreadsInlineTests: XCTestCase {
         XCTAssertEqual(page.commentsIn("lib"), 0)
     }
 }
+
+/// A bot's approval or ask for changes is no person's review: the page shows
+/// it apart and quietly, never as "Approved". The bots are made up.
+final class BotReviewsTests: XCTestCase {
+    private let id = "lantern/api#398"
+    private func with(_ bots: [[String: Any]]) -> Snapshot {
+        Fixture.changed { [id] tree in
+            tree["pullRequests"] = (tree["pullRequests"] as! [[String: Any]]).map { p in
+                guard p["id"] as? String == id else { return p }
+                var p = p
+                p["bots"] = bots
+                p["state"] = "published"
+                return p
+            }
+        }
+    }
+
+    func testABotsApprovalAndAskForChangesStandApartQuietly() throws {
+        let s = with([["person": "review-bot[bot]", "verdict": "approved"], ["person": "lint-bot[bot]", "verdict": "changes"], ["person": "note-bot[bot]", "verdict": "commented"]])
+        let page = try XCTUnwrap(ChangesPage(s, id: id, changes: nil, now: Fixture.now))
+        XCTAssertEqual(page.bots, "Bots: review-bot[bot] approved, lint-bot[bot] asked for changes · not a person's review")
+        XCTAssertFalse(page.reviewers.contains("bot"))
+        XCTAssertEqual(page.badge, "Open")
+    }
+
+    func testNoBotOrOnlyABotsCommentSaysNothing() throws {
+        XCTAssertEqual(try XCTUnwrap(ChangesPage(with([]), id: id, changes: nil, now: Fixture.now)).bots, "")
+        XCTAssertEqual(try XCTUnwrap(ChangesPage(with([["person": "note-bot[bot]", "verdict": "commented"]]), id: id, changes: nil, now: Fixture.now)).bots, "")
+    }
+}

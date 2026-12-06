@@ -341,7 +341,10 @@ type PullRequest struct {
 	CI        CI         `json:"ci"`
 	After     string     `json:"after,omitempty"` // the PR this one must follow in a chain
 	Reviewers []Reviewer `json:"reviewers"`
-	Conflict  bool       `json:"conflict"`
+	// Bots are the approvals and asks for changes of automation accounts:
+	// marks to show quietly, never a person's verdict.
+	Bots     []Reviewer `json:"bots,omitempty"`
+	Conflict bool       `json:"conflict"`
 	// Hold is what the code host says keeps it from merging, when the
 	// reviews and checks would let it: "rights", "checks", "behind",
 	// "blocked" or "pending"; empty when nothing does.

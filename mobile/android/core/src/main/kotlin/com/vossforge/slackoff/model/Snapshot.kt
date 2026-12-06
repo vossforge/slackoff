@@ -742,6 +742,8 @@ data class PullRequest(
     val checks: List<Check>,
     val reviewers: List<Reviewer>,
     val checksState: String = "",
+    /** What automation accounts approved or asked for: no person's review, shown apart and quietly. */
+    val bots: List<Reviewer> = emptyList(),
     val kind: String = "",
     val head: String = "",
     val base: String = "",
@@ -1216,6 +1218,7 @@ private fun pullRequest(p: JsonObject) = PullRequest(
     state = p.text("state"), host = p.text("host"),
     checks = p.part("ci").list("checks") { Check(it.text("name"), it.text("state"), it.text("detail")) },
     reviewers = p.list("reviewers") { Reviewer(it.text("person"), it.text("verdict")) },
+    bots = p.list("bots") { Reviewer(it.text("person"), it.text("verdict")) },
     checksState = p.part("ci").text("state"), kind = p.text("kind"), head = p.text("head"), base = p.text("base"),
     description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
     approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),

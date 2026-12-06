@@ -265,10 +265,17 @@ func prState(p host.Pull, owner string) string {
 		again[strings.ToLower(a.Login)] = a.Since
 	}
 	pending, saidChanges, approvedBy := false, false, false
+	botApproved, botChanges, humanApproved := false, false, false
 	for _, r := range p.Reviews {
-		if r.Bot || strings.EqualFold(r.Login, owner) {
+		if r.Bot {
+			botApproved = botApproved || r.State == host.ReviewApproved
+			botChanges = botChanges || r.State == host.ReviewChanges
 			continue
 		}
+		if strings.EqualFold(r.Login, owner) {
+			continue
+		}
+		humanApproved = humanApproved || r.State == host.ReviewApproved
 		since, asked := again[strings.ToLower(r.Login)]
 		asked = asked && (since.IsZero() || since.After(r.At))
 		saidChanges = saidChanges || r.State == host.ReviewChanges
@@ -276,7 +283,13 @@ func prState(p host.Pull, owner string) string {
 		approvedBy = approvedBy || (r.State == host.ReviewApproved && !asked)
 	}
 	var changes, approved bool
-	switch p.Decision {
+	decision := p.Decision
+	switch {
+	case decision == host.ReviewApproved && botApproved && !humanApproved,
+		decision == host.ReviewChanges && botChanges && !saidChanges:
+		decision = "" // only an automation account said it: that is no person's word
+	}
+	switch decision {
 	case host.ReviewChanges: // whoever asked is asked again; a team's or an unknown reviewer's word stands
 		changes = pending || !saidChanges
 	case host.ReviewApproved:
@@ -349,6 +362,18 @@ func prReviewers(p host.Pull, owner string) []model.Reviewer {
 	return out
 }
 
+// prBots are the reviews of automation accounts that approve or ask for
+// changes: shown apart and quietly, as no person's verdict.
+func prBots(p host.Pull) []model.Reviewer {
+	out := []model.Reviewer{}
+	for _, r := range p.Reviews {
+		if r.Bot && (r.State == host.ReviewApproved || r.State == host.ReviewChanges) {
+			out = append(out, model.Reviewer{Person: r.Login, Verdict: r.State, Since: r.At})
+		}
+	}
+	return out
+}
+
 // prThreads returns the conversations on the code that wait for the owner:
 // not resolved, last word not the owner's, no automation account in it.
 func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
@@ -374,7 +399,7 @@ func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
 
 func hostedPull(s site, p host.Pull, owner string) model.PullRequest {
 	return model.PullRequest{ID: s.pullID(p.Repo, p.Number), Number: p.Number, Kind: "code", Title: p.Title, Repo: p.Repo, State: prState(p, owner),
-		CI: prChecks(p), Reviewers: prReviewers(p, owner), Conflict: p.Conflict && !p.Merged, Hold: p.Hold, Review: prRules(p), Link: p.Link, Head: p.Head, Base: p.Base,
+		CI: prChecks(p), Reviewers: prReviewers(p, owner), Bots: prBots(p), Conflict: p.Conflict && !p.Merged, Hold: p.Hold, Review: prRules(p), Link: p.Link, Head: p.Head, Base: p.Base,
 		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated, Changes: changesAsked(p, owner), CommitTitles: p.Commits}
 }
 

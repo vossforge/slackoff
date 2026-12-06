@@ -248,6 +248,7 @@ fun fixed(fix: ConflictFix): String {
  * @property task "LAN-198 · Address autocomplete": the task it belongs to, and the way there.
  * @property name "lantern/web #388 · main ← agent/LAN-198"
  * @property reviewers "Reviewers: Priya Raman commented"
+ * @property bots "Bots: review-bot approved · not a person's review": a bot's word, apart and quiet; empty when none said one.
  * @property siblings the other pull requests of the same task; empty when this is the only one.
  * @property plaque while the assistant has it in its hands: what happens now. Then there is no turn line.
  * @property bare nothing is written yet: the plaque is the whole page.
@@ -269,6 +270,7 @@ data class ChangesPage(
     val name: String = "",
     val baseWarning: String = "",
     val reviewers: String = "",
+    val bots: String = "",
     /** Under the title: why it cannot be merged yet, and what the fix of a conflict is doing, said calmly. */
     val actionNotes: List<String> = emptyList(),
     /** Under the title, in one row: merge, fix the conflict, push the fix, close. */
@@ -483,6 +485,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         name = name + " · " + Names.branches(p.base, p.head),
         baseWarning = p.baseWarning,
         reviewers = if (p.reviewers.isEmpty()) "" else "Reviewers: " + s.reviewers(p),
+        bots = botsLine(p),
         siblings = if (siblings.size < 2) emptyList() else siblings.map { Sibling(it.id, it.kind.replaceFirstChar { c -> c.uppercase() }, it.repo, Names.badge(it), it.id == id) },
         publish = Publish.of(p),
         plaque = if (assistant) plaque(s, p, t, now) else null,
@@ -814,4 +817,14 @@ fun testsTab(s: Snapshot, p: PullRequest, t: WorkTask?, now: java.time.Instant):
         scenarios.map { scenarioRow(it, now) },
         if (scenarios.isEmpty()) "No scenarios for this task yet." else null,
     )
+}
+
+/**
+ * What automation accounts approved or asked for, in one quiet line: no
+ * person's review, so never "Approved". Empty when no bot said either.
+ */
+fun botsLine(p: PullRequest): String {
+    val said = p.bots.filter { it.verdict == "approved" || it.verdict == "changes" }
+    if (said.isEmpty()) return ""
+    return "Bots: " + said.joinToString(", ") { it.person + if (it.verdict == "approved") " approved" else " asked for changes" } + " · not a person's review"
 }

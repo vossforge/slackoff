@@ -83,3 +83,32 @@ func TestTeamSearchesStayWithinGitHubsLength(t *testing.T) {
 		t.Errorf("%d repositories in %d searches", n, len(parts))
 	}
 }
+
+// A pull request only a bot approved is not approved on the team page, even
+// where GitHub's rules count the bot.
+func TestOnlyABotsApprovalIsNotApprovedForTheTeam(t *testing.T) {
+	review := func(state, kind, who string) struct {
+		State  string    `json:"state"`
+		Author *gqlActor `json:"author"`
+	} {
+		return struct {
+			State  string    `json:"state"`
+			Author *gqlActor `json:"author"`
+		}{state, &gqlActor{Type: kind, Login: who}}
+	}
+	n := gqlTeamPull{Number: 7, Decision: "APPROVED"}
+	n.Repository.Name = "example-org/shop"
+	n.Reviews.Nodes = append(n.Reviews.Nodes, review("APPROVED", "Bot", "review-bot"))
+	if p, ok := teamPull(n, true); !ok || p.Approved {
+		t.Errorf("only a bot approved: %+v, want not approved", p)
+	}
+	n.Reviews.Nodes = append(n.Reviews.Nodes, review("APPROVED", "User", "kim-park"))
+	if p, ok := teamPull(n, true); !ok || !p.Approved {
+		t.Errorf("a person approved too: %+v, want approved", p)
+	}
+	n.Reviews.Nodes = n.Reviews.Nodes[:0]
+	n.Reviews.Nodes = append(n.Reviews.Nodes, review("APPROVED", "User", "helper[bot]"))
+	if p, _ := teamPull(n, true); p.Approved {
+		t.Errorf("a login ending in [bot] approved: %+v, want not approved", p)
+	}
+}

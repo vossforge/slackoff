@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn, newest } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls, commitList, toPushLine, asksFull, jumpToFile } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, botsLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls, commitList, toPushLine, asksFull, jumpToFile } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -420,7 +420,8 @@ export function changesPage(id, query) {
       h("div", { class: "title-row" }, h("h1", {}, p.title), stateBadge(p), hostLink(p.link, p.host)),
       h("p", { class: "muted" }, prName(p), " · " + branches(p), p.baseWarning ? h("span", { class: "warn" }, " · " + p.baseWarning) : null),
       prActions(p, [rerunControl(p), testControl(p)]),
-      p.reviewers?.length || canAsk(p) ? h("p", { class: "muted small row" }, p.reviewers?.length ? h("span", {}, "Reviewers: ", reviewersLine(p)) : null, canAsk(p) ? askReview(p) : null) : null),
+      p.reviewers?.length || canAsk(p) ? h("p", { class: "muted small row" }, p.reviewers?.length ? h("span", {}, "Reviewers: ", reviewersLine(p)) : null, canAsk(p) ? askReview(p) : null) : null,
+      botsLine(p) ? h("p", { class: "muted small" }, botsLine(p)) : null),
     siblings.length > 1 ? h("nav", { class: "pr-tabs", "aria-label": "Pull requests of this task" }, siblings.map(other)) : null,
     v.turn === "assistant" ? workingPlaque(p, t) : h("div", { class: "banner with-action turn-" + v.turn },
       h("span", { class: "grow" }, turnLine(v), v.mergeBlock ? h("span", { class: "muted" }, " · " + v.mergeBlock) : null),

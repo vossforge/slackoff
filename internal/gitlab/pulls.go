@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -264,12 +265,9 @@ func (c Client) one(ctx context.Context, token string, m mergeRequest, full bool
 		}
 	}
 	var approvals struct {
-		Approved bool `json:"approved"`
-		Left     int  `json:"approvals_left"`
-		By       []struct {
-			User user      `json:"user"`
-			At   time.Time `json:"approved_at"`
-		} `json:"approved_by"`
+		Approved bool       `json:"approved"`
+		Left     int        `json:"approvals_left"`
+		By       []approval `json:"approved_by"`
 	}
 	_, err = c.get(ctx, path+"/approvals", token, &approvals)
 	if softly(err) != nil {
@@ -285,8 +283,8 @@ func (c Client) one(ctx context.Context, token string, m mergeRequest, full bool
 	case p.Decision != "" || !p.Ruled:
 	case approvals.Left > 0:
 		p.Decision = host.ReviewRequired
-	case approvals.Approved && len(approvals.By) > 0:
-		p.Decision = host.ReviewApproved
+	case approvals.Approved && slices.ContainsFunc(approvals.By, func(a approval) bool { return !a.User.automation() }):
+		p.Decision = host.ReviewApproved // a person approved, not only automation accounts
 	}
 
 	if single.HeadPipeline != nil {
@@ -488,4 +486,10 @@ func (c Client) Head(ctx context.Context, token string, p host.Pull) (string, er
 		return "", host.ErrUnreachable
 	}
 	return m.SHA, nil
+}
+
+// approval is one account's approval of a merge request.
+type approval struct {
+	User user      `json:"user"`
+	At   time.Time `json:"approved_at"`
 }
