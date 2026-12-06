@@ -10,6 +10,9 @@ import SwiftUI
 struct SystemScreen: View {
     @Environment(Store.self) private var store
     @AppStorage(KnowledgeBox.key) private var knowledgeOpen = false
+    /// What works, and the agent's connectors, when they are one quiet line: a link to the part opens it.
+    @State private var capsOpen = UserDefaults.standard.string(forKey: "systemPart") == ActLine.status
+    @State private var plugsOpen = UserDefaults.standard.string(forKey: "systemPart") == "connectors"
 
     var body: some View {
         let page = store.system
@@ -76,6 +79,8 @@ struct SystemScreen: View {
         // another page sent the owner here, to one part
         .task(id: store.systemAt) {
             guard let part = store.systemAt else { return }
+            if part == ActLine.status { capsOpen = true }
+            if part == "connectors" { plugsOpen = true }
             try? await Task.sleep(for: .milliseconds(150))
             withAnimation { proxy.scrollTo(part, anchor: .top) }
             store.systemAt = nil
@@ -119,12 +124,21 @@ struct SystemScreen: View {
 
     @ViewBuilder
     private func own(_ page: SystemPage) -> some View {
-        // what works and what does not; Home says one line at most
+        // what works and what does not; Home says one line at most. When nothing needs the owner it is one quiet line.
         if !page.works.isEmpty || !page.notSetUp.isEmpty {
             SectionTitle(ActLine.status).id(ActLine.status)
-            ForEach(page.works) { CapRowView(row: $0) }
-            if !page.notSetUp.isEmpty {
-                Fold("Not set up · \(page.notSetUp.count)") { ForEach(page.notSetUp) { CapRowView(row: $0) } }
+            if page.allWork {
+                Fold(SystemPage.allWorkLine, detail: "", open: $capsOpen) {
+                    ForEach(page.working) { CapRowView(row: $0) }
+                    ForEach(page.offered) { CapRowView(row: $0) }
+                    notSetUp(page)
+                }
+            } else {
+                ForEach(page.todo + page.offered) { CapRowView(row: $0) }
+                if !page.working.isEmpty {
+                    Fold("Works · \(page.working.count)", detail: "", open: $capsOpen) { ForEach(page.working) { CapRowView(row: $0) } }
+                }
+                notSetUp(page)
             }
         }
 
@@ -153,7 +167,22 @@ struct SystemScreen: View {
         ForEach(page.codeHosts) { CodeHostView(host: $0) }
 
         SectionTitle(page.insideTitle).id("connectors")
-        Text(page.inside).font(Type.body)
+        // every connector working is one quiet line; one that does not work is shown alone, the others folded
+        if let plugs = page.plugs, plugs.fine {
+            Fold(plugs.line, detail: "", open: $plugsOpen) {
+                ForEach(plugs.working) { PlugRowView(row: $0) }
+                Text(page.inside).font(Type.body)
+            }
+        } else {
+            if let plugs = page.plugs {
+                if !plugs.note.isEmpty { Text(plugs.note).font(Type.small).foregroundStyle(Palette.warn) }
+                ForEach(plugs.broken) { PlugRowView(row: $0) }
+                if !plugs.working.isEmpty {
+                    Fold(plugs.line, detail: "", open: $plugsOpen) { ForEach(plugs.working) { PlugRowView(row: $0) } }
+                }
+            }
+            Text(page.inside).font(Type.body)
+        }
 
         if let answers = page.answers {
             SectionTitle("The assistant").id("Answers")
@@ -181,6 +210,14 @@ struct SystemScreen: View {
 
         SectionTitle("Server")
         facts(page.server)
+    }
+
+    /// What is not set up, folded.
+    @ViewBuilder
+    private func notSetUp(_ page: SystemPage) -> some View {
+        if !page.notSetUp.isEmpty {
+            Fold("Not set up · \(page.notSetUp.count)") { ForEach(page.notSetUp) { CapRowView(row: $0) } }
+        }
     }
 
     /// What the assistant knows and learned, where there is any.
@@ -216,6 +253,22 @@ struct SystemScreen: View {
 }
 
 /// One part of the app: its name and state, why on request, and the press or the way that mends it.
+/// One connector of the agent: its name, and its state when it does not work.
+private struct PlugRowView: View {
+    var row: SystemPage.PlugsBox.PlugRow
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(row.name).font(Type.body).frame(maxWidth: .infinity, alignment: .leading)
+            if row.word == "Connected" {
+                Text("✓").font(Type.small).foregroundStyle(Palette.good).accessibilityLabel(row.word)
+            } else {
+                Text(row.word).font(Type.small).foregroundStyle(Palette.warn)
+            }
+        }
+    }
+}
+
 private struct CapRowView: View {
     @Environment(Store.self) private var store
     @Environment(\.ways) private var ways

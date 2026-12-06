@@ -457,6 +457,38 @@ struct Setup: Decodable, Equatable, Sendable {
     var alertKinds: [AlertKind] = []
     /// The repositories and the tracker's projects the owner chose to work on; the test data fills these too.
     var picks: Picks?
+    /// What the chosen agent says of its connectors; nil before it was asked.
+    var plugs: Plugs?
+
+    /// How the agent is signed in, and each connector it lists with its state.
+    struct Plugs: Decodable, Equatable, Sendable {
+        /// "claude.ai", "yes", "other", "none", or empty when the agent does not say.
+        var signed = ""
+        var checking = false
+        /// The list could not be read.
+        var problem = ""
+        var list: [Plug] = []
+
+        struct Plug: Decodable, Equatable, Sendable {
+            var name = ""
+            /// "connected", "sign-in", "failed", "off", or empty when the agent does not say.
+            var state = ""
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: Field.self)
+                name = c.read("name", or: "")
+                state = c.read("state", or: "")
+            }
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            signed = c.read("signed", or: "")
+            checking = c.read("checking", or: false)
+            problem = c.read("problem", or: "")
+            list = c.read("list", or: [])
+        }
+    }
 
     struct Engine: Decodable, Equatable, Sendable {
         var id = ""
@@ -499,6 +531,7 @@ struct Setup: Decodable, Equatable, Sendable {
         trackers = c.read("trackers", or: [])
         alertKinds = c.read("alertKinds", or: [])
         picks = c.read("picks", or: nil)
+        plugs = c.read("plugs", or: nil)
     }
 }
 

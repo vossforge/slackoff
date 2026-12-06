@@ -239,6 +239,9 @@ data class Snapshot(
                         AlertKind(it.text("id"), it.text("name"), it.text("place"), it.text("placeHint"), it.flag("filter"), it.helpSteps())
                     },
                     picks = (u["picks"] as? JsonObject)?.let { p -> Picks((p["repos"] as? JsonObject)?.pickList(), (p["projects"] as? JsonObject)?.pickList()) },
+                    plugs = (u["plugs"] as? JsonObject)?.let { p ->
+                        Setup.Plugs(p.text("signed"), p.flag("checking"), p.text("problem"), p.list("list") { Setup.Plug(it.text("name"), it.text("state")) })
+                    },
                 )
             },
             knowledge = (o["knowledge"] as? JsonObject)?.let { k ->
@@ -470,7 +473,18 @@ data class Setup(
     val present: Boolean = false,
     /** The repositories and the tracker's projects to pick from; null on a server before the picker. */
     val picks: Picks? = null,
+    /** What the chosen agent says of its connectors; null before it was asked. */
+    val plugs: Plugs? = null,
 ) {
+    /**
+     * How the agent is signed in ("claude.ai", "yes", "other", "none"), and each connector it lists.
+     * @property problem the list could not be read.
+     */
+    data class Plugs(val signed: String = "", val checking: Boolean = false, val problem: String = "", val list: List<Plug> = emptyList())
+
+    /** `state`: "connected", "sign-in", "failed", "off", or empty when the agent does not say. */
+    data class Plug(val name: String, val state: String = "")
+
     /** `readsOnly`: it answers and reviews when picked; it changes no files. */
     data class Engine(val id: String, val name: String, val installed: Boolean, val version: String = "", val readsOnly: Boolean = false)
 

@@ -33,8 +33,52 @@ struct SystemPage: Equatable, Sendable {
     var codeHosts: [CodeHost] = []
     /// What works and what does not, with one's own data: what needs the owner first. Home says one line at most.
     var works: [CapRow] = []
-    /// The parts not set up that need nothing from here: folded under "Not set up · N".
+    /// The parts not set up that need nothing from here, and what comes later: folded under "Not set up · N".
     var notSetUp: [CapRow] = []
+    /// The agent's connectors, when it said which it has.
+    var plugs: PlugsBox?
+
+    /// What needs the owner, or waits for the agent: the only rows shown open.
+    var todo: [CapRow] { works.filter { $0.look == "needs" || $0.look == "waits" } }
+    /// What is not set up and is done in one press here.
+    var offered: [CapRow] { works.filter { $0.look == "optional" } }
+    /// What works: folded under "Works · N".
+    var working: [CapRow] { works.filter { $0.look == "ready" } }
+    /// Nothing needs the owner: the whole part is one quiet line, the list behind it.
+    var allWork: Bool { todo.isEmpty && !working.isEmpty }
+    static let allWorkLine = "Everything works ✓"
+
+    /// The agent's connectors: all of them working is one quiet line; otherwise only the ones that do not work are open.
+    struct PlugsBox: Equatable, Sendable {
+        var fine: Bool
+        /// "Not signed in", or why the list could not be read; empty when neither.
+        var note = ""
+        var broken: [PlugRow] = []
+        var working: [PlugRow] = []
+        /// "3 connected ✓"
+        var line: String { "\(working.count) connected ✓" }
+
+        struct PlugRow: Equatable, Identifiable, Sendable {
+            var name: String
+            /// "Needs a sign-in", "Not answering"
+            var word: String
+            var id: String { name }
+        }
+
+        static let words = ["connected": "Connected", "sign-in": "Needs a sign-in", "failed": "Not answering", "off": "Switched off"]
+        static let signedNotes = ["other": "API key: no claude.ai connectors", "none": "Not signed in"]
+
+        init(_ p: Setup.Plugs) {
+            let signedIn = p.signed == "claude.ai" || p.signed == "yes"
+            let row = { (c: Setup.Plugs.Plug) in
+                PlugRow(name: c.name.hasPrefix("claude.ai ") ? String(c.name.dropFirst(10)) : c.name, word: Self.words[c.state] ?? "Listed")
+            }
+            fine = !p.checking && p.problem.isEmpty && signedIn && !p.list.isEmpty && p.list.allSatisfy { $0.state == "connected" }
+            note = !p.problem.isEmpty ? p.problem : Self.signedNotes[p.signed] ?? ""
+            broken = p.list.filter { $0.state != "connected" }.map(row)
+            working = p.list.filter { $0.state == "connected" }.map(row)
+        }
+    }
     var knowledge: KnowledgeBox?
     var learned: LearnedBox?
     /// How long the answers are shown, and the owner's words about them.
@@ -237,8 +281,9 @@ struct SystemPage: Equatable, Sendable {
             let (x, y) = (Self.capOrder.firstIndex(of: a.element.look) ?? 3, Self.capOrder.firstIndex(of: b.element.look) ?? 3)
             return x == y ? a.offset < b.offset : x < y
         }.map(\.element)
-        works = caps.filter { $0.state != "optional" || !$0.act.isEmpty }.map(Self.capRow)
-        notSetUp = caps.filter { $0.state == "optional" && $0.act.isEmpty }.map(Self.capRow)
+        works = caps.filter { ($0.state != "optional" || !$0.act.isEmpty) && $0.look != "later" }.map(Self.capRow)
+        notSetUp = caps.filter { ($0.state == "optional" && $0.act.isEmpty) || $0.look == "later" }.map(Self.capRow)
+        plugs = s.setup.plugs.map(PlugsBox.init)
         if let k = s.knowledge { knowledge = KnowledgeBox(k, s, now: now) }
         if let le = s.learned { learned = LearnedBox(le, now: now) }
         server = [Fact(title: offline ? "Not reachable" : "Running", text: "\(s.server.freeDiskGb) GB free", wrong: offline),

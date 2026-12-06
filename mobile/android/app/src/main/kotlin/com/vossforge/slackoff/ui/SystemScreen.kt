@@ -113,7 +113,7 @@ fun SystemScreen(part: String? = null) {
                     }
                 }
             }
-            if (page.own) OwnParts(page, ::send) { Modifier.part(it) } else Test(page, ::send) { Modifier.part(it) }
+            if (page.own) OwnParts(page, named, ::send) { Modifier.part(it) } else Test(page, ::send) { Modifier.part(it) }
 
             SectionTitle("Theme")
             Segments("Theme", SystemPage.THEMES, page.theme) { send(Action("settings.update", settings = Action.Change(theme = it))) }
@@ -176,10 +176,10 @@ private fun Test(page: SystemPage, send: (Action, String?) -> Unit, part: (Strin
 
 // with the owner's own data
 @Composable
-private fun OwnParts(page: SystemPage, send: (Action, String?) -> Unit, part: (String) -> Modifier) {
+private fun OwnParts(page: SystemPage, named: String?, send: (Action, String?) -> Unit, part: (String) -> Modifier) {
     page.works?.let { works ->
         Box(part(Own.WORKS)) { SectionTitle(Own.WORKS) }
-        WorksView(works)
+        WorksView(works, open = named == Own.WORKS)
     }
     Row(part(Own.AGENT), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { SectionTitle(Own.AGENT) }
@@ -206,7 +206,22 @@ private fun OwnParts(page: SystemPage, send: (Action, String?) -> Unit, part: (S
     for (host in page.codeHosts) CodeHostRow(host)
 
     Box(part(Own.CONNECTORS)) { SectionTitle(page.insideTitle) }
-    Text(page.inside, style = Type.body)
+    // every connector working is one quiet line; one that does not work is shown alone, the others folded
+    val plugs = page.plugs
+    val linked = named == Own.CONNECTORS
+    if (plugs != null && plugs.fine) {
+        Fold(plugs.line, open = linked) {
+            for (row in plugs.working) PlugRowView(row)
+            Text(page.inside, style = Type.body)
+        }
+    } else {
+        if (plugs != null) {
+            if (plugs.note.isNotEmpty()) Text(plugs.note, style = Type.small, color = palette.warn)
+            for (row in plugs.broken) PlugRowView(row)
+            if (plugs.working.isNotEmpty()) Fold(plugs.line, open = linked) { for (row in plugs.working) PlugRowView(row) }
+        }
+        Text(page.inside, style = Type.body)
+    }
 
     page.answerStyle?.let { style ->
         Box(part("Answers")) { SectionTitle("The assistant") }
@@ -244,9 +259,31 @@ const val OWN_DATA = "Your own data"
 
 /** Every part of the app in one line each; what is not set up waits folded. */
 @Composable
-private fun WorksView(works: Works) {
-    for (row in works.rows) CapRowView(row)
+private fun WorksView(works: Works, open: Boolean) {
+    // nothing needs the owner: one quiet line, the list behind it; a link to the part opens it
+    if (works.allWork) {
+        Fold(Works.ALL_WORK, open = open) {
+            for (row in works.working + works.offered) CapRowView(row)
+            if (works.unset.isNotEmpty()) Fold(works.unsetLine) { for (row in works.unset) CapRowView(row) }
+        }
+        return
+    }
+    for (row in works.todo + works.offered) CapRowView(row)
+    if (works.working.isNotEmpty()) Fold(works.workingLine, open = open) { for (row in works.working) CapRowView(row) }
     if (works.unset.isNotEmpty()) Fold(works.unsetLine) { for (row in works.unset) CapRowView(row) }
+}
+
+/** One connector of the agent: its name, and its state when it does not work. */
+@Composable
+private fun PlugRowView(row: SystemPage.PlugsPart.PlugRow) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(row.name, Modifier.weight(1f), style = Type.body)
+        if (row.word == "Connected") {
+            Text("✓", Modifier.semantics { contentDescription = row.word }, style = Type.small, color = palette.good)
+        } else {
+            Text(row.word, style = Type.small, color = palette.warn)
+        }
+    }
 }
 
 /** One part: its name, its state in a few words, why behind a toggle, and the one way to mend it. */

@@ -35,10 +35,24 @@ data class CapRow(
     val fix: Pair<String, Fix>? = null,
 )
 
-/** What works and what does not: the parts that count first, and the ones not set up folded under [unset]. */
+/**
+ * What works and what does not: the parts that count first, and the ones not set up, or coming later, folded under [unset].
+ * Only what needs the owner ([todo]) and what is done here in one press ([offered]) is open; what works is folded
+ * under "Works · N", and when nothing needs the owner ([allWork]) the whole part is one quiet line.
+ */
 data class Works(val rows: List<CapRow>, val unset: List<CapRow>) {
     /** "Not set up · 3". */
     val unsetLine get() = "${Own.NOT_SET_UP} · ${unset.size}"
+    val todo get() = rows.filter { it.look == "needs" || it.look == "waits" }
+    val offered get() = rows.filter { it.look == "optional" }
+    val working get() = rows.filter { it.look == "ready" }
+    val allWork get() = todo.isEmpty() && working.isNotEmpty()
+    /** "Works · 4". */
+    val workingLine get() = "Works · ${working.size}"
+
+    companion object {
+        const val ALL_WORK = "Everything works ✓"
+    }
 }
 
 object Own {
@@ -111,7 +125,7 @@ object Own {
     /** Every part: what needs the owner first, then what works; what is not set up, and has no button, is folded. */
     fun works(s: Snapshot): Works {
         val list = s.capabilities.withIndex().sortedWith(compareBy({ ORDER.indexOf(it.value.look).let { i -> if (i < 0) ORDER.size else i } }, { it.index })).map { row(it.value) }
-        val unset = list.filter { it.look == "optional" && it.button == null }
+        val unset = list.filter { (it.look == "optional" && it.button == null) || it.look == "later" }
         return Works(list - unset.toSet(), unset)
     }
 
