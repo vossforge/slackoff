@@ -98,7 +98,9 @@ func TestARunListsTheConnectorToolsAndWhatWasRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 3 || res.Tools[0] != "mcp__claude_ai_Google_Drive__search_files" {
+	// Claude Code leaves the tool refused by name out of its list; the agent
+	// still has it, so it is put back.
+	if len(res.Tools) != 4 || res.Tools[0] != "mcp__claude_ai_Google_Drive__search_files" || res.Tools[3] != "mcp__claude_ai_Google_Drive__copyFile" {
 		t.Errorf("tools %v", res.Tools)
 	}
 	if len(res.Blocked) != 1 || res.Blocked[0] != "mcp__claude_ai_Google_Drive__permissions" {
