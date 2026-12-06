@@ -327,6 +327,12 @@ struct Errors: Decodable, Equatable, Sendable {
         var taken = ""
         /// What the source said of the error; nil when it said nothing more than the title.
         var detail: Detail?
+        /// How the owner's mark stands in the chat, when it is not there as a reaction: "here", only in the app; "left", taken off here, still in the chat.
+        var markChat = ""
+        /// The owner's own note, kept only in the app.
+        var note = ""
+        /// The owner's last reply in the thread of the alert.
+        var reply = ""
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
@@ -341,6 +347,9 @@ struct Errors: Decodable, Equatable, Sendable {
             source = c.read("source", or: "")
             detail = c.read("detail", or: nil)
             taken = (c.read("reaction", or: nil) as Reaction?)?.text ?? ""
+            markChat = c.read("markChat", or: "")
+            note = c.read("note", or: "")
+            reply = c.read("reply", or: "")
         }
     }
 
@@ -394,11 +403,14 @@ struct Errors: Decodable, Equatable, Sendable {
     struct Alert: Decodable, Equatable, Sendable {
         var time = ""
         var link = ""
+        /// "C…/ts", the alert's message in the chat; empty when it came from elsewhere.
+        var chat = ""
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
             time = c.read("time", or: "")
             link = c.read("link", or: "")
+            chat = c.read("chat", or: "")
         }
     }
 

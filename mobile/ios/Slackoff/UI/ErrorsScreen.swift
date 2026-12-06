@@ -42,13 +42,21 @@ private struct ErrorRowView: View {
 
     var body: some View {
         RowCard {
-            Fold(row.title, open: open) { ErrorDetailsView(row: row) }
+            Fold(row.title, open: open) {
+                ErrorDetailsView(row: row)
+                ErrorWordsView(row: row)
+            }
+            // the owner's own note, one line under the title; the whole of it when the row is opened
+            if let note = row.note { Text("Note: " + note).font(Type.small).foregroundStyle(Palette.soft).lineLimit(1).truncationMode(.tail) }
             HStack(spacing: 8) {
-                Text(row.state).font(.system(.caption, weight: .semibold))
+                // a long state is cut short, so the count beside it stays in view
+                Text(row.state).font(.system(.caption, weight: .semibold)).lineLimit(1).truncationMode(.tail)
                     .padding(.horizontal, 8).padding(.vertical, 2)
                     .foregroundStyle(colour).overlay(Capsule().stroke(colour))
-                Text(row.times + " · " + row.last).font(Type.small).foregroundStyle(Palette.soft)
+                    .layoutPriority(0)
+                Text(row.times + " · " + row.last).font(Type.small).foregroundStyle(Palette.soft).lineLimit(1).fixedSize().layoutPriority(1)
             }
+            if let said = row.markChat { Text(said).font(Type.small).foregroundStyle(Palette.soft) }
             Flow {
                 if let again = row.again {
                     Button("Show again") { send(again) }.buttonStyle(PlainButton())
@@ -90,6 +98,78 @@ private struct ErrorRowView: View {
 
     private func send(_ action: Action) {
         Task { await store.act(action) }
+    }
+}
+
+/// The owner's words on an error: a reply in the alert's thread, and a note only they see. Both quiet until pressed.
+private struct ErrorWordsView: View {
+    @Environment(Store.self) private var store
+    var row: ErrorRow
+    private enum Writing { case nothing, reply, note }
+    @State private var writing = Writing.nothing
+    @State private var text = ""
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if writing != .note, let note = row.note {
+                (Text("Your note: ").foregroundStyle(Palette.soft) + Text(note).foregroundStyle(Palette.ink)).font(Type.body).textSelection(.enabled)
+            }
+            if let replied = row.replied { Text(replied).font(Type.small).foregroundStyle(Palette.soft) }
+            switch writing {
+            case .reply:
+                box(ErrorRow.replyHint, ErrorRow.replyNote)
+                HStack(spacing: 8) {
+                    Button("Send") { send(row.replying(text), done: store.snapshot?.isDemo == true ? ErrorRow.replyDemo : ErrorRow.replySent) }
+                        .buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
+                    Button("Cancel") { close() }.buttonStyle(PlainButton())
+                }
+                .disabled(busy)
+            case .note:
+                box(ErrorRow.noteHint, ErrorRow.noteNote)
+                HStack(spacing: 8) {
+                    Button("Save") { send(row.noting(text)) }.buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
+                    if row.note != nil { Button("Delete") { send(row.noting("")) }.buttonStyle(PlainButton()) }
+                    Button("Cancel") { close() }.buttonStyle(PlainButton())
+                }
+                .disabled(busy)
+            case .nothing:
+                Flow {
+                    if let reply = row.reply { Button(reply) { writing = .reply }.buttonStyle(PlainButton()) }
+                    Button(row.noteLabel) {
+                        text = row.note ?? ""
+                        writing = .note
+                    }
+                    .buttonStyle(PlainButton())
+                }
+            }
+        }
+        .padding(.top, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func box(_ placeholder: String, _ note: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .font(.system(.body)).lineLimit(2...8)
+                .padding(.horizontal, 12).padding(.vertical, 11)
+                .fieldFrame()
+            Text(note).font(Type.small).foregroundStyle(Palette.soft)
+        }
+    }
+
+    private func close() {
+        writing = .nothing
+        text = ""
+    }
+
+    private func send(_ action: Action, done: String? = nil) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            if await store.act(action, done: done) { close() }
+            busy = false
+        }
     }
 }
 

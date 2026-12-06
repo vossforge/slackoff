@@ -39,6 +39,11 @@ data class ErrorsPage(
  * @property kind new, reacted, mine, hidden.
  * @property again "Show again", for an error the owner hid.
  * @property details what the source told of the error, behind the row's fold: the row itself stays one line.
+ * @property markChat "Only in SlackOff" or "The reaction stays in the chat", said quietly when the owner's mark is not a reaction in the chat.
+ * @property note the owner's own note, kept only in the app; null without one.
+ * @property replied "You replied: …", the owner's last reply in the alert's thread.
+ * @property reply "Reply in the thread" or "Reply again"; null when there is no thread or the chat cannot send.
+ * @property noteLabel "Add a note" or "Edit the note".
  */
 data class ErrorRow(
     val id: String,
@@ -53,8 +58,28 @@ data class ErrorRow(
     val marks: List<Mark> = emptyList(),
     val again: Action? = null,
     val details: ErrorDetails = ErrorDetails(text),
+    val markChat: String? = null,
+    val note: String? = null,
+    val replied: String? = null,
+    val reply: String? = null,
+    val noteLabel: String = "Add a note",
 ) {
     data class Mark(val label: String, val on: Boolean, val action: Action)
+
+    /** The owner's words in the thread of the alert, as their own message. */
+    fun replying(text: String) = Action("error.reply", id = id, text = text.trim())
+
+    /** The owner's note, kept only in the app; empty takes it away. */
+    fun noting(text: String) = Action("error.note", id = id, text = text.trim())
+
+    companion object {
+        const val REPLY_HINT = "Reply in the alert's thread"
+        const val REPLY_NOTE = "Goes to the thread as your own message."
+        const val REPLY_SENT = "Your reply is sent"
+        const val REPLY_DEMO = "With the test data nothing is really sent"
+        const val NOTE_HINT = "A note for yourself"
+        const val NOTE_NOTE = "Only you see it, here."
+    }
 }
 
 /**
@@ -107,6 +132,7 @@ fun errorDetails(g: Errors.Group): ErrorDetails {
 }
 
 private val MARKS = listOf(Triple("on_it", "On it", "I am on it"), Triple("checked", "Checked", "Checked"), Triple("fine", "Hide", "Fine, hide"))
+private val MARK_CHAT = mapOf("here" to "Only in SlackOff", "left" to "The reaction stays in the chat")
 private val STATES = mapOf("new" to "Nobody reacted", "reacted" to "Taken", "hidden" to "Hidden")
 
 fun errorsPage(s: Snapshot, filter: String = "open", words: String = "", now: Instant): ErrorsPage {
@@ -123,6 +149,8 @@ fun errorsPage(s: Snapshot, filter: String = "open", words: String = "", now: In
     fun fits(g: Errors.Group, f: String) = if (f == "open") state(g) != "hidden" else state(g) == f
     fun latest(g: Errors.Group): Instant = g.alerts.mapNotNull { Words.instant(it.time) }.maxOrNull() ?: Instant.MIN
 
+    // a reply needs a message in the chat to answer under, and a connector that can send
+    val canSend = "reply" !in s.chat.cannot
     val asked = words.trim().lowercase()
     val rows = e.groups.filter { fits(it, filter) && (asked.isEmpty() || asked in (it.title + " " + it.text).lowercase()) }
         // what nobody reacted to comes first, then the newest; the sort keeps the order of what is equal
@@ -146,6 +174,11 @@ fun errorsPage(s: Snapshot, filter: String = "open", words: String = "", now: In
                 },
                 again = if (kind == "hidden") Action("error.mark", id = g.id, mark = "") else null,
                 details = errorDetails(g),
+                markChat = MARK_CHAT[g.markChat],
+                note = g.note.ifEmpty { null },
+                replied = g.reply.takeIf { it.isNotEmpty() }?.let { "You replied: $it" },
+                reply = if (canSend && g.alerts.any { it.chat.isNotEmpty() }) (if (g.reply.isEmpty()) "Reply in the thread" else "Reply again") else null,
+                noteLabel = if (g.note.isEmpty()) "Add a note" else "Edit the note",
             )
         }
     return ErrorsPage(

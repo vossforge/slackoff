@@ -212,7 +212,7 @@ data class Snapshot(
                     groups = e.list("groups") { g ->
                         Errors.Group(
                             g.text("id"), g.text("title"), g.text("text"), g.text("logs"), g.flag("reacted"), g.text("mark"),
-                            g.list("alerts") { Errors.Alert(it.text("time"), it.text("link")) },
+                            g.list("alerts") { Errors.Alert(it.text("time"), it.text("link"), it.text("chat")) },
                             days = g.list("days") { Errors.Day(it.text("day"), it.number("count")) }, source = g.text("source"),
                             detail = (g["detail"] as? JsonObject)?.let {
                                 Errors.Detail(
@@ -221,6 +221,7 @@ data class Snapshot(
                                 )
                             },
                             taken = (g["reaction"] as? JsonObject)?.text("text").orEmpty(),
+                            markChat = g.text("markChat"), note = g.text("note"), reply = g.text("reply"),
                         )
                     },
                 )
@@ -420,12 +421,19 @@ data class Errors(val readAt: String = "", val error: String = "", val partial: 
         val detail: Detail? = null,
         /** Who took it where it was raised, and how: "Anna replied", "Ivan · :eyes:", "You reacted"; empty when the source did not say. */
         val taken: String = "",
+        /** How the owner's mark stands in the chat, when it is not there as a reaction: "here", only in the app; "left", taken off here, still in the chat. */
+        val markChat: String = "",
+        /** The owner's own note, kept only in the app. */
+        val note: String = "",
+        /** The owner's last reply in the thread of the alert. */
+        val reply: String = "",
     ) {
         /** Nobody took it: nobody reacted where it was raised, and the owner put no mark on it. */
         val open get() = !reacted && mark.isEmpty()
     }
 
-    data class Alert(val time: String, val link: String)
+    /** @property chat "C…/ts", the alert's message in the chat; empty when it came from elsewhere. */
+    data class Alert(val time: String, val link: String, val chat: String = "")
 
     /** `day` as 2026-03-01. */
     data class Day(val day: String, val count: Int)

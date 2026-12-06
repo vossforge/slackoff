@@ -347,7 +347,12 @@ strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amb
 .err-main { margin: 0; min-width: 0; }
 .err-main summary { padding: 0; font-weight: 500; }
 .err-main pre { margin: 6px 0 2px; white-space: pre-wrap; font-size: 12.5px; }
-.err-links { display: flex; gap: 10px; }
+.err-links { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.err-state { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.err-state .pill { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.err-note { margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.err-words { margin-top: 8px; }
+.err-note-full { margin: 0 0 6px; white-space: pre-wrap; }
 .err-row select, .err-row button { font-size: 13px; }
 .mark-buttons { display: inline-flex; gap: 4px; }
 .mark-buttons .tab { min-height: 26px; padding: 2px 9px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }

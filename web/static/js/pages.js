@@ -789,8 +789,34 @@ export function errorDetails(g) {
       line("Last seen", d.lastSeen ? new Date(d.lastSeen).toISOString().slice(0, 16).replace("T", " ") + " UTC" : ""),
       line("Count", d.count ? String(d.count) : ""),
     ] : h("p", { class: "muted" }, "No details from " + from),
-    link(g.alerts[0]?.link, "Open in " + from));
+    link(g.alerts[0]?.link, "Open in " + from),
+    errorWords(g));
 }
+
+/** A word in the thread of the error's alert, and a note of the owner's own: both quiet until pressed. */
+export function errorWords(g) {
+  const s = state.snap, demo = s?.app?.mode === "demo";
+  const replyKey = "error-reply:" + g.id, noteKey = "error-note:" + g.id;
+  // a reply needs a message in the chat to answer under, and a connector that can send
+  const canReply = g.alerts.some((a) => a.chat) && !(s?.chat?.cannot || []).includes("reply");
+  const openNote = () => { state.drafts[noteKey] = g.note || ""; state.open[noteKey] = true; changed(); };
+  const saveNote = (text) => act({ type: "error.note", id: g.id, text });
+  return h("div", { class: "err-words" },
+    g.note && !state.open[noteKey] ? h("p", { class: "err-note-full" }, h("span", { class: "muted" }, "Your note: "), g.note) : null,
+    g.reply ? h("p", { class: "muted small" }, "You replied: " + g.reply) : null,
+    state.open[replyKey] ? replyBox(replyKey, {
+      placeholder: "Reply in the alert's thread", label: "Send", note: "Goes to the thread as your own message.",
+      onSend: (text) => act({ type: "error.reply", id: g.id, text }, demo ? "With the test data nothing is really sent" : "Your reply is sent"),
+    }) : state.open[noteKey] ? replyBox(noteKey, {
+      placeholder: "A note for yourself", label: "Save", note: "Only you see it, here.", onSend: saveNote,
+      extra: g.note ? h("button", { class: "subtle", onclick: async () => { if (await saveNote("")) closeReply(noteKey); } }, "Delete") : null,
+    }) : h("div", { class: "row" },
+      canReply ? replyButton(replyKey, g.reply ? "Reply again" : "Reply in the thread", "quiet") : null,
+      h("button", { class: "quiet", onclick: openNote }, g.note ? "Edit the note" : "Add a note")));
+}
+
+// How the owner's mark stands in the chat, when it is not there as a reaction: said quietly, only then.
+const MARK_CHAT = { here: "Only in SlackOff", left: "The reaction stays in the chat" };
 
 // Errors come by the hundred: a dense table with filters, not cards.
 export function errors() {
@@ -802,11 +828,16 @@ export function errors() {
     .sort((a, b) => (a.reacted - b.reacted) || (latest(b) - latest(a)));
   const row = (g) => {
     const st = errorState(g), [word, cls] = ERROR_STATE[st];
+    const said = st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : st === "reacted" ? reactedWords(g) : word;
     return h("div", { class: "err-row" },
-      fold("alert:" + g.id, g.title, () => errorDetails(g), "err-main"),
+      // the owner's own note shows under the title, one line; the whole of it on hover and when opened
+      h("div", { class: "err-main" }, fold("alert:" + g.id, g.title, () => errorDetails(g)),
+        g.note ? h("p", { class: "err-note muted small", title: g.note }, "Note: " + g.note) : null),
       h("span", { class: "muted" }, g.alerts.length + "×"),
       h("span", { class: "muted" }, ago(new Date(latest(g)).toISOString())),
-      h("span", {}, h("span", { class: cls }, st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : st === "reacted" ? reactedWords(g) : word)),
+      // a long state is cut short, whole on hover: the links beside it stay where they are
+      h("span", { class: "err-state" }, h("span", { class: cls, title: said }, said),
+        MARK_CHAT[g.markChat] ? h("span", { class: "muted small" }, MARK_CHAT[g.markChat]) : null),
       h("span", { class: "err-links" }, link(g.logs, "Logs"), link(g.alerts[0]?.link, "Alert")),
       g.mark === "fine" ? h("button", { class: "quiet", onclick: () => markError(g, "") }, "Show again")
         // one press sets a mark, pressing the same one again takes it off

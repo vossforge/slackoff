@@ -31,6 +31,7 @@ const (
 	CutThreadReply    = 20_000
 	MaxTitle          = 200   // the title of a new task
 	MaxCloseReason    = 2_000 // why the owner closes a pull request: a few words, a link
+	MaxErrorNote      = 2_000 // the owner's own note on an error
 	MaxAnswerStyle    = 2_000 // the owner's words on how to talk to them
 	MaxReviewers      = 300
 	MaxScenario       = 1_000
@@ -247,11 +248,15 @@ var specs = map[string]spec{
 	"message.sent":     {need: []string{"id"}},
 	"access.signIn":    {need: []string{"id"}},
 	"error.mark":       {need: []string{"id"}, special: checkMark},
-	"settings.update":  {},
-	"context.refresh":  {},
-	"cleanup.run":      {},
-	"backup.run":       {},
-	"demo.reset":       {},
+	// a reply of the owner's in the thread of an error's alert in the team chat
+	"error.reply": {need: []string{"id", "text"}, max: CutMessage},
+	// the owner's own note on an error, kept only in the app; an empty one takes it away
+	"error.note":      {need: []string{"id"}, max: MaxErrorNote},
+	"settings.update": {},
+	"context.refresh": {},
+	"cleanup.run":     {},
+	"backup.run":      {},
+	"demo.reset":      {},
 
 	// the merge conflict of a pull request no task holds: the assistant fixes it in a folder of its own, the owner pushes the fix
 	"pr.fixConflicts": {need: []string{"pr"}, picker: true},
