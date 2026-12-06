@@ -34,7 +34,7 @@ const pullsAnswer = `{"data":{
      {"requestedReviewer":{"__typename":"Team","name":"Payments"}},
      {"requestedReviewer":null}]},
    "latestReviews":{"nodes":[
-     {"state":"CHANGES_REQUESTED","submittedAt":"2026-03-02T08:00:00Z","author":{"__typename":"User","login":"sam-okoro"}},
+     {"state":"CHANGES_REQUESTED","submittedAt":"2026-03-02T08:00:00Z","body":"Two things first.","url":"https://github.com/example-org/shop/pull/12#pullrequestreview-1","author":{"__typename":"User","login":"sam-okoro"}},
      {"state":"COMMENTED","submittedAt":"2026-03-02T09:00:00Z","author":{"__typename":"Bot","login":"lint-helper"}},
      {"state":"DISMISSED","submittedAt":"2026-03-02T09:30:00Z","author":{"__typename":"User","login":"kim-park"}}]},
    "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[
@@ -46,6 +46,9 @@ const pullsAnswer = `{"data":{
    "reviewThreads":{"nodes":[
      {"id":"T1","isResolved":false,"isOutdated":false,"path":"price.go","line":14,"originalLine":14,"diffSide":"RIGHT",
       "opener":{"nodes":[{"author":{"__typename":"User","login":"sam-okoro"}}]},
+      "said":{"nodes":[{"author":{"__typename":"User","login":"sam-okoro"},"body":"Round it once?","createdAt":"2026-03-02T07:00:00Z","url":"https://github.com/example-org/shop/pull/12#discussion_r0",
+        "diffHunk":"@@ -10,4 +10,5 @@ func total()\n \tsum := 0\n-\tsum = round(sum)\n+\tfor _, x := range xs {\n+\t\tsum += round(x)   \n+\t}"},
+       {"author":{"__typename":"Bot","login":"lint-helper"},"body":"noise","createdAt":"2026-03-02T07:30:00Z","url":"https://github.com/example-org/shop/pull/12#discussion_r9"}]},
       "latest":{"nodes":[{"author":{"__typename":"User","login":"sam-okoro"},"body":"Why round here?","createdAt":"2026-03-02T08:00:00Z","url":"https://github.com/example-org/shop/pull/12#discussion_r1"}]}},
      {"id":"T2","isResolved":true,"isOutdated":true,"path":"price.go","line":null,"originalLine":9,"diffSide":"LEFT",
       "opener":{"nodes":[{"author":{"__typename":"Bot","login":"lint-helper"}}]},
@@ -138,6 +141,15 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 	open, closed := p.Threads[0], p.Threads[1]
 	if open.ID != "T1" || open.Resolved || open.File != "price.go" || open.Line != 14 || open.Old || open.Last != "sam-okoro" || open.Bot || open.Text != "Why round here?" || !strings.HasPrefix(open.Link, "https://github.com/") {
 		t.Errorf("the open thread: %+v", open)
+	}
+	if open.Code != "-\tsum = round(sum)\n+\tfor _, x := range xs {\n+\t\tsum += round(x)\n+\t}" {
+		t.Errorf("the code above the thread: %q", open.Code)
+	}
+	if len(open.Said) != 2 || open.Said[0].Login != "sam-okoro" || open.Said[0].Text != "Round it once?" || !strings.HasSuffix(open.Said[0].Link, "#discussion_r0") || !open.Said[1].Bot {
+		t.Errorf("what was said in the thread: %+v", open.Said)
+	}
+	if r := p.Reviews[0]; r.Text != "Two things first." || !strings.HasSuffix(r.Link, "#pullrequestreview-1") {
+		t.Errorf("the review's words: %+v", r)
 	}
 	if !closed.Resolved || !closed.Outdated || closed.Line != 9 || !closed.Old || !closed.Bot || closed.Last != "example-login" || closed.Link != "" {
 		t.Errorf("the closed thread: %+v", closed)

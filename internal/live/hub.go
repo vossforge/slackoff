@@ -369,7 +369,50 @@ func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
 func hostedPull(s site, p host.Pull, owner string) model.PullRequest {
 	return model.PullRequest{ID: s.pullID(p.Repo, p.Number), Number: p.Number, Kind: "code", Title: p.Title, Repo: p.Repo, State: prState(p, owner),
 		CI: prChecks(p), Reviewers: prReviewers(p, owner), Conflict: p.Conflict && !p.Merged, Review: prRules(p), Link: p.Link, Head: p.Head, Base: p.Base,
-		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated}
+		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated, Changes: changesAsked(p, owner)}
+}
+
+// maxAskThreads is how many open conversations a request for changes lists.
+const maxAskThreads = 20
+
+// changesAsked says what the latest reviewer who asked for changes asked:
+// the summary of the review and the conversations on the code that are not
+// resolved. Nil when nobody asks for changes, or once it is merged.
+func changesAsked(p host.Pull, owner string) *model.ChangesAsk {
+	if p.Merged {
+		return nil
+	}
+	var r *host.Review
+	for i := range p.Reviews {
+		x := &p.Reviews[i]
+		if x.State == host.ReviewChanges && !x.Bot && !strings.EqualFold(x.Login, owner) && (r == nil || x.At.After(r.At)) {
+			r = x
+		}
+	}
+	if r == nil {
+		return nil
+	}
+	out := &model.ChangesAsk{Person: r.Login, Time: r.At, Summary: strings.TrimSpace(r.Text), Link: r.Link, Threads: []model.AskThread{}}
+	for _, t := range p.Threads {
+		if t.Resolved || len(out.Threads) == maxAskThreads {
+			continue
+		}
+		th := model.AskThread{ID: t.ID, File: t.File, Line: t.Line, Code: t.Code, Link: t.Link, Comments: []model.AskComment{}}
+		for _, c := range t.Said {
+			if c.Bot || strings.TrimSpace(c.Text) == "" {
+				continue
+			}
+			th.Comments = append(th.Comments, model.AskComment{Person: c.Login, Text: c.Text, Time: c.At, Link: c.Link})
+		}
+		if len(th.Comments) == 0 { // the conversation only an automation account had
+			continue
+		}
+		if th.Comments[0].Link != "" {
+			th.Link = th.Comments[0].Link
+		}
+		out.Threads = append(out.Threads, th)
+	}
+	return out
 }
 
 // prRules says what the branch's rules want of reviews, when the code host said.

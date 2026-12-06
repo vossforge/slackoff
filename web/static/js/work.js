@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls, asksFull } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -421,6 +421,7 @@ export function changesPage(id, query) {
     // nothing is written yet: the plaque is the whole page, there is nothing else to read or press
     publishBox(p),
     v.turn === "assistant" && (nothing || files === undefined || files === "loading") ? null : [
+    asksFull(p),
     p.description ? box("Description", md(p.description), { key: "desc:" + id, open: false, pad: true }) : null,
     box("Checks", [checks.length ? checks : h("p", { class: "fact muted" }, local ? "They start when it is published." : "No checks ran on the code host."), t && checksLine(t) ? h("p", { class: "fact" }, checksLine(t)) : null, testReport(p)],
       { key: "checks:" + id, open: failing > 0 || !!p.tested, note: [checksRunning(p), checksRunning(p) ? " " : null, checksNote], tone: failing && !p.ci?.rerunning ? "warn" : checksNote === "all passed" ? "ok" : "", pad: true }),

@@ -80,7 +80,21 @@ type Review struct {
 	Bot   bool
 	State string // ReviewApproved, ReviewChanges or ReviewCommented
 	At    time.Time
+	Text  string // the review's summary, where the code host keeps one
+	Link  string
 }
+
+// Comment is one thing said in a conversation on the code.
+type Comment struct {
+	Login string
+	Bot   bool
+	Text  string
+	At    time.Time
+	Link  string
+}
+
+// MaxComments is how many comments of one conversation are read.
+const MaxComments = 6
 
 // Asked is one person whose review is asked for and has not come yet.
 type Asked struct {
@@ -102,6 +116,11 @@ type Thread struct {
 	Text     string // what was said last
 	At       time.Time
 	Link     string
+	// Code is the end of the changes the conversation is on, as the code
+	// host shows it above the first comment; empty where it does not say.
+	Code string
+	// Said is the conversation from its start, MaxComments at most.
+	Said []Comment
 }
 
 // Pull is one pull request (on GitLab: one merge request) as its code host
@@ -241,6 +260,29 @@ func Clip(text string, max int) string {
 		return string(r[:max])
 	}
 	return text
+}
+
+// CodeLines is how many lines of code are kept above a comment.
+const CodeLines = 4
+
+// CodeAbove keeps the last few lines of the changes a comment is on, the
+// line it is on last, as the code host shows them: each line with its mark
+// of added, removed or kept.
+func CodeAbove(hunk string) string {
+	var lines []string
+	for _, l := range strings.Split(strings.ReplaceAll(hunk, "\r\n", "\n"), "\n") {
+		if strings.HasPrefix(l, "@@") || strings.HasPrefix(l, "\\") {
+			continue
+		}
+		lines = append(lines, Clip(strings.TrimRight(l, " \t"), 200))
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) > CodeLines {
+		lines = lines[len(lines)-CodeLines:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // WebLink keeps an address only when it is a plain secure web address.

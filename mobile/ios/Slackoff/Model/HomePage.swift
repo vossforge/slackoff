@@ -11,6 +11,21 @@ import Foundation
 struct HomePage: Equatable, Sendable {
     /// An address the app opens outside itself: only a secure one.
     static func secure(_ link: String) -> String { link.hasPrefix("https://") ? link : "" }
+
+    /// What a reviewer asked, on a card: the review's words and the first two conversations, each one short line, and how many more.
+    static func asksShort(_ a: ChangesAsk) -> [CardPiece] {
+        var out: [CardPiece] = []
+        if !a.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append(.quote(oneLine(a.summary))) }
+        out += a.threads.prefix(2).map { .said(who: $0.place, text: oneLine($0.comments.first?.text ?? "")) }
+        if a.threads.count > 2 { out.append(.muted("\(a.threads.count - 2) more")) }
+        return out
+    }
+
+    /// Words on one short line: spaces and line breaks become one space, and past 140 characters an ellipsis.
+    static func oneLine(_ text: String) -> String {
+        let t = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        return t.count > 140 ? String(t.prefix(139)).trimmingCharacters(in: .whitespaces) + "…" : t
+    }
     /// The quiet mark on the one card to do first.
     static let firstMark = "first"
 
@@ -351,8 +366,9 @@ private struct Builder {
     func pull(_ id: String) -> HomeCard? {
         guard let p = pullRequest(id) else { return nil }
         // a task of the same tracker key is the same piece of work: its key leads there
+        let a = p.changesAsked, when = a.map { Words.ago($0.time, now: now) } ?? ""
         return HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
-                        facts: [name(p)], pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)),
+                        facts: [name(p)] + (when.isEmpty ? [] : [when]), pieces: [.title(p.title)] + (a.map(HomePage.asksShort) ?? []), leads: Lead(label: "Open the pull request", to: .changes(id)),
                         key: p.key.isEmpty ? nil : Lead(label: p.key, to: .task(p.key)), out: HomePage.secure(p.link))
     }
 

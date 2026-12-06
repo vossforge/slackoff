@@ -377,6 +377,40 @@ type PullRequest struct {
 	// Tested is the assistant's last report on its tests, since the app
 	// started; it is in its conversation too.
 	Tested *TestReport `json:"tested,omitempty"`
+	// Changes is what the latest reviewer who asked for changes asked,
+	// while the pull request waits for them; nil otherwise.
+	Changes *ChangesAsk `json:"changesAsked,omitempty"`
+}
+
+// ChangesAsk is what a reviewer asked to change, as the code host keeps
+// it: the review's summary, and the conversations on the code that are not
+// resolved, the reviewer's and the others'.
+type ChangesAsk struct {
+	Person  string      `json:"person"`
+	Time    time.Time   `json:"time"`
+	Summary string      `json:"summary,omitempty"`
+	Link    string      `json:"link,omitempty"`
+	Threads []AskThread `json:"threads"`
+}
+
+// AskThread is one conversation on the code that is not resolved.
+type AskThread struct {
+	ID   string `json:"id"`
+	File string `json:"file"`
+	Line int    `json:"line,omitempty"`
+	// Code is the few lines the conversation is on, the line itself last,
+	// each with its mark of added, removed or kept.
+	Code     string       `json:"code,omitempty"`
+	Comments []AskComment `json:"comments"`
+	Link     string       `json:"link,omitempty"`
+}
+
+// AskComment is one comment in a conversation on the code.
+type AskComment struct {
+	Person string    `json:"person"`
+	Text   string    `json:"text"`
+	Time   time.Time `json:"time"`
+	Link   string    `json:"link,omitempty"`
 }
 
 // TestReport is what the assistant found when it ran a pull request's

@@ -115,6 +115,7 @@ data class Snapshot(
                     },
                     checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),
                     testing = p.flag("testing"), tested = testReport(p["tested"]),
+                    changesAsked = changesAsk(p["changesAsked"]),
                 )
             },
             reviewerThreads = o.list("reviewerThreads") {
@@ -762,7 +763,32 @@ data class PullRequest(
     val testing: Boolean = false,
     /** The assistant's last report on its tests; null when there is none. */
     val tested: TestReport? = null,
+    /** What the latest reviewer who asked for changes asked; null when nobody asks. */
+    val changesAsked: ChangesAsk? = null,
 )
+
+/** What a reviewer asked to change, as the code host keeps it: the review's words and the conversations on the code that are not resolved. */
+data class ChangesAsk(val person: String, val time: String, val summary: String = "", val link: String = "", val threads: List<AskThread> = emptyList())
+
+/** One open conversation on the code: its place, the lines it is on (each with its mark), and what was said. */
+data class AskThread(val id: String, val file: String, val line: Int = 0, val code: String = "", val comments: List<AskComment> = emptyList(), val link: String = "") {
+    /** "src/cart.go:12", or the file alone when the line is not known. */
+    val place: String get() = if (line > 0 && file.isNotEmpty()) "$file:$line" else file
+}
+
+data class AskComment(val person: String, val text: String, val time: String = "", val link: String = "")
+
+internal fun changesAsk(v: Any?): ChangesAsk? = (v as? JsonObject)?.let { a ->
+    ChangesAsk(
+        a.text("person"), a.text("time"), a.text("summary"), a.text("link"),
+        a.list("threads") { t ->
+            AskThread(
+                t.text("id"), t.text("file"), t.number("line"), t.text("code"),
+                t.list("comments") { AskComment(it.text("person"), it.text("text"), it.text("time"), it.text("link")) }, t.text("link"),
+            )
+        }.filter { it.comments.isNotEmpty() },
+    )
+}
 
 /**
  * What the assistant found when it ran a pull request's tests and lint.

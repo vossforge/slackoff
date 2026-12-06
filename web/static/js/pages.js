@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, asksShort, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -226,8 +226,9 @@ const taskLink = (p) => keyLink(p.task, true);
 // A pull request no task holds that waits for the owner: what it needs, and the way to it.
 function pullCard(p) {
   // a task of the same tracker key is the same piece of work: its key leads there
-  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), keyLink(p.key, true), outLink(p.link, p.host)],
-    h("a", { class: "title", href: changesOf(p.id) }, p.title)), changesOf(p.id), "Open the pull request");
+  const a = p.changesAsked;
+  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), a ? h("span", {}, ago(a.time)) : null, keyLink(p.key, true), outLink(p.link, p.host)],
+    h("a", { class: "title", href: changesOf(p.id) }, p.title), asksShort(a)), changesOf(p.id), "Open the pull request");
 }
 
 // What people talked about in the owner's channels: for reading, nothing to answer.

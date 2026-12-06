@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Asked
 import com.vossforge.slackoff.model.ChangesPage
 import com.vossforge.slackoff.model.CodeWords
 import com.vossforge.slackoff.model.ReviewAsk
@@ -254,6 +255,7 @@ private fun Code(
 ) {
     val ways = LocalWays.current
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp)) {
+        page.asked?.let { AskedBox(it) }
         if (page.description.isNotEmpty()) {
             Fold("Description") { Text(marked(page.description, palette.raised), style = Type.body) }
         }
@@ -740,6 +742,34 @@ private fun ScenarioView(sc: ScenarioRow) {
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** What a reviewer asked: who and when, their words, and each open conversation with its code; all plain text. */
+@Composable
+private fun AskedBox(a: Asked) {
+    val uri = LocalUriHandler.current
+    Fold("What was asked" + if (a.threads.isEmpty()) "" else " · " + a.threads.size, open = true) {
+        Text(a.person + " · " + a.time, style = Type.small, color = palette.soft)
+        a.link?.let { link -> LeadLink(link.label) { runCatching { uri.openUri(link.url) } } }
+        if (a.summary.isNotEmpty()) Text(a.summary, style = Type.body)
+        for (t in a.threads) {
+            Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(4.dp)) {
+                if (t.place.isNotEmpty()) Text(t.place, style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft)
+                if (t.code.isNotEmpty()) {
+                    Text(
+                        t.code,
+                        Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(6.dp)).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft, softWrap = false,
+                    )
+                }
+                for (c in t.comments) {
+                    Text(c.person + " · " + c.time, style = Type.small, color = palette.soft)
+                    Text(c.text, style = Type.body)
+                }
+                t.link?.let { link -> LeadLink(link.label) { runCatching { uri.openUri(link.url) } } }
             }
         }
     }
