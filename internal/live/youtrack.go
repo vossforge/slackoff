@@ -346,9 +346,12 @@ func (l *Live) listYouTrackProjects() {
 
 // checkYouTrack asks YouTrack whether the saved token still works. When it
 // cannot be reached nothing changes: no answer is not a refusal.
-func (l *Live) checkYouTrack() {
+func (l *Live) checkYouTrack(all bool) {
 	c, token, ok := l.youtrackClient()
 	if !ok {
+		return
+	}
+	if rec := l.integration(youtrackID); rec != nil && !all && !olderThan(rec.Checked, l.o.Now().UTC(), CheckEvery) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

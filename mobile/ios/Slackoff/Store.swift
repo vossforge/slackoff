@@ -149,7 +149,7 @@ final class Store {
 
     /// Reading the chat, the code host and the tracker again is under way: the server says so, or it was just pressed (three minutes at most).
     var refreshing: Bool {
-        if snapshot?.chat.looking == true { return true }
+        if snapshot?.readingAny == true { return true }
         guard let p = refreshPressed else { return false }
         return now.timeIntervalSince(p.at) < Self.pressLimit
     }
@@ -556,7 +556,7 @@ final class Store {
         now = at
         refreshPressed = (at, false)
         let ok = await act(Action(type: "context.refresh"))
-        if refreshPressed?.at == at && (!ok || snapshot?.chat.looking != true) { refreshPressed = nil }
+        if refreshPressed?.at == at && (!ok || snapshot?.readingAny != true) { refreshPressed = nil }
         return ok
     }
 
@@ -890,7 +890,7 @@ final class Store {
     private func take(_ snap: Snapshot) {
         if Self.isLate(snap, after: snapshot) { return }
         // a press of the refresh button lasts until the server has been seen reading and then stops
-        if let p = refreshPressed { refreshPressed = snap.chat.looking ? (p.at, true) : p.seen ? nil : p }
+        if let p = refreshPressed { refreshPressed = snap.readingAny ? (p.at, true) : p.seen ? nil : p }
         snapshot = snap
         for r in snap.reviewRequests where r.link.hasPrefix("https://") {
             reviewsSeen[r.id] = OutLink(label: "The pull request on " + (r.host.isEmpty ? "the code host" : r.host), link: r.link)

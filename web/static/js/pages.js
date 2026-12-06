@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, loadChat, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -257,7 +257,7 @@ function refresh(chat) {
   const note = chat.note ? (chat.note.broken ? chat.note : null) : chat.error ? { text: chat.error, broken: true } : null;
   const looking = refreshing();
   // past the cap, how many more wait, quietly: they come on a later look
-  const text = looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) + (chat.more > 0 ? " · +" + chat.more + " more" : "") : "";
+  const text = looking ? "Reading…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) + (chat.more > 0 ? " · +" + chat.more + " more" : "") : "";
   const go = !looking && note?.link ? [" · ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
   return h("div", { class: "head-side" }, h("span", { class: note && !looking ? "small warn-text" : "small muted", title: note?.detail || null }, text, go), refreshButton());
 }
@@ -308,6 +308,8 @@ export function home() {
   ].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(" · ");
   const live = s.derived.live;
   const errors = (s.errors?.groups || []).filter((g) => !g.reacted && !g.mark).length; // only what nobody took
+  // each block shows what was read before at once; one still being read says so quietly, and fills when it lands
+  const code = readingNow("code"), talk = readingNow("chat");
 
   return h("div", {},
     h("header", { class: "page-head" },
@@ -315,13 +317,13 @@ export function home() {
       s.chat.note?.broken && !s.chat.looking ? why("chat", s.chat.note.detail) : null,
       summary ? h("p", { class: "muted" }, summary) : null),
     errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} ${errors === 1 ? "error" : "errors"} nobody took`)) : null,
-    summary ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
+    summary || code || talk ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
     h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
         assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
-        mine.length || reviews.length ? h("div", {},
-          mine.length ? section("My pull requests", mine) : null,
-          reviews.length ? section("Your review is asked", reviews) : null) : null,
-        colleagues.length ? h("div", {}, section("Colleagues ask", colleagues)) : null));
+        mine.length || reviews.length || code ? h("div", {},
+          mine.length || code ? section(["My pull requests", readingMark("code")], mine) : null,
+          reviews.length ? section(["Your review is asked", readingMark("code")], reviews) : null) : null,
+        colleagues.length || talk ? h("div", {}, section(["Colleagues ask", readingMark("chat")], colleagues)) : null));
 }
 
 // --- My pull requests ---
@@ -357,7 +359,7 @@ export function pulls() {
   const host = s.codeHost, from = host?.names || "the code host"; // one's own data: how fresh the reading of the code host is
   return h("div", {},
     h("header", { class: "page-head" }, h("div", { class: "head-line" }, h("h1", {}, "My pull requests"),
-      host ? h("div", { class: "head-side" }, h("span", { class: "small muted" }, host.reading || refreshing() ? `Reading ${from}…` : host.readAt ? `Read from ${from} ` + ago(host.readAt) : ""), refreshButton("", `Read ${from} again`)) : null),
+      host ? h("div", { class: "head-side" }, h("span", { class: "small muted" }, host.reading || readingNow("code") ? `Reading ${from}…` : host.readAt ? `Read from ${from} ` + ago(host.readAt) : ""), refreshButton("", `Read ${from} again`)) : null),
       host?.problem ? h("p", { class: "warn" }, host.problem) : null,
       open.length ? h("p", { class: "muted" }, mine ? `${mine} of ${open.length} wait for you.` : "None of them waits for you.", " The rest is with reviewers or the assistant.") : null),
     !open.length && !requests.length ? empty(host?.reading ? `Reading your pull requests from ${from}…` : "No open pull requests and nobody is asking for your review.") : null,
@@ -544,7 +546,8 @@ export function project(id) {
       p.brief?.deadline ? deadline(p.brief.deadline) : null,
       h("div", { class: "row" },
         p.nextMeeting ? h("span", { class: "muted" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null,
-        p.notes.length ? h("span", { class: "muted" }, p.notes.length + " knowledge notes") : null),
+        p.notes.length ? h("span", { class: "muted" }, p.notes.length + " knowledge notes") : null,
+        readingNow("tracker") ? h("span", { class: "muted small", role: "status" }, "Reading the tracker…") : null),
       h("div", { class: "tabs", role: "tablist", onkeydown: arrows }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
     view !== "overview" ? h("div", { class: "row new-task" }, newTask(id)) : null,
     view !== "overview" && !tasks.length ? empty("No tasks yet. Write the first one: say what should be done, in your own words.") : null,
@@ -727,7 +730,7 @@ export function errors() {
   };
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Errors"),
-      h("p", { class: e.error ? "warn-text" : "muted" }, e.error ? e.error : e.readAt ? "Last 7 days · read " + ago(e.readAt) : "", e.partial ? " · newest only" : ""),
+      h("p", { class: e.error ? "warn-text" : "muted" }, e.error ? e.error : e.readAt ? "Last 7 days · read " + ago(e.readAt) : "", e.partial ? " · newest only" : "", readingMark("alerts")),
       why("errors", e.detail)),
     !groups.length ? empty("No errors this week.") : [
       h("div", { class: "filters" },

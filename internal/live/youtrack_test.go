@@ -181,6 +181,7 @@ func TestARefusedYouTrackTokenIsOneShortLineAndNothingIsSaved(t *testing.T) {
 	y.mu.Lock()
 	y.token = "perm:another-made-up-token"
 	y.mu.Unlock()
+	f.clock = f.clock.Add(FreshFor) // the issues read a moment ago are not read again
 	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 		t.Fatal(err)
 	}

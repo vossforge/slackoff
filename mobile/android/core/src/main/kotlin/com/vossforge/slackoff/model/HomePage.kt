@@ -49,7 +49,8 @@ data class ChatLook(val text: String, val warn: Boolean, val looking: Boolean, v
     }
 }
 
-data class HomeSection(val title: String, val cards: List<HomeCard>)
+/** @property reading its new read has not landed yet: what was read before is shown, with a quiet "reading…". */
+data class HomeSection(val title: String, val cards: List<HomeCard>, val reading: Boolean = false)
 
 /**
  * One thing that waits: what it is in words first, then the thing itself. `wrong` is the only place a card turns red.
@@ -290,9 +291,12 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val chat = s.chat
     // a failed read warns only when the server's note does: one it tries again by itself is not news
     val warning = chat.warning
-    val looking = chat.looking || refreshing // pressed here: it turns at once, before the server says so
+    val looking = s.readingAny || refreshing // pressed here: it turns at once, before the server says so
+    // each block shows what was read before at once; one still being read says so quietly, and fills when it lands
+    val code = s.reading.code
+    val talk = s.reading.chat || chat.looking
     val looked = when {
-        looking -> "Looking, about a minute…"
+        looking -> "Reading…"
         warning != null -> warning
         chat.lookedAt.isEmpty() -> ""
         // past the cap, how many more wait, quietly: they come on a later look
@@ -301,7 +305,7 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val warns = !looking && warning != null
     return HomePage(
         summary = summary,
-        nothing = idle.takeIf { summary.isEmpty() },
+        nothing = idle.takeIf { summary.isEmpty() && !code && !talk },
         looked = looked,
         lookFailed = warns,
         chatLook = ChatLook(looked, warns, looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh)),
@@ -312,15 +316,15 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
         act = if (s.isOwn) Own.line(s, fresh = false) else null,
         // by where it comes from: the assistant, the code host, the chat; a phone stacks them
         sections = listOf(
-            "The assistant asks" to assistant,
-            "My pull requests" to mine,
-            "Your review is asked" to reviews,
-            "Colleagues ask" to colleagues,
+            Triple("The assistant asks", assistant, false),
+            Triple("My pull requests", mine, code),
+            Triple("Your review is asked", reviews, code),
+            Triple("Colleagues ask", colleagues, talk),
         ).let { all ->
             // the one ranked card shown first of all
             val top = all.flatMap { it.second }.filter { it.first < rank.size }.minByOrNull { it.first }?.second
-            all.map { (title, cards) -> HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }) }
-        }.filter { it.cards.isNotEmpty() },
+            all.map { (title, cards, reading) -> HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }, reading) }
+        }.filter { it.cards.isNotEmpty() || it.reading && it.title != "Your review is asked" },
     )
 }
 

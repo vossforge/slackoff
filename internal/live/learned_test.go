@@ -194,7 +194,7 @@ func TestWordsForPeopleAreWrittenByGeminiWhenItIsThere(t *testing.T) {
 	}
 
 	f.found = append(f.found, agents.Found{ID: "gemini", Name: "Gemini", Command: "agy", Installed: true, ReadsOnly: true})
-	f.check()
+	f.check(true)
 	ask(t, f, action.Action{Text: "To the team: the release moves to Thursday.", Skill: "message"})
 	asked = agent.requests()
 	if r := asked[len(asked)-1]; r.Engine != "gemini" || r.Access != runner.ReadOnly || !strings.Contains(r.Rules, "# Writing for other people") {

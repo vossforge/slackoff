@@ -38,6 +38,8 @@ type fakeGitHub struct {
 	readings int
 	diffs    []string // the pull requests whose changes were asked for
 	wait     chan struct{}
+	delay    time.Duration // how long the pull requests take, as a code host far away
+	whoDelay time.Duration // how long the check of a token takes
 
 	remarks    []host.Said // what was written in the reviews of a repository
 	remarksErr error
@@ -109,17 +111,22 @@ func (f *fakeGitHub) RerunChecks(_ context.Context, _ string, p host.Pull) error
 }
 
 func (f *fakeGitHub) Whoami(_ context.Context, t string) (github.Account, error) {
+	f.mu.Lock()
 	f.asked = append(f.asked, t)
+	delay := f.whoDelay
+	f.mu.Unlock()
+	time.Sleep(delay)
 	return f.account, f.err
 }
 
 func (f *fakeGitHub) Pulls(_ context.Context, _, _ string, _ time.Time) (github.Pulls, error) {
 	f.mu.Lock()
-	wait := f.wait
+	wait, delay := f.wait, f.delay
 	f.mu.Unlock()
 	if wait != nil {
 		<-wait
 	}
+	time.Sleep(delay)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.readings++

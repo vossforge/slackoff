@@ -472,7 +472,7 @@ class StoreTest {
         val pressed = async { store.refreshContext() }
         runCurrent()
         assertTrue("it turns at once", store.shown.refreshing)
-        assertEquals("Looking, about a minute…", store.shown.home?.chatLook?.text)
+        assertEquals("Reading…", store.shown.home?.chatLook?.text)
         assertEquals(true, store.shown.home?.chatLook?.looking)
         // the server says it reads: it goes on turning until the reading is over
         slow.complete(Unit)

@@ -92,7 +92,7 @@ struct ActLine: Equatable, Sendable {
 
 /// The look into the chat, the code host and the tracker: how fresh it is, and the way to look again.
 struct ChatLook: Equatable, Sendable {
-    /// "Last checked 5 min ago", "Looking, about a minute…", or the server's line when it is broken: "Team chat: not read"
+    /// "Last checked 5 min ago", "Reading…", or the server's line when it is broken: "Team chat: not read"
     var text: String
     /// The last look failed.
     var wrong = false
@@ -108,6 +108,8 @@ struct ChatLook: Equatable, Sendable {
 struct HomeSection: Equatable, Identifiable, Sendable {
     var title: String
     var cards: [HomeCard]
+    /// Its new read has not landed yet: what was read before is shown, with a quiet "reading…".
+    var reading = false
     var id: String { title }
 }
 
@@ -367,13 +369,15 @@ extension HomePage {
             (colleagues.count, Words.plural(colleagues.count, "message from colleagues", "messages from colleagues")),
         ].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
 
-        if summary.isEmpty { nothing = idle }
+        // each block shows what was read before at once; one still being read says so quietly, and fills when it lands
+        let code = s.reading.code, talk = s.reading.chat || s.chat.looking
+        if summary.isEmpty && !code && !talk { nothing = idle }
 
         // only a chat that is set up and broken is named here; one not set up is Settings' business
         let chat = s.chat, warning = chat.warning
-        let looking = chat.looking || refreshing // pressed here: it turns at once, before the server says so
+        let looking = s.readingAny || refreshing // pressed here: it turns at once, before the server says so
         chatLook = ChatLook(
-            text: looking ? "Looking, about a minute…"
+            text: looking ? "Reading…"
                 // the server's own line, as in the browser; an older server sends only its error
                 : warning.map { chat.note == nil ? "The last look failed: " + $0 : $0 }
                 // past the cap, how many more wait, quietly: they come on a later look
@@ -401,10 +405,10 @@ extension HomePage {
         // By where it comes from: the assistant, the code host, the chat; a phone stacks them.
         sections = [
             HomeSection(title: "The assistant asks", cards: marked(assistant)),
-            HomeSection(title: "My pull requests", cards: marked(mine)),
-            HomeSection(title: "Your review is asked", cards: marked(reviews)),
-            HomeSection(title: "Colleagues ask", cards: marked(colleagues)),
-        ].filter { !$0.cards.isEmpty }
+            HomeSection(title: "My pull requests", cards: marked(mine), reading: code),
+            HomeSection(title: "Your review is asked", cards: marked(reviews), reading: code),
+            HomeSection(title: "Colleagues ask", cards: marked(colleagues), reading: talk),
+        ].filter { !$0.cards.isEmpty || $0.reading && $0.title != "Your review is asked" }
     }
 }
 

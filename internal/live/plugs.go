@@ -43,21 +43,40 @@ func (p plugged) find(name string) agents.Connector {
 }
 
 // connectors lists the chosen agent's connectors, reusing the last list for
-// ConnectorsEvery unless asked to look again.
+// ConnectorsEvery unless asked to look again. Reads that ask while a list
+// is being made share that one: a refresh starts several reads at once,
+// and each list starts the agent with every connector, which takes
+// seconds.
 func (l *Live) connectors(ctx context.Context, engine agents.Engine, program string, fresh bool) plugged {
 	now := l.o.Now()
 	l.mu.Lock()
 	p, ok := l.plugs[engine.ID]
-	l.mu.Unlock()
 	if ok && !fresh && now.Sub(p.at) < ConnectorsEvery {
+		l.mu.Unlock()
 		return p
 	}
+	if wait, listing := l.listing[engine.ID]; listing { // made right now: that one is fresh
+		l.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+		}
+		l.mu.Lock()
+		p = l.plugs[engine.ID]
+		l.mu.Unlock()
+		return p
+	}
+	done := make(chan struct{})
+	l.listing[engine.ID] = done
+	l.mu.Unlock()
 	list, err := l.o.Connectors(ctx, engine.ID, program)
 	p = plugged{list: list, at: now, err: err, signed: l.signedIn(ctx, engine.ID, program)}
 	l.mu.Lock()
 	l.plugs[engine.ID] = p
 	l.signs[engine.ID] = signLook{signed: p.signed, at: now}
+	delete(l.listing, engine.ID)
 	l.mu.Unlock()
+	close(done)
 	return p
 }
 

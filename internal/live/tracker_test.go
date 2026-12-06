@@ -254,7 +254,17 @@ func TestTheTrackerIsReadAsOftenAsTheOwnerChose(t *testing.T) {
 		t.Errorf("the connectors were listed %d times; the list is reused", p.count())
 	}
 
-	// The owner's refresh reads at once, with a fresh list of connectors.
+	// A refresh a moment after a good read keeps it: pressed twice, read once.
+	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the refresh's looks end", func() bool { return !f.busy() })
+	if n := len(agent.requests()); n != 2 {
+		t.Fatalf("a read a moment old was read again: %d reads", n)
+	}
+
+	// Later, the owner's refresh reads at once, with a fresh list of connectors.
+	f.clock = f.clock.Add(FreshFor)
 	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 		t.Fatal(err)
 	}

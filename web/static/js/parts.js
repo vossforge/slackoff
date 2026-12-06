@@ -673,7 +673,19 @@ export async function press(key, action, busy) {
   return ok;
 }
 
-const looking = () => !!state.snap?.chat?.looking;
+/**
+ * Whether a block is being read now: "code" (the pull requests and reviews), "tracker", "chat" or "alerts";
+ * with none named, whether any is. Each block fills by itself when its read lands.
+ */
+export function readingNow(block) {
+  const r = state.snap?.reading || {}, chat = !!state.snap?.chat?.looking;
+  return block ? !!r[block] || (block === "chat" && chat) : chat || Object.values(r).some(Boolean);
+}
+
+/** The quiet word beside a block whose new read has not landed yet; nothing otherwise. */
+export const readingMark = (block) => (readingNow(block) ? h("span", { class: "muted small reading", role: "status" }, " · reading…") : null);
+
+const looking = () => readingNow();
 
 /** Whether the chat, the code host and the tracker are being read again. */
 export const refreshing = () => underWay("refresh", looking());
@@ -682,7 +694,7 @@ export const refreshing = () => underWay("refresh", looking());
 export function refreshButton(label = "", what = "Read the chat, the code host and the tracker again") {
   const busy = refreshing();
   return h("button", { class: (label ? "quiet with-icon" : "icon-button") + (busy ? " spinning" : ""), disabled: busy, title: what, "aria-label": label ? null : what, onclick: () => press("refresh", { type: "context.refresh" }, looking) },
-    icon("refresh"), label ? (busy ? "Looking, about a minute…" : label) : null);
+    icon("refresh"), label ? (busy ? "Reading…" : label) : null);
 }
 
 /**

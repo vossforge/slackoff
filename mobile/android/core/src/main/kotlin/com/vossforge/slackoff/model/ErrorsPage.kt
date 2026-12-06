@@ -116,7 +116,7 @@ fun errorsPage(s: Snapshot, filter: String = "open", words: String = "", now: In
         failed -> "The alert channel could not be read: " + e.error
         e.readAt.isEmpty() -> ""
         else -> "Alerts of the last 7 days, read " + Words.ago(e.readAt, now)
-    } + if (e.partial) " Only the newest alerts are shown." else ""
+    } + (if (e.partial) " Only the newest alerts are shown." else "") + (if (s.reading.alerts) Reading.MARK else "")
     if (e.groups.isEmpty()) return ErrorsPage(note, failed, nothing = "No errors this week.")
 
     fun state(g: Errors.Group) = if (g.mark == "fine") "hidden" else if (g.mark.isNotEmpty()) "mine" else if (g.reacted) "reacted" else "new"

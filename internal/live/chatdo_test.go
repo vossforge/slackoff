@@ -45,6 +45,7 @@ func readAgain(t *testing.T, f *fixture, agent *fakeAgent, answer string) model.
 	t.Helper()
 	before := len(agent.requests())
 	agent.answers = append(agent.answers, said(answer))
+	f.clock = f.clock.Add(FreshFor) // a look a moment old is not looked again
 	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 		t.Fatal(err)
 	}

@@ -93,7 +93,10 @@ extension PullsPage {
             let asked = requests.contains { !$0.judged }
             groups.append(PullsGroup(title: "Asked for your review", note: asked ? "waits for you" : "", open: true, rows: requests.map { Self.row($0, s, now) }))
         }
-        if open.isEmpty, requests.isEmpty { nothing = "No open pull requests and nobody is asking for your review." }
+        // what was read before is shown at once; a new read under way says so quietly
+        let reading = s.reading.code
+        if reading && !summary.isEmpty { summary += Reading.mark }
+        if open.isEmpty, requests.isEmpty { nothing = reading ? "Reading your pull requests…" : "No open pull requests and nobody is asking for your review." }
     }
 
     private static func row(_ p: PullRequest, _ s: Snapshot, _ now: Date) -> PullRow {

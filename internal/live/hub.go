@@ -83,6 +83,7 @@ type hub struct {
 	tried   time.Time // when the last reading ended, good or not
 	read    time.Time // when the last good reading ended
 	loading bool
+	asked   bool // the owner asked for this reading: the pages say it reads, unlike the quiet one every HubEvery
 	problem string
 	refused bool // the code host knows the token and does not let it read pull requests
 	turn    int  // goes up when the connection changes: a reading begun before is dropped
@@ -158,11 +159,10 @@ func (l *Live) forgetHub(id string) {
 	l.mu.Unlock()
 }
 
-// readHubs asks every connected code host now.
+// readHubs asks every connected code host now, all at once, and waits for
+// the answers.
 func (l *Live) readHubs() {
-	for _, s := range sites {
-		l.readHub(s.id)
-	}
+	each(sites, func(s site) { l.readHub(s.id) })
 }
 
 // readHub asks a code host now and waits for the answer, unless a reading
@@ -171,7 +171,7 @@ func (l *Live) readHub(id string) {
 	l.mu.Lock()
 	h := l.hubs[id]
 	busy, turn := h.loading, h.turn
-	h.loading = true
+	h.loading, h.asked = true, true
 	l.hubs[id] = h
 	l.mu.Unlock()
 	if !busy {
@@ -213,7 +213,7 @@ func (l *Live) fetchHub(id string, turn int) {
 	if h.turn != turn { // disconnected, connected anew or changed by the owner meanwhile: this answer is not the latest word
 		return
 	}
-	h.loading, h.tried = false, time.Now()
+	h.loading, h.asked, h.tried = false, false, time.Now()
 	var no host.Refused
 	switch {
 	case !ok || missing || errors.Is(err, host.ErrRejected): // show nothing stale

@@ -164,7 +164,7 @@ data class Shown(
 
     /** Reading the chat, the code host and the tracker again is under way: the server says so, or it was just pressed (three minutes at most). */
     val refreshing: Boolean
-        get() = snapshot?.chat?.looking == true ||
+        get() = snapshot?.readingAny == true ||
             refreshPressed != null && Duration.between(refreshPressed.at, now) < Pressed.LIMIT
 
     /** Home in words, as of now. */
@@ -654,7 +654,7 @@ class Store(
         val press = Pressed(clock())
         change { copy(refreshPressed = press, now = press.at) }
         val ok = act(ChatLook.refresh)
-        change { if (refreshPressed?.at == press.at && (!ok || snapshot?.chat?.looking != true)) copy(refreshPressed = null) else this }
+        change { if (refreshPressed?.at == press.at && (!ok || snapshot?.readingAny != true)) copy(refreshPressed = null) else this }
         return ok
     }
 
@@ -868,7 +868,7 @@ class Store(
         lastHeard = at
         change {
             // a press of the refresh button lasts until the server has been seen reading and then stops
-            val press = refreshPressed?.let { if (snap.chat.looking) it.copy(seen = true) else if (it.seen) null else it }
+            val press = refreshPressed?.let { if (snap.readingAny) it.copy(seen = true) else if (it.seen) null else it }
             val seen = snap.reviewRequests.mapNotNull { r -> HostLink.of(r.link, "")?.let { r.id to HostLink("The pull request on " + r.host.ifEmpty { "the code host" }, it.url) } }
             copy(snapshot = snap, session = session?.copy(mode = snap.app.mode), offline = false, loaded = true, now = at, refreshPressed = press, reviewsSeen = reviewsSeen + seen)
         }

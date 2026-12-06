@@ -137,6 +137,8 @@ struct ProjectPage: Equatable, Sendable {
     static let writeOverviewLabel = "Write overview"
     static let refresh = "Refresh"
     static let writingOverview = "Writing the overview…"
+    /// Said among the facts while the tracker is read again.
+    static let readingTracker = "Reading the tracker…"
     static let overviewDone = "The assistant is reading the project. Nothing is changed"
     static let hideLabel = "Hide project"
     static let hidden = " is hidden. Projects shows it again"
@@ -252,6 +254,7 @@ struct ProjectPage: Equatable, Sendable {
         }
         if let meeting = p.nextMeeting { facts.append("\(meeting.text) · \(Words.day(meeting.time, zone: zone))") }
         if !p.notes.isEmpty { facts.append("\(p.notes.count) knowledge notes") }
+        if s.reading.tracker { facts.append(Self.readingTracker) }
 
         let order = s.settings.taskOrder
         func place(_ key: String) -> Int { order.firstIndex(of: key) ?? Int.max }
