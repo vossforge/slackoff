@@ -79,7 +79,7 @@ func TestARefreshThatFailsKeepsTheLastGoodRead(t *testing.T) {
 	}
 	refresh := func(want int) {
 		t.Helper()
-		f.clock = f.clock.Add(time.Minute)
+		f.clock = f.clock.Add(FreshFor) // a look a moment old is not looked again
 		if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 			t.Fatal(err)
 		}
