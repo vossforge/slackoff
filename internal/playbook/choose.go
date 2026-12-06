@@ -13,7 +13,8 @@ import (
 // kind: a small fix does not need the strongest model, and a migration
 // should not get the everyday one. The signs are few and plain, so a choice
 // can be explained and tested: how long the plan is, how many files it
-// names, a few words, and whether the last run failed. Then the account has
+// names, a few words (in English and in Russian, the languages the owner
+// writes in), and whether the last run failed. Then the account has
 // its say: a model near its plan's limit steps down one tier, and a model
 // the account cannot use is not asked for.
 
@@ -130,28 +131,39 @@ func large(s Signs) bool {
 // simple says a task is trivial: short, in words for small fixes, and
 // nothing about it is large.
 func simple(s Signs) bool {
-	return !large(s) && len(strings.Fields(s.Text)) <= shortAsk && has(s.Text, smallWords, nil)
+	return !large(s) && len(strings.Fields(s.Text)) <= shortAsk && has(s.Text, smallWords, smallStems)
 }
 
 // hard says a question needs reasoning across the code, not a lookup.
 func hard(s Signs) bool {
-	return s.Failed || len(strings.Fields(s.Text)) > 2*shortAsk || risky(s.Text) || has(s.Text, thinkWords, nil)
+	return s.Failed || len(strings.Fields(s.Text)) > 2*shortAsk || risky(s.Text) || has(s.Text, thinkWords, thinkStems)
 }
 
 func risky(text string) bool { return has(text, riskyWords, riskyStems) }
 
+// The words are English and Russian. Russian changes its word endings, so
+// its signs are mostly stems.
 var (
 	riskyWords = []string{"auth", "oauth", "authentication", "authorization", "authorisation", "login", "sso", "token", "tokens",
 		"secret", "secrets", "crypto", "rewrite", "cross-cutting", "breaking"}
 	riskyStems = []string{"migrat", "secur", "encrypt", "concurren", "refactor", "permission", "credential", "password",
-		"payment", "billing", "deadlock", "schema", "vulnerab"}
+		"payment", "billing", "deadlock", "schema", "vulnerab",
+		"миграц", "мигрир", "безопасн", "шифр", "авториз", "аутентиф", "логин", "парол", "токен", "секрет",
+		"рефактор", "переписа", "перепиш", "платеж", "платёж", "оплат", "биллинг", "схем", "уязвим", "учетн", "учётн",
+		"разрешени", "взаимоблок", "многопоточ"}
 	smallWords = []string{"typo", "typos", "rename", "wording", "copy", "label", "readme", "comment", "comments", "docs", "bump",
 		"spacing", "colour", "color", "spelling", "link"}
+	smallStems = []string{"опечат", "переимен", "формулировк", "надпис", "подпис", "цвет", "отступ", "ссылк", "коммент",
+		"ридми", "орфограф"}
 	thinkWords = []string{"why", "explain", "how does", "how do", "how would", "how should", "design", "architecture", "debug",
-		"trace", "investigate", "root cause", "compare", "trade-off", "tradeoff", "what would happen", "across the code", "codebase"}
+		"trace", "investigate", "root cause", "compare", "trade-off", "tradeoff", "what would happen", "across the code", "codebase",
+		"почему", "зачем", "как работает", "как устроен", "как устроено", "как лучше", "в чём причина", "в чем причина",
+		"что будет если", "по всему коду"}
+	thinkStems = []string{"объясн", "спроектир", "архитектур", "отлад", "расследу", "сравн"}
 )
 
-var word = regexp.MustCompile(`[a-z0-9][a-z0-9'-]*`)
+// word is a word in any language: Russian as well as English.
+var word = regexp.MustCompile(`[\p{L}\p{N}][\p{L}\p{N}'-]*`)
 
 // has says whether a text has one of the words or phrases, or a word that
 // starts with one of the stems.
@@ -193,4 +205,87 @@ func namedFiles(plan string) int {
 		seen[strings.TrimLeft(f, "./")] = true
 	}
 	return len(seen)
+}
+
+// AskedAgain says the owner asks again for something that did not come:
+// the request repeats one of the earlier ones of the conversation, or what
+// was said since the owner's last message says the work was not done. Both
+// count as a failed run, so the next one gets a stronger model. Repeats are
+// found without knowing the language: by the beginnings of the words.
+func AskedAgain(text string, earlier []string, since string) bool {
+	if len(earlier) == 0 {
+		return false
+	}
+	if notDone(since) {
+		return true
+	}
+	if len(earlier) > recentAsks {
+		earlier = earlier[len(earlier)-recentAsks:]
+	}
+	for _, e := range earlier {
+		if repeats(text, e) {
+			return true
+		}
+	}
+	return false
+}
+
+const (
+	// recentAsks is how many of the owner's earlier messages a request is
+	// compared with.
+	recentAsks = 5
+	// stemRunes is how much of a word counts when requests are compared,
+	// so that "таблицу" and "таблицы" are the same word.
+	stemRunes = 5
+)
+
+// repeats says two requests ask for much the same: at least half of the
+// longer words of the shorter one are in the other.
+func repeats(a, b string) bool {
+	x, y := stems(a), stems(b)
+	if len(x) > len(y) {
+		x, y = y, x
+	}
+	if len(x) < 3 {
+		return false
+	}
+	same := 0
+	for s := range x {
+		if y[s] {
+			same++
+		}
+	}
+	return 2*same >= len(x)
+}
+
+func stems(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range word.FindAllString(strings.ToLower(text), -1) {
+		r := []rune(w)
+		if len(r) < 4 {
+			continue // "the", "и", "в": nothing to compare
+		}
+		if len(r) > stemRunes {
+			r = r[:stemRunes]
+		}
+		out[string(r)] = true
+	}
+	return out
+}
+
+// notDone says an answer or a report tells that the work was not done.
+func notDone(text string) bool {
+	t := " " + strings.Join(strings.Fields(strings.ToLower(text)), " ")
+	for _, p := range notDonePhrases {
+		if strings.Contains(t, " "+p) {
+			return true
+		}
+	}
+	return false
+}
+
+var notDonePhrases = []string{
+	"could not", "couldn't", "cannot", "can't", "unable to", "was not able", "wasn't able", "not done", "did not finish",
+	"didn't finish", "sign-in needed", "needs a signed-in", "is not possible", "isn't possible",
+	"не удалось", "не смог", "не могу", "не получилось", "не вышло", "не сделан", "не готов", "невозможно", "нужен вход",
 }

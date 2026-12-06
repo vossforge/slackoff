@@ -90,7 +90,7 @@ func TestAnAgentWithoutLimitsGetsOneLine(t *testing.T) {
 func TestModelNamesAreShort(t *testing.T) {
 	for in, want := range map[string]string{
 		"claude-opus-4-7": "Opus 4.7", "claude-sonnet-4-6[1m]": "Sonnet 4.6", "claude-haiku-4-5-20251001": "Haiku 4.5",
-		"claude-opus-5": "Opus 5", "gpt-5.5-codex": "gpt-5.5-codex", "gemini-2.5-pro": "gemini-2.5-pro",
+		"claude-opus-5": "Opus 5", "claude-fable-5-2": "Fable 5.2", "gpt-5.5-codex": "gpt-5.5-codex", "gemini-2.5-pro": "gemini-2.5-pro",
 	} {
 		if got := modelName(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)

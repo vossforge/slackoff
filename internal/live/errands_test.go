@@ -275,3 +275,55 @@ func TestWhatTheTalkingAgentHandsOver(t *testing.T) {
 		}
 	}
 }
+
+func TestAChangeToTheAppGoesToTheStrongestModelWithTheConversation(t *testing.T) {
+	f, agent := talking(t)
+	f.o.SourceDir = t.TempDir()
+	agent.answers = append(agent.answers,
+		says(runner.Result{Answer: "Started.\n\n## In the background\nSheets in Finance\nRead the linked sheet in the Finance tab.", Session: "s-1"}, nil),
+		says(runner.Result{Answer: "The Finance tab reads the sheet now. Press Apply.", Session: "w-1"}, nil))
+	asked := "Добавь во вкладку Финансы чтение гугл-таблицы по ссылке, колонки дата и сумма"
+	if err := f.do(t, action.Action{Type: "ask", Scope: "app", Text: asked}); err != nil {
+		t.Fatal(err)
+	}
+	settled(t, f, "app")
+	talk, work := agent.requests()[0], agent.requests()[1]
+	if talk.Model != "sonnet" {
+		t.Errorf("the talking agent should answer fast: %q", talk.Model)
+	}
+	if work.Model != "fable" || work.Effort != "high" || work.Access != runner.Write {
+		t.Errorf("the change was made with %q at %q", work.Model, work.Effort)
+	}
+	if !strings.HasPrefix(work.Prompt, "Sheets in Finance") || !strings.Contains(work.Prompt, "## The conversation this work came from") || !strings.Contains(work.Prompt, "Owner: "+asked) {
+		t.Errorf("the background agent did not see the conversation:\n%s", work.Prompt)
+	}
+
+	// The owner's own model is kept.
+	agent.answers = append(agent.answers,
+		says(runner.Result{Answer: "Started.\n\n## In the background\nA darker header\nMake the header darker.", Session: "s-1"}, nil),
+		says(runner.Result{Answer: "Darker.", Session: "w-2"}, nil))
+	if err := f.do(t, action.Action{Type: "ask", Scope: "app", Text: "Make the header darker.", Model: "sonnet"}); err != nil {
+		t.Fatal(err)
+	}
+	settled(t, f, "app")
+	if got := agent.requests()[3]; got.Model != "sonnet" {
+		t.Errorf("the owner's model became %q", got.Model)
+	}
+}
+
+func TestAskingAgainAfterANonResultGetsAStrongerModel(t *testing.T) {
+	f, agent := talking(t)
+	f.o.SourceDir = t.TempDir()
+	agent.answers = append(agent.answers,
+		says(runner.Result{Answer: "Sign-in needed: the app's settings endpoint only accepts the change from a signed-in owner.", Session: "s-1"}, nil),
+		says(runner.Result{Answer: "Looking again.", Session: "s-1"}, nil))
+	for _, text := range []string{"Добавь парсинг гугл таблиц во вкладку Финансы", "Ну так сделай это"} {
+		if err := f.do(t, action.Action{Type: "ask", Scope: "app", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		settled(t, f, "app")
+	}
+	if got := models(agent.requests()); len(got) != 2 || got[0] != "sonnet" || got[1] != "fable" {
+		t.Errorf("asked again after a non-result with %q", got)
+	}
+}

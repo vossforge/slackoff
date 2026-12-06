@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/playbook"
 	"github.com/vossforge/slackoff/internal/runner"
 	"github.com/vossforge/slackoff/internal/store"
 )
@@ -79,6 +80,18 @@ func handedOver(answer string) (shown, title, brief string, ok bool) {
 func (l *Live) handOver(j job, title, brief string) {
 	w := j
 	w.rules, w.access, w.prompt = j.workRules, j.workAccess, brief+attachedNote(j.files)
+	if j.kind == playbook.App {
+		// A change to the app runs with nobody watching: the background
+		// agent reads what the owner actually said, not only the brief, and
+		// gets the strongest model unless the owner named one.
+		if said := l.recap(j.scope); said != "" {
+			w.prompt += "\n\n## The conversation this work came from\n\n" + said
+		}
+		if !j.owned {
+			use, note := l.choose(j.engine.ID, playbook.Change, playbook.Signs{Text: j.asked, Plan: brief}, playbook.Choice{})
+			w.work, w.model, w.effort, w.note = playbook.Change, use.Model, use.Effort, note
+		}
+	}
 	w.talker, w.shorten = false, false
 	l.mu.Lock()
 	key := l.errandKey(j.scope)

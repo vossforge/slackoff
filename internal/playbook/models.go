@@ -28,6 +28,10 @@ const (
 	Review Job = "review"
 	// Bulk is simple, repeated work: summaries, notes, drafts.
 	Bulk Job = "bulk"
+	// Change is a change to the running app, made in the background with
+	// nobody watching: the background agent must find its own way through
+	// the code and leave the product working, so it gets the strongest model.
+	Change Job = "change"
 	// Words is writing meant for other people: a message, a letter. Nothing
 	// is chosen for it either; who writes matters more than which model.
 	Words Job = "words"
@@ -68,6 +72,7 @@ var ways = map[string]map[Job]Way{
 	claudeCode: {
 		Plan:     {Usual: Choice{"fable", "high"}, Other: Choice{"sonnet", "high"}, When: "for small fixes"},
 		Build:    {Usual: Choice{"sonnet", "medium"}, Other: Choice{"fable", "high"}, When: "for large changes"},
+		Change:   {Usual: Choice{"fable", "high"}},
 		Review:   {Usual: Choice{"fable", "high"}},
 		Bulk:     {Usual: Choice{"haiku", "low"}, Other: Choice{"sonnet", ""}, When: "for long ones"},
 		Question: {Other: Choice{"fable", ""}, When: "for harder ones"},
@@ -76,6 +81,7 @@ var ways = map[string]map[Job]Way{
 	codex: {
 		Plan:     {Usual: Choice{Effort: "high"}},
 		Build:    {Usual: Choice{Effort: "medium"}, Other: Choice{Effort: "high"}, When: "for large changes"},
+		Change:   {Usual: Choice{Effort: "high"}},
 		Review:   {Usual: Choice{Effort: "high"}},
 		Bulk:     {Usual: Choice{Effort: "low"}, Other: Choice{Effort: "medium"}, When: "for long ones"},
 		Question: {Other: Choice{Effort: "high"}, When: "for harder ones"},
@@ -151,6 +157,7 @@ func Uses(engine string, hasGemini bool) []Use {
 		{Bulk, "Summaries and notes", line(Bulk, "the agent's default")},
 		{Words, "Messages and letters for people", writer},
 		{Question, "A question in a chat", line(Question, "the agent's default")},
+		{Change, "A change to this app", line(Change, "the agent's default")},
 	}
 }
 
