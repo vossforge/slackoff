@@ -22,3 +22,6 @@ node_modules/
 
 # agent tooling
 .claude/
+
+# values the owner gave, left by a change to the app for its next start (see internal/live)
+/.slackoff-settings.json

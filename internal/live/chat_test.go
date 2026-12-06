@@ -115,12 +115,15 @@ func TestTheChatIsLookedAtEveryFourHoursAndAFailedLookIsTriedAgain(t *testing.T)
 		t.Errorf("chat after a good look = %+v", facts.Chat)
 	}
 
-	// A look the owner asked for is told at once when it fails.
+	// A look the owner asked for that fails once, with a good read to show,
+	// keeps showing that read and says nothing: a refresh is no reason to
+	// warn of what passes by itself.
+	f.clock = f.clock.Add(FreshFor) // a look a moment old is not looked again
 	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 		t.Fatal(err)
 	}
 	until(t, "the owner's look", func() bool { return len(agent.requests()) == 6 && !f.feeding(feedChat) })
-	if facts := f.Facts(); facts.Chat.Note == nil || !strings.Contains(facts.Chat.Note.Detail, "timed out") || len(facts.Chat.Items) != 2 {
+	if facts := f.Facts(); facts.Chat.Note != nil || facts.Chat.Error != "" || len(facts.Chat.Items) != 2 {
 		t.Errorf("chat after the owner's failed look = %+v", facts.Chat)
 	}
 }
@@ -186,8 +189,13 @@ func TestAChatLinkNeedsAWorkspaceTheAppCanCheck(t *testing.T) {
 	if strings.Contains(string(data), "http") || !strings.Contains(string(data), "C0123ABCD/1772358000.000100") {
 		t.Errorf("kept %s", data)
 	}
-	if _, err := keepHeard(chatNow)([]byte(`{"connected": true}`), nil); err == nil {
-		t.Error("an answer without items was taken for an empty chat")
+	for _, empty := range []string{`{"connected": true}`, `{"connected": true, "items": null}`, `{"items": null}`, `{"items": []}`} {
+		if data, err := keepHeard(chatNow)([]byte(empty), nil); err != nil || strings.Contains(string(data), "kind") {
+			t.Errorf("%s, where nothing waits, = %s, %v", empty, data, err)
+		}
+	}
+	if _, err := keepHeard(chatNow)([]byte(`{"team_domain": "acme"}`), nil); err == nil {
+		t.Error("an answer that says nothing of the chat was taken for an empty chat")
 	}
 	long := strings.Repeat("word ", 40)
 	data, _ = keepHeard(chatNow)([]byte(`{"team_domain": "acme", "items": [{"kind": "wants_work", "who": "A", "channel_id": "C0123ABCD", "ts": "1772358000.000100", "summary": "`+long+`"}]}`), nil)
@@ -266,13 +274,13 @@ func TestAMessageKeepsTheExchangeJustBeforeIt(t *testing.T) {
 		t.Errorf("the prompt does not ask for the exchange before: %s", p)
 	}
 	long := strings.Repeat("word ", 40)
-	thread := `{"mine": true, "text": "Old one"}`
-	for range maxBefore + 2 {
-		thread += `, {"who": "Mia Example", "text": "` + long + `"}`
+	thread := `{"ts": "` + chatTS(100*time.Minute) + `", "mine": true, "text": "Old one"}`
+	for k := range maxBefore + 2 {
+		thread += `, {"ts": "` + chatTS(time.Duration(90-k)*time.Minute) + `", "who": "Mia Example", "text": "` + long + `"}`
 	}
 	data, err := keepHeard(chatNow)([]byte(`{"team_domain": "acme", "items": [
 	  {"kind": "wants_reply", "who": "Mia Example", "channel_id": "D0123ABCD", "ts": "`+chatTS(time.Hour)+`", "summary": "Asks for a look",
-	   "before": {"you": "Is it ready?", "you_asked": true, "them": "Almost, tests run.", "thread": [`+thread+`]}},
+	   "before": {"you": "Is it ready?", "you_ts": "`+chatTS(100*time.Minute)+`", "you_asked": true, "them": "Almost, tests run.", "thread": [`+thread+`]}},
 	  {"kind": "wants_reply", "who": "Sam Example", "channel_id": "C0123ABCD", "ts": "`+chatTS(2*time.Hour)+`", "summary": "Asks something", "before": {"you": "  ", "them": "x"}},
 	  {"kind": "wants_reply", "who": "Kim Example", "channel_id": "C0123ABCD", "ts": "`+chatTS(3*time.Hour)+`", "summary": "Asks something else", "before": null}]}`), nil)
 	if err != nil {

@@ -83,6 +83,7 @@ type hub struct {
 	tried   time.Time // when the last reading ended, good or not
 	read    time.Time // when the last good reading ended
 	loading bool
+	asked   bool // the owner asked for this reading: the pages say it reads, unlike the quiet one every HubEvery
 	problem string
 	refused bool // the code host knows the token and does not let it read pull requests
 	turn    int  // goes up when the connection changes: a reading begun before is dropped
@@ -158,11 +159,10 @@ func (l *Live) forgetHub(id string) {
 	l.mu.Unlock()
 }
 
-// readHubs asks every connected code host now.
+// readHubs asks every connected code host now, all at once, and waits for
+// the answers.
 func (l *Live) readHubs() {
-	for _, s := range sites {
-		l.readHub(s.id)
-	}
+	each(sites, func(s site) { l.readHub(s.id) })
 }
 
 // readHub asks a code host now and waits for the answer, unless a reading
@@ -171,7 +171,7 @@ func (l *Live) readHub(id string) {
 	l.mu.Lock()
 	h := l.hubs[id]
 	busy, turn := h.loading, h.turn
-	h.loading = true
+	h.loading, h.asked = true, true
 	l.hubs[id] = h
 	l.mu.Unlock()
 	if !busy {
@@ -213,7 +213,7 @@ func (l *Live) fetchHub(id string, turn int) {
 	if h.turn != turn { // disconnected, connected anew or changed by the owner meanwhile: this answer is not the latest word
 		return
 	}
-	h.loading, h.tried = false, time.Now()
+	h.loading, h.asked, h.tried = false, false, time.Now()
 	var no host.Refused
 	switch {
 	case !ok || missing || errors.Is(err, host.ErrRejected): // show nothing stale
@@ -361,6 +361,12 @@ func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
 		if t.Old { // the page shows threads on the new side only; this one is listed without a line
 			th.Line = 0
 		}
+		for _, c := range t.Said {
+			if c.Bot || strings.TrimSpace(c.Text) == "" || (c.Link != "" && c.Link == t.Link) {
+				continue
+			}
+			th.Earlier = append(th.Earlier, model.AskComment{Person: c.Login, Text: c.Text, Time: c.At, Link: c.Link})
+		}
 		out = append(out, th)
 	}
 	return out
@@ -368,8 +374,51 @@ func prThreads(p host.Pull, owner, pr string) []model.ReviewerThread {
 
 func hostedPull(s site, p host.Pull, owner string) model.PullRequest {
 	return model.PullRequest{ID: s.pullID(p.Repo, p.Number), Number: p.Number, Kind: "code", Title: p.Title, Repo: p.Repo, State: prState(p, owner),
-		CI: prChecks(p), Reviewers: prReviewers(p, owner), Conflict: p.Conflict && !p.Merged, Review: prRules(p), Link: p.Link, Head: p.Head, Base: p.Base,
-		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated}
+		CI: prChecks(p), Reviewers: prReviewers(p, owner), Conflict: p.Conflict && !p.Merged, Hold: p.Hold, Review: prRules(p), Link: p.Link, Head: p.Head, Base: p.Base,
+		Description: p.Body, Yours: true, Host: s.name, Tip: p.HeadCommit, Updated: p.Updated, Changes: changesAsked(p, owner), CommitTitles: p.Commits}
+}
+
+// maxAskThreads is how many open conversations a request for changes lists.
+const maxAskThreads = 20
+
+// changesAsked says what the latest reviewer who asked for changes asked:
+// the summary of the review and the conversations on the code that are not
+// resolved. Nil when nobody asks for changes, or once it is merged.
+func changesAsked(p host.Pull, owner string) *model.ChangesAsk {
+	if p.Merged {
+		return nil
+	}
+	var r *host.Review
+	for i := range p.Reviews {
+		x := &p.Reviews[i]
+		if x.State == host.ReviewChanges && !x.Bot && !strings.EqualFold(x.Login, owner) && (r == nil || x.At.After(r.At)) {
+			r = x
+		}
+	}
+	if r == nil {
+		return nil
+	}
+	out := &model.ChangesAsk{Person: r.Login, Time: r.At, Summary: strings.TrimSpace(r.Text), Link: r.Link, Threads: []model.AskThread{}}
+	for _, t := range p.Threads {
+		if t.Resolved || len(out.Threads) == maxAskThreads {
+			continue
+		}
+		th := model.AskThread{ID: t.ID, File: t.File, Line: t.Line, Code: t.Code, Link: t.Link, Comments: []model.AskComment{}}
+		for _, c := range t.Said {
+			if c.Bot || strings.TrimSpace(c.Text) == "" {
+				continue
+			}
+			th.Comments = append(th.Comments, model.AskComment{Person: c.Login, Text: c.Text, Time: c.At, Link: c.Link})
+		}
+		if len(th.Comments) == 0 { // the conversation only an automation account had
+			continue
+		}
+		if th.Comments[0].Link != "" {
+			th.Link = th.Comments[0].Link
+		}
+		out.Threads = append(out.Threads, th)
+	}
+	return out
 }
 
 // prRules says what the branch's rules want of reviews, when the code host said.
@@ -507,10 +556,14 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 			}
 		}
 		if at < 0 {
+			if r, ok := l.localRepo(found{site: s, pull: p}); ok && pr.State != model.PRMerged {
+				pr.Commits, pr.ToPush = shownCommits(l.ownCommits(r, p.Head, p.Base))
+			}
 			f.PullRequests = append(f.PullRequests, pr)
 		} else {
 			local := f.PullRequests[at]
 			pr.Tip = local.Tip // the changes shown are the ones in the task's folder
+			pr.Commits, pr.ToPush = local.Commits, local.ToPush
 			if pr.Description == "" {
 				pr.Description = local.Description
 			}

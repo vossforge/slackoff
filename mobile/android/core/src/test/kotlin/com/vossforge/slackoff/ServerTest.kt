@@ -231,6 +231,19 @@ class ServerTest {
     }
 
     @Test
+    fun `a chat message is opened by its id, and read again when asked`(): Unit = runBlocking {
+        val body = """{"id":"C0123ABCD/1772358000.000100","thread":true,"messages":[{"who":"You","mine":true,"time":"2026-03-01T09:00:00Z","text":"It is in review."},""" +
+            """{"who":"Mia Example","this":true,"time":"2026-03-01T09:40:00Z","text":"Does it go out today?\n<b>now</b>"}]}"""
+        listener.answer("/api/chat?id=C0123ABCD%2F1772358000.000100", body)
+        val got = server().chat("C0123ABCD/1772358000.000100", fresh = false)
+        assertTrue(got.thread && !got.reading && got.messages.size == 2)
+        assertTrue(got.messages[0].mine && got.messages[1].isThis)
+        assertEquals("Does it go out today?\n<b>now</b>", got.messages[1].text)
+        listener.answer("/api/chat?id=C0123ABCD%2F1772358000.000100&fresh=1", """{"id":"x","reading":true,"messages":[]}""")
+        assertTrue(server().chat("C0123ABCD/1772358000.000100", fresh = true).reading)
+    }
+
+    @Test
     fun `the code of a pull request is asked for by its whole name`(): Unit = runBlocking {
         listener.answer("/api/code?id=lantern%2Fweb%23388&file=src%2Fa.ts", """{"text":"a\n","note":"n"}""")
         assertEquals(CodeAnswer(text = "a\n", note = "n"), server().code("lantern/web#388", "src/a.ts"))

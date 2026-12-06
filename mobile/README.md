@@ -138,7 +138,7 @@ The aim is everything the browser client does, one page after another. Where thi
 | Home: reply to a colleague in your own words or with a draft from the assistant, a reaction, a task made from a message, hiding a card (with **Undo**), merging and having a conflict fixed right on the card | iOS and Android |
 | Home: the link to the original message, the look into the chat on demand | iOS and Android |
 | Projects: the starred ones with how far they are, all of them with their stars; a project as a board, a list or the assistant's overview; its deadline, who you wait for and a reminder to them in your own words, the decisions of the week, the documents and notes; a new task in your own words | iOS and Android |
-| A project: having the assistant write a document, the order of the tasks changed by hand | iOS and Android |
+| A project: having the assistant write a document; its tasks newest first, each with when it last moved | iOS and Android |
 | A task: whose turn it is, **Build this plan**, **Start with a plan**, the stages, the ticket in short, its code, the plan, decisions, what the assistant did | iOS and Android |
 | A task: the chat about it | iOS and Android |
 | A task: the whole ticket with its comments, changing the plan, closing the task, documents | iOS and Android |

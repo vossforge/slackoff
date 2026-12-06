@@ -6,7 +6,10 @@
 // board are derived from them by package rules.
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // PR states.
 const (
@@ -339,6 +342,10 @@ type PullRequest struct {
 	After     string     `json:"after,omitempty"` // the PR this one must follow in a chain
 	Reviewers []Reviewer `json:"reviewers"`
 	Conflict  bool       `json:"conflict"`
+	// Hold is what the code host says keeps it from merging, when the
+	// reviews and checks would let it: "rights", "checks", "behind",
+	// "blocked" or "pending"; empty when nothing does.
+	Hold string `json:"hold,omitempty"`
 	// Review is what the branch's rules say about reviews: "required" when
 	// they want one it does not have yet, "none" when no rule wants one,
 	// empty when that is not known.
@@ -357,6 +364,11 @@ type PullRequest struct {
 	// has not seen: "ready" when they wait for the owner's approval,
 	// "working" while they are not ready for it.
 	Unpublished string `json:"unpublished,omitempty"`
+	// Commits are the branch's commits as the local folder holds them, the
+	// ones not pushed yet first; empty when there is no local branch.
+	Commits []Commit `json:"commits,omitempty"`
+	// ToPush is how many of them the code host does not have yet.
+	ToPush int `json:"toPush,omitempty"`
 	// Yours marks a pull request on the code host that no assistant looks
 	// after by itself: what reviewers say there is the owner's to answer.
 	Yours bool `json:"yours,omitempty"`
@@ -381,6 +393,51 @@ type PullRequest struct {
 	// words; ClosedAt is when. Only a closed one has them.
 	CloseReason string     `json:"closeReason,omitempty"`
 	ClosedAt    *time.Time `json:"closedAt,omitempty"`
+	// Changes is what the latest reviewer who asked for changes asked,
+	// while the pull request waits for them; nil otherwise.
+	Changes *ChangesAsk `json:"changesAsked,omitempty"`
+	// CommitTitles are the headlines of its first commits, as the code host
+	// gives them: the tracker keys they name join it to its tickets.
+	CommitTitles []string `json:"commitTitles,omitempty"`
+}
+
+// ChangesAsk is what a reviewer asked to change, as the code host keeps
+// it: the review's summary, and the conversations on the code that are not
+// resolved, the reviewer's and the others'.
+type ChangesAsk struct {
+	Person  string      `json:"person"`
+	Time    time.Time   `json:"time"`
+	Summary string      `json:"summary,omitempty"`
+	Link    string      `json:"link,omitempty"`
+	Threads []AskThread `json:"threads"`
+}
+
+// AskThread is one conversation on the code that is not resolved.
+type AskThread struct {
+	ID   string `json:"id"`
+	File string `json:"file"`
+	Line int    `json:"line,omitempty"`
+	// Code is the few lines the conversation is on, the line itself last,
+	// each with its mark of added, removed or kept.
+	Code     string       `json:"code,omitempty"`
+	Comments []AskComment `json:"comments"`
+	Link     string       `json:"link,omitempty"`
+}
+
+// AskComment is one comment in a conversation on the code.
+type AskComment struct {
+	Person string    `json:"person"`
+	Text   string    `json:"text"`
+	Time   time.Time `json:"time"`
+	Link   string    `json:"link,omitempty"`
+}
+
+// Commit is one commit of a branch.
+type Commit struct {
+	Hash     string    `json:"hash"` // shortened
+	Title    string    `json:"title"`
+	Time     time.Time `json:"time"`
+	Unpushed bool      `json:"unpushed,omitempty"` // only in the local folder yet
 }
 
 // PRClosed is the state of a pull request the owner closed from the app.
@@ -454,6 +511,9 @@ type ReviewerThread struct {
 	Status     string    `json:"status"`
 	Time       time.Time `json:"time"`
 	Link       string    `json:"link"`
+	// Earlier is what was said in the conversation before the last word,
+	// from its start; empty when the last word is the only one.
+	Earlier []AskComment `json:"earlier,omitempty"`
 }
 
 type Question struct {
@@ -561,6 +621,21 @@ type EngineInfo struct {
 	Checking bool   `json:"checking,omitempty"` // the sign-in is being looked at right now
 	// KeySaved says the app keeps a key for it (Gemini), given on the page.
 	KeySaved bool `json:"keySaved,omitempty"`
+	// Plan says what keeps it from working, as its last run said: a usage
+	// limit, an ended plan, no credit, or being signed out; nil while all is fine.
+	Plan *EnginePlan `json:"plan,omitempty"`
+}
+
+// EnginePlan is what keeps an agent from working, from its own error
+// words only, never its account: Say what is wrong, Fix what to do, and
+// Link the provider's usage or billing page, where one helps.
+type EnginePlan struct {
+	Kind  string     `json:"kind"` // limit, plan, credit, key or signin
+	Say   string     `json:"say"`
+	Until *time.Time `json:"until,omitempty"` // when a usage limit resets, where the agent said so
+	Fix   string     `json:"fix"`
+	Link  string     `json:"link,omitempty"`
+	Label string     `json:"label,omitempty"`
 }
 
 // Setup is what the owner has chosen for their own data.
@@ -811,6 +886,9 @@ type ChatItem struct {
 	// Reaction is the owner's emoji on the message, set from the app.
 	Reaction  string     `json:"reaction"`
 	ReactedAt *time.Time `json:"reactedAt"`
+	// Looking is the owner's mark that they are on it, not done: 👀 or ⏳
+	// on the message, in the chat or from the app. The message still waits.
+	Looking bool `json:"looking,omitempty"`
 	// HiddenAt is when the owner put the message away on Home; a newer message from the person brings it back.
 	HiddenAt *time.Time `json:"hiddenAt"`
 	// Before is the exchange with the person just before this message, in
@@ -841,6 +919,30 @@ type ChatLine struct {
 	Mine bool   `json:"mine,omitempty"`
 	Who  string `json:"who,omitempty"`
 	Text string `json:"text"`
+}
+
+// ChatContext is one waiting message as it was written and the messages
+// around it, read from the team chat when the owner opens the message. It
+// is never stored: the app keeps it in memory for a few minutes at most.
+type ChatContext struct {
+	ID string `json:"id"`
+	// Reading says the messages are being read now: ask again shortly.
+	Reading bool `json:"reading,omitempty"`
+	// Error is one short sentence when the read failed.
+	Error string `json:"error,omitempty"`
+	// Thread says the messages are the message's thread; otherwise they are
+	// the latest of its conversation.
+	Thread   bool          `json:"thread,omitempty"`
+	Messages []ChatMessage `json:"messages"`
+}
+
+// ChatMessage is one message of a ChatContext, its text exactly as written.
+type ChatMessage struct {
+	Who  string    `json:"who"`
+	Mine bool      `json:"mine,omitempty"` // the owner wrote it
+	This bool      `json:"this,omitempty"` // the message that waits for the owner
+	Time time.Time `json:"time"`
+	Text string    `json:"text"`
 }
 
 type Discussion struct {
@@ -1046,7 +1148,10 @@ type Settings struct {
 	DoNotPing     []string   `json:"doNotPing"`
 	Schedule      Schedule   `json:"schedule"`
 	Favourites    []string   `json:"favourites"`
-	TaskOrder     []string   `json:"taskOrder"`
+	// TaskOrder was an order of tasks set by hand. It is kept so older
+	// settings still read, but tasks now stand newest first everywhere
+	// (rules.NewestFirst) and nothing follows it.
+	TaskOrder []string `json:"taskOrder"`
 	// Tracker says which tracker tasks are read from, through the agent's
 	// connector: none, jira, linear, github, gitlab, youtrack, asana,
 	// clickup, trello, or other (described in TrackerAbout).
@@ -1188,6 +1293,14 @@ type AlertSource struct {
 	About string `json:"about,omitempty"`
 }
 
+// Reading names the reads under way, by the block they fill.
+type Reading struct {
+	Code    bool `json:"code,omitempty"`    // the pull requests and reviews, from the code hosts
+	Tracker bool `json:"tracker,omitempty"` // the tracker's tasks
+	Chat    bool `json:"chat,omitempty"`    // the team chat
+	Alerts  bool `json:"alerts,omitempty"`  // the alert channels
+}
+
 // Facts is everything a data source knows at one moment.
 type Facts struct {
 	FetchedAt time.Time `json:"fetchedAt"`
@@ -1197,7 +1310,11 @@ type Facts struct {
 	Learned   *Learned   `json:"learned,omitempty"`
 	// CodeHost says how fresh the pull requests read from the code host
 	// are; missing where none is connected.
-	CodeHost     *CodeHost    `json:"codeHost,omitempty"`
+	CodeHost *CodeHost `json:"codeHost,omitempty"`
+	// Reading says which blocks are being read right now: each page shows
+	// a quiet "reading…" by a block until its read lands, and the rest at
+	// once with what was read before.
+	Reading      Reading      `json:"reading"`
 	Owner        Owner        `json:"owner"`
 	People       []Person     `json:"people"`
 	Repositories []Repository `json:"repositories"`
@@ -1444,4 +1561,21 @@ type KnowledgeArchive struct {
 type LeftOut struct {
 	Name string `json:"name"`
 	Why  string `json:"why"`
+}
+
+// LookingEmoji says whether an emoji, by its character or its chat name
+// (eyes, :hourglass:, eyes::skin-tone-2), means "I am looking at it":
+// the owner is on it and still owes an answer. Any other reaction answers.
+func LookingEmoji(e string) bool {
+	e = strings.ToLower(strings.Trim(strings.TrimSpace(e), ":"))
+	if name, _, ok := strings.Cut(e, "::"); ok {
+		e = name // a skin tone
+	}
+	e = strings.TrimSuffix(e, "\ufe0f")
+	switch e {
+	case "👀", "👁", "⏳", "⌛", "🔍", "🔎",
+		"eyes", "eye", "hourglass", "hourglass_flowing_sand", "mag", "mag_right":
+		return true
+	}
+	return false
 }

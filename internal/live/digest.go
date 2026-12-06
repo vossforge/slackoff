@@ -85,7 +85,7 @@ func (l *Live) digest() string {
 	d := rules.Derive(&f, now)
 
 	var tasks []string
-	for _, t := range f.Tasks {
+	for _, t := range rules.NewestFirst(f.Tasks, d.Tasks) {
 		v := d.Tasks[t.Key]
 		if t.Closed || v.Turn == rules.Done {
 			continue

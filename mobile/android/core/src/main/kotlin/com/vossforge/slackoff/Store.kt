@@ -27,6 +27,7 @@ import com.vossforge.slackoff.model.ErrorsPage
 import com.vossforge.slackoff.model.ChatLook
 import com.vossforge.slackoff.model.HomePage
 import com.vossforge.slackoff.model.Moment
+import com.vossforge.slackoff.model.ChatRead
 import com.vossforge.slackoff.model.NoteRead
 import com.vossforge.slackoff.model.Pending
 import com.vossforge.slackoff.model.ProjectPage
@@ -138,6 +139,8 @@ data class Shown(
     val unread: Set<String> = emptySet(),
     val pending: List<Pending> = emptyList(),
     val notes: Map<String, NoteRead> = emptyMap(),
+    /** The conversations around chat messages that were opened, by the message's id; only in memory. */
+    val chats: Map<String, ChatRead> = emptyMap(),
     val team: TeamRead? = null,
     val attached: Map<String, List<Attaching>> = emptyMap(),
     val fullAnswers: Boolean = true,
@@ -161,7 +164,7 @@ data class Shown(
 
     /** Reading the chat, the code host and the tracker again is under way: the server says so, or it was just pressed (three minutes at most). */
     val refreshing: Boolean
-        get() = snapshot?.chat?.looking == true ||
+        get() = snapshot?.readingAny == true ||
             refreshPressed != null && Duration.between(refreshPressed.at, now) < Pressed.LIMIT
 
     /** Home in words, as of now. */
@@ -172,6 +175,9 @@ data class Shown(
 
     /** A project's page in words; null when the project is not there any more. */
     fun project(id: String): ProjectPage? = snapshot?.let { projectPage(it, id, now) }
+
+    /** The conversation around a chat message, as far as it was read. */
+    fun around(id: String): ChatRead = chats[id] ?: ChatRead.Reading
 
     /** A note of a project, as far as it was read. */
     fun note(project: String, note: String): NoteRead = notes["$project/$note"] ?: NoteRead.Opening
@@ -347,7 +353,7 @@ class Store(
     /** What was read for single pages belongs to the server and the login it was read with. */
     private fun forgetPages() {
         tips.clear()
-        change { copy(diffs = emptyMap(), talks = emptyMap(), unread = emptySet(), pending = emptyList(), notes = emptyMap(), attached = emptyMap(), team = null) }
+        change { copy(diffs = emptyMap(), talks = emptyMap(), unread = emptySet(), pending = emptyList(), notes = emptyMap(), chats = emptyMap(), attached = emptyMap(), team = null) }
     }
 
     // the notes of a project
@@ -365,6 +371,36 @@ class Store(
             signedOut()
         } catch (e: ServerProblem) {
             change { copy(notes = notes + (key to NoteRead.Failed)) }
+        }
+    }
+
+    // the conversation around a chat message
+
+    private val chatsReading = mutableSetOf<String>()
+
+    /**
+     * Reads the conversation around a chat message when it is opened: once, kept in memory; [fresh] reads it again.
+     * The server reads it from the chat in the background and says so: it is asked again every two seconds meanwhile.
+     */
+    suspend fun loadChat(id: String, fresh: Boolean = false) {
+        val backend = backend ?: return
+        if (id in chatsReading || (!fresh && shown.value.chats[id] is ChatRead.Read)) return
+        chatsReading += id
+        change { copy(chats = chats + (id to ChatRead.Reading)) }
+        try {
+            var got = backend.chat(id, fresh)
+            var asked = 0
+            while (got.reading && asked++ < 120) {
+                delay(2.seconds)
+                got = backend.chat(id, false)
+            }
+            change { copy(chats = chats + (id to if (got.reading || got.error.isNotEmpty()) ChatRead.Failed else ChatRead.Read(got))) }
+        } catch (e: ServerProblem.LoginNeeded) {
+            signedOut()
+        } catch (e: ServerProblem) {
+            change { copy(chats = chats + (id to ChatRead.Failed)) }
+        } finally {
+            chatsReading -= id
         }
     }
 
@@ -618,7 +654,7 @@ class Store(
         val press = Pressed(clock())
         change { copy(refreshPressed = press, now = press.at) }
         val ok = act(ChatLook.refresh)
-        change { if (refreshPressed?.at == press.at && (!ok || snapshot?.chat?.looking != true)) copy(refreshPressed = null) else this }
+        change { if (refreshPressed?.at == press.at && (!ok || snapshot?.readingAny != true)) copy(refreshPressed = null) else this }
         return ok
     }
 
@@ -832,7 +868,7 @@ class Store(
         lastHeard = at
         change {
             // a press of the refresh button lasts until the server has been seen reading and then stops
-            val press = refreshPressed?.let { if (snap.chat.looking) it.copy(seen = true) else if (it.seen) null else it }
+            val press = refreshPressed?.let { if (snap.readingAny) it.copy(seen = true) else if (it.seen) null else it }
             val seen = snap.reviewRequests.mapNotNull { r -> HostLink.of(r.link, "")?.let { r.id to HostLink("The pull request on " + r.host.ifEmpty { "the code host" }, it.url) } }
             copy(snapshot = snap, session = session?.copy(mode = snap.app.mode), offline = false, loaded = true, now = at, refreshPressed = press, reviewsSeen = reviewsSeen + seen)
         }

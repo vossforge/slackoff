@@ -36,6 +36,11 @@ final class Store {
     private(set) var tickets: [String: TicketRead] = [:]
     /// The notes of projects whose pages were opened, by project and note.
     private(set) var notes: [String: NoteRead] = [:]
+    /// The conversations around chat messages that were opened, by the message's id; only in memory.
+    private(set) var chats: [String: ChatRead] = [:]
+    private var chatsReading: Set<String> = []
+    /// How long to wait between two asks while the server reads a conversation.
+    var chatPoll: Double = 2
     /// The team lead's view as last read; nil until its page asked for it.
     private(set) var team: TeamRead?
 
@@ -144,7 +149,7 @@ final class Store {
 
     /// Reading the chat, the code host and the tracker again is under way: the server says so, or it was just pressed (three minutes at most).
     var refreshing: Bool {
-        if snapshot?.chat.looking == true { return true }
+        if snapshot?.readingAny == true { return true }
         guard let p = refreshPressed else { return false }
         return now.timeIntervalSince(p.at) < Self.pressLimit
     }
@@ -190,10 +195,23 @@ final class Store {
     func askPanel(_ page: String) -> AskPanel? { snapshot.flatMap { AskPanel($0, page: page) } }
 
     /// One view of the code of a pull request in words.
-    func code(_ id: String, _ view: CodeView, filter: String = "") -> CodePage {
+    func code(_ id: String, _ view: CodeView, filter: String = "", open: (String) -> Bool? = { _ in nil }) -> CodePage {
         let diff: [DiffFile] = if case .files(let f) = diffs[id] { f } else { [] }
-        return CodePage(view, read: codes[Self.codeKey(id, view)] ?? .reading, diff: diff, filter: filter)
+        let read = codes[Self.codeKey(id, view)] ?? .reading
+        var tree: Folder?
+        if case .allFiles = view, case .read(let code) = read {
+            // built once for a project's files, not at each key typed in the filter
+            let changed = Set(diff.map(\.name))
+            if let kept = fileTrees[id], kept.files == code.files, kept.changed == changed { tree = kept.top } else {
+                let top = FileTree.ofNames(code.files, changed: changed)
+                fileTrees[id] = (code.files, changed, top)
+                tree = top
+            }
+        }
+        return CodePage(view, read: read, diff: diff, filter: filter, tree: tree, open: open)
     }
+
+    @ObservationIgnored private var fileTrees: [String: (files: [String], changed: Set<String>, top: Folder)] = [:]
 
     /// "12 min ago": when the data on screen was read.
     var updated: String { Words.ago(snapshot?.fetchedAt ?? "", now: now) }
@@ -246,7 +264,7 @@ final class Store {
 
     /// What was read for single pages belongs to the server and the login it was read with.
     private func forgetPages() {
-        diffs = [:]; tips = [:]; talks = [:]; pending = []; notes = [:]; tickets = [:]; attaching = [:]; codes = [:]; team = nil
+        diffs = [:]; tips = [:]; talks = [:]; pending = []; notes = [:]; chats = [:]; tickets = [:]; attaching = [:]; codes = [:]; team = nil
     }
 
     // MARK: the ticket of a task
@@ -285,6 +303,36 @@ final class Store {
     }
 
     func note(project: String, note: String) -> NoteRead { notes[project + "/" + note] ?? .opening }
+
+    // MARK: the conversation around a chat message
+
+    /// Reads the conversation around a chat message when it is opened: once, kept in memory; `fresh` reads it again.
+    /// The server reads it from the chat in the background and says so: it is asked again every two seconds meanwhile.
+    func loadChat(_ id: String, fresh: Bool = false) async {
+        guard let backend, !chatsReading.contains(id) else { return }
+        if !fresh, case .read = chats[id] { return }
+        chatsReading.insert(id)
+        defer { chatsReading.remove(id) }
+        chats[id] = .reading
+        do {
+            var got = try await backend.chat(id, fresh: fresh)
+            var asked = 0
+            while got.reading && asked < 120 {
+                asked += 1
+                try? await Task.sleep(for: .seconds(chatPoll))
+                got = try await backend.chat(id, fresh: false)
+            }
+            chats[id] = got.reading || !got.error.isEmpty ? .failed : .read(got)
+        } catch ServerError.loginNeeded {
+            chats[id] = nil
+            signedOut()
+        } catch {
+            chats[id] = .failed
+        }
+    }
+
+    /// The conversation around a chat message, as far as it was read.
+    func around(_ id: String) -> ChatRead { chats[id] ?? .reading }
 
     // MARK: the team lead's view
 
@@ -521,7 +569,7 @@ final class Store {
         now = at
         refreshPressed = (at, false)
         let ok = await act(Action(type: "context.refresh"))
-        if refreshPressed?.at == at && (!ok || snapshot?.chat.looking != true) { refreshPressed = nil }
+        if refreshPressed?.at == at && (!ok || snapshot?.readingAny != true) { refreshPressed = nil }
         return ok
     }
 
@@ -855,7 +903,7 @@ final class Store {
     private func take(_ snap: Snapshot) {
         if Self.isLate(snap, after: snapshot) { return }
         // a press of the refresh button lasts until the server has been seen reading and then stops
-        if let p = refreshPressed { refreshPressed = snap.chat.looking ? (p.at, true) : p.seen ? nil : p }
+        if let p = refreshPressed { refreshPressed = snap.readingAny ? (p.at, true) : p.seen ? nil : p }
         snapshot = snap
         for r in snap.reviewRequests where r.link.hasPrefix("https://") {
             reviewsSeen[r.id] = OutLink(label: "The pull request on " + (r.host.isEmpty ? "the code host" : r.host), link: r.link)

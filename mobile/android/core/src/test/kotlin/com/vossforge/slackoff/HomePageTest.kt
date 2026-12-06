@@ -9,6 +9,7 @@ package com.vossforge.slackoff
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.ActLine
 import com.vossforge.slackoff.model.CardButton
+import com.vossforge.slackoff.model.CardPiece.Conversation
 import com.vossforge.slackoff.model.CardPiece.More
 import com.vossforge.slackoff.model.CardPiece.Muted
 import com.vossforge.slackoff.model.CardPiece.Quote
@@ -267,7 +268,8 @@ class HomePageTest {
         assertEquals("Jonas Weber wrote to you", colleagues[0].what)
         assertEquals(listOf("#platform", "3 hours ago"), colleagues[0].facts)
         assertEquals(
-            listOf(Quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")),
+            // the message as it is known, then the way to the conversation around it
+            listOf(Quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?"), Conversation("c4")),
             colleagues[0].pieces,
         )
         assertEquals("Viktor Brandt asks for work no task covers", colleagues[1].what)
@@ -322,6 +324,15 @@ class HomePageTest {
         val talk = later.sections.flatMap { it.cards }.first { it.id == "chat:c4" }.talk
         assertEquals("Reply again", talk?.reply)
         assertEquals("👀", talk?.reaction)
+        val pieces = later.sections.flatMap { it.cards }.first { it.id == "chat:c4" }.pieces
+        assertTrue("an app reaction without the server's mark is told as it was", Muted("You reacted 👀") in pieces)
+
+        val looking = blocks(
+            Fixture.changed { tree -> tree.inside("chat") { chat -> chat.having("items", "c4") { it.with("reaction", "👀").with("looking", JsonPrimitive(true)) } } },
+            Fixture.now,
+        ).sections.flatMap { it.cards }.first { it.id == "chat:c4" }.pieces
+        assertTrue("👀 says the owner is on it, quietly", Muted(HomePage.LOOKING) in looking)
+        assertFalse(Muted("You reacted 👀") in looking)
         assertEquals("It happens to the best of us.", talk?.draft)
         assertEquals("the pull request the message is about opens at the comment it belongs to", Place.Changes("lantern/web#388", thread = "t1"), talk?.pull)
     }
@@ -481,12 +492,30 @@ class HomePageTest {
         assertEquals(Deed.Send(Action("context.refresh")), look.button.does)
 
         val looking = blocks(Fixture.changed { it.inside("chat") { c -> c.with("looking", json("true")).with("error", "the chat did not answer") } }, Fixture.now)
-        assertEquals("Looking, about a minute…", looking.chatLook?.text)
+        assertEquals("Reading…", looking.chatLook?.text)
         assertFalse("no warning while it looks again", looking.chatLook!!.warn)
         assertTrue(looking.chatLook!!.looking)
         val failed = blocks(Fixture.changed { it.inside("chat") { c -> c.with("error", "the chat did not answer") } }, Fixture.now)
         assertEquals("The last look failed: the chat did not answer", failed.chatLook?.text)
         assertTrue(failed.chatLook!!.warn)
+        assertEquals("", failed.chatLook!!.why)
+    }
+
+    @Test
+    fun `a broken look says the server's line and why under details, as the browser does`() {
+        val why = "The team chat took longer than 7 minutes to read and was stopped. It is tried again by itself."
+        val note = """{"text": "Team chat: not read", "detail": "$why", "broken": true}"""
+        val broken = blocks(Fixture.changed { it.inside("chat") { c -> c.with("error", "Team chat: not read").with("note", json(note)) } }, Fixture.now)
+        val look = checkNotNull(broken.chatLook)
+        assertEquals("Team chat: not read", look.text)
+        assertTrue(look.warn)
+        assertEquals(why, look.why)
+        val looking = blocks(Fixture.changed { it.inside("chat") { c -> c.with("looking", json("true")).with("note", json(note)) } }, Fixture.now)
+        assertEquals("no reason while it looks again", "", looking.chatLook!!.why)
+        // one that passes by itself the server keeps to itself: the last good look stands
+        val quiet = blocks(Fixture.changed { it.inside("chat") { c -> c.with("note", json("""{"text": "Team chat: not read", "detail": "$why"}""")) } }, Fixture.now)
+        assertEquals("Last checked 50 min ago", quiet.chatLook!!.text)
+        assertEquals("", quiet.chatLook!!.why)
     }
 
     @Test

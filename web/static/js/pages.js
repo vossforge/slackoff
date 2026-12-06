@@ -5,8 +5,8 @@
 import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
-import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, closedRow } from "./parts.js";
+import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, loadChat, signOut, isOwn, newest } from "./store.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark, byTicket, ticketGroup, alsoFor, closedRow } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -31,6 +31,8 @@ function leading(el, href, label) {
 }
 
 const REACTIONS = ["👍", "✅", "👀", "🙏", "❤️"]; // the same list the server accepts
+// 👀 or ⏳ on a message: the owner is on it and still owes the answer, so the card stays, quietly marked
+export const LOOKING = "You're looking 👀";
 const reacting = new Map(); // message -> the emoji on its way ("" while one is taken off)
 /** A pull request's short name from its address: lantern/web#392. */
 const prRef = (href) => { const m = /^https:\/\/[^/]+\/(.+?)\/(?:pull|-\/merge_requests)\/(\d+)/.exec(href); return m ? m[1] + "#" + m[2] : "Pull request"; };
@@ -89,8 +91,9 @@ function chatCard(c) {
     // The message is also the way to the original: a click opens it in the chat.
     link(c.link, c.quote ? h("blockquote", {}, c.quote) : h("p", {}, c.text), { class: "message-link", title: "Open in the chat" }),
     before(c),
+    conversation(c),
     c.reply ? h("p", { class: "muted" }, "You replied: " + c.reply) : null,
-    c.reaction ? h("p", { class: "muted" }, "You reacted " + c.reaction) : null,
+    c.looking ? h("p", { class: "muted" }, LOOKING) : c.reaction ? h("p", { class: "muted" }, "You reacted " + c.reaction) : null,
     state.open[key] ? replyBox(key, {
       placeholder: "Your reply to " + c.who.split(" ")[0], label: "Send", note: `Goes to ${c.where} as your own message.`,
       onSend: (text) => act({ type: "chat.reply", id: c.id, text }, sent), extra: magic(),
@@ -106,6 +109,25 @@ function chatCard(c) {
         // the card holds the person's words alone; the pull request they are about opens beside them,
         // at the place of the review the message belongs to when that is known
         ownPR ? h("a", { class: "button icon-button round", href: changesOf(ownPR.id, thread && thread.id), title: "Open the pull request", "aria-label": "Open the pull request" }, icon("pr")) : null));
+}
+
+/**
+ * The message as written and the messages around it: its thread, or the
+ * latest of its conversation. Read from the chat when the fold is opened and
+ * shown as plain text; the owner's own are marked, the message itself stands out.
+ */
+export function conversation(c) {
+  return fold("chat-context:" + c.id, "The conversation", () => {
+    const got = state.chats[c.id];
+    if (!got) { loadChat(c.id); return h("p", { class: "muted small" }, "Reading…"); }
+    if (got.reading) return h("p", { class: "muted small" }, "Reading…");
+    if (got.error) return h("p", { class: "muted small" }, "Could not read the conversation. ",
+      h("button", { class: "subtle", onclick: () => { loadChat(c.id, true); changed(); } }, "Try again"));
+    return h("div", { class: "chat-context" }, got.messages.map((m) =>
+      h("div", { class: "chat-line" + (m.mine ? " mine" : "") + (m.this ? " this" : "") },
+        h("p", { class: "muted small" }, h("strong", {}, m.mine ? "You" : m.who), " · ", ago(m.time)),
+        h("p", { class: "chat-text" }, m.text))));
+  }, "muted small before");
 }
 
 /** What was said with the person just before the message: one quiet line, the thread behind it. Nothing when nothing was. */
@@ -226,8 +248,10 @@ const taskLink = (p) => keyLink(p.task, true);
 // A pull request no task holds that waits for the owner: what it needs, and the way to it.
 function pullCard(p) {
   // a task of the same tracker key is the same piece of work: its key leads there
-  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), keyLink(p.key, true), outLink(p.link, p.host)],
-    h("a", { class: "title", href: changesOf(p.id) }, p.title)), changesOf(p.id), "Open the pull request");
+  const a = p.changesAsked;
+  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), a ? h("span", {}, ago(a.time)) : null, keyLink(p.key, true), outLink(p.link, p.host)],
+    h("a", { class: "title", href: changesOf(p.id) }, p.title), asksShort(a),
+    prView(p.id).mergeable ? h("div", { class: "row" }, mergeControl(p)) : null), changesOf(p.id), "Open the pull request");
 }
 
 // What people talked about in the owner's channels: for reading, nothing to answer.
@@ -236,9 +260,68 @@ function refresh(chat) {
   const note = chat.note ? (chat.note.broken ? chat.note : null) : chat.error ? { text: chat.error, broken: true } : null;
   const looking = refreshing();
   // past the cap, how many more wait, quietly: they come on a later look
-  const text = looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) + (chat.more > 0 ? " · +" + chat.more + " more" : "") : "";
+  const text = looking ? "Reading…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) + (chat.more > 0 ? " · +" + chat.more + " more" : "") : "";
   const go = !looking && note?.link ? [" · ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
   return h("div", { class: "head-side" }, h("span", { class: note && !looking ? "small warn-text" : "small muted", title: note?.detail || null }, text, go), refreshButton());
+}
+
+// How many columns Home has room for, by the window's width: one on a phone
+// or a narrow window, else as many 300px ones as fit beside the sidebar, two or three.
+export function homeColumns(width) {
+  if (!(width > 760)) return 1;
+  const room = Math.min(width - 264 - 72, 1180); // the sidebar and the page's margins
+  return room < 520 ? 1 : Math.max(2, Math.min(3, Math.floor((room + 28) / 328)));
+}
+
+// spread lays Home's groups (each a list of {title} and {card} in its order)
+// into n columns, read top to bottom, then left to right. A group keeps its
+// column; an empty one gives its room to the others, and a long one flows on
+// into the columns left free, the ones with the most cards first. With more
+// groups than columns, neighbours share one, the split that keeps the
+// longest column shortest. A column that goes on with a group starts with
+// {title, continued: true}, so its first card stands level with the others.
+export function spread(groups, n) {
+  const count = (g) => g.filter((e) => e.card).length;
+  groups = groups.filter((g) => count(g) > 0 || g.some((e) => e.keep)); // a kept heading shows even with nothing under it yet
+  if (groups.length >= n) {
+    let best = null;
+    const cuts = (from, left) => { // every way to cut the groups, in order, into `left` columns
+      if (left === 1) return [[groups.slice(from)]];
+      const out = [];
+      for (let to = from + 1; to <= groups.length - left + 1; to++) for (const rest of cuts(to, left - 1)) out.push([groups.slice(from, to), ...rest]);
+      return out;
+    };
+    for (const c of n > 0 && groups.length ? cuts(0, n) : []) {
+      const longest = Math.max(...c.map((col) => col.reduce((s, g) => s + count(g), 0)));
+      if (!best || longest < best.longest) best = { longest, c };
+    }
+    return best ? best.c.map((col) => col.flat()) : [];
+  }
+  const cols = groups.map(() => 1);
+  for (let free = n - groups.length; free > 0; free--) {
+    let at = -1;
+    groups.forEach((g, i) => { if (count(g) > cols[i] && (at < 0 || count(g) / cols[i] > count(groups[at]) / cols[at])) at = i; });
+    if (at < 0) break;
+    cols[at]++;
+  }
+  return groups.flatMap((g, i) => {
+    const k = cols[i], cards = count(g);
+    const per = Array.from({ length: k }, (_, j) => Math.floor(cards / k) + (j < cards % k ? 1 : 0));
+    const out = [[]];
+    let title = null, taken = 0, pending = [];
+    for (const e of g) {
+      if (!e.card) { pending.push(e); title = e.title; continue; }
+      if (taken === per[out.length - 1]) {
+        out.push(pending.length ? [] : [{ title, continued: true }]);
+        taken = 0;
+      }
+      out.at(-1).push(...pending, e);
+      pending = [];
+      taken++;
+    }
+    out.at(-1).push(...pending); // a kept heading with nothing under it
+    return out;
+  });
 }
 
 // The line of a card that says what it is and where it comes from.
@@ -266,7 +349,7 @@ export function home() {
   // what to do first comes first in each column: what blocks others, what is
   // broken, what is close to done, then the longest waiting (rules.rank)
   const rank = new Map((d.order || []).map((r, i) => [r.kind + ":" + r.id, i]));
-  const column = (...lists) => lists.flatMap(([kind, ids]) => (ids || []).map((id, i) => ({ el: make[kind](id), at: rank.get(kind + ":" + id) ?? rank.size + i })))
+  const column = (...lists) => lists.flatMap(([kind, ids]) => (ids || []).map((id, i) => ({ id, el: make[kind](id), at: rank.get(kind + ":" + id) ?? rank.size + i })))
     .filter((c) => c.el).sort((a, b) => a.at - b.at);
   const columns = [
     column(["question", d.questions], ["plan", d.plans], ["approval", d.approvals], ["message", d.messages]),
@@ -278,6 +361,11 @@ export function home() {
   const top = columns.flat().filter((c) => c.at < rank.size).sort((a, b) => a.at - b.at)[0];
   if (top) metaOf(top.el)?.append(h("span", { class: "muted small first" }, "first"));
   const [assistant, mine, reviews, colleagues] = columns.map((c) => c.map(({ el }) => el));
+  // my pull requests by ticket: one card for a ticket with all of its, where the most urgent of them would be;
+  // each keeps its own card, rank and mark inside; those for no ticket after, as they are
+  const mineCards = byTicket(columns[1]).map((g) => ({ ...g, at: Math.min(...g.items.map((c) => c.at)) }))
+    .sort((a, b) => !a.key - !b.key || a.at - b.at)
+    .map((g) => g.key ? ticketGroup(g.key, g.items.map((c) => { const also = alsoFor(c.id, g.key); if (also) metaOf(c.el)?.append(also); return c.el; }), g.items.length) : g.items[0].el);
   // The line under the heading names every block, so nothing hides behind "more".
   const summary = [
     [assistant.length, "from the assistant"],
@@ -287,6 +375,8 @@ export function home() {
   ].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(" · ");
   const live = s.derived.live;
   const errors = (s.errors?.groups || []).filter((g) => !g.reacted && !g.mark).length; // only what nobody took
+  // each block shows what was read before at once; one still being read says so quietly, and fills when it lands
+  const code = readingNow("code"), talk = readingNow("chat");
 
   return h("div", {},
     h("header", { class: "page-head" },
@@ -294,13 +384,32 @@ export function home() {
       s.chat.note?.broken && !s.chat.looking ? why("chat", s.chat.note.detail) : null,
       summary ? h("p", { class: "muted" }, summary) : null),
     errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} ${errors === 1 ? "error" : "errors"} nobody took`)) : null,
-    summary ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
-    h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
-        assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
-        mine.length || reviews.length ? h("div", {},
-          mine.length ? section("My pull requests", mine) : null,
-          reviews.length ? section("Your review is asked", reviews) : null) : null,
-        colleagues.length ? h("div", {}, section("Colleagues ask", colleagues)) : null));
+    summary || code || talk ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
+    homeGrid([ // by where it comes from: the assistant, the code host, the chat
+      [{ title: "The assistant asks" }, ...assistant.map((card) => ({ card }))],
+      [{ title: ["My pull requests", readingMark("code")], keep: !!code }, ...mineCards.map((card) => ({ card })), ...(reviews.length ? [{ title: ["Your review is asked", readingMark("code")] }] : []), ...reviews.map((card) => ({ card }))],
+      [{ title: ["Colleagues ask", readingMark("chat")], keep: !!talk }, ...colleagues.map((card) => ({ card }))],
+    ]));
+}
+
+// Home's columns: as many as the window has room for, each holding its
+// blocks under their headings; one going on with a block has the heading's
+// room kept, unread, so the cards stand level. A heading being read now
+// (keep) stays though nothing is under it yet. The count is a class, as
+// the page allows no inline styles.
+function homeGrid(groups) {
+  const n = state.phone ? 1 : homeColumns(window.innerWidth);
+  state.homeColumns = n;
+  return h("div", { class: `columns columns-${n}` }, spread(groups.map((g) => g.filter((e, i) => e.card || e.keep || g.slice(i + 1).find((x) => x.card || x.title)?.card)), n).map((col) => {
+    const blocks = [];
+    for (const e of col) {
+      if (e.card) blocks.at(-1).cards.push(e.card);
+      else blocks.push({ title: e.title, continued: e.continued, cards: [] });
+    }
+    return h("div", { class: "home-column" }, blocks.map((b) => b.continued
+      ? h("section", { class: "block" }, h("h2", { class: "continued", "aria-hidden": "true" }, b.title), b.cards)
+      : section(b.title, b.cards)));
+  }));
 }
 
 // --- My pull requests ---
@@ -322,21 +431,22 @@ function requestRow(r) {
 export function pulls() {
   const s = state.snap;
   const open = s.pullRequests.filter((p) => p.state !== "merged");
-  let mine = 0;
-  const blocks = GROUPS.map(([group, label]) => {
-    const list = open.filter((p) => prView(p.id).group === group);
-    if (!list.length) return null;
-    const tasks = [...new Set(list.map((p) => p.task))]; // pull requests of one task stay next to each other
-    list.sort((a, b) => tasks.indexOf(a.task) - tasks.indexOf(b.task));
-    const needsMe = NEEDS_ME.has(group);
-    if (needsMe) mine += list.length;
-    return box(label, list.map((p) => prRow(p)), { key: "prs:" + group, open: needsMe, count: list.length, tone: group === "problem" ? "warn" : needsMe ? "mine" : "", note: needsMe ? "waits for you" : "" });
+  const order = GROUPS.map(([g]) => g), at = (p) => order.indexOf(prView(p.id).group);
+  const mine = open.filter((p) => NEEDS_ME.has(prView(p.id).group)).length; // each pull request counts for itself
+  // the pull requests of one ticket together, in the box of the most urgent of them; those for no ticket after
+  const parts = byTicket(open.filter((p) => at(p) >= 0)).map((g) => ({ ...g, box: Math.min(...g.items.map(at)) }));
+  const blocks = GROUPS.map(([group, label], i) => {
+    const here = parts.filter((g) => g.box === i);
+    if (!here.length) return null;
+    const count = here.reduce((n, g) => n + g.items.length, 0), needsMe = NEEDS_ME.has(group);
+    const rows = here.map((g) => g.key ? ticketGroup(g.key, g.items.sort((a, b) => at(a) - at(b)).map((p) => prRow(p, { ticket: g.key })), g.items.length) : prRow(g.items[0]));
+    return box(label, rows, { key: "prs:" + group, open: needsMe, count, tone: group === "problem" ? "warn" : needsMe ? "mine" : "", note: needsMe ? "waits for you" : "" });
   });
   const requests = s.reviewRequests, asked = requests.filter((r) => !r.verdict).length, closed = s.closedPulls || [];
   const host = s.codeHost, from = host?.names || "the code host"; // one's own data: how fresh the reading of the code host is
   return h("div", {},
     h("header", { class: "page-head" }, h("div", { class: "head-line" }, h("h1", {}, "My pull requests"),
-      host ? h("div", { class: "head-side" }, h("span", { class: "small muted" }, host.reading || refreshing() ? `Reading ${from}…` : host.readAt ? `Read from ${from} ` + ago(host.readAt) : ""), refreshButton("", `Read ${from} again`)) : null),
+      host ? h("div", { class: "head-side" }, h("span", { class: "small muted" }, host.reading || readingNow("code") ? `Reading ${from}…` : host.readAt ? `Read from ${from} ` + ago(host.readAt) : ""), refreshButton("", `Read ${from} again`)) : null),
       host?.problem ? h("p", { class: "warn" }, host.problem) : null,
       open.length ? h("p", { class: "muted" }, mine ? `${mine} of ${open.length} wait for you.` : "None of them waits for you.", " The rest is with reviewers or the assistant.") : null),
     !open.length && !requests.length ? empty(host?.reading ? `Reading your pull requests from ${from}…` : "No open pull requests and nobody is asking for your review.") : null,
@@ -415,12 +525,6 @@ function overviewButton(p) {
     p.brief ? "Refresh" : "Write overview"));
 }
 
-function ordered(tasks) {
-  const order = state.snap.settings.taskOrder;
-  const at = (k) => { const i = order.indexOf(k); return i < 0 ? 1e9 : i; };
-  return [...tasks].sort((a, b) => at(a.key) - at(b.key));
-}
-
 // The parent ticket is worth showing only when it says more than the project name does.
 function parent(t) {
   const p = byId(state.snap.projects, t.project);
@@ -440,7 +544,8 @@ function taskCard(t) {
     h("div", { class: "card-top" }, h("a", { class: "key", href: to }, t.key),
       wrong ? tip("wrong", "▲", wrong) : v.turn === "mine" ? tip("mine", "●", "Your turn: " + v.text) : null),
     h("a", { class: "title", href: to }, t.title),
-    taskPulls(t.key)); // its pull requests, from every repository
+    taskPulls(t.key), // its pull requests, from every repository
+    v.latest ? h("p", { class: "muted small" }, ago(v.latest)) : null); // when something last happened: the newest stand on top
 }
 
 const LIST_ORDER = ["mine", "problem", "assistant", "decision", "colleagues", "idle", "not_started"];
@@ -485,7 +590,7 @@ export function project(id) {
   if (!p) return empty("This project no longer exists.");
   const written = !isOwn() || !!p.brief || !!p.briefWriting; // one's own projects have no overview until one is asked for; documents can be asked for in both
   const view = written ? prefs.get("projectView", "board") : prefs.get("projectView", "board") === "list" ? "list" : "board";
-  const tasks = ordered(s.tasks.filter((t) => t.project === id));
+  const tasks = newest(s.tasks.filter((t) => t.project === id));
   const tab = (name, label) => choice("tab", "projectView", name, view === name, false, { class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
 
   let body;
@@ -499,7 +604,7 @@ export function project(id) {
         const v = taskView(t.key);
         return h("a", { class: "issue", href: "#/task/" + t.key },
           stageIcon(v.column, v.turn), h("span", { class: "key" }, t.key), h("span", { class: "issue-title" }, t.title),
-          h("span", { class: "issue-meta" }, t.started ? h("span", { class: "chip" }, s.stages[t.stage]) : null, h("span", { class: "muted" }, v.text, v.since ? " · " + span(v.since) : "")));
+          h("span", { class: "issue-meta" }, t.started ? h("span", { class: "chip" }, s.stages[t.stage]) : null, h("span", { class: "muted" }, v.text, v.since ? " · " + span(v.since) : ""), v.latest && !v.since ? h("span", { class: "muted small" }, ago(v.latest)) : null)); // one time a row: how long it waits, else when it last moved
       }));
       d.addEventListener("toggle", () => { if (d.open === folded) prefs.set(key, !d.open); });
       return d;
@@ -516,13 +621,16 @@ export function project(id) {
   return h("div", {},
     h("header", { class: "page-head" },
       h("div", { class: "head-line" }, h("div", { class: "title-row" }, h("h1", {}, p.name), star(id)),
-        !documentOpen(id) ? h("span", { class: "row head-actions" }, !written ? overviewButton(p) : null, writeDocument(id)) : null), // page actions; the document's form opens under the head
+        // page actions; the document's form opens under the head. Hide puts the project away: it leaves every page and is not proposed again; Projects brings it back
+        h("span", { class: "row head-actions" }, !documentOpen(id) && !written ? overviewButton(p) : null, !documentOpen(id) ? writeDocument(id) : null,
+          h("button", { class: "quiet", onclick: () => act({ type: "pick.set", scope: "shown", id, mode: "hidden" }, p.name + " is hidden. Projects shows it again") }, "Hide project"))),
       documentOpen(id) ? writeDocument(id) : null,
       h("p", {}, p.focus),
       p.brief?.deadline ? deadline(p.brief.deadline) : null,
       h("div", { class: "row" },
         p.nextMeeting ? h("span", { class: "muted" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null,
-        p.notes.length ? h("span", { class: "muted" }, p.notes.length + " knowledge notes") : null),
+        p.notes.length ? h("span", { class: "muted" }, p.notes.length + " knowledge notes") : null,
+        readingNow("tracker") ? h("span", { class: "muted small", role: "status" }, "Reading the tracker…") : null),
       h("div", { class: "tabs", role: "tablist", onkeydown: arrows }, tab("board", "Board"), tab("list", "List"), written ? tab("overview", "Overview") : null)),
     view !== "overview" ? h("div", { class: "row new-task" }, newTask(id)) : null,
     view !== "overview" && !tasks.length ? empty("No tasks yet. Write the first one: say what should be done, in your own words.") : null,
@@ -534,9 +642,7 @@ export function project(id) {
     // one list of what there is to read, whatever the source, newest first; a note being written says so
     !((p.documents || []).length || p.notes.some((n) => n.writing)) ? null : section("Documents",
       (p.documents || []).map((d) => docRow(d, true)),
-      p.notes.filter((n) => n.writing).map((n) => h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…")))),
-    // put away: it leaves every page and is not proposed again; Projects brings it back
-    h("p", { class: "row" }, h("button", { class: "quiet small", onclick: () => act({ type: "pick.set", scope: "shown", id, mode: "hidden" }, p.name + " is hidden. Projects shows it again") }, "Hide")));
+      p.notes.filter((n) => n.writing).map((n) => h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…")))));
 }
 
 export function note(projectId, noteId) {
@@ -707,7 +813,7 @@ export function errors() {
   };
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, "Errors"),
-      h("p", { class: e.error ? "warn-text" : "muted" }, e.error ? e.error : e.readAt ? "Last 7 days · read " + ago(e.readAt) : "", e.partial ? " · newest only" : ""),
+      h("p", { class: e.error ? "warn-text" : "muted" }, e.error ? e.error : e.readAt ? "Last 7 days · read " + ago(e.readAt) : "", e.partial ? " · newest only" : "", readingMark("alerts")),
       why("errors", e.detail)),
     !groups.length ? empty("No errors this week.") : [
       h("div", { class: "filters" },

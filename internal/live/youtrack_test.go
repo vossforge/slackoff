@@ -14,6 +14,7 @@ import (
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/youtrack"
 )
 
 const ytToken = "perm:example-user.bWFkZS11cA==.made-up-token"
@@ -27,6 +28,7 @@ type fakeYouTrack struct {
 	auth    []string
 	queries []string
 	paths   []string
+	issues  string // what a search answers, when not the three issues below; "for: me" is then refused
 }
 
 func newYouTrack(t *testing.T) *fakeYouTrack {
@@ -53,6 +55,19 @@ func newYouTrack(t *testing.T) *fakeYouTrack {
 		case "/api/admin/projects":
 			fmt.Fprint(w, `[{"shortName":"WEB","name":"Web site"},{"shortName":"APP","name":"The app"}]`)
 		case "/api/issues":
+			y.mu.Lock()
+			issues := y.issues
+			y.mu.Unlock()
+			if issues != "" && strings.Contains(r.URL.Query().Get("query"), "for: me") {
+				// no field is called Assignee in this one
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprint(w, `{"error":"bad_request"}`)
+				return
+			}
+			if issues != "" {
+				fmt.Fprint(w, issues)
+				return
+			}
 			fmt.Fprint(w, `[{"idReadable":"APP-1","summary":"Pay without the wallet","updated":1764892800000,"project":{"shortName":"APP"},"customFields":[{"name":"State","value":{"name":"In Progress"}}]},`+
 				`{"idReadable":"APP-2","summary":"Sort the shelves","project":{"shortName":"APP"},"customFields":[{"name":"State","value":{"name":"Code Review"}}]},`+
 				`{"idReadable":"WEB-9","summary":"Not picked","project":{"shortName":"WEB"},"customFields":[{"name":"State","value":{"name":"Open"}}]}]`)
@@ -108,7 +123,7 @@ func TestYouTrackIsReadWithItsTokenAndNoAgent(t *testing.T) {
 	// project's tasks are read, and none is picked
 	_, before, _ := y.asked()
 	for _, q := range before {
-		if q != "for: me #Unresolved sort by: updated desc" && q != "commenter: me sort by: updated desc" {
+		if q != "for: me #Unresolved sort by: updated desc" && q != "#Unresolved sort by: updated desc" && q != "commenter: me sort by: updated desc" {
 			t.Errorf("read before a project was picked: %q", q)
 		}
 	}
@@ -166,6 +181,7 @@ func TestARefusedYouTrackTokenIsOneShortLineAndNothingIsSaved(t *testing.T) {
 	y.mu.Lock()
 	y.token = "perm:another-made-up-token"
 	y.mu.Unlock()
+	f.clock = f.clock.Add(FreshFor) // the issues read a moment ago are not read again
 	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 		t.Fatal(err)
 	}
@@ -223,5 +239,72 @@ func TestDisconnectingYouTrackForgetsTheTokenAndWhatWasRead(t *testing.T) {
 	got := f.Facts()
 	if task(got, "APP-1") != nil || got.Setup.TrackerSite.Connected || got.Setup.TrackerSite.Address != "" {
 		t.Errorf("after disconnecting: tasks %+v, site %+v", got.Tasks, got.Setup.TrackerSite)
+	}
+}
+
+// A made-up YouTrack where the owner's work is issues with subtasks, the
+// state field is called "Stage" and the owner is the "Developer": no field
+// is called Assignee.
+const ytSubtasks = `[` +
+	`{"idReadable":"APP-10","summary":"Sign up with a phone number","updated":1764979200000,"project":{"shortName":"APP"},"customFields":[` +
+	`{"name":"Stage","$type":"StateIssueCustomField","value":{"name":"In Progress","isResolved":false}},` +
+	`{"name":"Developer","$type":"SingleUserIssueCustomField","value":{"login":"example-user","fullName":"Example User"}}],` +
+	`"links":[{"direction":"OUTWARD","linkType":{"name":"Subtask","sourceToTarget":"parent for","targetToSource":"subtask of"},"issues":[` +
+	`{"idReadable":"APP-11","summary":"Draw the form","project":{"shortName":"APP"},"customFields":[{"name":"Stage","$type":"StateIssueCustomField","value":{"name":"Open"}},` +
+	`{"name":"Developer","$type":"SingleUserIssueCustomField","value":{"login":"someone-else","fullName":"A Colleague"}}]},` +
+	`{"idReadable":"APP-12","summary":"Agree on the fields","resolved":1764892800000,"project":{"shortName":"APP"},"customFields":[{"name":"Stage","$type":"StateIssueCustomField","value":{"name":"Done","isResolved":true}}]}]}]},` +
+	`{"idReadable":"APP-20","summary":"Check the backups","updated":1764806400000,"project":{"shortName":"APP"},"customFields":[` +
+	`{"name":"Developer","$type":"SingleUserIssueCustomField","value":{"login":"example-user","fullName":"Example User"}}],` +
+	`"links":[{"direction":"INWARD","linkType":{"name":"Subtask","sourceToTarget":"parent for","targetToSource":"subtask of"},"issues":[{"idReadable":"APP-5","summary":"Move the servers"}]}]},` +
+	`{"idReadable":"APP-30","summary":"Not the owner's","project":{"shortName":"APP"},"customFields":[{"name":"Developer","$type":"SingleUserIssueCustomField","value":null}]}]`
+
+func TestYouTrackIssuesComeWithTheirSubtasksAndAPickedProjectStaysEvenEmpty(t *testing.T) {
+	f, y := withYouTrack(t)
+	y.mu.Lock()
+	y.issues = ytSubtasks
+	y.mu.Unlock()
+	pick(t, f, "project", "APP", model.PickWorking)
+	pick(t, f, "project", "WEB", model.PickWorking)
+	until(t, "the issues are read", func() bool { return task(f.Facts(), "APP-10") != nil && !f.feeding(feedTracker) })
+	got := f.Facts()
+	parent, open, mine := task(got, "APP-10"), task(got, "APP-11"), task(got, "APP-20")
+	if parent == nil || open == nil || mine == nil || task(got, "APP-12") != nil || task(got, "APP-30") != nil {
+		t.Fatalf("tasks = %+v", got.Tasks)
+	}
+	if parent.TrackerState != "In Progress" || parent.Assignee != "Example User" || parent.Parent != "" || parent.Project != "APP" {
+		t.Errorf("the parent = %+v", parent)
+	}
+	// a parent's open subtask shows under it, whoever does it
+	if open.Parent != "APP-10" || open.ParentTitle != "Sign up with a phone number" || open.Assignee != "A Colleague" || open.Project != "APP" {
+		t.Errorf("its subtask = %+v", open)
+	}
+	// the owner's subtask of someone else's parent shows, with the parent's title
+	if mine.Parent != "APP-5" || mine.ParentTitle != "Move the servers" || task(got, "APP-5") != nil {
+		t.Errorf("the owner's subtask = %+v", mine)
+	}
+	// each task in its YouTrack project; the picked one with nothing of the
+	// owner's is there, empty, by its YouTrack name, and no repository is one
+	var app, web *model.Project
+	for i := range got.Projects {
+		switch got.Projects[i].ID {
+		case "APP":
+			app = &got.Projects[i]
+		case "WEB":
+			web = &got.Projects[i]
+		}
+	}
+	if app == nil || app.Name != "The app" || web == nil || web.Name != "Web site" {
+		t.Fatalf("projects = %+v", got.Projects)
+	}
+	for _, mt := range got.Tasks {
+		if mt.Project == "WEB" {
+			t.Errorf("a task in the empty project: %+v", mt)
+		}
+	}
+}
+
+func TestASearchYouTrackDoesNotTakeIsSaidAsSuch(t *testing.T) {
+	if p := youtrackProblem(youtrack.ErrQuery); p != ytQuery {
+		t.Errorf("problem = %q", p)
 	}
 }

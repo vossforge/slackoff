@@ -15,6 +15,8 @@ struct ChangesScreen: View {
     @State private var id: String
     /// A comment the page was opened for (a reviewer's, or a note of the owner's): it is shown whatever its state, and scrolled to once.
     @State private var thread: String?
+    /// The comment "next ›" went to last.
+    @State private var lastNext: String?
     @State private var showSettled = false
     /// The files the owner folded or unfolded; the rest follow the rule of the page.
     @State private var open: [String: Bool] = [:]
@@ -119,7 +121,9 @@ struct ChangesScreen: View {
             if !page.actions.isEmpty {
                 Flow {
                     ForEach(page.actions, id: \.label) { offer in
-                        if offer.primary {
+                        if offer.picks {
+                            PickingButton(label: offer.label, primary: offer.primary) { take(offer, picker: $0) }
+                        } else if offer.primary {
                             Button(offer.label) { take(offer) }.buttonStyle(PrimaryButton())
                         } else {
                             Button(offer.label) { take(offer) }.buttonStyle(PlainButton())
@@ -186,11 +190,57 @@ struct ChangesScreen: View {
         .padding(.horizontal, 16)
     }
 
+    /// What a reviewer asked: who and when, their words, and each open conversation with its code; all plain text.
+    @ViewBuilder
+    private func asked(_ a: ChangesAsked) -> some View {
+        Fold("What was asked" + (a.threads.isEmpty ? "" : " · \(a.threads.count)"), open: true) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(a.person + " · " + a.time).font(Type.small).foregroundStyle(Palette.soft)
+                if let out = a.link, let url = URL(string: out.link) {
+                    Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
+                }
+                if !a.summary.isEmpty { Text(verbatim: a.summary).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
+                ForEach(a.threads) { t in
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !t.place.isEmpty { Text(verbatim: t.place).font(.system(.footnote, design: .monospaced)).foregroundStyle(Palette.soft) }
+                        if !t.code.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                Text(verbatim: t.code).font(.system(.footnote, design: .monospaced)).foregroundStyle(Palette.soft).fixedSize()
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                            }
+                            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        ForEach(Array(t.comments.enumerated()), id: \.offset) { _, c in
+                            Text(c.person + " · " + c.time).font(Type.small).foregroundStyle(Palette.soft)
+                            Text(verbatim: c.text).font(Type.body).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if let out = t.link, let url = URL(string: out.link) {
+                            Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func about(_ page: ChangesPage) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let a = page.asked { asked(a) }
             if !page.description.isEmpty {
                 Fold("Description") { Text(page.description.marked).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
+            }
+            if !page.commits.isEmpty {
+                Fold("Commits · \(page.commits.count)" + (page.commitsNote.isEmpty ? "" : " · " + page.commitsNote), open: !page.commitsNote.isEmpty) {
+                    ForEach(page.commits) { c in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.title).font(Type.body)
+                            Text(c.hash + " · " + c.note).font(Type.small).foregroundStyle(Palette.soft)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
             }
             Fold("Checks · " + page.checksNote, open: page.checksWrong || page.testing?.report != nil, wrong: page.checksWrong, busy: page.checksRunning) {
                 if !page.checksEmpty.isEmpty { Text(page.checksEmpty).font(Type.body).foregroundStyle(Palette.soft) }
@@ -208,21 +258,36 @@ struct ChangesScreen: View {
         .padding(.horizontal, 16)
     }
 
-    /// The reviewers' threads still open, each one press from its place in the code.
+    /// Shows a reviewer's open comment in the code.
+    private func show(_ line: ThreadLine) {
+        thread = nil // so that the same comment can be asked for again
+        Task { thread = line.id; open[line.file] = true }
+    }
+
+    /// One quiet line above the code in place of a list: how many comments wait, and "next ›" going through them in the order of the code.
+    /// A comment on no line shown here is named under it, with the way to it on the code host.
     @ViewBuilder
     private func threads(_ page: ChangesPage) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             if !page.openThreads.isEmpty {
-                Fold("Open reviewer threads (\(page.openThreads.count))") {
-                    ForEach(page.openThreads) { line in
-                        Button {
-                            thread = nil // so that the same comment can be asked for again
-                            Task { thread = line.id; open[line.file] = true }
-                        } label: {
-                            Text(line.text).font(Type.body).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                let placed = page.openThreads.filter(\.placed)
+                HStack(spacing: 10) {
+                    Text(page.commentsLine).font(Type.small).foregroundStyle(Palette.soft)
+                    if !placed.isEmpty {
+                        Button("next ›") {
+                            let at = placed.firstIndex { $0.id == lastNext } ?? -1
+                            let line = placed[(at + 1) % placed.count]
+                            lastNext = line.id
+                            show(line)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Shows the comment in the code")
+                        .font(Type.small.weight(.medium)).tint(Palette.accent)
+                        .accessibilityHint("Shows the next open comment in the code")
+                    }
+                }
+                ForEach(page.openThreads.filter { !$0.placed }) { line in
+                    Text(verbatim: (line.file.isEmpty ? "" : line.file + " · ") + line.text).font(Type.small).foregroundStyle(Palette.soft).lineLimit(2)
+                    if let out = line.link, let url = URL(string: out.link) {
+                        Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
                     }
                 }
             }
@@ -242,13 +307,15 @@ struct ChangesScreen: View {
             }
             if let hint = page.hint { Text(hint).font(Type.small).foregroundStyle(Palette.soft) }
             if !page.files.isEmpty {
-                Flow {
-                    Button(CodePage.allFiles) { ways.go(.code(page.id, view: .allFiles)) }.buttonStyle(PlainButton())
-                        .accessibilityHint(Self.allFilesTitle)
-                    if !page.settled.isEmpty { Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
-                    Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44) }
+                if !page.settled.isEmpty {
+                    Flow {
+                        Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
+                        Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44)
+                    }
                 }
-                ChangedFiles(files: page.files, open: $open) { goingTo = $0 }
+                ChangedFiles(files: page.files, open: $open, comments: page.commentCounts,
+                             onTalk: { file in if let line = page.openThreads.first(where: { $0.file == file }) { show(line) } },
+                             all: { ways.go(.code(page.id, view: .allFiles)) }) { goingTo = $0 }
             }
         }
         .padding(.horizontal, 16)
@@ -278,7 +345,9 @@ struct ChangesScreen: View {
                     if !page.offers.isEmpty {
                         Flow {
                             ForEach(page.offers, id: \.label) { offer in
-                                if offer.primary {
+                                if offer.picks {
+                                    PickingButton(label: offer.label, primary: offer.primary) { take(offer, picker: $0) }
+                                } else if offer.primary {
                                     Button(offer.label) { take(offer) }.buttonStyle(PrimaryButton()).disabled(offer.label == "Approve" && page.approveDisabled)
                                 } else {
                                     Button(offer.label) { take(offer) }.buttonStyle(PlainButton())
@@ -294,9 +363,9 @@ struct ChangesScreen: View {
     }
 
     /// Does what an offer names: at once, or after the owner's yes to its question.
-    private func take(_ offer: Offer) {
+    private func take(_ offer: Offer, picker: Picker = Picker()) {
         let go = { (why: String) in
-            var action = offer.action
+            var action = picker.on(offer.action)
             if !why.isEmpty { action.text = why }
             let done = await store.act(action, done: offer.done)
             if done, let then = offer.then { ways.go(then) }
@@ -328,6 +397,7 @@ struct PublishBox: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10).background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.line))
+            if !publish.toPush.isEmpty { Text(publish.toPush).font(Type.small).foregroundStyle(Palette.soft) }
             Button("Copy the command") {
                 UIPasteboard.general.string = publish.command
                 store.say("Copied")
@@ -352,6 +422,11 @@ private struct ThreadView: View {
     @State private var busy = false
 
     var body: some View {
+        // what was said before, from the start of the conversation, then the last word with its buttons
+        ForEach(Array(box.earlier.enumerated()), id: \.offset) { _, c in
+            Text(verbatim: c.person + " · " + c.time).font(Type.small).foregroundStyle(Palette.soft)
+            Text(verbatim: c.text).font(Type.body)
+        }
         (Text(box.who).fontWeight(.semibold) + Text(box.when.isEmpty ? "" : " · " + box.when).foregroundStyle(Palette.soft)).font(Type.small)
         Text(box.text).font(Type.body)
         if !box.open {

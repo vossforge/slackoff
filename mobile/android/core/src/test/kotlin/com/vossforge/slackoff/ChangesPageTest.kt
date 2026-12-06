@@ -8,7 +8,9 @@ package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.CLOSE_WHY
+import com.vossforge.slackoff.model.CardButton
 import com.vossforge.slackoff.model.Changes
+import com.vossforge.slackoff.model.CommitLine
 import com.vossforge.slackoff.model.CheckRow
 import com.vossforge.slackoff.model.Confirm
 import com.vossforge.slackoff.model.Editor
@@ -25,6 +27,7 @@ import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.ThreadBox
 import com.vossforge.slackoff.model.ThreadLine
 import com.vossforge.slackoff.model.Turn
+import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.model.changesPage
 import com.vossforge.slackoff.model.reason
 import com.vossforge.slackoff.model.taskPage
@@ -62,7 +65,9 @@ class ChangesPageTest {
         assertEquals("passed", p.checks.firstOrNull()?.state)
         assertEquals(
             listOf(
-                ThreadLine("t1", "checkout/address-form.ts", "Priya Raman: Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
+                ThreadLine("t1", "checkout/address-form.ts", "Priya Raman: Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life.",
+                    14, placed = true, link = HostLink("Open on the code host", "https://code.example.test/lantern/web/pull/388#discussion-1"),
+                ),
             ),
             p.openThreads,
         )
@@ -241,7 +246,9 @@ class ChangesPageTest {
     @Test
     fun `the owner's own conflicted pull request is fixed by the assistant and pushed after one more yes`() {
         val ask = checkNotNull(page("lantern/web#388", ownConflict()))
-        assertEquals(listOf(Offer("Fix the conflict", primary = false, action = Action("pr.fixConflicts", pr = "lantern/web#388"))), ask.actions.dropLast(2))
+        // the assistant does it: the choice of who does it is joined to the button
+        assertEquals(listOf(Offer("Fix the conflict", primary = false, action = Action("pr.fixConflicts", pr = "lantern/web#388"), picks = true)), ask.actions.dropLast(2))
+        assertTrue("on the Home card too", CardButton(ask.actions.first()).picks)
 
         val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Merging main into mia/footer"}""")))
         assertEquals(nothing, running.actions.dropLast(2))
@@ -345,7 +352,7 @@ class ChangesPageTest {
     @Test
     fun `the assistant tests one's own pull request and its report stands with the checks`() {
         val p = checkNotNull(page("lantern/api#405"))
-        assertEquals(Offer("Test it", primary = false, action = Action("pr.test", pr = "lantern/api#405"), done = "The assistant is testing it"), p.testing?.offer)
+        assertEquals(Offer("Test it", primary = false, action = Action("pr.test", pr = "lantern/api#405"), done = "The assistant is testing it", picks = true), p.testing?.offer)
         assertNull(p.testing?.report)
 
         val running = checkNotNull(page("lantern/api#405", ownPull { it.with("testing", json("true")) }))
@@ -495,5 +502,27 @@ class ChangesPageTest {
         assertEquals("No longer needed", why.reason("No longer needed", "57", ""))
         assertEquals("Duplicate. of #6", why.reason("Duplicate", "", " of #6 "))
         assertEquals("the API changed", why.reason("", "", "the API changed"))
+    }
+
+    @Test
+    fun `the commits not pushed yet come first and are counted`() {
+        val commits = json("""[{"hash":"c3c3c3c","title":"Keep the card's last four digits","time":"2026-12-04T12:57:46Z","unpushed":true},{"hash":"b2b2b2b","title":"Ask before saving a card","time":"2026-12-04T11:57:46Z","unpushed":true},{"hash":"a1a1a1a","title":"Save a card after paying","time":"2026-12-03T13:57:46Z"}]""")
+        val s = Fixture.changed { tree -> tree.having("pullRequests", savedCards) { it.with("commits", commits).with("toPush", json("2")) } }
+        val p = checkNotNull(page(savedCards, s))
+        assertEquals(
+            listOf(
+                CommitLine("c3c3c3c", "Keep the card's last four digits", "not pushed · " + Words.ago("2026-12-04T12:57:46Z", Fixture.now), unpushed = true),
+                CommitLine("b2b2b2b", "Ask before saving a card", "not pushed · " + Words.ago("2026-12-04T11:57:46Z", Fixture.now), unpushed = true),
+                CommitLine("a1a1a1a", "Save a card after paying", Words.ago("2026-12-03T13:57:46Z", Fixture.now)),
+            ),
+            p.commits,
+        )
+        assertEquals("2 commits to push", p.commitsNote)
+        assertTrue(p.bottomNotes.toString(), "2 commits to push" in p.bottomNotes)
+
+        val plain = checkNotNull(page(savedCards))
+        assertEquals("a branch whose commits were not read shows none", emptyList<CommitLine>(), plain.commits)
+        assertEquals("", plain.commitsNote)
+        assertFalse(plain.bottomNotes.any { "to push" in it })
     }
 }

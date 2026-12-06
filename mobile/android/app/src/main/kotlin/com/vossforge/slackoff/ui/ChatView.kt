@@ -353,7 +353,7 @@ fun AssistantScreen() {
         }
         // what the conversation offers beside itself: read everything again, or start from nothing
         Flow {
-            PlainButton(if (looking) "Looking, about a minute…" else "Refresh context", enabled = !looking && !busy.on) {
+            PlainButton(if (looking) "Reading…" else "Refresh context", enabled = !looking && !busy.on) {
                 phone.launch { refreshContext() }
             }
             PlainButton("New chat", enabled = !shown.chat("general").empty) {

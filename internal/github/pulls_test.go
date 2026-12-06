@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ const pullsAnswer = `{"data":{
    "createdAt":"2026-03-01T09:00:00Z","updatedAt":"2026-03-03T10:00:00Z","baseRefName":"main","headRefName":"agent/t-1-round-prices","headRefOid":"abc123","mergeable":"CONFLICTING",
    "author":{"login":"example-login"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
    "reviewDecision":"CHANGES_REQUESTED",
+   "named":{"nodes":[{"commit":{"messageHeadline":"KITE-12 round once"}},{"commit":{"messageHeadline":"tidy"}}]},
    "timelineItems":{"nodes":[
      {"createdAt":"2026-03-01T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
      {"createdAt":"2026-03-02T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
@@ -34,7 +36,7 @@ const pullsAnswer = `{"data":{
      {"requestedReviewer":{"__typename":"Team","name":"Payments"}},
      {"requestedReviewer":null}]},
    "latestReviews":{"nodes":[
-     {"state":"CHANGES_REQUESTED","submittedAt":"2026-03-02T08:00:00Z","author":{"__typename":"User","login":"sam-okoro"}},
+     {"state":"CHANGES_REQUESTED","submittedAt":"2026-03-02T08:00:00Z","body":"Two things first.","url":"https://github.com/example-org/shop/pull/12#pullrequestreview-1","author":{"__typename":"User","login":"sam-okoro"}},
      {"state":"COMMENTED","submittedAt":"2026-03-02T09:00:00Z","author":{"__typename":"Bot","login":"lint-helper"}},
      {"state":"DISMISSED","submittedAt":"2026-03-02T09:30:00Z","author":{"__typename":"User","login":"kim-park"}}]},
    "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[
@@ -46,6 +48,9 @@ const pullsAnswer = `{"data":{
    "reviewThreads":{"nodes":[
      {"id":"T1","isResolved":false,"isOutdated":false,"path":"price.go","line":14,"originalLine":14,"diffSide":"RIGHT",
       "opener":{"nodes":[{"author":{"__typename":"User","login":"sam-okoro"}}]},
+      "said":{"nodes":[{"author":{"__typename":"User","login":"sam-okoro"},"body":"Round it once?","createdAt":"2026-03-02T07:00:00Z","url":"https://github.com/example-org/shop/pull/12#discussion_r0",
+        "diffHunk":"@@ -10,4 +10,5 @@ func total()\n \tsum := 0\n-\tsum = round(sum)\n+\tfor _, x := range xs {\n+\t\tsum += round(x)   \n+\t}"},
+       {"author":{"__typename":"Bot","login":"lint-helper"},"body":"noise","createdAt":"2026-03-02T07:30:00Z","url":"https://github.com/example-org/shop/pull/12#discussion_r9"}]},
       "latest":{"nodes":[{"author":{"__typename":"User","login":"sam-okoro"},"body":"Why round here?","createdAt":"2026-03-02T08:00:00Z","url":"https://github.com/example-org/shop/pull/12#discussion_r1"}]}},
      {"id":"T2","isResolved":true,"isOutdated":true,"path":"price.go","line":null,"originalLine":9,"diffSide":"LEFT",
       "opener":{"nodes":[{"author":{"__typename":"Bot","login":"lint-helper"}}]},
@@ -59,7 +64,11 @@ const pullsAnswer = `{"data":{
  "asked":{"nodes":[
   {"number":30,"title":"Add gift cards","url":"https://github.com/example-org/shop/pull/30","isDraft":false,"merged":false,"baseRefName":"main","headRefName":"gift-cards","headRefOid":"fff000","mergeable":"MERGEABLE",
    "author":{"login":"rosa-lin"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
-   "timelineItems":{"nodes":[{"createdAt":"2026-03-03T07:00:00Z","requestedReviewer":{"login":"example-login"}}]}}]}
+   "timelineItems":{"nodes":[{"createdAt":"2026-03-03T07:00:00Z","requestedReviewer":{"login":"example-login"}}]},
+   "reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"example-login"}}]}},
+  {"number":31,"title":"Rename the cart","url":"https://github.com/example-org/shop/pull/31","isDraft":false,"merged":false,"baseRefName":"main","headRefName":"rename-cart","headRefOid":"fff001","mergeable":"MERGEABLE",
+   "author":{"login":"sam-okoro"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
+   "reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Team","name":"Shop core"}},{"requestedReviewer":{"__typename":"User","login":"kim-park"}}]}}]}
 },"errors":[{"type":"FORBIDDEN","path":["mine","nodes",0,"commits"],"message":"Resource not accessible"}]}`
 
 func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
@@ -87,7 +96,7 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 			t.Errorf("the question must only read, with its limits filled in: %s", q.Query)
 		}
 		if q.Variables["mine"] != "is:pr is:open archived:false sort:updated-desc author:example-login" ||
-			q.Variables["asked"] != "is:pr is:open archived:false sort:updated-desc review-requested:example-login" ||
+			q.Variables["asked"] != "is:pr is:open archived:false sort:updated-desc user-review-requested:example-login" ||
 			q.Variables["merged"] != "is:pr is:merged sort:updated-desc author:example-login merged:>=2026-02-20" {
 			t.Errorf("asked for %v", q.Variables)
 		}
@@ -107,6 +116,9 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 	p := got.Mine[0]
 	if p.Repo != "example-org/shop" || p.Number != 12 || p.Author != "example-login" || p.Head != "agent/t-1-round-prices" || p.Base != "main" || p.DefaultBranch != "main" || p.HeadCommit != "abc123" {
 		t.Errorf("the pull request: %+v", p)
+	}
+	if !slices.Equal(p.Commits, []string{"KITE-12 round once", "tidy"}) {
+		t.Errorf("its commit messages, where a ticket may be named: %q", p.Commits)
 	}
 	if !p.Conflict || p.Decision != ReviewChanges || p.CI != CheckFail || p.Draft || p.Merged {
 		t.Errorf("its state: conflict %v, decision %q, checks %q", p.Conflict, p.Decision, p.CI)
@@ -138,6 +150,15 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 	open, closed := p.Threads[0], p.Threads[1]
 	if open.ID != "T1" || open.Resolved || open.File != "price.go" || open.Line != 14 || open.Old || open.Last != "sam-okoro" || open.Bot || open.Text != "Why round here?" || !strings.HasPrefix(open.Link, "https://github.com/") {
 		t.Errorf("the open thread: %+v", open)
+	}
+	if open.Code != "-\tsum = round(sum)\n+\tfor _, x := range xs {\n+\t\tsum += round(x)\n+\t}" {
+		t.Errorf("the code above the thread: %q", open.Code)
+	}
+	if len(open.Said) != 2 || open.Said[0].Login != "sam-okoro" || open.Said[0].Text != "Round it once?" || !strings.HasSuffix(open.Said[0].Link, "#discussion_r0") || !open.Said[1].Bot {
+		t.Errorf("what was said in the thread: %+v", open.Said)
+	}
+	if r := p.Reviews[0]; r.Text != "Two things first." || !strings.HasSuffix(r.Link, "#pullrequestreview-1") {
+		t.Errorf("the review's words: %+v", r)
 	}
 	if !closed.Resolved || !closed.Outdated || closed.Line != 9 || !closed.Old || !closed.Bot || closed.Last != "example-login" || closed.Link != "" {
 		t.Errorf("the closed thread: %+v", closed)
@@ -321,5 +342,28 @@ func TestAnOrganisationsSingleSignOnAndApprovalAreNamed(t *testing.T) {
 	}
 	if got, _ := answer(200, "", pullsAnswer).Pulls(ctx, "github_pat_example", "example-login", time.Now()); got.Note != "" {
 		t.Errorf("a fine-grained token that sees pull requests: %q", got.Note)
+	}
+}
+
+func TestAReviewAskedOnlyOfTheOwnersTeamIsNotWaitingForTheOwner(t *testing.T) {
+	ask := func(typ, who string) struct {
+		Reviewer *gqlActor `json:"requestedReviewer"`
+	} {
+		a := &gqlActor{Type: typ, Login: who}
+		if typ == "Team" {
+			a = &gqlActor{Type: typ, Name: who}
+		}
+		return struct {
+			Reviewer *gqlActor `json:"requestedReviewer"`
+		}{a}
+	}
+	var team, person, someoneElse gqlPull
+	team.Number, person.Number, someoneElse.Number = 1, 2, 3
+	team.Requests.Nodes = append(team.Requests.Nodes, ask("Team", "example-login")) // a team named like the owner is still a team
+	person.Requests.Nodes = append(person.Requests.Nodes, ask("Team", "Shop core"), ask("User", "Example-Login"))
+	someoneElse.Requests.Nodes = append(someoneElse.Requests.Nodes, ask("User", "kim-park"))
+	got := askedInPerson([]gqlPull{team, person, someoneElse, {}}, "example-login")
+	if len(got) != 1 || got[0].Number != 2 {
+		t.Errorf("kept %+v, want only the one asked of the owner in person", got)
 	}
 }

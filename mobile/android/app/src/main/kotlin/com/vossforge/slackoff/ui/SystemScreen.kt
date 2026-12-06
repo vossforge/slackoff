@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
@@ -189,6 +190,7 @@ private fun OwnParts(page: SystemPage, named: String?, send: (Action, String?) -
             style = Type.small, color = palette.accent,
         )
     }
+    val uri = LocalUriHandler.current
     for (agent in page.agents) {
         RowCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -196,6 +198,10 @@ private fun OwnParts(page: SystemPage, named: String?, send: (Action, String?) -
                 if (agent.chip.isNotEmpty()) Pill(agent.chip)
             }
             Text(agent.text, style = Type.small, color = palette.soft)
+            agent.plan?.let { plan ->
+                Text("! " + plan.text, style = Type.small, color = palette.warn)
+                if (plan.link.isNotEmpty()) LeadLink(plan.label, small = true) { runCatching { uri.openUri(plan.link) } }
+            }
             val button = agent.button
             val does = button?.does
             if (button != null && does is Deed.Send) Flow(Modifier.padding(top = 4.dp)) { PlainButton(button.label) { send(does.action, button.done) } }

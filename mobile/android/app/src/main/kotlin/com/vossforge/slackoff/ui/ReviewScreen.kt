@@ -61,6 +61,7 @@ import com.vossforge.slackoff.model.Testing
 @Composable
 fun ReviewScreen(id: String) {
     val phone = LocalPhone.current
+    val ways = LocalWays.current
     val shown = LocalShown.current
     val page = shown.review(id)
     val open = remember { mutableStateMapOf<String, Boolean>() }
@@ -118,7 +119,7 @@ fun ReviewScreen(id: String) {
                             page.noCode != null -> Text(page.noCode!!, Modifier.padding(vertical = 12.dp), style = Type.body, color = palette.soft)
                             page.files.isEmpty() -> Text("Loading the changes…", Modifier.padding(vertical = 12.dp), style = Type.body, color = palette.soft)
                         }
-                        if (page.noCode == null) ChangedFiles(page.files, open, goFile)
+                        if (page.noCode == null && page.files.isNotEmpty()) ChangedFiles(page.files, open, goFile, all = { ways.go(com.vossforge.slackoff.model.Place.Code(id)) })
                     }
                     Column {
                         DiffList(

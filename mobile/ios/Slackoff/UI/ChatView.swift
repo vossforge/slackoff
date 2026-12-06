@@ -206,20 +206,23 @@ struct IconShape: Shape {
 
 /// A button that starts the assistant and, joined to it as one control, the choice of who does it:
 /// the web's withPicker. The choice shows the model's mark, its short name and ▾, behind a thin line.
+/// Filled when it is what the page expects; otherwise outlined like any other button, one border round both halves.
 struct WithPicker: View {
     var label: String
+    var primary = true
     @Binding var picker: Picker
     @Binding var open: Bool
     var press: () -> Void
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8)
         HStack(spacing: 0) {
             Button(action: press) {
                 Text(label).font(.system(.subheadline, weight: .medium))
                     .padding(.leading, 14).padding(.trailing, 12).frame(minHeight: 44).contentShape(Rectangle())
             }
-            Color.white.opacity(0.35).frame(width: 1)
+            (primary ? Color.white.opacity(0.35) : Palette.lineStrong).frame(width: 1)
             Button { open = true } label: {
                 HStack(spacing: 5) {
                     ModelMark(kind: picker.mark, size: 13)
@@ -232,10 +235,28 @@ struct WithPicker: View {
         }
         .fixedSize()
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .background(Palette.clay, in: RoundedRectangle(cornerRadius: 8))
+        .foregroundStyle(primary ? Color.white : Palette.ink)
+        .background(primary ? Palette.clay : Palette.surface, in: shape)
+        .overlay(shape.stroke(primary ? Color.clear : Palette.lineStrong))
         .opacity(enabled ? 1 : 0.5)
         .sheet(isPresented: $open) { PickerSheet(picker: $picker) }
+    }
+}
+
+/// A button of a list (a card's, a pull request's) that starts the assistant, with its own choice of who does it.
+/// The choice goes with this one press and is then forgotten.
+struct PickingButton: View {
+    var label: String
+    var primary = false
+    var press: (Picker) -> Void
+    @State private var picker = Picker()
+    @State private var open = false
+
+    var body: some View {
+        WithPicker(label: label, primary: primary, picker: $picker, open: $open) {
+            press(picker)
+            picker = Picker()
+        }
     }
 }
 
@@ -584,7 +605,7 @@ struct AssistantScreen: View {
             }
             // what the conversation offers beside itself: read everything again, or start from nothing
             Flow {
-                Button(looking ? "Looking, about a minute…" : "Refresh context") { Task { await store.refreshContext() } }.disabled(looking || busy)
+                Button(looking ? "Reading…" : "Refresh context") { Task { await store.refreshContext() } }.disabled(looking || busy)
                 Button("New chat") {
                     asked = Asked(confirm: Confirm(title: "Start a new chat?", lines: ["Everything said in this chat is removed. The next question starts from nothing."],
                                                    yes: "Start a new chat")) { [store] in

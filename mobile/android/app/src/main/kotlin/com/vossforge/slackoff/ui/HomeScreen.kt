@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.Phone
 import com.vossforge.slackoff.Shown
 import com.vossforge.slackoff.model.ActLine
+import com.vossforge.slackoff.model.ChatLook
 import com.vossforge.slackoff.model.HomePage
 import com.vossforge.slackoff.model.Own.HOME
 import com.vossforge.slackoff.model.Own.TEST_DATA
@@ -132,6 +133,8 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                             Text(look.text, Modifier.weight(1f), style = Type.small, color = if (look.warn) palette.warn else palette.soft)
                             IconButton(LineIcons.refresh, look.button.label, !look.looking, spinning = look.looking) { phone.launch { refreshContext() } }
                         }
+                        // why, and what to do, folded as in the browser
+                        if (look.why.isNotEmpty()) Fold(ChatLook.DETAILS) { Text(look.why, style = Type.small, color = palette.soft) }
                     }
                     page.errors?.let { errors -> LeadLink(errors.label, underline = true) { ways.go(errors.to) } }
                 }
@@ -140,8 +143,8 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
 
                 for (section in page.sections) {
                     Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp)) {
-                        if (section.title.isNotEmpty()) Text(section.title, Modifier.padding(bottom = 2.dp).semantics { heading() }, style = Type.section)
-                        for (c in section.cards) {
+                        if (section.title.isNotEmpty()) Text(section.title + (if (section.reading) com.vossforge.slackoff.model.Reading.MARK else ""), Modifier.padding(bottom = 2.dp).semantics { heading() }, style = Type.section)
+                        ByTicket(section.cards, { it.ticket }) { c ->
                             CardView(c, Modifier.onGloballyPositioned { places[c.id] = it.positionInRoot().y - top + scroll.value })
                         }
                     }

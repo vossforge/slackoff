@@ -66,23 +66,17 @@ object CodeWords {
     }
 }
 
-data class FileRow(val name: String, val changed: Boolean)
+/**
+ * Every file of the project as folders ([FileTree]): closed until opened, and
+ * while a part of a name is typed only the files that have it, in their
+ * folders, opened. At most [CodeWords.MOST_FILES] rows are drawn.
+ */
+data class FileList(val placeholder: String, val rows: List<TreeRow>, val empty: String? = null, val more: String? = null, val first: String? = null)
 
-/** The list of files: the changed ones first, then the rest up to [CodeWords.MOST_FILES]. */
-data class FileList(val placeholder: String, val rows: List<FileRow>, val empty: String? = null, val more: String? = null)
-
-fun fileList(files: List<String>, changed: Set<String>, filter: String = ""): FileList {
-    val words = filter.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val fits = files.filter { f -> words.all { f.lowercase().contains(it) } }
-    val mine = fits.filter { it in changed }
-    val rest = fits.filter { it !in changed }
-    val most = CodeWords.MOST_FILES
-    return FileList(
-        CodeWords.filter(files.size),
-        mine.map { FileRow(it, true) } + rest.take(most).map { FileRow(it, false) },
-        if (fits.isEmpty()) CodeWords.NO_FILE else null,
-        if (rest.size > most) "And ${rest.size - most} more: type a part of the name to narrow the list." else null,
-    )
+fun fileList(top: Folder, filter: String = "", open: (String) -> Boolean? = { null }): FileList {
+    val words = FileTree.words(filter)
+    val drawn = FileTree.walk(top, open, words, CodeWords.MOST_FILES)
+    return FileList(CodeWords.filter(top.count), drawn.rows, if (drawn.found == 0) CodeWords.NO_FILE else null, drawn.moreWords, drawn.firstFile)
 }
 
 data class FileLine(val number: Int, val text: String, val green: Boolean)

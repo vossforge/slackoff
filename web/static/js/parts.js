@@ -6,7 +6,7 @@ import { h, ago, span, clock, day, dayName, link, firstParagraph, md, icon, mark
 import { state, act, send, changed, prefs, person, pr as prById, prView, task, taskView, dialog, notice, pendingFor, conversationOf, isOwn, applyCode } from "./store.js";
 import { attachTools, attachedRow, takeAttached, giveBack, takeFiles, sentFiles } from "./attach.js";
 import { selectedName, openCode } from "./code.js";
-import { fileTree, asTree } from "./filetree.js";
+import { fileTree, asTree, treeView, folderCount } from "./filetree.js";
 import { lineAsks } from "./lineask.js";
 
 /** The name as a logo: "SlackOFF", the ending in round orange capitals. */
@@ -156,6 +156,38 @@ const HOST_MARK = { GitLab: "gitlab" };
 export function source(kind, host) {
   const from = kind === "pr" && host ? "From " + host : SOURCES[kind], drawn = kind === "pr" && HOST_MARK[host] || MARK_OF[kind];
   return h("span", { class: "src src-" + kind, role: "img", "aria-label": from, title: from }, drawn ? mark(drawn) : icon(kind));
+}
+
+// --- what a reviewer asked to change, as the code host keeps it; shown as plain text ---
+
+const askPlace = (th) => (th.file || "") + (th.file && th.line ? ":" + th.line : "");
+
+/** On a card: the review's words and the first two conversations, each on one short line, and how many more. */
+export function asksShort(a) {
+  if (!a) return null;
+  const threads = a.threads || [], more = threads.length - 2;
+  return [
+    a.summary ? h("p", { class: "one-line" }, "“" + a.summary + "”") : null,
+    threads.slice(0, 2).map((th) => h("p", { class: "one-line" }, askPlace(th) ? h("span", { class: "muted" }, askPlace(th) + " ") : null, "“" + (th.comments?.[0]?.text || "") + "”")),
+    more > 0 ? h("p", { class: "muted small" }, more + " more") : null,
+  ];
+}
+
+/** On the pull request's page: the whole review, each open conversation with its code, every comment and its way to the code host. */
+export function asksFull(p) {
+  const a = p.changesAsked;
+  if (!a) return null;
+  const there = "Open on " + (p.host || "the code host");
+  return box("What was asked", [
+    h("p", { class: "muted small" }, h("strong", {}, person(a.person)), " · " + ago(a.time), a.link ? [" · ", link(a.link, there)] : null),
+    a.summary ? h("p", { class: "asked-text" }, a.summary) : null,
+    (a.threads || []).map((th) => h("div", { class: "ask-thread" },
+      h("p", { class: "muted small" }, askPlace(th) ? h("code", {}, askPlace(th)) : null, th.link ? [askPlace(th) ? " · " : null, link(th.link, there)] : null),
+      th.code ? h("pre", { class: "ask-code" }, th.code) : null,
+      (th.comments || []).map((c) => h("div", { class: "ask-said" },
+        h("p", { class: "small" }, h("strong", {}, person(c.person)), h("span", { class: "muted" }, " · " + ago(c.time))),
+        h("p", { class: "asked-text" }, c.text))))),
+  ], { key: "asked:" + p.id, count: (a.threads || []).length || null, pad: true });
 }
 
 /** A small "↗" to the same pull request on its code host, among a card's facts. */
@@ -375,6 +407,39 @@ export function keyLink(key, known = false) {
   return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key), out ? [" ", out] : null);
 }
 
+/** The tickets of the tracker a pull request is for, the main one first: the server reads them from its task,
+ * branch, title, description and commit messages (rules.PullTickets). */
+export const ticketsOf = (id) => prView(id)?.tickets || [];
+
+/** Things about pull requests gathered under the first ticket each is for, in the order the first of each
+ * ticket comes; those for no ticket after them, each on its own. A pull request for two tickets is under the
+ * first, and says "also" the other (alsoFor). */
+export function byTicket(items, idOf = (x) => x.id) {
+  const groups = new Map(), loose = [];
+  for (const it of items) {
+    const k = ticketsOf(idOf(it))[0];
+    if (!k) loose.push({ key: "", items: [it] });
+    else if (groups.has(k)) groups.get(k).items.push(it);
+    else groups.set(k, { key: k, items: [it] });
+  }
+  return [...groups.values(), ...loose];
+}
+
+/** One ticket as a card: its key (to the task, when there is one) and title, then its pull requests. */
+export function ticketGroup(key, rows, count) {
+  const t = task(key);
+  return h("section", { class: "ticket-group", data: { ticket: key } },
+    h("div", { class: "ticket-head" }, keyLink(key), t?.title ? h("span", { class: "ticket-title" }, t.title) : null,
+      h("span", { class: "muted small" }, count === 1 ? "1 pull request" : count + " pull requests")),
+    rows);
+}
+
+/** "also KITE-14": quietly, the other tickets a pull request is for, where it shows under one of them. */
+export function alsoFor(id, but, others = null) {
+  const rest = (others || ticketsOf(id)).filter((k) => k !== but);
+  return rest.length ? h("span", { class: "muted small also" }, "also ", rest.map((k, i) => [i ? ", " : "", keyLink(k)])) : null;
+}
+
 /** The pull requests of a task, from every code host and repository: grouped by repository when there are several. */
 export function taskPulls(key) {
   const v = taskView(key), pulls = v.pulls || [];
@@ -382,8 +447,10 @@ export function taskPulls(key) {
   const row = (p, repo) => h("p", { class: "line-item pull-line" },
     repo ? h("span", { class: "muted" }, p.repo + " · ") : null,
     prById(p.id) ? h("a", { href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", {}, p.title),
-    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "")), " ", outLink(p.link, p.host),
-    p.reason ? h("span", { class: "muted close-reason" }, " · Closed: " + p.reason) : null);
+    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "") + (toPushLine(prById(p.id)) ? " · " + toPushLine(prById(p.id)) : "")), " ", outLink(p.link, p.host),
+    p.reason ? h("span", { class: "muted close-reason" }, " · Closed: " + p.reason) : null,
+    p.also?.length ? [" ", alsoFor(p.id, key, p.also)] : null,
+    prById(p.id) ? mergeControl(prById(p.id)) : null);
   const repos = [...new Set(pulls.map((p) => p.repo))];
   return h("div", { class: "task-pulls" },
     h("p", { class: "muted small" }, pulls.length === 1 ? "1 pull request" : pulls.length + " pull requests", v.repos > 1 ? " · " + v.repos + " repos" : "",
@@ -392,17 +459,31 @@ export function taskPulls(key) {
       : pulls.map((p) => row(p, true)));
 }
 
-/** One pull request as a line of a list: what it is, where it lives, what happens next. */
-export function prRow(p) {
+/** "3 commits to push": what the local branch holds that the code host does not have yet. */
+export const toPushLine = (p) => (p?.toPush ? (p.toPush === 1 ? "1 commit to push" : p.toPush + " commits to push") : "");
+
+/** The branch's commits as the local folder holds them: the ones not pushed yet first, marked quietly. */
+export function commitList(p) {
+  const cs = p.commits || [];
+  if (!cs.length) return null;
+  return box("Commits", cs.map((c) => h("p", { class: c.unpushed ? "line-item commit unpushed" : "line-item commit" },
+    h("code", {}, c.hash), " ", h("span", { class: "grow" }, c.title), " ", h("span", { class: "muted small" }, (c.unpushed ? "not pushed · " : "") + ago(c.time)))),
+  { key: "commits:" + p.id, open: p.toPush > 0, count: cs.length, note: toPushLine(p), pad: true });
+}
+
+/** One pull request as a line of a list: what it is, where it lives, what happens next. Under a ticket's card
+ * (ticket) its key is the card's; the row says only what else it is for. */
+export function prRow(p, { ticket = "" } = {}) {
   const v = prView(p.id), who = reviewersLine(p);
   const repoDefault = state.snap.repositories.find((r) => r.name === p.repo)?.defaultBranch || "main";
   return h("article", { class: "pr-row" }, source(p.number ? "pr" : "local", p.host),
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("a", { class: "title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title), stateBadge(p), p.number ? ciBadge(p) : null),
       h("div", { class: "meta" },
-        keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
+        ticket ? alsoFor(p.id, ticket) : keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
-        p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null),
+        p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null,
+        p.toPush ? h("span", {}, toPushLine(p)) : null),
       h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),
     h("div", { class: "actions" }, mergeControl(p), conflictControl(p), prMenu(p)));
 }
@@ -504,7 +585,7 @@ export function testReport(p) {
 export function mergeReason(p) {
   if (!p.number || p.state === "merged" || p.state === "closed") return null;
   const v = prView(p.id);
-  if (p.state === "approved" && v.mergeable) return null;
+  if (v.mergeable) return null;
   const why = p.conflict ? `It conflicts with ${p.base}` : p.ci?.state === "fail" ? "Checks are failing" : v.mergeBlock ? v.mergeBlock
     : p.state === "draft" ? "It is a draft" : p.state === "changes" ? "Changes were asked for" : "It is not approved yet";
   return h("span", { class: "muted merge-reason" }, "Not ready to merge: " + why[0].toLowerCase() + why.slice(1));
@@ -513,7 +594,7 @@ export function mergeReason(p) {
 /** Everything done to one pull request, in one row under its title: merge, fix and push, close. */
 export function prActions(p, more = []) {
   if (!p.number) return null;
-  const items = [p.state === "approved" && prView(p.id).mergeable ? mergeControl(p) : mergeReason(p), conflictControl(p), ...more, closeControl(p)].flat().filter(Boolean);
+  const items = [prView(p.id).mergeable ? mergeControl(p) : mergeReason(p), conflictControl(p), ...more, closeControl(p)].flat().filter(Boolean);
   return items.length ? h("div", { class: "row pr-actions" }, items) : null;
 }
 
@@ -524,11 +605,13 @@ function prMenu(p) {
     () => h("button", { class: "quiet", onclick: () => { state.open.popup = null; closePull(p); } }, "Close…"));
 }
 
-/** The merge button, or the reason there is none. */
+/**
+ * The Merge button with its confirm, wherever a pull request is ready to merge. It goes by the
+ * server's one answer, mergeable: the line that says "ready to merge" says it by the same answer,
+ * and while it is false that line already says why, so nothing is drawn here.
+ */
 export function mergeControl(p) {
-  const v = prView(p.id);
-  if (p.state !== "approved") return null;
-  if (!v.mergeable) return h("span", { class: "muted" }, v.mergeBlock);
+  if (!p?.number || p.state === "merged" || p.state === "closed" || !prView(p.id).mergeable) return null;
   const repoDefault = state.snap.repositories.find((r) => r.name === p.repo)?.defaultBranch || "main";
   return h("button", {
     class: "primary",
@@ -596,13 +679,13 @@ const face = (kind) => (kind === "claude" ? mark("claude") : icon(kind));
  * Who answers and how hard it thinks: a round button with the agent's mark, the choice in a pop-up.
  * It applies to one request and is not remembered.
  */
-export function picker(key, joined = false) {
+export function picker(key, joined = false, look = "") {
   const model = state.drafts[key + ":model"] || "", effort = state.drafts[key + ":effort"] || "";
   const [, name, kind] = MODELS.find(([v]) => v === model) || MODELS[0];
   const says = `Model: ${name} · effort: ${EFFORTS.find(([v]) => v === effort)?.[1] || "Automatic"}`;
   const set = (what, v) => { state.drafts[key + ":" + what] = v; changed(); };
   const shown = joined ? [face(kind), h("span", {}, model ? name : "Auto"), h("span", { class: "caret", "aria-hidden": "true" }, "▾")] : face(kind);
-  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" : "") + (model || effort ? " chosen" : ""), title: says, "aria-label": says }, shown, () => [
+  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" + (look ? " " + look : "") : "") + (model || effort ? " chosen" : ""), title: says, "aria-label": says }, shown, () => [
     h("p", { class: "popup-title" }, "Who answers"),
     h("div", { role: "radiogroup", "aria-label": "Model", onkeydown: arrows }, MODELS.map(([v, text, k]) =>
       choice("radio", "Model:" + key, v, model === v, false, { class: model === v ? "pick-row on" : "pick-row", onclick: () => set("model", v) },
@@ -612,9 +695,14 @@ export function picker(key, joined = false) {
   ]);
 }
 
-/** A button that starts the assistant and, joined to it as one control, the choice of who does it. */
+/**
+ * A button that starts the assistant and, joined to it as one split button, the choice of who does it:
+ * the two halves share the button's look (filled, outlined or quiet), its height, one border and radius, and a thin divider.
+ */
 export function withPicker(key, button) {
-  return h("span", { class: "joined" }, button, picker(key, true));
+  const cls = " " + (button.className || "") + " ";
+  const look = cls.includes(" primary ") ? "primary" : cls.includes(" quiet ") ? "quiet" : "plain";
+  return h("span", { class: "joined " + look }, button, picker(key, true, look));
 }
 
 export function picked(key) {
@@ -669,7 +757,19 @@ export async function press(key, action, busy) {
   return ok;
 }
 
-const looking = () => !!state.snap?.chat?.looking;
+/**
+ * Whether a block is being read now: "code" (the pull requests and reviews), "tracker", "chat" or "alerts";
+ * with none named, whether any is. Each block fills by itself when its read lands.
+ */
+export function readingNow(block) {
+  const r = state.snap?.reading || {}, chat = !!state.snap?.chat?.looking;
+  return block ? !!r[block] || (block === "chat" && chat) : chat || Object.values(r).some(Boolean);
+}
+
+/** The quiet word beside a block whose new read has not landed yet; nothing otherwise. */
+export const readingMark = (block) => (readingNow(block) ? h("span", { class: "muted small reading", role: "status" }, " · reading…") : null);
+
+const looking = () => readingNow();
 
 /** Whether the chat, the code host and the tracker are being read again. */
 export const refreshing = () => underWay("refresh", looking());
@@ -678,7 +778,7 @@ export const refreshing = () => underWay("refresh", looking());
 export function refreshButton(label = "", what = "Read the chat, the code host and the tracker again") {
   const busy = refreshing();
   return h("button", { class: (label ? "quiet with-icon" : "icon-button") + (busy ? " spinning" : ""), disabled: busy, title: what, "aria-label": label ? null : what, onclick: () => press("refresh", { type: "context.refresh" }, looking) },
-    icon("refresh"), label ? (busy ? "Looking, about a minute…" : label) : null);
+    icon("refresh"), label ? (busy ? "Reading…" : label) : null);
 }
 
 /**
@@ -782,15 +882,20 @@ const isTest = (name) => /(_test\.|\.test\.|\.spec\.|(^|\/)tests?\/)/.test(name)
  * A unified diff. `under(file, line)` returns what is shown under a line;
  * `editor(file, line)` returns the editor opened by activating a line.
  */
-/** The way to the code a pull request does not change: every file of the project, and from there a whole file or where a name is used. */
-export const allFiles = (id) => h("button", { title: "Every file of the project as this pull request leaves it. Double-click a name in the code to see where it is used", onclick: () => openCode(id) }, "All files");
+/** The way to the code a pull request does not change: every file of the project, and from there a whole file or where a name is used. Quiet, in the line above the files. */
+export const allFiles = (id) => h("button", { class: "quiet tree-all", title: "Every file of the project as this pull request leaves it. Double-click a name in the code to see where it is used", onclick: () => openCode(id) }, "All files");
 
-/** The changes of a pull request, file by file. code, when given, opens the code beyond the changes: a whole file or where a name is used. */
-export function diffView(id, files, { under, editor, marked, code }) {
+/**
+ * The changes of a pull request, file by file. code, when given, opens the
+ * code beyond the changes: a whole file or where a name is used. comments(path)
+ * counts the open comments of reviewers on a file or under a folder, shown on
+ * the files above; onTalk(path) opens the first on a file.
+ */
+export function diffView(id, files, { under, editor, marked, code, comments = null, onTalk = null }) {
   if (files === "loading" || !files) return h("p", { class: "loading", role: "status" }, "Loading the changes…");
   if (files === "failed") return empty("The changes could not be loaded.");
   if (!files.length) return empty("Nothing to show yet.");
-  return h("div", { class: "diff" }, changedFiles(id, files), files.map((f) => {
+  return h("div", { class: "diff" }, changedFiles(id, files, { all: code ? allFiles(id) : null, comments, onTalk }), files.map((f) => {
     const key = `file:${id}:${f.name}`;
     const openByDefault = !isTest(f.name) || marked(f.name);
     const total = f.added + f.removed, green = total ? Math.round((f.added / total) * 5) : 0;
@@ -830,6 +935,7 @@ const plusMinus = (added, removed) => h("span", { class: "diffstat", "aria-label
 /** Opens a file's diff and brings it into view. */
 export function jumpToFile(id, name) {
   state.open[`file:${id}:${name}`] = true;
+  state.open[`at:${id}`] = name; // marked in the list of files
   changed();
   setTimeout(() => {
     const all = document.querySelectorAll ? [...document.querySelectorAll(".diff > details")] : [];
@@ -838,26 +944,41 @@ export function jumpToFile(id, name) {
 }
 
 /**
- * The changed files above the diff. A few stay a flat list; more are folders
- * that fold, each with how many files changed under it and its +/−. A folder
- * that only holds one folder is one row with it ("src/app/ui"). What is folded
- * stays so while the page is open. A file's name jumps to its diff.
+ * The changed files above the diff, calm: a line with "All files" at its
+ * right (and, when every file is under one folder, that folder's name once);
+ * then a few files flat, or more as folders that fold, closed until opened,
+ * a closed folder with its +/−. A folder that only holds one folder is one row
+ * with it. What is opened stays so while the page is open. A file jumps to its
+ * diff; the one last jumped to is marked softly. A file or folder with open
+ * comments of reviewers says how many; on a file the count opens the first.
+ * The tree is the one the code sheet uses too.
  */
-export function changedFiles(id, files) {
-  const fileRow = (f, label) => h("li", { class: "tree-file" },
-    h("button", { class: "tree-link", title: f.path, onclick: () => jumpToFile(id, f.path) }, label), " ", plusMinus(f.added, f.removed));
-  if (files.length < 2) return null; // one file is its own list
+const trees = new WeakMap(); // the files of a diff → their folders, built once
+export function changedFiles(id, files, { all = null, comments = null, onTalk = null } = {}) {
+  const talk = comments || (() => 0), talkOn = onTalk;
+  if (files.length < 2) return all ? h("div", { class: "tree-head" }, h("span", {}), all) : null; // one file is its own list
+  const stat = (r) => plusMinus(r.added, r.removed);
   if (!asTree(files)) {
+    const at = state.open[`at:${id}`];
     return h("nav", { class: "file-tree flat", "aria-label": "Changed files" },
-      h("ul", {}, files.map((f) => fileRow({ path: f.name, added: f.added, removed: f.removed }, f.name))));
+      all ? h("div", { class: "tree-head" }, h("span", {}), all) : null,
+      files.map((f) => {
+        const cut = f.name.lastIndexOf("/"), n = talk(f.name);
+        return h("button", { class: "tree-row tree-file" + (f.name === at ? " on" : ""), title: f.name, "aria-current": f.name === at ? "true" : null, onclick: () => jumpToFile(id, f.name) },
+          h("span", { class: "tree-icon", "aria-hidden": "true" }, icon("file")),
+          h("span", { class: "tree-name" }, cut > 0 ? h("span", { class: "tree-dirname" }, f.name.slice(0, cut + 1)) : null, f.name.slice(cut + 1)),
+          n ? h("span", { class: "tree-talk", title: n === 1 ? "1 open comment" : `${n} open comments`, "aria-label": n === 1 ? "1 open comment" : `${n} open comments`,
+            onclick: talkOn ? (e) => { e.stopPropagation(); talkOn(f.name); } : null }, icon("chat"), String(n)) : null,
+          h("span", { class: "tree-stat" }, stat(f)));
+      }));
   }
-  const inside = (d) => h("ul", {}, d.dirs.map(folder), d.files.map((f) => fileRow(f, f.name)));
-  const folder = (d) => h("li", { class: "tree-dir" }, folding(`tree:${id}:${d.path}`,
-    h("span", { class: "tree-head" }, h("span", { class: "tree-name" }, d.name + "/"),
-      h("span", { class: "muted" }, d.count === 1 ? "1 file" : d.count + " files"), plusMinus(d.added, d.removed)),
-    () => inside(d), true, null));
-  const top = fileTree(files);
-  return h("nav", { class: "file-tree", "aria-label": "Changed files" }, inside(top));
+  if (!trees.has(files)) trees.set(files, fileTree(files));
+  return h("nav", { class: "changed-files" }, treeView({
+    top: trees.get(files), label: "Changed files", head: all, talk, onTalk: talkOn,
+    kept: { get: (path) => state.open[`tree:${id}:${path}`], set: (path, v) => { state.open[`tree:${id}:${path}`] = v; } },
+    go: (path) => jumpToFile(id, path), at: () => state.open[`at:${id}`],
+    folder: stat, file: stat,
+  }));
 }
 
 export { link, taskView, prById };

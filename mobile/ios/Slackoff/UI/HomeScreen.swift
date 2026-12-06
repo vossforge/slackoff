@@ -64,6 +64,10 @@ struct HomeScreen: View {
                             .foregroundStyle(Palette.accent)
                             .accessibilityLabel(look.button.label)
                         }
+                        // why, and what to do, folded as in the browser
+                        if !look.why.isEmpty {
+                            Fold(ChatLook.details) { Text(look.why).font(Type.small).foregroundStyle(Palette.soft) }
+                        }
                     }
                     if let errors = page.errors {
                         NavigationLink(value: errors.to) {
@@ -78,8 +82,8 @@ struct HomeScreen: View {
 
                 ForEach(page.sections) { section in
                     VStack(alignment: .leading, spacing: 8) {
-                        if !section.title.isEmpty { Text(section.title).font(Type.section).accessibilityAddTraits(.isHeader).padding(.bottom, 2) }
-                        ForEach(section.cards) { CardView(card: $0).id($0.id) }
+                        if !section.title.isEmpty { Text(section.title + (section.reading ? Reading.mark : "")).font(Type.section).accessibilityAddTraits(.isHeader).padding(.bottom, 2) }
+                        ByTicket(items: section.cards, ticket: \.ticket) { CardView(card: $0).id($0.id) }
                     }
                     .padding(.top, 10)
                 }

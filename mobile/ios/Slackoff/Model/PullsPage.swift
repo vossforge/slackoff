@@ -45,6 +45,10 @@ struct PullRow: Equatable, Identifiable, Sendable {
     var out = ""
     /// The tracker keys it names: each leads to its task, and to the tracker.
     var keys: [KeyLink] = []
+    /// The ticket it shows under, with the others of that ticket next to it; nil for none.
+    var ticket: TicketHead?
+    /// The Merge button, with its confirm, when it can merge now; nil otherwise.
+    var merge: Offer?
 }
 
 extension Names {
@@ -71,19 +75,30 @@ extension PullsPage {
     init(_ s: Snapshot, now: Date) {
         guard s.can("pulls") else { return }
         let open = s.pullRequests.filter { $0.state != "merged" }
-        var mine = 0
-        for (group, label) in Self.groups {
-            var list = open.filter { s.derived.prs[$0.id]?.group == group }
-            guard !list.isEmpty else { continue }
-            var tasks: [String] = [] // pull requests of one task stay next to each other
-            for p in list where !tasks.contains(p.task) { tasks.append(p.task) }
-            list = list.enumerated().sorted { a, b in
-                let (x, y) = (tasks.firstIndex(of: a.element.task) ?? 0, tasks.firstIndex(of: b.element.task) ?? 0)
-                return x == y ? a.offset < b.offset : x < y
-            }.map(\.element)
+        let order = Self.groups.map(\.0)
+        func at(_ p: PullRequest) -> Int { order.firstIndex(of: s.derived.prs[p.id]?.group ?? "") ?? -1 }
+        let mine = open.filter { Self.needsOwner.contains(s.derived.prs[$0.id]?.group ?? "") }.count // each pull request counts for itself
+        // the pull requests of one ticket together, in the block of the most urgent of them; those for no ticket after
+        let parts = TicketHead.group(s, open.filter { at($0) >= 0 }, id: \.id).map { g in
+            (key: g.key, items: g.items.enumerated().sorted { (at($0.element), $0.offset) < (at($1.element), $1.offset) }.map(\.element), box: g.items.map(at).min() ?? 0)
+        }
+        for (i, (group, label)) in Self.groups.enumerated() {
+            let here = parts.filter { $0.box == i }
+            guard !here.isEmpty else { continue }
             let needs = Self.needsOwner.contains(group)
-            if needs { mine += list.count }
-            groups.append(PullsGroup(title: label, note: needs ? "waits for you" : "", wrong: group == "problem", open: needs, rows: list.map { Self.row($0, s, now) }))
+            let rows = here.flatMap { g -> [PullRow] in
+                guard !g.key.isEmpty else { return g.items.map { Self.row($0, s, now) } }
+                let head = TicketHead(s, key: g.key, count: g.items.count)
+                return g.items.map { p in
+                    var r = Self.row(p, s, now)
+                    r.ticket = head
+                    r.keys = [] // the key is the card's; the row says only what else it is for
+                    let also = s.also(p.id, but: g.key)
+                    if !also.isEmpty { r.facts.append(also) }
+                    return r
+                }
+            }
+            groups.append(PullsGroup(title: label, note: needs ? "waits for you" : "", wrong: group == "problem", open: needs, rows: rows))
         }
         if !open.isEmpty {
             summary = (mine > 0 ? "\(mine) of \(open.count) wait for you." : "None of them waits for you.") + " The rest is with reviewers or the assistant."
@@ -96,7 +111,10 @@ extension PullsPage {
         if !s.closedPulls.isEmpty {
             groups.append(PullsGroup(title: "Closed lately", rows: s.closedPulls.map { Self.closedRow($0, s, now) }))
         }
-        if open.isEmpty, requests.isEmpty { nothing = "No open pull requests and nobody is asking for your review." }
+        // what was read before is shown at once; a new read under way says so quietly
+        let reading = s.reading.code
+        if reading && !summary.isEmpty { summary += Reading.mark }
+        if open.isEmpty, requests.isEmpty { nothing = reading ? "Reading your pull requests…" : "No open pull requests and nobody is asking for your review." }
     }
 
     private static func row(_ p: PullRequest, _ s: Snapshot, _ now: Date) -> PullRow {
@@ -108,13 +126,14 @@ extension PullsPage {
             row.checks = (Names.checkGlyphs[checks] ?? "") + " " + (Names.checkStates[checks] ?? "")
             row.checksFail = checks == "fail"
         }
-        row.facts = [Names.pullRequest(p), p.yours ? "" : p.kind, "updated " + Words.ago(p.updated, now: now)].filter { !$0.isEmpty }
+        row.facts = [Names.pullRequest(p), p.yours ? "" : p.kind, "updated " + Words.ago(p.updated, now: now), toPushLine(p.toPush)].filter { !$0.isEmpty }
         row.keys = [KeyLink(s, key: p.task.isEmpty ? p.key : p.task, known: true)].compactMap { $0 }
         if !p.base.isEmpty, p.base != s.defaultBranch(p.repo) { row.warnings.append("merges into " + p.base) }
         if !p.baseWarning.isEmpty { row.warnings.append(p.baseWarning) }
         let who = s.reviewers(p)
         row.next = v.text + (v.since.isEmpty ? "" : " · " + Words.span(v.since, now: now)) + (who.isEmpty ? "" : " · " + who)
         row.wrong = v.turn == "problem"
+        row.merge = s.mergeOffer(p)
         return row
     }
 

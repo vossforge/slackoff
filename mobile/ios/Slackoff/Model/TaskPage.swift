@@ -27,6 +27,8 @@ struct TaskPullList: Equatable, Sendable {
         var facts: String
         var to: Place?
         var out = ""
+        /// The Merge button, with its confirm, when it can merge now; nil otherwise.
+        var merge: Offer?
     }
 
     init(count: String, off: String = "", groups: [Group]) {
@@ -40,8 +42,9 @@ struct TaskPullList: Equatable, Sendable {
         guard let v = s.derived.tasks[key], !v.pulls.isEmpty else { return nil }
         let several = v.repos > 1
         let row = { (p: TaskPull) in
-            Row(id: p.id, title: p.title, facts: [several ? "" : p.repo, p.state, p.review, p.reason.isEmpty ? "" : "Closed: " + p.reason].filter { !$0.isEmpty }.joined(separator: " · "),
-                to: s.pullRequests.contains { $0.id == p.id } ? .changes(p.id) : nil, out: HomePage.secure(p.link))
+            Row(id: p.id, title: p.title, facts: [several ? "" : p.repo, p.state, p.review, toPushLine(s.pullRequests.first { $0.id == p.id }?.toPush ?? 0), TicketHead.also(p.also), p.reason.isEmpty ? "" : "Closed: " + p.reason].filter { !$0.isEmpty }.joined(separator: " · "),
+                to: s.pullRequests.contains { $0.id == p.id } ? .changes(p.id) : nil, out: HomePage.secure(p.link),
+                merge: s.pullRequests.first { $0.id == p.id }.flatMap { s.mergeOffer($0) })
         }
         let n = v.pulls.count
         count = (n == 1 ? "1 pull request" : "\(n) pull requests") + (several ? " · \(v.repos) repos" : "")
@@ -54,6 +57,43 @@ struct TaskPullList: Equatable, Sendable {
             groups = [Group(repo: "", rows: v.pulls.map(row))]
         }
     }
+}
+
+/// One ticket of the tracker as a card over its pull requests: its key (to the task, when there is one),
+/// the task's title, and "2 pull requests".
+struct TicketHead: Equatable, Sendable {
+    var key: KeyLink
+    var title: String
+    var count: String
+
+    init(_ s: Snapshot, key: String, count n: Int) {
+        self.key = KeyLink(s, key: key) ?? KeyLink(key: key)
+        title = s.tasks.first { $0.key == key }?.title ?? ""
+        count = Words.plural(n, "1 pull request", "\(n) pull requests")
+    }
+
+    /// "also KITE-14", quietly; empty when there is no other ticket.
+    static func also(_ others: [String]) -> String { others.isEmpty ? "" : "also " + others.joined(separator: ", ") }
+
+    /// Things about pull requests gathered under the first ticket each is for, in the order the first of each
+    /// ticket comes; those for no ticket after them, each on its own with an empty key. One for two tickets is
+    /// under the first and says "also" the other.
+    static func group<T>(_ s: Snapshot, _ items: [T], id: (T) -> String) -> [(key: String, items: [T])] {
+        var groups: [(key: String, items: [T])] = [], loose: [(key: String, items: [T])] = []
+        for it in items {
+            guard let k = s.ticketsOf(id(it)).first else { loose.append(("", [it])); continue }
+            if let i = groups.firstIndex(where: { $0.key == k }) { groups[i].items.append(it) } else { groups.append((k, [it])) }
+        }
+        return groups + loose
+    }
+}
+
+extension Snapshot {
+    /// The tickets a pull request is for, the main one first, as the server read them.
+    func ticketsOf(_ id: String) -> [String] { derived.prs[id]?.tickets ?? [] }
+
+    /// What else a pull request shown under `ticket` is for.
+    func also(_ id: String, but ticket: String) -> String { TicketHead.also(ticketsOf(id).filter { $0 != ticket }) }
 }
 
 /// A tracker key on a pull request: `to` the task in the app when there is one, `tracker` to open it in the tracker.

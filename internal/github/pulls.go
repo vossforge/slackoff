@@ -22,13 +22,16 @@ const (
 	MaxMine   = 50 // the owner's open pull requests
 	MaxAsked  = 30 // open pull requests the owner is asked to review
 	MaxMerged = 20 // the owner's pull requests merged lately
+	// MaxCommits is how many of an own pull request's first commits are
+	// read for the tracker keys their messages name.
+	MaxCommits = 20
 	// MaxDiff is how much of a pull request's changes is read.
 	MaxDiff   = 4 << 20
 	maxAnswer = 16 << 20
 )
 
 // pullsQuery is the one question; the limits above are written into it.
-var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked)).Replace(pullsText)
+var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked), "MAX_SAID", strconv.Itoa(host.MaxComments), "MAX_COMMITS", strconv.Itoa(MaxCommits)).Replace(pullsText)
 
 const pullsText = `query($mine: String!, $merged: String!, $asked: String!) {
   mine: search(query: $mine, type: ISSUE, first: MAX_MINE) { nodes { ...pull ...review } }
@@ -45,10 +48,12 @@ fragment asked on PullRequest {
   timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ...on ReviewRequestedEvent { createdAt requestedReviewer { ...on User { login } } } } }
 }
 fragment review on PullRequest {
-  reviewDecision
+  reviewDecision mergeStateStatus
+  repository { viewerPermission }
   ...asked
   reviewRequests(first: 30) { nodes { requestedReviewer { __typename ...on User { login } ...on Team { name } ...on Bot { login } ...on Mannequin { login } } } }
-  latestReviews(first: 30) { nodes { state submittedAt author { __typename login } } }
+  latestReviews(first: 30) { nodes { state submittedAt body url author { __typename login } } }
+  named: commits(first: MAX_COMMITS) { nodes { commit { messageHeadline } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 60) { nodes {
     __typename
     ...on CheckRun { name status conclusion detailsUrl title }
@@ -58,6 +63,7 @@ fragment review on PullRequest {
     id isResolved isOutdated path line originalLine diffSide
     opener: comments(first: 1) { nodes { author { __typename login } } }
     latest: comments(last: 1) { nodes { author { __typename login } body createdAt url } }
+    said: comments(first: MAX_SAID) { nodes { author { __typename login } body createdAt url diffHunk } }
   } }
 }`
 
@@ -83,10 +89,12 @@ type gqlPull struct {
 	HeadOid    string    `json:"headRefOid"`
 	Mergeable  string    `json:"mergeable"`
 	Decision   string    `json:"reviewDecision"`
+	MergeState string    `json:"mergeStateStatus"`
 	Author     *gqlActor `json:"author"`
 	Repository struct {
-		Name    string `json:"nameWithOwner"`
-		Default *struct {
+		Name       string `json:"nameWithOwner"`
+		Permission string `json:"viewerPermission"`
+		Default    *struct {
 			Name string `json:"name"`
 		} `json:"defaultBranchRef"`
 	} `json:"repository"`
@@ -105,6 +113,8 @@ type gqlPull struct {
 		Nodes []struct {
 			State     string    `json:"state"`
 			Submitted time.Time `json:"submittedAt"`
+			Body      string    `json:"body"`
+			URL       string    `json:"url"`
 			Author    *gqlActor `json:"author"`
 		} `json:"nodes"`
 	} `json:"latestReviews"`
@@ -123,6 +133,13 @@ type gqlPull struct {
 	Threads struct {
 		Nodes []gqlThread `json:"nodes"`
 	} `json:"reviewThreads"`
+	Named struct {
+		Nodes []struct {
+			Commit struct {
+				Headline string `json:"messageHeadline"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"named"`
 }
 
 type gqlCheck struct {
@@ -159,11 +176,20 @@ type gqlThread struct {
 			URL       string    `json:"url"`
 		} `json:"nodes"`
 	} `json:"latest"`
+	Said struct {
+		Nodes []struct {
+			Author    *gqlActor `json:"author"`
+			Body      string    `json:"body"`
+			CreatedAt time.Time `json:"createdAt"`
+			URL       string    `json:"url"`
+			Hunk      string    `json:"diffHunk"`
+		} `json:"nodes"`
+	} `json:"said"`
 }
 
 // Pulls reads the owner's open pull requests, the ones merged since a day,
-// and the open ones whose review is asked of the owner or of a team the
-// owner is in, as code owners are asked. It is one question to GitHub. No error it returns contains the token.
+// and the open ones whose review is asked of the owner in person: one asked
+// only of a team the owner is in is not waiting for the owner. It is one question to GitHub. No error it returns contains the token.
 func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time.Time) (Pulls, error) {
 	if !validLogin(login) {
 		return Pulls{}, ErrUnreachable
@@ -171,12 +197,13 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 	question, err := json.Marshal(map[string]any{"query": pullsQuery, "variables": map[string]string{
 		"mine":   "is:pr is:open archived:false sort:updated-desc author:" + login,
 		"merged": "is:pr is:merged sort:updated-desc author:" + login + " merged:>=" + mergedSince.UTC().Format("2006-01-02"),
-		"asked":  "is:pr is:open archived:false sort:updated-desc review-requested:" + login, // the owner, or a team of the owner's
+		"asked":  "is:pr is:open archived:false sort:updated-desc user-review-requested:" + login, // the owner in person, not a team of the owner's
 	}})
 	if err != nil {
 		return Pulls{}, ErrUnreachable
 	}
-	res, err := c.send(ctx, http.MethodPost, "/graphql", token, "application/json", bytes.NewReader(question))
+	// mergeStateStatus was a preview once: servers that still want it read the header, the rest ignore it
+	res, err := c.send(ctx, http.MethodPost, "/graphql", token, "application/vnd.github.merge-info-preview+json, application/json", bytes.NewReader(question))
 	if err != nil {
 		return Pulls{}, err
 	}
@@ -215,7 +242,7 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 		out.Merged = pulls(answer.Data.Merged.Nodes, false)
 	}
 	if answer.Data.Asked != nil {
-		out.Asked = pulls(answer.Data.Asked.Nodes, true)
+		out.Asked = pulls(askedInPerson(answer.Data.Asked.Nodes, login), true)
 	}
 	switch {
 	case res.Header.Get("X-GitHub-SSO") != "": // GitHub left out what single sign-on hides
@@ -224,6 +251,21 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 		out.Note = "No pull requests were found. " + PendingNote
 	}
 	return out, nil
+}
+
+// askedInPerson keeps the pull requests whose open review requests name the
+// owner's login, not only a team the owner is in.
+func askedInPerson(nodes []gqlPull, login string) []gqlPull {
+	out := []gqlPull{}
+	for _, n := range nodes {
+		for _, r := range n.Requests.Nodes {
+			if r.Reviewer != nil && r.Reviewer.Type == "User" && strings.EqualFold(r.Reviewer.Login, login) {
+				out = append(out, n)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func pulls(nodes []gqlPull, asked bool) []Pull {
@@ -282,6 +324,9 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 		}
 	}
 	if others {
+		for _, a := range p.Asked { // asked now and named already
+			delete(asked, a.Login)
+		}
 		for who, since := range asked {
 			p.Asked = append(p.Asked, Asked{Login: who, Since: since})
 		}
@@ -297,7 +342,7 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 			state = ReviewCommented
 		}
 		if who := login(r.Author); who != "" && state != "" {
-			p.Reviews = append(p.Reviews, Review{Login: who, Bot: bot(r.Author), State: state, At: r.Submitted})
+			p.Reviews = append(p.Reviews, Review{Login: who, Bot: bot(r.Author), State: state, At: r.Submitted, Text: host.Clip(r.Body, MaxText), Link: host.WebLink(r.URL)})
 		}
 	}
 	if len(n.Commits.Nodes) > 0 && n.Commits.Nodes[0].Commit.Rollup != nil {
@@ -316,13 +361,47 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 			}
 		}
 	}
+	for _, c := range n.Named.Nodes {
+		if c.Commit.Headline != "" {
+			p.Commits = append(p.Commits, host.Clip(c.Commit.Headline, 200))
+		}
+	}
 	p.ChecksHidden = n.checksHidden && p.CI == "" // an overall result that did arrive is enough to go by
+	p.Hold = hold(n, p.CI)
 	for _, t := range n.Threads.Nodes {
 		if th, ok := thread(t); ok {
 			p.Threads = append(p.Threads, th)
 		}
 	}
 	return p, true
+}
+
+// hold says what GitHub says keeps one of the owner's pull requests from
+// merging: the token's rights in the repository, then its merge state.
+// BLOCKED is the branch's rules: required checks while some still run, a
+// review it lacks (the review decision says that one), or another rule.
+func hold(n gqlPull, ci string) string {
+	switch n.Repository.Permission {
+	case "READ", "TRIAGE":
+		return host.HoldRights
+	}
+	switch n.MergeState {
+	case "BLOCKED":
+		switch {
+		case ci == CheckRunning:
+			return host.HoldChecks
+		case n.Decision == "REVIEW_REQUIRED" || n.Decision == "CHANGES_REQUESTED":
+			return "" // the review state says it
+		}
+		return host.HoldBlocked
+	case "BEHIND":
+		return host.HoldBehind
+	case "UNKNOWN":
+		if n.Mergeable == "UNKNOWN" {
+			return host.HoldPending
+		}
+	}
+	return ""
 }
 
 func check(c gqlCheck) (Check, bool) {
@@ -370,6 +449,14 @@ func thread(t gqlThread) (Thread, bool) {
 	if len(t.Opener.Nodes) > 0 {
 		out.Opener = login(t.Opener.Nodes[0].Author)
 		out.Bot = out.Bot || bot(t.Opener.Nodes[0].Author)
+	}
+	for i, c := range t.Said.Nodes {
+		if i == 0 {
+			out.Code = host.CodeAbove(c.Hunk)
+		}
+		if i < host.MaxComments {
+			out.Said = append(out.Said, host.Comment{Login: login(c.Author), Bot: bot(c.Author), Text: host.Clip(c.Body, MaxText), At: c.CreatedAt, Link: host.WebLink(c.URL)})
+		}
 	}
 	return out, true
 }

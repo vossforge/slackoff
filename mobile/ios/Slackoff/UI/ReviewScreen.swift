@@ -102,7 +102,7 @@ struct ReviewScreen: View {
                     }
                 }
                 if let offer = testing.offer {
-                    Flow { Button(offer.label) { run(offer.action, done: offer.done) }.buttonStyle(PlainButton()) }.disabled(busy)
+                    Flow { PickingButton(label: offer.label, primary: offer.primary) { run($0.on(offer.action), done: offer.done) } }.disabled(busy)
                 }
                 if let report = testing.report { TestReportView(report: report) }
             }
@@ -177,15 +177,12 @@ struct ReviewScreen: View {
     private func code(_ page: ReviewPage) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Changes").font(Type.section).accessibilityAddTraits(.isHeader).padding(.top, 6)
-            if !page.files.isEmpty {
-                Button(CodePage.allFiles) { ways.go(.code(id, view: .allFiles)) }.buttonStyle(PlainButton()).accessibilityHint(ChangesScreen.allFilesTitle)
-            }
             if let none = page.noCode {
                 Text(none).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
             } else if page.files.isEmpty {
                 Text("Loading the changes…").font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
             } else {
-                ChangedFiles(files: page.files, open: $open) { goingTo = $0 }
+                ChangedFiles(files: page.files, open: $open, all: { ways.go(.code(id, view: .allFiles)) }) { goingTo = $0 }
             }
         }
         .padding(.horizontal, 16)

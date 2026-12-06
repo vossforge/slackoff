@@ -20,7 +20,7 @@ struct PullsScreen: View {
                 if let nothing = page.nothing { EmptyLine(nothing) }
                 ForEach(page.groups) { group in
                     Fold(group.title + " (\(group.rows.count))" + (group.note.isEmpty ? "" : " · " + group.note), open: group.open, wrong: group.wrong) {
-                        ForEach(group.rows) { row in
+                        ByTicket(items: group.rows, ticket: \.ticket) { row in
                             if let to = row.to {
                                 NavigationLink(value: to) { PullRowView(row: row) }.buttonStyle(.plain)
                             } else {
@@ -59,6 +59,8 @@ private struct PullRowView: View {
             }
             ForEach(row.warnings, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.warn) }
             Text(row.next).font(Type.body).foregroundStyle(row.wrong ? Palette.warn : Palette.ink).multilineTextAlignment(.leading).padding(.top, 2)
+            // ready to merge: the button is on the row, not only on the pull request's page
+            if let merge = row.merge { MergeButton(offer: merge).padding(.top, 4) }
         }
     }
 }

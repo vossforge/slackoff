@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,6 +43,7 @@ import com.vossforge.slackoff.model.Changes
 import com.vossforge.slackoff.model.CodeAnswer
 import com.vossforge.slackoff.model.CodeView
 import com.vossforge.slackoff.model.CodeWords
+import com.vossforge.slackoff.model.FileTree
 import com.vossforge.slackoff.model.fileList
 import com.vossforge.slackoff.model.foundPage
 import com.vossforge.slackoff.model.wholeFile
@@ -102,14 +104,24 @@ private fun FileButton(text: String, changed: Boolean, strong: Boolean = false, 
     }
 }
 
+/**
+ * Every file as folders, the same tree as the changed files above a diff.
+ * What is opened is kept while the sheet is open; a search opens the folders
+ * of what it finds, and Go on the keyboard opens the first file found.
+ */
 @Composable
 private fun FilesView(files: List<String>, changed: Set<String>, open: (String) -> Unit) {
     val filter = rememberTextFieldState()
-    val list = fileList(files, changed, filter.text.toString())
-    Field(filter, list.placeholder, CodeWords.FILTER_LABEL, KeyboardType.Text) {}
+    val top = remember(files, changed) { FileTree.ofNames(files, changed) }
+    val kept = remember(files) { mutableStateMapOf<String, Boolean>() }
+    val typed = filter.text.toString()
+    val searchKept = remember(FileTree.words(typed)) { mutableStateMapOf<String, Boolean>() }
+    val folders = if (FileTree.words(typed).isEmpty()) kept else searchKept
+    val list = fileList(top, typed) { folders[it] }
+    Field(filter, list.placeholder, CodeWords.FILTER_LABEL, KeyboardType.Text) { list.first?.let(open) }
     list.empty?.let { Text(it, style = Type.body, color = palette.soft) }
-    Column {
-        for (row in list.rows) FileButton(row.name, row.changed) { open(row.name) }
+    FileTreeRows(list.rows, CodeWords.ALL, toggle = { folders[it.path] = !it.open }, go = open) { r ->
+        if (r.folder) { if (!r.open) TreeCount(r) } else if (r.changed > 0) ChangedDot()
     }
     list.more?.let { Text(it, style = Type.small, color = palette.soft) }
 }

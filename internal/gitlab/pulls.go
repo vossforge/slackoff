@@ -40,6 +40,8 @@ type mergeRequest struct {
 	Target       string    `json:"target_branch"`
 	SHA          string    `json:"sha"`
 	HasConflicts bool      `json:"has_conflicts"`
+	MergeStatus  string    `json:"merge_status"`          // older versions say only this
+	Detailed     string    `json:"detailed_merge_status"` // what keeps it from merging, from GitLab 15.6
 	Created      time.Time `json:"created_at"`
 	Updated      time.Time `json:"updated_at"`
 	References   struct {
@@ -58,6 +60,9 @@ type mergeRequest struct {
 		Project int64  `json:"project_id"`
 		Status  string `json:"status"`
 	} `json:"head_pipeline"`
+	User *struct {
+		CanMerge bool `json:"can_merge"`
+	} `json:"user"` // what the token's account may do with it
 	SquashOnMerge bool  `json:"squash_on_merge"`
 	RemoveSource  *bool `json:"force_remove_source_branch"`
 }
@@ -71,7 +76,32 @@ func (m mergeRequest) project() string {
 func (m mergeRequest) pull() host.Pull {
 	return host.Pull{Repo: m.project(), Number: m.IID, Title: host.Clip(m.Title, 500), Body: host.Clip(m.Description, host.MaxText), Link: host.WebLink(m.WebURL),
 		Author: m.Author.Username, Draft: m.Draft || m.WIP, Merged: m.State == "merged", Head: m.Source, Base: m.Target, HeadCommit: m.SHA,
-		DefaultBranch: m.Target, Conflict: m.HasConflicts, Created: m.Created, Updated: m.Updated}
+		DefaultBranch: m.Target, Conflict: m.HasConflicts, Hold: m.hold(), Created: m.Created, Updated: m.Updated}
+}
+
+// hold says what GitLab says keeps the merge request from merging. Not
+// approved and a conflict are left out: the review state and the conflict
+// say those.
+func (m mergeRequest) hold() string {
+	if m.User != nil && !m.User.CanMerge {
+		return host.HoldRights
+	}
+	switch m.Detailed {
+	case "":
+		if m.MergeStatus == "checking" || m.MergeStatus == "unchecked" {
+			return host.HoldPending
+		}
+	case "checking", "unchecked", "preparing", "approvals_syncing":
+		return host.HoldPending
+	case "ci_must_pass", "ci_still_running", "status_checks_must_pass", "external_status_checks":
+		return host.HoldChecks
+	case "need_rebase":
+		return host.HoldBehind
+	case "mergeable", "not_approved", "conflict", "broken_status", "draft_status", "not_open", "requested_changes":
+	default:
+		return host.HoldBlocked
+	}
+	return ""
 }
 
 // Pulls reads the owner's open merge requests, the ones merged since a
@@ -203,6 +233,7 @@ func (c Client) one(ctx context.Context, token string, m mergeRequest, full bool
 		p.HeadCommit, p.BaseCommit, p.StartCommit = single.DiffRefs.Head, single.DiffRefs.Base, single.DiffRefs.Start
 	}
 	p.Conflict = single.HasConflicts
+	p.Hold = single.hold()
 	p.DefaultBranch = branches.of(ctx, p.Repo, p.Base)
 
 	// Who is asked, and what they said.
@@ -368,6 +399,9 @@ func (c Client) threads(ctx context.Context, token, path string, m mergeRequest)
 			t.Bot = t.Bot || n.Author.automation()
 			t.Last, t.Text, t.At = n.Author.Username, host.Clip(n.Body, host.MaxText), n.Created
 			t.Link = host.WebLink(m.WebURL + "#note_" + strconv.FormatInt(n.ID, 10))
+			if len(t.Said) < host.MaxComments {
+				t.Said = append(t.Said, host.Comment{Login: n.Author.Username, Bot: n.Author.automation(), Text: t.Text, At: n.Created, Link: t.Link})
+			}
 		}
 		t.Resolved = t.Resolved && resolvable
 		out = append(out, t)

@@ -103,6 +103,9 @@ func (l *Live) markItems(items []model.ChatItem) {
 		c := &items[i]
 		if m, ok := marks[c.ID]; ok {
 			c.HiddenAt, c.Reply, c.RepliedAt, c.Reaction, c.ReactedAt, c.Draft, c.Task = m.Hidden, m.Reply, m.RepliedAt, m.Reaction, m.ReactedAt, m.Draft, m.Task
+			if m.Reaction != "" { // the app's reaction is the newest word: 👀 looks, another one answers
+				c.Looking = model.LookingEmoji(m.Reaction)
+			}
 		}
 		// messages in a row taken into one: one of them put away is that one put away,
 		// until a newer message comes (rules compares the time)
@@ -225,22 +228,47 @@ func (l *Live) chatPlaceNow(ctx context.Context) (chatPlace, error) {
 // task without a repository to put it in.
 func (l *Live) chatCannot() []string {
 	var out []string
-	engine, _, err := l.pick("")
-	send, react := "", ""
-	if err == nil {
-		send, react, _ = chatTools(l.knownTools(engine.ID))
-	}
-	if send == "" {
-		out = append(out, "reply")
-	}
-	if react == "" {
-		out = append(out, "react")
+	// While the chat's tools are not known yet, the buttons show: a press
+	// says in one line what is missing, if anything turns out to be.
+	if engine, _, err := l.pick(""); err == nil && l.chatToolsKnown(engine.ID) {
+		send, react, _ := chatTools(l.knownTools(engine.ID))
+		if send == "" {
+			out = append(out, "reply")
+		}
+		if react == "" {
+			out = append(out, "react")
+		}
 	}
 	if len(l.repositories()) == 0 {
 		out = append(out, "task")
 	}
 	return out
 }
+
+// chatToolsKnown says whether any tool of the team chat's connectors is
+// known: a run listed them since this agent's connectors were last looked at
+// or earlier. Before, nothing can be said of what the chat can do.
+func (l *Live) chatToolsKnown(engine string) bool {
+	l.mu.Lock()
+	p, looked := l.plugs[engine]
+	l.mu.Unlock()
+	if !looked || p.err != nil {
+		return false
+	}
+	names := make([]string, 0, len(p.list))
+	for _, c := range p.list {
+		names = append(names, c.Name)
+	}
+	servers := map[string]bool{}
+	for _, n := range chatFeed.fits(names) {
+		servers[agents.ToolPrefix(n)] = true
+	}
+	return slices.ContainsFunc(l.knownTools(engine), func(t string) bool { return servers[runner.ToolServer(t)] })
+}
+
+// chatNotKnown is said when a reply or a reaction is asked for before the
+// chat's tools are known: the next look at the chat learns them.
+const chatNotKnown = "the team chat's tools are not known yet: they are learned on the next look at the chat, which starts now. Try again after it"
 
 // errNotDone is a reply or a reaction the agent says it could not make.
 var errNotDone = errors.New("not done")
@@ -257,7 +285,7 @@ func (l *Live) chatRun(ctx context.Context, at chatPlace, kind playbook.Kind, ru
 	choice, _ := l.choose(at.engine.ID, playbook.Bulk, playbook.Signs{}, playbook.Choice{})
 	res, err := l.o.Run(ctx, runner.Request{Engine: at.engine.ID, Program: at.program, Dir: l.o.WorkDir, Prompt: prompt, Rules: rules, Model: choice.Model, Effort: choice.Effort,
 		Access: runner.ReadOnly, Connectors: at.use, Tools: at.tools, Send: send, Timeout: timeout, Env: l.agentEnv(at.engine.ID)}, func(string) {})
-	l.spend(at.engine.ID, res)
+	l.ran(at.engine.ID, res, err)
 	switch {
 	case errors.Is(err, runner.ErrSignIn):
 		return nil, refuse("%s is not signed in on this machine", at.engine.Name)
@@ -311,7 +339,7 @@ func (l *Live) replyChat(a action.Action) error {
 	}
 	tool, _, _ := chatTools(l.knownTools(engine.ID))
 	if tool == "" {
-		return refuse("the team chat's connector cannot send a message")
+		return l.chatMissing(engine.ID, "the team chat's connector cannot send a message")
 	}
 	channel, ts, _ := strings.Cut(c.ID, "/")
 	place := fmt.Sprintf("in the channel %s, in the thread of the message %s", channel, ts)
@@ -349,7 +377,7 @@ func (l *Live) reactChat(a action.Action) error {
 	}
 	_, tool, untool := chatTools(l.knownTools(engine.ID))
 	if tool == "" {
-		return refuse("the team chat's connector cannot add a reaction")
+		return l.chatMissing(engine.ID, "the team chat's connector cannot add a reaction")
 	}
 	l.smu.Lock()
 	defer l.smu.Unlock()
@@ -392,9 +420,20 @@ func (l *Live) unreactChat(a action.Action) error {
 	}
 	_, _, untool := chatTools(l.knownTools(engine.ID))
 	if untool == "" {
-		return refuse("the team chat's connector cannot remove a reaction")
+		return l.chatMissing(engine.ID, "the team chat's connector cannot remove a reaction")
 	}
 	return l.takeReaction(c.ID, old, untool)
+}
+
+// chatMissing is the refusal of a reply or a reaction without its tool:
+// plainly missing when the chat's tools are known, and otherwise not known
+// yet, with a look at the chat started to learn them.
+func (l *Live) chatMissing(engine, missing string) error {
+	if l.chatToolsKnown(engine) {
+		return refuse("%s", missing)
+	}
+	l.readChat(true)
+	return refuse(chatNotKnown)
 }
 
 // takeReaction removes one reaction of the owner's with the tool that

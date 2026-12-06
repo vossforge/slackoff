@@ -217,7 +217,7 @@ func TestOnesOwnDataNeedsTheLogin(t *testing.T) {
 		t.Fatalf("switching with a login: %d %.200s", r.status, r.raw)
 	}
 
-	for _, path := range []string{"/api/snapshot", "/api/events", "/api/diff?id=x", "/api/code?id=x", "/api/task?key=x", "/api/conversation?scope=general", "/api/note?project=a&note=b"} {
+	for _, path := range []string{"/api/snapshot", "/api/events", "/api/diff?id=x", "/api/code?id=x", "/api/task?key=x", "/api/conversation?scope=general", "/api/note?project=a&note=b", "/api/chat?id=c4"} {
 		if r := call(t, p.ts, "GET", path, ""); r.status != 401 || r.text("error") != "login_needed" {
 			t.Errorf("%s without a login: %d", path, r.status)
 		}

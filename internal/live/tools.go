@@ -18,17 +18,30 @@ import (
 func toolsKey(engine string) string { return "tools:" + engine }
 
 // learnTools keeps what a run said about the agent's connector tools.
-// Claude Code lists all of them at the start of every run; Codex names only
-// the ones it used, so those are added to what is known.
+// Claude Code lists the tools of every connector that has started at the
+// start of every run, so its list replaces what was known of those
+// connectors; Codex names only the ones it used, so those are added.
 func (l *Live) learnTools(engine string, res runner.Result) {
 	if len(res.Tools) == 0 {
 		return
 	}
-	tools := res.Tools
+	tools := slices.Clone(res.Tools)
 	if engine != "claude-code" {
 		tools = append(l.knownTools(engine), res.Tools...)
 		slices.Sort(tools)
 		tools = slices.Compact(tools)
+	} else {
+		// A connector that had not started when the run began, or that the
+		// run did not have, lists no tools: what was known of it is kept.
+		listed := map[string]bool{}
+		for _, t := range res.Tools {
+			listed[runner.ToolServer(t)] = true
+		}
+		for _, t := range l.knownTools(engine) {
+			if !listed[runner.ToolServer(t)] {
+				tools = append(tools, t)
+			}
+		}
 	}
 	_ = l.o.Store.SetMeta(toolsKey(engine), strings.Join(tools, "\n"))
 }

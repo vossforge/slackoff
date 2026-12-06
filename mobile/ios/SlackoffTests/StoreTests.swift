@@ -122,6 +122,21 @@ final class PretendServer: Backend, @unchecked Sendable {
         return try noteAnswer.get()
     }
 
+    private var _chatAnswers: [Result<ChatContext, ServerError>] = []
+    private var _chatsAsked: [String] = []
+
+    /// Which chat messages were opened, in order ("!" when asked fresh), and what the server says each time.
+    var chatsAsked: [String] { lock.withLock { _chatsAsked } }
+
+    func answerChat(_ answers: Result<ChatContext, ServerError>...) { lock.withLock { _chatAnswers += answers } }
+
+    func chat(_ id: String, fresh: Bool) async throws -> ChatContext {
+        try lock.withLock {
+            _chatsAsked.append(id + (fresh ? "!" : ""))
+            return try _chatAnswers.removeFirst().get()
+        }
+    }
+
     private var _teamAnswer: Result<Team, ServerError> = .success(Team())
     private var _teamReads = 0
 
@@ -502,7 +517,7 @@ final class StoreTests: XCTestCase {
         let pressed = Task { await store.refreshContext() }
         for _ in 0..<5 { await Task.yield() }
         XCTAssertTrue(store.refreshing, "it turns at once")
-        XCTAssertEqual(store.home?.chatLook?.text, "Looking, about a minute…")
+        XCTAssertEqual(store.home?.chatLook?.text, "Reading…")
         XCTAssertEqual(store.home?.chatLook?.looking, true)
         // the server says it reads: it goes on turning until the reading is over
         let took = await pressed.value
@@ -814,6 +829,34 @@ extension StoreTests {
         XCTAssertEqual(server.notesAsked, ["checkout/guest-checkout-rules", "checkout/guest-checkout-rules"])
         store.forget()
         XCTAssertEqual(store.notes, [:], "what was read belongs to the server it was read from")
+    }
+
+    func testAnOpenedChatMessageIsReadWhileTheServerReadsItOnceAndAgainOnTryAgain() async {
+        let store = store()
+        store.chatPoll = 0.01
+        _ = await store.connect("127.0.0.1")
+        let id = "C0123ABCD/1772358000.000100"
+        let read = ChatContext(id: id, thread: true, messages: [ChatMessage(who: "Mia Example", isThis: true, time: "2026-03-01T09:40:00Z", text: "Does it go out today?")])
+        let reading = ChatContext(id: id, reading: true)
+        XCTAssertEqual(store.around(id), .reading)
+        server.answerChat(.success(reading), .success(reading), .success(read))
+        await store.loadChat(id)
+        XCTAssertEqual(store.around(id), .read(read))
+        await store.loadChat(id) // kept in memory: not read again
+        XCTAssertEqual(server.chatsAsked, [id, id, id])
+
+        server.answerChat(.success(ChatContext(id: id, error: "The messages could not be read")))
+        await store.loadChat(id, fresh: true)
+        XCTAssertEqual(store.around(id), .failed)
+        server.answerChat(.failure(.unreachable))
+        await store.loadChat(id, fresh: true)
+        XCTAssertEqual(store.around(id), .failed)
+        server.answerChat(.success(read))
+        await store.loadChat(id, fresh: true)
+        XCTAssertEqual(store.around(id), .read(read))
+        XCTAssertEqual(server.chatsAsked, [id, id, id, id + "!", id + "!", id + "!"])
+        store.forget()
+        XCTAssertEqual(store.chats, [:], "nothing of the messages is kept")
     }
 
     func testANewTaskAndAReminderGoOutInTheOwnersWords() async throws {

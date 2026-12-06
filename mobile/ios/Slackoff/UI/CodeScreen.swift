@@ -13,9 +13,13 @@ struct CodeScreen: View {
     var view: CodeView
     @State private var filter = ""
     @State private var word = ""
+    /// The folders opened or closed while not filtering, and while filtering (gone when the words change).
+    @State private var kept: [String: Bool] = [:]
+    @State private var searchKept: [String: Bool] = [:]
 
     var body: some View {
-        let page = store.code(id, view, filter: filter)
+        let searching = !FileTree.words(filter).isEmpty
+        let page = store.code(id, view, filter: filter) { searching ? searchKept[$0] : kept[$0] }
         SubPage(title: page.title) {
             if case .allFiles = view {} else {
                 Button(CodePage.allFiles) { ways.go(.code(id, view: .allFiles)) }.buttonStyle(PlainButton())
@@ -63,20 +67,16 @@ struct CodeScreen: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 12).frame(minHeight: 44)
                 .fieldFrame()
+                .submitLabel(.go)
+                .onSubmit { if let f = page.firstFile { ways.go(.code(id, view: .file(f))) } }
+                .onChange(of: FileTree.words(filter)) { searchKept = [:] }
             if let none = page.noFile { Text(none).font(Type.body).foregroundStyle(Palette.soft) }
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(page.files) { f in
-                    Button { ways.go(.code(id, view: .file(f.name))) } label: {
-                        HStack(spacing: 8) {
-                            Text(f.name).font(.system(.footnote, design: .monospaced)).multilineTextAlignment(.leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if f.changed { Pill(text: CodePage.changedTag) }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    Divider()
+            FileTreeRows(rows: page.files, label: CodePage.allFiles, toggle: { row in
+                if FileTree.words(filter).isEmpty { kept[row.path] = !row.open } else { searchKept[row.path] = !row.open }
+            }, go: { ways.go(.code(id, view: .file($0))) }) { row in
+                if row.folder, !row.open { TreeCount(row: row) }
+                if !row.folder, row.changed > 0 {
+                    Circle().fill(Palette.good).frame(width: 6, height: 6).accessibilityLabel(CodePage.changedTag)
                 }
             }
             if let more = page.moreFiles { Text(more).font(Type.small).foregroundStyle(Palette.soft) }

@@ -217,7 +217,7 @@ func TestChangingTheAppWorksInItsOwnFolder(t *testing.T) {
 	}
 	// the change itself is made in the background, with the right to write
 	if made := agent.requests()[1]; made.Dir != f.o.SourceDir || made.Access != runner.Write || made.Session != "" || !strings.HasPrefix(made.Prompt, "Rounder buttons\n") ||
-		!strings.Contains(made.Rules, "You work in the background") || strings.Contains(made.Rules, "the one the owner talks to") || made.Model != req.Model {
+		!strings.Contains(made.Rules, "You work in the background") || strings.Contains(made.Rules, "the one the owner talks to") || made.Model != "fable" || made.Effort != "high" {
 		t.Errorf("the change was asked for with %+v", made)
 	}
 	if len(c.Turns) != 4 || c.Turns[1].Text != "I started it." || c.Turns[2].Text != "Finished in the background: Rounder buttons" || c.Turns[3].Text != "The buttons are rounder; the tests pass." {

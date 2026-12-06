@@ -60,6 +60,16 @@ const (
 	ReviewRequired = "required"
 )
 
+// Holds: what the code host says keeps a pull request from merging when
+// the reviews and checks the app reads would let it.
+const (
+	HoldRights  = "rights"  // the token's account may not merge in this repository
+	HoldChecks  = "checks"  // a check the branch's rules require has not passed yet
+	HoldBehind  = "behind"  // the branch's rules want it up to date with its base first
+	HoldBlocked = "blocked" // the branch's rules block it for another reason
+	HoldPending = "pending" // the code host has not worked out yet whether it can merge
+)
+
 // MaxText is how much of a description or a comment is kept.
 const MaxText = 20_000
 
@@ -80,7 +90,21 @@ type Review struct {
 	Bot   bool
 	State string // ReviewApproved, ReviewChanges or ReviewCommented
 	At    time.Time
+	Text  string // the review's summary, where the code host keeps one
+	Link  string
 }
+
+// Comment is one thing said in a conversation on the code.
+type Comment struct {
+	Login string
+	Bot   bool
+	Text  string
+	At    time.Time
+	Link  string
+}
+
+// MaxComments is how many comments of one conversation are read.
+const MaxComments = 6
 
 // Asked is one person whose review is asked for and has not come yet.
 type Asked struct {
@@ -102,6 +126,11 @@ type Thread struct {
 	Text     string // what was said last
 	At       time.Time
 	Link     string
+	// Code is the end of the changes the conversation is on, as the code
+	// host shows it above the first comment; empty where it does not say.
+	Code string
+	// Said is the conversation from its start, MaxComments at most.
+	Said []Comment
 }
 
 // Pull is one pull request (on GitLab: one merge request) as its code host
@@ -122,7 +151,10 @@ type Pull struct {
 	StartCommit   string // the same, for a host that tells the two apart
 	DefaultBranch string
 	Conflict      bool
-	Decision      string // ReviewApproved, ReviewChanges, ReviewRequired, or empty
+	// Hold is what the code host says keeps it from merging, one of the
+	// Hold values; empty when it says nothing does or did not say.
+	Hold     string
+	Decision string // ReviewApproved, ReviewChanges, ReviewRequired, or empty
 	// Ruled: Decision is what the branch's rules say, so an empty one means
 	// no rule wants a review. Without it an empty Decision is not known.
 	Ruled bool
@@ -136,6 +168,9 @@ type Pull struct {
 	Threads      []Thread
 	Created      time.Time
 	Updated      time.Time
+	// Commits are the headlines of its first commits, where the code host
+	// gives them with the list.
+	Commits []string
 }
 
 // Pulls is everything one reading returns.
@@ -242,6 +277,29 @@ func Clip(text string, max int) string {
 		return string(r[:max])
 	}
 	return text
+}
+
+// CodeLines is how many lines of code are kept above a comment.
+const CodeLines = 4
+
+// CodeAbove keeps the last few lines of the changes a comment is on, the
+// line it is on last, as the code host shows them: each line with its mark
+// of added, removed or kept.
+func CodeAbove(hunk string) string {
+	var lines []string
+	for _, l := range strings.Split(strings.ReplaceAll(hunk, "\r\n", "\n"), "\n") {
+		if strings.HasPrefix(l, "@@") || strings.HasPrefix(l, "\\") {
+			continue
+		}
+		lines = append(lines, Clip(strings.TrimRight(l, " \t"), 200))
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) > CodeLines {
+		lines = lines[len(lines)-CodeLines:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // WebLink keeps an address only when it is a plain secure web address.

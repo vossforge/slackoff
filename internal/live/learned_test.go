@@ -189,12 +189,12 @@ func TestWordsForPeopleAreWrittenByGeminiWhenItIsThere(t *testing.T) {
 	if r := asked[len(asked)-1]; r.Engine != "claude-code" || !strings.Contains(r.Rules, "# Writing for other people") || !strings.Contains(r.Rules, "# Writing a message") {
 		t.Errorf("without Gemini: %s, rules for people %v", r.Engine, strings.Contains(r.Rules, "# Writing for other people"))
 	}
-	if uses := f.Facts().Setup.Models; len(uses) != 6 || uses[4].Model != "the agent's default" {
+	if uses := f.Facts().Setup.Models; len(uses) != 7 || uses[4].Model != "the agent's default" {
 		t.Errorf("which model does what: %+v", uses)
 	}
 
 	f.found = append(f.found, agents.Found{ID: "gemini", Name: "Gemini", Command: "agy", Installed: true, ReadsOnly: true})
-	f.check()
+	f.check(true)
 	ask(t, f, action.Action{Text: "To the team: the release moves to Thursday.", Skill: "message"})
 	asked = agent.requests()
 	if r := asked[len(asked)-1]; r.Engine != "gemini" || r.Access != runner.ReadOnly || !strings.Contains(r.Rules, "# Writing for other people") {

@@ -12,6 +12,7 @@ import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.ErrorRow
 import com.vossforge.slackoff.model.Lead
 import com.vossforge.slackoff.model.Place
+import com.vossforge.slackoff.model.Setup
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.SystemPage
 import com.vossforge.slackoff.model.endedSignIn
@@ -269,5 +270,25 @@ class SystemPageTest {
         assertEquals("Detailed answers · in your words: “" + "a".repeat(70) + "…”", com.vossforge.slackoff.model.Answers.line(true, "a".repeat(80)))
         assertEquals(Lead("Open Settings", Place.Settings), p.settings)
         assertEquals("What the app reads", SystemPage.READS)
+    }
+
+    @Test
+    fun `an agent its plan stops says so in one warning line, and nothing while all is fine`() {
+        val utc = java.time.ZoneOffset.UTC
+        val soon = Fixture.now.plusSeconds(7200)
+        val limit = Setup.Plan("limit", "Usage limit", soon.toString(), "It works again after the reset.", "https://example.test/usage", "Open usage")
+        val codex = Setup.Engine("codex", "Codex", true, signed = "yes")
+        assertNull("all is fine", SystemPage.PlanLine.of(codex, Fixture.now, utc))
+        assertEquals(
+            SystemPage.PlanLine("Usage limit until " + java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(utc).format(soon) + ". It works again after the reset.", "https://example.test/usage", "Open usage ↗"),
+            SystemPage.PlanLine.of(codex.copy(plan = limit), Fixture.now, utc),
+        )
+        assertNull("the limit has reset", SystemPage.PlanLine.of(codex.copy(plan = limit), soon.plusSeconds(60), utc))
+        assertEquals(
+            SystemPage.PlanLine("Subscription ended. Renew the plan to keep working."),
+            SystemPage.PlanLine.of(codex.copy(plan = Setup.Plan("plan", "Subscription ended", fix = "Renew the plan to keep working.")), Fixture.now, utc),
+        )
+        val out = Setup.Plan("signin", "Signed out", fix = "Sign in again.")
+        assertNull("\"Not signed in\" says it already", SystemPage.PlanLine.of(codex.copy(signed = "none", plan = out), Fixture.now, utc))
     }
 }

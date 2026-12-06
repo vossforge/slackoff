@@ -33,21 +33,26 @@ data class HomePage(
     companion object {
         /** The quiet mark on the one card to do first. */
         const val FIRST = "first"
+        /** The quiet line on a message the owner marked 👀 or ⏳: it still waits. */
+        const val LOOKING = "You're looking 👀"
     }
 }
 
 /**
  * @property text empty while the chat was never read; [warn] when the last look failed.
  * @property looking the button turns while it reads and cannot be pressed.
+ * @property why with [warn], why in the server's words and what to do, under "Details" as in the browser; empty for none.
  */
-data class ChatLook(val text: String, val warn: Boolean, val looking: Boolean, val button: CardButton) {
+data class ChatLook(val text: String, val warn: Boolean, val looking: Boolean, val button: CardButton, val why: String = "") {
     companion object {
         const val TITLE = "Read the chat, the code host and the tracker again"
+        const val DETAILS = "Details"
         val refresh = Action("context.refresh")
     }
 }
 
-data class HomeSection(val title: String, val cards: List<HomeCard>)
+/** @property reading its new read has not landed yet: what was read before is shown, with a quiet "reading…". */
+data class HomeSection(val title: String, val cards: List<HomeCard>, val reading: Boolean = false)
 
 /**
  * One thing that waits: what it is in words first, then the thing itself. `wrong` is the only place a card turns red.
@@ -70,6 +75,8 @@ data class HomeCard(
     val link: String = "",
     /** The pull request on its code host, a small "↗" among the facts; empty for none. */
     val out: String = "",
+    /** On my pull requests: the ticket it shows under, with the other cards of that ticket next to it; null for none. */
+    val ticket: TicketHead? = null,
 ) {
     /** The accessible label of [link]. */
     val linkLabel get() = LINK
@@ -194,6 +201,20 @@ sealed interface CardSource {
     }
 }
 
+/** What a reviewer asked, on a card: the review's words and the first two conversations, each one short line, and how many more. */
+fun asksShort(a: ChangesAsk): List<CardPiece> {
+    val more = a.threads.size - 2
+    return listOfNotNull(a.summary.takeIf { it.isNotBlank() }?.let { CardPiece.Quote(oneLine(it)) }) +
+        a.threads.take(2).map { CardPiece.Said(it.place, oneLine(it.comments.first().text)) } +
+        if (more > 0) listOf(CardPiece.Muted("$more more")) else emptyList()
+}
+
+/** Words on one short line: spaces and line breaks become one space, and past 140 characters an ellipsis. */
+fun oneLine(text: String): String {
+    val t = text.trim().split(Regex("\\s+")).joinToString(" ")
+    return if (t.length > 140) t.take(139).trimEnd() + "…" else t
+}
+
 sealed interface CardPiece {
     data class Title(val text: String) : CardPiece
     data class Text(val text: String) : CardPiece
@@ -206,6 +227,9 @@ sealed interface CardPiece {
 
     /** A line that opens to say more. */
     data class More(val summary: String, val detail: String) : CardPiece
+
+    /** The conversation around a chat message: it opens to the messages, read from the chat when it is opened. */
+    data class Conversation(val id: String) : CardPiece
 }
 
 fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
@@ -252,6 +276,16 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val assistant = ranked(cards("question", lists.questions), cards("plan", lists.plans), cards("approval", lists.approvals), cards("message", lists.messages))
     val mine = ranked(cards("problem", lists.problems), cards("replies", waiting.keys), cards("merge", lists.merges), cards("pull", lists.pulls))
     val reviews = ranked(cards("review", lists.reviews))
+    // my pull requests by ticket: the cards of one ticket together under its head, where the most urgent of them
+    // would be; each keeps its own rank and mark; those for no ticket after, as they are
+    val byTicketMine = byTicket(s, mine) { it.second.id.substringAfter(":") }
+        .sortedWith(compareBy({ it.first.isEmpty() }, { g -> g.second.minOf { it.first } }))
+        .flatMap { (key, items) ->
+            if (key.isEmpty()) items
+            else ticketHead(s, key, items.size).let { head ->
+                items.map { (r, c) -> r to c.copy(ticket = head, facts = c.facts + listOf(s.alsoFor(c.id.substringAfter(":"), key)).filter { it.isNotEmpty() }) }
+            }
+        }
     // without a rank, in the order the chat has them
     val work = lists.work.toSet()
     val asking = (lists.chat + lists.work).toSet()
@@ -271,9 +305,12 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val chat = s.chat
     // a failed read warns only when the server's note does: one it tries again by itself is not news
     val warning = chat.warning
-    val looking = chat.looking || refreshing // pressed here: it turns at once, before the server says so
+    val looking = s.readingAny || refreshing // pressed here: it turns at once, before the server says so
+    // each block shows what was read before at once; one still being read says so quietly, and fills when it lands
+    val code = s.reading.code
+    val talk = s.reading.chat || chat.looking
     val looked = when {
-        looking -> "Looking, about a minute…"
+        looking -> "Reading…"
         warning != null -> warning
         chat.lookedAt.isEmpty() -> ""
         // past the cap, how many more wait, quietly: they come on a later look
@@ -282,25 +319,26 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val warns = !looking && warning != null
     return HomePage(
         summary = summary,
-        nothing = idle.takeIf { summary.isEmpty() },
+        nothing = idle.takeIf { summary.isEmpty() && !code && !talk },
         looked = looked,
         lookFailed = warns,
-        chatLook = ChatLook(looked, warns, looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh))),
+        chatLook = ChatLook(looked, warns, looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh)),
+            why = if (warns) chat.note?.detail.orEmpty() else ""),
         live = liveLine,
         errors = s.errorsLead,
         // something is read: the same Home as the test data's, and one line when the owner must act
         act = if (s.isOwn) Own.line(s, fresh = false) else null,
         // by where it comes from: the assistant, the code host, the chat; a phone stacks them
         sections = listOf(
-            "The assistant asks" to assistant,
-            "My pull requests" to mine,
-            "Your review is asked" to reviews,
-            "Colleagues ask" to colleagues,
+            Triple("The assistant asks", assistant, false),
+            Triple("My pull requests", byTicketMine, code),
+            Triple("Your review is asked", reviews, code),
+            Triple("Colleagues ask", colleagues, talk),
         ).let { all ->
             // the one ranked card shown first of all
             val top = all.flatMap { it.second }.filter { it.first < rank.size }.minByOrNull { it.first }?.second
-            all.map { (title, cards) -> HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }) }
-        }.filter { it.cards.isNotEmpty() },
+            all.map { (title, cards, reading) -> HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }, reading) }
+        }.filter { it.cards.isNotEmpty() || it.reading && it.title != "Your review is asked" },
     )
 }
 
@@ -327,11 +365,14 @@ private class Builder(val s: Snapshot, val now: Instant) {
     /** A pull request no task holds that waits for the owner: what it needs, and the way to it. */
     fun pull(id: String): HomeCard? {
         val p = pullRequest(id) ?: return null
+        val a = p.changesAsked
         return HomeCard(
-            "pull:$id", CardSource.CodeHost(p.host), s.derived.prs[id]?.text ?: "", facts = listOf(name(p)), pieces = listOf(CardPiece.Title(p.title)),
+            "pull:$id", CardSource.CodeHost(p.host), s.derived.prs[id]?.text ?: "",
+            facts = listOfNotNull(name(p), a?.let { Words.ago(it.time, now) }?.takeIf { it.isNotEmpty() }),
+            pieces = listOf(CardPiece.Title(p.title)) + (a?.let { asksShort(it) } ?: emptyList()),
             // a task of the same tracker key is the same piece of work: its key leads there
             leads = toChanges(id), also = task(p.key, "Open ${p.key}"), out = codeHostLink(p.link),
-        )
+        ).add(s.mergeOffer(p)?.let(WayOn::Button)) // ready to merge: the button is here, not only on the pull request's page
     }
 
     fun question(id: String): HomeCard? {
@@ -445,8 +486,9 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 if (c.quote.isEmpty()) CardPiece.Text(c.text) else CardPiece.Quote(c.quote),
                 // what was said with them just before: one quiet line, the thread behind it
                 c.before.takeIf { it.isNotEmpty() }?.let { if (c.beforeThread.isEmpty()) CardPiece.Muted(it) else CardPiece.More(it, c.beforeThread) },
+                CardPiece.Conversation(c.id),
                 c.reply.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You replied: $it") },
-                c.reaction.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You reacted $it") },
+                reacted(c)?.let { CardPiece.Muted(it) },
             ),
             talk = Talk(
                 id = c.id, reply = if (c.reply.isEmpty()) "Reply" else "Reply again", placeholder = "Your reply to $first",
@@ -474,3 +516,10 @@ private class Builder(val s: Snapshot, val now: Instant) {
 
 /** An address the app opens outside itself: only a secure one. */
 fun codeHostLink(link: String) = if (link.startsWith("https://")) link else ""
+
+/** The owner's reaction in one quiet line: "You're looking 👀" while they are on it, else "You reacted ✅". */
+fun reacted(c: ChatItem): String? = when {
+    c.looking -> HomePage.LOOKING
+    c.reaction.isNotEmpty() -> "You reacted ${c.reaction}"
+    else -> null
+}

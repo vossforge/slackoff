@@ -9,6 +9,7 @@ package com.vossforge.slackoff.model
 
 import com.vossforge.slackoff.net.SessionInfo
 import java.time.Instant
+import java.time.ZoneId
 
 /**
  * @property own the owner's own data is shown, not the test data.
@@ -55,7 +56,29 @@ data class SystemPage(
     data class AccessRow(val id: String, val name: String, val state: String, val kind: String, val text: String, val button: CardButton? = null)
 
     /** `chip`: "In use", "Answers when picked", or nothing. */
-    data class AgentRow(val id: String, val name: String, val text: String, val chip: String = "", val button: CardButton? = null)
+    data class AgentRow(val id: String, val name: String, val text: String, val chip: String = "", val button: CardButton? = null, val plan: PlanLine? = null)
+
+    /** "Usage limit until 14:00. It works again after the reset…", in the warning style, with where to fix it. */
+    data class PlanLine(val text: String, val link: String = "", val label: String = "") {
+        companion object {
+            /** Null while all is fine, once a limit has reset, or when "Not signed in" says it already. */
+            fun of(e: Setup.Engine, now: Instant, zone: ZoneId = ZoneId.systemDefault()): PlanLine? {
+                val p = e.plan ?: return null
+                if (p.kind == "signin" && e.signed == "none") return null
+                val until = Words.instant(p.until)
+                if (until != null && !until.isAfter(now)) return null
+                return PlanLine(
+                    state(p, zone) + ". " + p.fix,
+                    p.link.takeIf { it.startsWith("https://") }.orEmpty(),
+                    if (p.link.startsWith("https://")) p.label.ifEmpty { "Open" } + " ↗" else "",
+                )
+            }
+
+            /** The state in a few words: "Usage limit until 14:00". */
+            fun state(p: Setup.Plan, zone: ZoneId = ZoneId.systemDefault()): String =
+                p.say + (Words.clock(p.until, zone).takeIf { it.isNotEmpty() }?.let { " until $it" } ?: "")
+        }
+    }
 
     /**
      * The agent's connectors: all of them working ([fine]) is one quiet line; otherwise only the ones that do not work are open.
@@ -179,6 +202,7 @@ fun systemPage(s: Snapshot, session: SessionInfo?, offline: Boolean, now: Instan
             val row = SystemPage.AgentRow(
                 e.id, e.name,
                 if (e.installed) "Found on this machine" + (if (e.version.isEmpty()) "" else ", version " + e.version) else "Not found on this machine",
+                plan = SystemPage.PlanLine.of(e, now),
             )
             when {
                 s.setup.engine == e.id -> row.copy(chip = "In use")

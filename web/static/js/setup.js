@@ -3,7 +3,7 @@
 
 // The first start: a short tour of what the app does, then the choice
 // between an agent and the test data, and the set-up of one's own data.
-import { h, link } from "./dom.js";
+import { h, link, clock } from "./dom.js";
 import { state, act, changed, signIn, enter, notice } from "./store.js";
 import { logo, source, command, fold, why, input, rail, choice, arrows } from "./parts.js";
 import { knowledge } from "./knowing.js";
@@ -85,6 +85,24 @@ export function agentHelp(id) {
     forTerminal("agent-commands:" + id, "The commands for a terminal", () => h("div", {},
       a.install ? [h("p", { class: "muted small" }, "Install it:"), command(a.install)] : null,
       h("p", { class: "muted small" }, "Sign in once:"), command(signInCommand(id)))));
+}
+
+/**
+ * What keeps an agent from working, as its last run said: one short warning line with what to do, and the
+ * provider's usage or billing page where that helps. Nothing while all is fine, once a limit has reset, or when
+ * "Not signed in" says it already.
+ */
+export function planLine(e) {
+  const p = e?.plan;
+  if (!p || (p.kind === "signin" && e.signed === "none")) return null;
+  if (p.until && new Date(p.until) <= new Date()) return null;
+  return h("p", { class: "warn small" }, h("span", { class: "state-missing", "aria-hidden": "true" }, "! "),
+    planState(p) + ". " + p.fix, p.link ? [" ", link(p.link, (p.label || "Open") + " ↗")] : null);
+}
+
+/** The state in a few words, for anywhere else: "Usage limit until 14:00". */
+export function planState(p) {
+  return p.say + (p.until ? " until " + clock(p.until) : "");
 }
 
 /** How the agent is signed in, folded away: most people are signed in already. */

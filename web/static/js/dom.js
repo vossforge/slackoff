@@ -44,6 +44,10 @@ const ICONS = {
   local: ["M3.5 4h9v6h-9Z", "M2 12.2h12"],
   // a document: a sheet with a folded corner and two lines
   doc: ["M4.5 2.5h4.8l2.2 2.2v8.8h-7Z", "M9.3 2.5v2.2h2.2", "M6.3 8h3.4", "M6.3 10.3h3.4"],
+  // a list of files: a folder, and a file (a sheet with a folded corner)
+  folder: ["M2.2 4.2a1 1 0 0 1 1-1h3l1.4 1.5h5.2a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1Z"],
+  file: ["M4.2 2.2h5l2.6 2.6v9H4.2Z", "M9.2 2.2v2.6h2.6"],
+  chev: ["M6.2 4.2 10 8l-3.8 3.8"], // turned down by the page when a folder is open
   // a new chat: an empty bubble with a plus
   newchat: ["M2.8 3.2h10.4v7.2H7.6l-3 2.6v-2.6H2.8Z", "M8 5.2v3.2", "M6.4 6.8h3.2"],
   // something new: a plus

@@ -20,6 +20,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -119,17 +122,21 @@ type Live struct {
 	seq      int              // numbers the work in the background
 	repos    []repo.Repo      // the owner's repositories, as last found
 	reposAt  time.Time
-	looks    map[string]looked   // what was last seen in each task's folder
-	lacking  map[string]bool     // engine/model: the models the agent's account turned down
-	hubs     map[string]hub      // what was last read from each code host
-	feeds    map[string]bool     // the reads through a connector that run right now
-	plugs    map[string]plugged  // the last list of each agent's connectors
-	signs    map[string]signLook // how each agent was last seen signed in
-	login    signInState         // the sign-in of an agent started from the page
-	rlook    repoLook            // the last list of repositories on GitHub
-	copies   copyState           // the copies of picked repositories being made
-	drafting map[string]bool     // the chat messages the assistant writes a reply to right now
-	reruns   map[string]rerun    // the pull requests whose checks the owner asked to run again
+	looks    map[string]looked        // what was last seen in each task's folder
+	branches map[string]branchLook    // what was last seen in the branches of the owner's own checkouts
+	lacking  map[string]bool          // engine/model: the models the agent's account turned down
+	hubs     map[string]hub           // what was last read from each code host
+	feeds    map[string]bool          // the reads through a connector that run right now
+	plugs    map[string]plugged       // the last list of each agent's connectors
+	listing  map[string]chan struct{} // a list of an agent's connectors under way; closed when it is kept
+	signs    map[string]signLook      // how each agent was last seen signed in
+	plans    map[string]planLook      // what last kept each agent from working: its plan, its limits, its sign-in
+	login    signInState              // the sign-in of an agent started from the page
+	rlook    repoLook                 // the last list of repositories on GitHub
+	copies   copyState                // the copies of picked repositories being made
+	drafting map[string]bool          // the chat messages the assistant writes a reply to right now
+	contexts chatContexts             // the messages around a chat message, read when the owner opens it
+	reruns   map[string]rerun         // the pull requests whose checks the owner asked to run again
 
 	// tested is the assistant's last test report per pull request.
 	tested map[string]model.TestReport
@@ -190,10 +197,55 @@ func New(o Options) (*Live, error) {
 	if o.CheckGeminiKey == nil {
 		o.CheckGeminiKey = CheckGeminiKey
 	}
-	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, hubs: map[string]hub{},
-		feeds: map[string]bool{}, plugs: map[string]plugged{}, signs: map[string]signLook{}}
+	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, branches: map[string]branchLook{}, hubs: map[string]hub{},
+		feeds: map[string]bool{}, plugs: map[string]plugged{}, listing: map[string]chan struct{}{}, signs: map[string]signLook{}}
 	l.recover()
+	l.settingsFromSource(true)
 	return l, nil
+}
+
+// SourceSettings is the file a change to the app leaves at the root of the
+// app's code for values the owner gave in the conversation: the address of
+// a sheet, an id. They never go into the code, which may be public, and
+// the agent never sets them through the running app. The file holds the
+// body of a settings change, {"settings": {...}}; the next start (pressing
+// Apply) checks it like any change from the pages, makes it and deletes
+// the file. It is also tried as soon as a change in the background ends:
+// a value for a setting the running app already knows is set at once, and
+// one for a setting the change adds waits for Apply. Git ignores the file.
+const SourceSettings = ".slackoff-settings.json"
+
+func (l *Live) settingsFromSource(atStart bool) {
+	if l.o.SourceDir == "" {
+		return
+	}
+	file := filepath.Join(l.o.SourceDir, SourceSettings)
+	body, err := os.ReadFile(file)
+	if err != nil {
+		return
+	}
+	p, err := action.ParseSettings(body)
+	if err != nil && !atStart && strings.HasPrefix(err.Error(), "unknown setting") {
+		return // a setting of the change itself: it is known once the change is applied
+	}
+	_ = os.Remove(file) // used once: what the owner changes later is not undone at the next start
+	if err == nil {
+		err = l.updateSettings(p)
+	}
+	if err != nil {
+		l.event(scopeApp, "The settings the change left were not used: "+err.Error()+".")
+		return
+	}
+	var raw struct {
+		Settings map[string]json.RawMessage `json:"settings"`
+	}
+	_ = json.Unmarshal(body, &raw)
+	keys := make([]string, 0, len(raw.Settings))
+	for k := range raw.Settings {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	l.event(scopeApp, "Set from the conversation: "+strings.Join(keys, ", ")+".")
 }
 
 func (l *Live) Name() string { return "Your own connections" }
@@ -301,6 +353,7 @@ func (l *Live) Facts() model.Facts {
 		if e.Installed {
 			info.Signed, info.Checking = l.engineSigned(e.ID)
 			info.KeySaved = l.keySaved(e.ID)
+			info.Plan = l.enginePlan(e.ID)
 		}
 		setup.Engines = append(setup.Engines, info)
 		a := model.Access{ID: e.ID, Name: e.Name, Status: model.AccessMissing, Note: "Not found on this machine.", Fix: "Install it and sign in once in a terminal, then check again."}
@@ -359,10 +412,12 @@ func (l *Live) Facts() model.Facts {
 
 	l.work(&f, &in)
 	l.trackerFacts(&f, &in, in.Engine != "" && in.EngineOK)
+	l.placeOwnTasks(&f, in.OwnRepos)
 	l.chatFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.alertsFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
+	f.Reading = l.readingNow()
 	l.fixFacts(&f)
 	l.testFacts(&f)
 	linkByKey(&f, in.ChatKeys)
@@ -460,13 +515,15 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		} else {
 			l.readProjects()
 		}
-	case "integration.check", "context.refresh":
-		l.check()
+	case "integration.check": // the owner waits for the answer
+		l.check(true)
 		l.lookSigned(true)
 		l.lookPlugs(true)
 		l.lookAgain()
 		l.readHubs()
 		l.readFeeds()
+	case "context.refresh": // answered at once; each block fills when its read lands
+		l.refresh()
 	case "task.add":
 		err = l.addTask(a)
 	case "task.start":
@@ -723,23 +780,26 @@ func (l *Live) connect(id, token, address string) error {
 	return nil
 }
 
-// check looks again for the agents and asks every connected code host
-// whether the saved token still works. When a host cannot be reached
-// nothing changes: no answer is not a refusal.
-func (l *Live) check() {
-	found := l.o.Detect()
-	l.mu.Lock()
-	l.engines = found
-	l.mu.Unlock()
-	for _, s := range sites {
-		l.checkSite(s.id)
-	}
-	l.checkYouTrack()
+// check looks again for the agents and asks every connected code host,
+// all at once, whether the saved token still works: each host, or with
+// all false only one not checked for CheckEvery. When a host cannot be
+// reached nothing changes: no answer is not a refusal.
+func (l *Live) check(all bool) {
+	each([]func(){
+		func() {
+			found := l.o.Detect()
+			l.mu.Lock()
+			l.engines = found
+			l.mu.Unlock()
+		},
+		func() { each(sites, func(s site) { l.checkSite(s.id, all) }) },
+		func() { l.checkYouTrack(all) },
+	}, func(do func()) { do() })
 }
 
-func (l *Live) checkSite(id string) {
+func (l *Live) checkSite(id string, all bool) {
 	rec := l.integration(id)
-	if rec == nil {
+	if rec == nil || !all && !olderThan(rec.Checked, l.o.Now().UTC(), CheckEvery) {
 		return
 	}
 	token, missing, err := l.token(id)

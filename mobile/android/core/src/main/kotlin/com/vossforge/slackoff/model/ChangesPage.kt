@@ -62,8 +62,9 @@ fun Why.reason(pick: String, other: String, words: String): String {
  *
  * @property done said when the server took it.
  * @property then where the app goes afterwards.
+ * @property picks the assistant does it: the choice of who does it is joined to the button as one split button, in the button's look.
  */
-data class Offer(val label: String, val primary: Boolean = true, val confirm: Confirm? = null, val action: Action, val done: String? = null, val then: Place? = null)
+data class Offer(val label: String, val primary: Boolean = true, val confirm: Confirm? = null, val action: Action, val done: String? = null, val then: Place? = null, val picks: Boolean = false)
 
 /** A way on for a pull request: a button, or the sentence that says why there is none. */
 sealed interface WayOn {
@@ -71,11 +72,15 @@ sealed interface WayOn {
     data class Note(val text: String) : WayOn
 }
 
-/** The merge button of an approved pull request, or the reason there is none; null when it is not approved. */
+/**
+ * The merge button of a pull request the server calls mergeable, one that needs no review too; for an approved
+ * one that cannot merge, the reason there is none; null otherwise. The server's one answer, mergeable, is what
+ * its line says "ready to merge" by, so the two agree.
+ */
 fun Snapshot.merging(p: PullRequest): WayOn? {
-    if (p.state != "approved") return null
+    if (p.number == 0 || p.state == "merged" || p.state == "closed") return null
     val view = derived.prs[p.id] ?: TurnView()
-    if (!view.mergeable) return view.mergeBlock.takeIf { it.isNotEmpty() }?.let(WayOn::Note)
+    if (!view.mergeable) return view.mergeBlock.takeIf { p.state == "approved" && it.isNotEmpty() }?.let(WayOn::Note)
     val usual = defaultBranch(p.repo)
     val into = "Merge into " + p.base
     return WayOn.Button(
@@ -122,7 +127,7 @@ data class Testing(val offer: Offer? = null, val running: String = "", val repor
             }
             if (testing) return Testing(running = "Testing…", report = report)
             val label = if (tested == null) "Test it" else "Test it again"
-            return Testing(Offer(label, primary = false, action = Action("pr.test", pr = id), done = "The assistant is testing it"), report = report)
+            return Testing(Offer(label, primary = false, action = Action("pr.test", pr = id), done = "The assistant is testing it", picks = true), report = report)
         }
     }
 }
@@ -148,11 +153,14 @@ fun closing(p: PullRequest): Offer? {
     )
 }
 
+/** The Merge button, with its confirm, of a pull request that can merge now; null otherwise. */
+fun Snapshot.mergeOffer(p: PullRequest): Offer? = (merging(p) as? WayOn.Button)?.offer
+
 /** Why it cannot be merged yet, in one calm line; null when it can, or is merged. */
 fun Snapshot.mergeReason(p: PullRequest): String? {
     if (p.number == 0 || p.state == "merged" || p.state == "closed") return null
     val view = derived.prs[p.id] ?: TurnView()
-    if (p.state == "approved" && view.mergeable) return null
+    if (view.mergeable) return null
     val why = when {
         p.conflict -> "It conflicts with ${p.base}"
         p.checksState == "fail" -> "Checks are failing"
@@ -172,7 +180,7 @@ data class PullActions(val notes: List<String> = emptyList(), val offers: List<O
 
 fun Snapshot.pullActions(p: PullRequest, now: Instant, more: List<Offer> = emptyList()): PullActions {
     if (p.number == 0) return PullActions()
-    val merge = if (p.state == "approved" && (derived.prs[p.id] ?: TurnView()).mergeable) merging(p) else null
+    val merge = if ((derived.prs[p.id] ?: TurnView()).mergeable) merging(p) else null
     val ways = listOfNotNull(merge) + fixingConflict(p, now)
     return PullActions(
         notes = listOfNotNull(mergeReason(p)) + ways.filterIsInstance<WayOn.Note>().map { it.text },
@@ -197,7 +205,7 @@ fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
             },
         )
     }
-    fun ask(label: String) = WayOn.Button(Offer(label, primary = false, action = Action("pr.fixConflicts", pr = p.id)))
+    fun ask(label: String) = WayOn.Button(Offer(label, primary = false, action = Action("pr.fixConflicts", pr = p.id), picks = true))
     val fix = p.fix ?: return listOf(ask("Fix the conflict"))
     if (fix.running) {
         return listOf(WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now) + if (fix.step.isEmpty()) "" else " · " + fix.step))
@@ -244,7 +252,9 @@ fun fixed(fix: ConflictFix): String {
  * @property plaque while the assistant has it in its hands: what happens now. Then there is no turn line.
  * @property bare nothing is written yet: the plaque is the whole page.
  * @property checksNote "2 failing", "all passed": the checks in two words.
- * @property openThreads comments of reviewers that wait for a reply, named in one line each.
+ * @property openThreads comments of reviewers that wait for a reply, in the order of the code: file by file, line by line.
+ * @property commentsLine "4 open comments": the one quiet line above the code, with "next ›" going through the [ThreadLine.placed] ones.
+ * @property commentCounts how many open comments each file has; [commentsIn] counts a folder too.
  * @property hint said above the code: how to comment, on a branch nobody has commented yet.
  * @property settled "1 answered comment is hidden." with [settledButton], which shows or hides it.
  * @property noCode said in place of the code when there is none to show.
@@ -272,6 +282,9 @@ data class ChangesPage(
     val askFix: Offer? = null,
     val bare: Boolean = false,
     val description: String = "",
+    /** The branch's commits as the local folder holds them, the ones not pushed yet first; [commitsNote] says how many wait to be pushed. */
+    val commits: List<CommitLine> = emptyList(),
+    val commitsNote: String = "",
     val checks: List<CheckRow> = emptyList(),
     val checksEmpty: String = "",
     val checksNote: String = "",
@@ -283,6 +296,8 @@ data class ChangesPage(
     val testsLine: String? = null,
     val testsFailed: Boolean = false,
     val openThreads: List<ThreadLine> = emptyList(),
+    val commentsLine: String = "",
+    val commentCounts: Map<String, Int> = emptyMap(),
     val onlyLocal: Boolean = false,
     val hint: String? = null,
     val settled: String = "",
@@ -301,15 +316,45 @@ data class ChangesPage(
     val askReview: ReviewAsk? = null,
     /** The "Tests" tab beside "Changes"; null without a task. */
     val tests: TestsTab? = null,
-)
+    /** What the latest reviewer who asked for changes asked, all of it; null when nobody asks. */
+    val asked: Asked? = null,
+) {
+    /** The open comments at a path: on the file itself, or anywhere under a folder. For the file tree's counts. */
+    fun commentsIn(path: String): Int {
+        val folder = path.trimEnd('/') + "/"
+        return commentCounts.entries.sumOf { (file, n) -> if (file == path || file.startsWith(folder)) n else 0 }
+    }
+}
 
-/** An approved branch: publishing is the owner's, so the page hands over the command. */
-data class Publish(val words: String, val command: String) {
+/** One commit of the branch; [note] is "not pushed · 5 min ago" while only the local folder has it, else just when. */
+data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false)
+
+/** What a reviewer asked to change, as plain text: who and when, the review's words, and each open conversation. */
+data class Asked(val person: String, val time: String, val summary: String, val link: HostLink?, val threads: List<AskedThread>) {
+    companion object {
+        fun of(s: Snapshot, p: PullRequest, now: Instant): Asked? = p.changesAsked?.let { a ->
+            Asked(
+                s.person(a.person), Words.ago(a.time, now), a.summary.trim(), HostLink.of(a.link, p.host),
+                a.threads.map { t ->
+                    AskedThread(t.place, t.code, t.comments.map { AskedComment(s.person(it.person), Words.ago(it.time, now), it.text.trim()) }, HostLink.of(t.link, p.host))
+                },
+            )
+        }
+    }
+}
+
+/** One open conversation: where, the code it is on (each line with its mark), what was said, and the way to it on the code host. */
+data class AskedThread(val place: String, val code: String, val comments: List<AskedComment>, val link: HostLink?)
+
+data class AskedComment(val person: String, val time: String, val text: String)
+
+/** An approved branch: publishing is the owner's, so the page hands over the command; [toPush] says how many commits it sends. */
+data class Publish(val words: String, val command: String, val toPush: String = "") {
     companion object {
         fun of(p: PullRequest): Publish? {
             if (!p.approved || p.publish.isEmpty()) return null
             val after = if (p.number != 0) "; its pull request picks the new commits up." else ", then open the pull request on the code host."
-            return Publish("You approved “${p.title}”. Publishing is yours: run this in a terminal$after", p.publish)
+            return Publish("You approved “${p.title}”. Publishing is yours: run this in a terminal$after", p.publish, toPushLine(p.toPush))
         }
     }
 }
@@ -326,7 +371,11 @@ data class Plaque(val title: String, val text: String, val answer: Boolean = fal
  */
 data class CheckRow(val glyph: String, val name: String, val state: String, val failed: Boolean = false, val why: String = "")
 
-data class ThreadLine(val id: String, val file: String, val text: String)
+/**
+ * One open comment, named in one line.
+ * @property placed it stands under a line of the changes shown here; one that does not is named above the code with its [link].
+ */
+data class ThreadLine(val id: String, val file: String, val text: String, val line: Int = 0, val placed: Boolean = true, val link: HostLink? = null)
 
 /**
  * What a reviewer said under a line, and what can be answered.
@@ -345,6 +394,8 @@ data class ThreadBox(
     val who: String,
     val whenSaid: String,
     val text: String,
+    /** What was said before [text], from the start of the conversation. */
+    val earlier: List<AskedComment> = emptyList(),
     val open: Boolean = false,
     val draft: String = "",
     val draftNote: String = "",
@@ -455,6 +506,10 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     val tests = t?.let { Names.tests[it.tests] }
     val notes = s.lineNotes.filter { it.pr == id }
     val threads = s.reviewerThreads.filter { it.pr == id }
+    // open comments in the order of the code: file by file as the changes list them, line by line
+    val order = files.orEmpty().map { it.name }
+    fun onShownLine(th: ReviewerThread) = th.line > 0 && files.orEmpty().any { f -> f.name == th.file && f.lines.any { it.kind != "del" && it.new == th.line } }
+    val open = threads.filter { it.status == "open" }.sortedWith(compareBy({ order.indexOf(it.file).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.line }))
     // What is settled (a resolved note, a reviewer's comment that got its answer) stays out of the code until the owner asks for it.
     val settledNotes = notes.count { it.status == "resolved" }
     val settledThreads = threads.count { it.status != "open" }
@@ -476,6 +531,9 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         testing = testing,
         checksRunning = p.rerunning || p.checksState == "running",
         description = p.description,
+        commits = p.commits.map { CommitLine(it.hash, it.title, (if (it.unpushed) "not pushed · " else "") + Words.ago(it.time, now), it.unpushed) },
+        commitsNote = toPushLine(p.toPush),
+        asked = Asked.of(s, p, now),
         checks = p.checks.map {
             CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")
         },
@@ -496,7 +554,13 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         checksWrong = failed.isNotEmpty() && !p.rerunning,
         testsLine = tests,
         testsFailed = t?.tests == "failed",
-        openThreads = threads.filter { it.status == "open" }.map { ThreadLine(it.id, it.file, s.person(it.person) + ": " + it.text) },
+        openThreads = open.map { ThreadLine(it.id, it.file, s.person(it.person) + ": " + it.text, it.line, onShownLine(it), HostLink.of(it.link, p.host)) },
+        commentsLine = when (open.size) {
+            0 -> ""
+            1 -> "1 open comment"
+            else -> "${open.size} open comments"
+        },
+        commentCounts = open.groupingBy { it.file }.eachCount(),
         hint = "Tap any line to comment on it. The assistant answers under the line.".takeIf { !files.isNullOrEmpty() && onlyLocal && notes.isEmpty() },
         settled = if (settled == 0) {
             ""
@@ -527,6 +591,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
                 else -> "The assistant is still fixing $unfixed notes."
             },
             "You approved this; the command to publish it is above.".takeIf { toApprove(p) && p.approved },
+            toPushLine(p.toPush).ifEmpty { null },
         ) + ways.filterIsInstance<WayOn.Note>().map { it.text },
         offers = listOfNotNull(if (approves) approval(p, ready) else null) + ways.filterIsInstance<WayOn.Button>().map { it.offer },
         approveDisabled = approves && unfixed > 0,
@@ -589,6 +654,7 @@ private fun threadBox(th: ReviewerThread, s: Snapshot, p: PullRequest, there: St
     val who = s.person(th.person)
     val box = ThreadBox(
         th.id, th.file, th.line, who, Words.ago(th.time, now), th.text,
+        earlier = th.earlier.map { AskedComment(s.person(it.person), Words.ago(it.time, now), it.text.trim()) },
         publishLines = listOf("It will be posted in the thread on $there, under your name."), publishDone = if (own) "Your reply is posted" else null,
     )
     if (th.status != "open") {

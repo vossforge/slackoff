@@ -8,10 +8,11 @@ import (
 	"testing"
 )
 
-// The changed files are grouped by folder, a lone chain of folders is one
-// row, a few files stay flat, and a file's name opens its diff. The check is
-// in JavaScript; it needs node.
-func TestTheChangedFilesAreATreeOfFolders(t *testing.T) {
+// Files are grouped by folder, closed until opened, a lone chain of folders
+// is one row, a search opens the folders of what it finds, the keys move,
+// open and close, and a file's name opens it. The check is in JavaScript;
+// it needs node.
+func TestFilesAreATreeOfFolders(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")

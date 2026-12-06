@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"sort"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vossforge/slackoff/internal/model"
 )
@@ -47,6 +49,9 @@ type PRView struct {
 	MergeBlock   string     `json:"mergeBlock,omitempty"`
 	UnfixedNotes int        `json:"unfixedNotes"`
 	Group        string     `json:"group"`
+	// Tickets are the tracker tickets it is for, the one it is shown under
+	// first; empty when it names none.
+	Tickets []string `json:"tickets,omitempty"`
 }
 
 // Action is one thing the owner can do on a task.
@@ -66,6 +71,9 @@ type TaskView struct {
 	Problem string     `json:"problem,omitempty"`
 	Column  int        `json:"column"` // -1 not on the board, 0 not started, 1 to 5 the stage
 	Running bool       `json:"running"`
+	// Latest is when something last happened to the task (latest.go):
+	// tasks are listed newest first by it.
+	Latest *time.Time `json:"latest,omitempty"`
 	// Pulls are its pull requests in every repository; Repos counts those
 	// repositories, and PullsOff says when the task and they disagree.
 	Pulls    []TaskPull `json:"pulls,omitempty"`
@@ -233,21 +241,12 @@ func (ix *Index) PR(pr *model.PullRequest) PRView {
 	v := PRView{MergeFirst: ix.MergeFirst(pr), UnfixedNotes: ix.newNotes[pr.ID]}
 	// a pull request the branch's rules want no review for may merge as it is
 	free := pr.State == model.PRPublished && pr.Number > 0 && pr.Review == "none" && len(pr.Reviewers) == 0
-	v.Mergeable = (pr.State == model.PRApproved || free) && ciPasses(pr) && !pr.Conflict && len(v.MergeFirst) == 0 && pr.Unpublished == ""
+	// Mergeable is the one answer to "can the app merge it now": the Merge
+	// button, the merge itself and every "ready to merge" go by it.
+	v.Mergeable = (pr.State == model.PRApproved || free) && ciPasses(pr) && !pr.Conflict && len(v.MergeFirst) == 0 && pr.Unpublished == "" && pr.Hold == ""
 
 	if (pr.State == model.PRApproved || free) && !v.Mergeable {
-		switch {
-		case pr.Unpublished != "":
-			v.MergeBlock = "New commits are not published yet"
-		case len(v.MergeFirst) > 0:
-			v.MergeBlock = fmt.Sprintf("“%s” must merge first", ix.title(v.MergeFirst[0]))
-		case pr.CI.State == model.CIFail:
-			v.MergeBlock = "Checks are failing"
-		case pr.Conflict:
-			v.MergeBlock = "It conflicts with " + pr.Base
-		default:
-			v.MergeBlock = "Checks are still running"
-		}
+		v.MergeBlock = ix.mergeBlock(pr, v.MergeFirst)
 	}
 
 	threads := ix.waitingThreads(pr)
@@ -291,12 +290,8 @@ func (ix *Index) PR(pr *model.PullRequest) PRView {
 	case pr.State == model.PRPublished && pr.Number == 0:
 		// Only the owner opens a pull request; until then nobody can review it.
 		v.Turn, v.Text = Mine, "Published as a branch: open the pull request on the code host"
-	case free && len(v.MergeFirst) > 0:
-		v.Turn, v.Text = Colleagues, "No review is needed; "+v.MergeBlock
-	case free && pr.CI.State == model.CIRunning:
-		v.Turn, v.Text = Colleagues, "No review is needed; checks are still running"
-	case free && pr.Yours:
-		v.Turn, v.Text = Mine, "No review is needed; ready to merge"
+	case free && pr.Yours, free && !v.Mergeable:
+		v.Turn, v.Text = mergeTurn(pr, v), "No review is needed; "+mergeText(v)
 	case pr.State == model.PRPublished && len(pr.Reviewers) == 0 && pr.Yours && pr.Review != "none":
 		// said only where a review is wanted, or where the code host does not say
 		v.Turn, v.Text = Mine, "Nobody is asked to review it yet: ask someone"
@@ -305,12 +300,8 @@ func (ix *Index) PR(pr *model.PullRequest) PRView {
 	case pr.State == model.PRPublished:
 		v.Turn = Colleagues
 		v.Text, v.Since = ix.waitingForReviewers(pr)
-	case pr.State == model.PRApproved && len(v.MergeFirst) > 0:
-		v.Turn, v.Text = Colleagues, "Approved; "+v.MergeBlock
-	case pr.State == model.PRApproved && pr.CI.State == model.CIRunning:
-		v.Turn, v.Text = Colleagues, "Approved; checks are still running"
 	case pr.State == model.PRApproved:
-		v.Turn, v.Text = Mine, "Approved; ready to merge"
+		v.Turn, v.Text = mergeTurn(pr, v), "Approved; "+mergeText(v)
 	default:
 		v.Turn, v.Text = Idle, "Nobody is on it"
 	}
@@ -335,6 +326,61 @@ func (ix *Index) PR(pr *model.PullRequest) PRView {
 		}
 	}
 	return v
+}
+
+// mergeBlock says, in a few words, why an approved pull request, or one
+// that needs no review, cannot be merged from here yet.
+func (ix *Index) mergeBlock(pr *model.PullRequest, first []string) string {
+	switch {
+	case pr.Unpublished != "":
+		return "New commits are not published yet"
+	case len(first) > 0:
+		return fmt.Sprintf("“%s” must merge first", ix.title(first[0]))
+	case pr.CI.State == model.CIFail:
+		return "Checks are failing"
+	case pr.Conflict:
+		return "It conflicts with " + pr.Base
+	case pr.Hold == "rights":
+		return "Your token can't merge here"
+	case pr.Hold == "checks":
+		return "Waiting for required checks"
+	case pr.CI.State == model.CIRunning:
+		return "Checks are still running"
+	case pr.Hold == "behind":
+		return "It must be brought up to date with " + pr.Base + " first"
+	case pr.Hold == "blocked":
+		return "The branch's rules block merging it"
+	case pr.Hold == "pending":
+		host := pr.Host
+		if host == "" {
+			host = "the code host"
+		}
+		return "Waiting for " + host + " to check whether it can merge"
+	}
+	return "Checks are still running"
+}
+
+// mergeText is the end of the line of a pull request that may merge once
+// nothing holds it: "ready to merge" only when the app can merge it.
+func mergeText(v PRView) string {
+	if v.Mergeable {
+		return "ready to merge"
+	}
+	r, n := utf8.DecodeRuneInString(v.MergeBlock)
+	return string(unicode.ToLower(r)) + v.MergeBlock[n:]
+}
+
+// mergeTurn is whose turn it is then: the owner's when it can merge, or
+// when only the owner can free it (rights, an old branch, the branch's
+// rules); the others' while it waits for something that comes by itself.
+func mergeTurn(pr *model.PullRequest, v PRView) Turn {
+	switch {
+	case v.Mergeable:
+		return Mine
+	case len(v.MergeFirst) > 0, pr.CI.State == model.CIRunning, pr.Hold == "checks", pr.Hold == "pending":
+		return Colleagues
+	}
+	return Mine
 }
 
 func (ix *Index) title(prID string) string {
@@ -549,9 +595,12 @@ func Derive(f *model.Facts, now time.Time) Derived {
 	for _, p := range f.Projects {
 		d.Projects[p.ID] = Progress{}
 	}
+	tickets := PullTickets(f)
 	for i := range f.PullRequests {
 		pr := &f.PullRequests[i]
-		d.PRs[pr.ID] = ix.PR(pr)
+		v := ix.PR(pr)
+		v.Tickets = tickets[pr.ID]
+		d.PRs[pr.ID] = v
 		switch turn := d.PRs[pr.ID].Turn; {
 		case turn == Problem:
 			h.Problems = append(h.Problems, pr.ID)
@@ -559,10 +608,14 @@ func Derive(f *model.Facts, now time.Time) Derived {
 			h.Pulls = append(h.Pulls, pr.ID)
 		}
 	}
+	latest := latestActivity(f, now)
 	for i := range f.Tasks {
 		t := &f.Tasks[i]
 		tv := ix.Task(t)
-		tv.Pulls = TaskPulls(f, t)
+		if at, ok := latest[t.Key]; ok {
+			tv.Latest = &at
+		}
+		tv.Pulls = taskPulls(f, t, tickets)
 		tv.Repos, tv.PullsOff = PullRepos(tv.Pulls), PullsOff(t, tv.Pulls)
 		d.Tasks[t.Key] = tv
 
@@ -613,7 +666,7 @@ func Derive(f *model.Facts, now time.Time) Derived {
 			if c.PR == "" && (c.Task == "" || c.PRLink != "") {
 				h.Work = append(h.Work, c.ID)
 			}
-		} else if !answered(c.RepliedAt, c.Time) && !answered(c.ReactedAt, c.Time) { // a reply or a reaction from the app: nothing waits
+		} else if !answered(c.RepliedAt, c.Time) && (c.Looking || !answered(c.ReactedAt, c.Time)) { // a reply or a reaction from the app: nothing waits; 👀 still waits
 			h.Chat = append(h.Chat, c.ID)
 		}
 	}
@@ -662,13 +715,21 @@ func rank(f *model.Facts, ix *Index, d Derived, h Home, now time.Time) []Ranked 
 		Ranked
 		tier  int
 		since time.Time
+		// latest breaks a tie between tasks: the newer comes first
+		latest time.Time
 	}
 	var all []item
 	add := func(kind, id string, tier int, since time.Time) {
 		if since.IsZero() || since.After(now) { // not known: as if it came just now
 			since = now
 		}
-		all = append(all, item{Ranked{kind, id}, tier, since})
+		var latest time.Time
+		if kind == "approval" || kind == "plan" {
+			if v := d.Tasks[id]; v.Latest != nil {
+				latest = *v.Latest
+			}
+		}
+		all = append(all, item{Ranked{kind, id}, tier, since, latest})
 	}
 	prs := map[string]*model.PullRequest{}
 	for i := range f.PullRequests {
@@ -783,7 +844,10 @@ func rank(f *model.Facts, ix *Index, d Derived, h Home, now time.Time) []Ranked 
 		if all[i].tier != all[j].tier {
 			return all[i].tier < all[j].tier
 		}
-		return all[i].since.Before(all[j].since)
+		if !all[i].since.Equal(all[j].since) {
+			return all[i].since.Before(all[j].since)
+		}
+		return all[i].latest.After(all[j].latest) // the rank gives no order: the newest first
 	})
 	out := make([]Ranked, 0, len(all))
 	for _, it := range all {

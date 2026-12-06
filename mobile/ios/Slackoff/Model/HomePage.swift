@@ -11,6 +11,21 @@ import Foundation
 struct HomePage: Equatable, Sendable {
     /// An address the app opens outside itself: only a secure one.
     static func secure(_ link: String) -> String { link.hasPrefix("https://") ? link : "" }
+
+    /// What a reviewer asked, on a card: the review's words and the first two conversations, each one short line, and how many more.
+    static func asksShort(_ a: ChangesAsk) -> [CardPiece] {
+        var out: [CardPiece] = []
+        if !a.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append(.quote(oneLine(a.summary))) }
+        out += a.threads.prefix(2).map { .said(who: $0.place, text: oneLine($0.comments.first?.text ?? "")) }
+        if a.threads.count > 2 { out.append(.muted("\(a.threads.count - 2) more")) }
+        return out
+    }
+
+    /// Words on one short line: spaces and line breaks become one space, and past 140 characters an ellipsis.
+    static func oneLine(_ text: String) -> String {
+        let t = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        return t.count > 140 ? String(t.prefix(139)).trimmingCharacters(in: .whitespaces) + "…" : t
+    }
     /// The quiet mark on the one card to do first.
     static let firstMark = "first"
 
@@ -77,18 +92,24 @@ struct ActLine: Equatable, Sendable {
 
 /// The look into the chat, the code host and the tracker: how fresh it is, and the way to look again.
 struct ChatLook: Equatable, Sendable {
-    /// "Last checked 5 min ago", "Looking, about a minute…", "The last look failed: …"
+    /// "Last checked 5 min ago", "Reading…", or the server's line when it is broken: "Team chat: not read"
     var text: String
     /// The last look failed.
     var wrong = false
     /// A look is under way: the button waits.
     var looking = false
     var button: CardButton
+    /// When wrong, why in the server's words and what to do, under "Details" as in the browser; empty for none.
+    var why = ""
+
+    static let details = "Details"
 }
 
 struct HomeSection: Equatable, Identifiable, Sendable {
     var title: String
     var cards: [HomeCard]
+    /// Its new read has not landed yet: what was read before is shown, with a quiet "reading…".
+    var reading = false
     var id: String { title }
 }
 
@@ -113,6 +134,8 @@ struct HomeCard: Equatable, Identifiable, Sendable {
     var link = ""
     /// The pull request on its code host, a small "↗" among the facts; empty when there is none.
     var out = ""
+    /// On my pull requests: the ticket it shows under, with the other cards of that ticket next to it; nil for none.
+    var ticket: TicketHead?
 }
 
 /// A pull request someone asks the owner to look at, and the ticket it is for: one quiet line on the message.
@@ -229,6 +252,67 @@ enum CardPiece: Equatable, Sendable {
     case said(who: String, text: String)
     /// A line that opens to say more.
     case more(summary: String, detail: String)
+    /// The conversation around a chat message: it opens to the messages, read from the chat when it is opened.
+    case conversation(id: String)
+}
+
+/// One message of the conversation around a waiting chat message, its text exactly as written.
+/// `isThis` is the message that waits for the owner.
+struct ChatMessage: Decodable, Equatable, Sendable {
+    var who = ""
+    var mine = false
+    var isThis = false
+    var time = ""
+    var text = ""
+
+    init(who: String, mine: Bool = false, isThis: Bool = false, time: String, text: String) {
+        self.who = who; self.mine = mine; self.isThis = isThis; self.time = time; self.text = text
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        who = c.read("who", or: "")
+        mine = c.read("mine", or: false)
+        isThis = c.read("this", or: false)
+        time = c.read("time", or: "")
+        text = c.read("text", or: "")
+    }
+}
+
+/// The messages around one waiting chat message, oldest first: its thread, or the latest of its conversation.
+/// Read from the chat when the owner opens the message, and kept only while the app runs. `reading` while the server still reads them.
+struct ChatContext: Decodable, Equatable, Sendable {
+    var id = ""
+    var reading = false
+    var error = ""
+    var thread = false
+    var messages: [ChatMessage] = []
+
+    init(id: String, reading: Bool = false, error: String = "", thread: Bool = false, messages: [ChatMessage] = []) {
+        self.id = id; self.reading = reading; self.error = error; self.thread = thread; self.messages = messages
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        guard c.contains(Field("messages")) else { throw ServerError.notSlackoff }
+        id = c.read("id", or: "")
+        reading = c.read("reading", or: false)
+        error = c.read("error", or: "")
+        thread = c.read("thread", or: false)
+        messages = c.read("messages", or: [])
+    }
+}
+
+/// The conversation around a message, as far as the phone has it.
+enum ChatRead: Equatable, Sendable {
+    case reading
+    case failed
+    case read(ChatContext)
+
+    static let title = "The conversation"
+    static let readingLine = "Reading…"
+    static let failedLine = "Could not read the conversation."
+    static let again = "Try again"
 }
 
 extension HomePage {
@@ -287,18 +371,22 @@ extension HomePage {
             (colleagues.count, Words.plural(colleagues.count, "message from colleagues", "messages from colleagues")),
         ].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
 
-        if summary.isEmpty { nothing = idle }
+        // each block shows what was read before at once; one still being read says so quietly, and fills when it lands
+        let code = s.reading.code, talk = s.reading.chat || s.chat.looking
+        if summary.isEmpty && !code && !talk { nothing = idle }
 
         // only a chat that is set up and broken is named here; one not set up is Settings' business
         let chat = s.chat, warning = chat.warning
-        let looking = chat.looking || refreshing // pressed here: it turns at once, before the server says so
+        let looking = s.readingAny || refreshing // pressed here: it turns at once, before the server says so
         chatLook = ChatLook(
-            text: looking ? "Looking, about a minute…"
-                : warning.map { "The last look failed: " + $0 }
+            text: looking ? "Reading…"
+                // the server's own line, as in the browser; an older server sends only its error
+                : warning.map { chat.note == nil ? "The last look failed: " + $0 : $0 }
                 // past the cap, how many more wait, quietly: they come on a later look
                 ?? (chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now) + (chat.more > 0 ? " · +\(chat.more) more" : "")),
             wrong: !looking && warning != nil, looking: looking,
-            button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))))
+            button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))),
+            why: !looking && warning != nil ? chat.note?.detail ?? "" : "")
 
         // What to do first comes first in each block: what blocks others, what is broken, what is close
         // to done, then the rest, the longest waiting first. The server ranks it; what it does not
@@ -316,13 +404,31 @@ extension HomePage {
             }
         }
 
+        // my pull requests by ticket: the cards of one ticket together under its head, where the most urgent of them
+        // would be; each keeps its own rank and mark; those for no ticket after, as they are
+        func byTicket(_ cards: [HomeCard]) -> [HomeCard] {
+            let pr = { (c: HomeCard) in String(c.id.drop { $0 != ":" }.dropFirst()) }
+            let groups = TicketHead.group(s, cards, id: pr)
+            return (groups.filter { !$0.key.isEmpty } + groups.filter { $0.key.isEmpty }).flatMap { g -> [HomeCard] in
+                guard !g.key.isEmpty else { return g.items }
+                let head = TicketHead(s, key: g.key, count: g.items.count)
+                return g.items.map { c in
+                    var c = c
+                    c.ticket = head
+                    let also = s.also(pr(c), but: g.key)
+                    if !also.isEmpty { c.facts.insert(also, at: c.facts.firstIndex(of: HomePage.firstMark) ?? c.facts.count) }
+                    return c
+                }
+            }
+        }
+
         // By where it comes from: the assistant, the code host, the chat; a phone stacks them.
         sections = [
             HomeSection(title: "The assistant asks", cards: marked(assistant)),
-            HomeSection(title: "My pull requests", cards: marked(mine)),
-            HomeSection(title: "Your review is asked", cards: marked(reviews)),
-            HomeSection(title: "Colleagues ask", cards: marked(colleagues)),
-        ].filter { !$0.cards.isEmpty }
+            HomeSection(title: "My pull requests", cards: byTicket(marked(mine)), reading: code),
+            HomeSection(title: "Your review is asked", cards: marked(reviews), reading: code),
+            HomeSection(title: "Colleagues ask", cards: marked(colleagues), reading: talk),
+        ].filter { !$0.cards.isEmpty || $0.reading && $0.title != "Your review is asked" }
     }
 }
 
@@ -331,6 +437,13 @@ private struct Builder {
     let now: Date
 
     private static let chatKinds = ["answered_me": " answered you", "wants_work": " asks for work no task covers"]
+    /// The quiet line on a message the owner marked 👀 or ⏳: it still waits.
+    static let looking = "You're looking 👀"
+
+    /// The owner's reaction in one quiet line: "You're looking 👀" while they are on it, else "You reacted ✅".
+    static func reacted(_ c: ChatItem) -> String? {
+        c.looking ? looking : c.reaction.isEmpty ? nil : "You reacted " + c.reaction
+    }
 
     func person(_ id: String) -> String { s.person(id) }
 
@@ -351,9 +464,13 @@ private struct Builder {
     func pull(_ id: String) -> HomeCard? {
         guard let p = pullRequest(id) else { return nil }
         // a task of the same tracker key is the same piece of work: its key leads there
-        return HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
-                        facts: [name(p)], pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)),
+        let a = p.changesAsked, when = a.map { Words.ago($0.time, now: now) } ?? ""
+        var card = HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
+                        facts: [name(p)] + (when.isEmpty ? [] : [when]), pieces: [.title(p.title)] + (a.map(HomePage.asksShort) ?? []), leads: Lead(label: "Open the pull request", to: .changes(id)),
                         key: p.key.isEmpty ? nil : Lead(label: p.key, to: .task(p.key)), out: HomePage.secure(p.link))
+        // ready to merge: the button is here, not only on the pull request's page
+        card.add(s.mergeOffer(p).map(WayOn.offer))
+        return card
     }
 
     func question(_ id: String) -> HomeCard? {
@@ -467,8 +584,9 @@ private struct Builder {
                             pieces: [c.quote.isEmpty ? .text(c.text) : .quote(c.quote)])
         // what was said with them just before: one quiet line, the thread behind it
         if !c.before.isEmpty { card.pieces.append(c.beforeThread.isEmpty ? .muted(c.before) : .more(summary: c.before, detail: c.beforeThread)) }
+        card.pieces.append(.conversation(id: c.id))
         if !c.reply.isEmpty { card.pieces.append(.muted("You replied: " + c.reply)) }
-        if !c.reaction.isEmpty { card.pieces.append(.muted("You reacted " + c.reaction)) }
+        if let reacted = Self.reacted(c) { card.pieces.append(.muted(reacted)) }
         let first = c.who.split(separator: " ").first.map(String.init) ?? c.who, demo = s.isDemo
         // what the app cannot do with these messages has no button: no tool sends it
         let pull = pullRequest(c.pr).map { Place.changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) }

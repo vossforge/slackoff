@@ -43,6 +43,10 @@ const (
 	chatWords = 20
 	// maxBefore is how many messages of an earlier exchange are kept.
 	maxBefore = 6
+	// topicGap is the pause after which a direct message or a channel,
+	// outside a thread, is taken to have moved on to another subject when
+	// the agent did not say where the subject starts.
+	topicGap = 3 * time.Hour
 
 	chatTimeout = 420 * time.Second
 )
@@ -60,6 +64,10 @@ type heard struct {
 	// Pulls holds the pull requests a message links or names, by its id,
 	// in the shapes pullsOf keeps.
 	Pulls map[string][]string `json:"pulls,omitempty"`
+	// Topics holds, for a message outside a thread, the ts where the
+	// conversation turned to its subject, by its id: what is read around it
+	// starts there.
+	Topics map[string]string `json:"topics,omitempty"`
 	// More is how many more messages waited than were kept.
 	More int `json:"more,omitempty"`
 }
@@ -75,8 +83,9 @@ func chatPrompt(use []string) string {
 
 Look at direct messages to the owner, messages that mention the owner, and replies in threads the owner started or wrote in, from the last 5 days; and answers to questions the owner asked, from the last 2 days.
 A search for mentions does not find direct messages: list the owner's direct message conversations (ids D…) and group direct messages (ids G…, also called mpim) that had a message in the last 5 days, and read each of them one by one.
-Leave out: bots and integrations, announcements, thanks, acknowledgements, messages of only emoji, a greeting with nothing else in it, and messages the owner already answered or reacted to. Never leave out a direct message for being short: a greeting with a question in it ("hi, got a minute?") waits for an answer. A link sent to the owner counts as a request to look at it; so does a pull request someone asks the owner to look at.
-When one person sent several messages in a row in the same thread or direct message after the owner last wrote there, give them as one item: the newest one's ts, "count" with how many there are, and a summary that covers all of them.
+Leave out: bots and integrations, announcements, thanks, acknowledgements, messages of only emoji, a greeting with nothing else in it, messages the owner already answered, and messages the owner reacted to with anything but a looking emoji. A looking emoji (eyes 👀, eye, hourglass ⏳, hourglass_flowing_sand, mag 🔍, mag_right) means the owner is on it and still owes the answer: keep that message, and name its reactions. Never leave out a direct message for being short: a greeting with a question in it ("hi, got a minute?") waits for an answer. A link sent to the owner counts as a request to look at it; so does a pull request someone asks the owner to look at.
+When one person sent several messages in a row in the same thread or direct message about the same subject after the owner last wrote there, give them as one item: the newest one's ts, "count" with how many there are, and a summary that covers all of them.
+A direct message conversation without threads holds several subjects one after another: it moves to another subject where the words turn to something else, or after a pause of a few hours. Messages about different subjects are separate items, each with its own summary and its own earlier exchange, even from the same person in the same conversation.
 
 Sort each one into a kind:
 - "wants_reply": someone asks the owner something or waits for their answer;
@@ -93,13 +102,14 @@ Answer with one JSON object of this shape, with at most %d items; when more wait
    "channel_name": "the channel's name without #, or empty for a direct message",
    "ts": "the message's ts exactly as the chat gives it",
    "thread_ts": "the ts of the thread's first message, or empty",
+   "topic_ts": "outside a thread: the ts of the first message about this message's subject, where the conversation turned to it from another subject or after a long pause (this message's own ts when it starts the subject); empty in a thread",
    "owner_last_ts": "the ts of the owner's own newest message in the same thread (for a message outside a thread: in its replies, or in the direct message conversation), or empty when the owner wrote none",
-   "owner_reacted": true when the owner put a reaction on this message, otherwise false,
+   "owner_reactions": ["the name of each emoji the owner put on this message, like eyes or white_check_mark; none when the owner put none"],
    "keys": ["each tracker issue key the message names, like PAY-12, or none"],
    "pulls": ["each pull or merge request the message links or names: its address as in the message (https://github.com/acme/shop/pull/12), or acme/shop#12 when it names one by number and the repository is clear, or #12 when only the number is; or none"],
    "summary": "what they want from the owner, in your own words, %d words at most",
    "count": how many messages in a row of the person this item stands for, 1 when one,
-   "before": the exchange just before this message, read from the same thread or the same direct message or channel: {"you": "what the owner last wrote to this person there before the message, in your own words, %d words at most", "you_asked": true when that was a question, "them": "what the person answered to it before this message, in your own words, or empty", "thread": [{"mine": true for the owner's own message, "who": "the writer's display name", "text": "in your own words, %d words at most"}, at most %d of the last messages before this one, oldest first]}; or null when the owner wrote nothing to this person there before}]}
+   "before": the exchange just before this message about the same subject, read from the same thread, or from the same direct message or channel since topic_ts: {"you": "what the owner last wrote to this person there about it before the message, in your own words, %d words at most", "you_ts": "the ts of that message of the owner's", "you_asked": true when that was a question, "them": "what the person answered to it before this message, in your own words, or empty", "thread": [{"ts": "the message's ts", "mine": true for the owner's own message, "who": "the writer's display name", "text": "in your own words, %d words at most"}, at most %d of the last messages about this subject before this one, oldest first]}; or null when the owner wrote nothing to this person about this subject there before. Never give an earlier exchange about another subject as the one before.}]}
 Read the earlier exchange from what you already read for these messages; do not look for more.`, strings.Join(use, ", "), MaxChatItems, chatWords, chatWords, chatWords, maxBefore)
 }
 
@@ -115,20 +125,24 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		More   int    `json:"more"`
 		Items  []struct {
 			Kind, Who, Summary string
-			Channel            string `json:"channel_id"`
-			ChannelName        string `json:"channel_name"`
-			TS                 string `json:"ts"`
-			Thread             string `json:"thread_ts"`
-			OwnerLast          string `json:"owner_last_ts"`
-			OwnerReacted       bool   `json:"owner_reacted"`
-			Count              int    `json:"count"`
+			Channel            string   `json:"channel_id"`
+			ChannelName        string   `json:"channel_name"`
+			TS                 string   `json:"ts"`
+			Thread             string   `json:"thread_ts"`
+			Topic              string   `json:"topic_ts"`
+			OwnerLast          string   `json:"owner_last_ts"`
+			OwnerReacted       bool     `json:"owner_reacted"` // the older shape: a reaction, which one not said
+			OwnerReactions     []string `json:"owner_reactions"`
+			Count              int      `json:"count"`
 			Keys               []string
 			Pulls              []string
 			Before             *struct {
 				You    string `json:"you"`
+				YouTS  string `json:"you_ts"`
 				Asked  bool   `json:"you_asked"`
 				Them   string `json:"them"`
 				Thread []struct {
+					TS   string `json:"ts"`
 					Mine bool   `json:"mine"`
 					Who  string `json:"who"`
 					Text string `json:"text"`
@@ -136,14 +150,22 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 			} `json:"before"`
 		} `json:"items"`
 	}
-	if err := json.Unmarshal(answer, &got); err != nil || got.Items == nil {
+	var shape map[string]json.RawMessage
+	if err := json.Unmarshal(answer, &got); err != nil || json.Unmarshal(answer, &shape) != nil {
 		return nil, errors.New("the answer is not in the agreed shape")
+	}
+	// No items, or null, is a chat where nothing waits, when the answer
+	// says the chat was reached; an object without either is no answer.
+	if _, said := shape["connected"]; got.Items == nil && !said {
+		if _, listed := shape["items"]; !listed {
+			return nil, errors.New("the answer is not in the agreed shape")
+		}
 	}
 	domain := strings.ToLower(strings.TrimSpace(got.Domain))
 	if !slackDomain.MatchString(domain) {
 		domain = "" // no links then, but the messages are still shown
 	}
-	h := heard{Items: []model.ChatItem{}, Threads: map[string]string{}, Keys: map[string][]string{}, Pulls: map[string][]string{}}
+	h := heard{Items: []model.ChatItem{}, Threads: map[string]string{}, Topics: map[string]string{}, Keys: map[string][]string{}, Pulls: map[string][]string{}}
 	seen := map[string]bool{}
 	for _, i := range got.Items {
 		ch, ts, thread := strings.TrimSpace(i.Channel), strings.TrimSpace(i.TS), strings.TrimSpace(i.Thread)
@@ -154,7 +176,8 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		if kind != "wants_reply" && kind != "answered_me" && kind != "wants_work" {
 			continue
 		}
-		if last := strings.TrimSpace(i.OwnerLast); i.OwnerReacted || (slackTS.MatchString(last) && tsAfter(last, ts)) {
+		looking, reacted := ownerReactions(i.OwnerReactions, i.OwnerReacted)
+		if last := strings.TrimSpace(i.OwnerLast); reacted || (slackTS.MatchString(last) && tsAfter(last, ts)) {
 			continue // the owner answered it already, whatever the agent thought
 		}
 		id := ch + "/" + ts
@@ -163,18 +186,29 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 			continue
 		}
 		seen[id] = true
-		item := model.ChatItem{ID: id, Kind: kind, Who: oneLine(i.Who, 60), Where: where(ch, i.ChannelName), Time: tsTime(ts), Text: text}
+		item := model.ChatItem{ID: id, Kind: kind, Who: oneLine(i.Who, 60), Where: where(ch, i.ChannelName), Time: tsTime(ts), Text: text, Looking: looking}
 		if i.Count > 1 {
 			item.Count = min(i.Count, 99)
 		}
 		if domain != "" {
 			item.Link = slackLink(domain, ch, ts, thread)
 		}
-		if b := i.Before; b != nil {
+		topic := strings.TrimSpace(i.Topic)
+		if thread != "" || !slackTS.MatchString(topic) || tsAfter(topic, ts) {
+			topic = ""
+		}
+		// outside a thread the earlier exchange counts only when it is about
+		// this message's subject: from where the subject starts, or, when the
+		// agent did not say, not long before
+		inTopic := func(at string) bool {
+			at = strings.TrimSpace(at)
+			return thread != "" || slackTS.MatchString(at) && !tsAfter(at, ts) && sameTopic(ts, topic, at)
+		}
+		if b := i.Before; b != nil && inTopic(b.YouTS) {
 			if you := words(oneLine(b.You, 400), chatWords); you != "" {
 				before := &model.ChatBefore{You: you, Asked: b.Asked, Them: words(oneLine(b.Them, 400), chatWords)}
 				for _, l := range b.Thread {
-					if t := words(oneLine(l.Text, 400), chatWords); t != "" {
+					if t := words(oneLine(l.Text, 400), chatWords); t != "" && inTopic(l.TS) {
 						line := model.ChatLine{Mine: l.Mine, Text: t}
 						if !l.Mine {
 							line.Who = oneLine(l.Who, 60)
@@ -192,6 +226,9 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		if thread != "" {
 			h.Threads[id] = thread
 		}
+		if topic != "" {
+			h.Topics[id] = topic
+		}
 		if keys := keysOf(i.Keys, text); len(keys) > 0 {
 			h.Keys[id] = keys
 		}
@@ -207,6 +244,7 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		sort.SliceStable(h.Items, func(a, b int) bool { return directChat(h.Items[a].ID) && !directChat(h.Items[b].ID) })
 		for _, c := range h.Items[MaxChatItems:] {
 			delete(h.Threads, c.ID)
+			delete(h.Topics, c.ID)
 			delete(h.Keys, c.ID)
 			delete(h.Pulls, c.ID)
 		}
@@ -217,12 +255,30 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 	return json.Marshal(h)
 }
 
+// ownerReactions reads the owner's reactions on a message: looking when
+// they are all of the "I am on it" kind (👀, ⏳), so the message still
+// waits; reacted when any other one answers it. A reaction the agent did
+// not name (the older owner_reacted) answers, as it always did.
+func ownerReactions(names []string, any bool) (looking, reacted bool) {
+	for _, n := range names {
+		if strings.TrimSpace(n) == "" {
+			continue
+		}
+		if !model.LookingEmoji(n) {
+			return false, true
+		}
+		looking = true
+	}
+	return looking, any && !looking
+}
+
 // directChat says whether a message is in a direct message or a group direct
 // message, by its id (channel/ts).
 func directChat(id string) bool { return strings.HasPrefix(id, "D") || strings.HasPrefix(id, "G") }
 
 // mergeRuns makes one message of several in a row from one person in the
-// same thread, or in the same direct message outside a thread: they all
+// same thread, or in the same direct message outside a thread about the
+// same subject (sameTopic): they all
 // came after the owner last wrote there (keepHeardAt left out the answered
 // ones), so one answer meets them all. The newest gives the id, the link
 // and the place a reply or a reaction goes; the summary covers them all,
@@ -243,16 +299,29 @@ func mergeRuns(h *heard) {
 		}
 		groups[key] = append(groups[key], i)
 	}
-	gone := map[int]bool{}
+	tsOf := func(i int) string { _, ts, _ := strings.Cut(h.Items[i].ID, "/"); return ts }
+	var runs [][]int
 	for _, key := range order {
 		run := groups[key]
+		sort.SliceStable(run, func(a, b int) bool { return tsAfter(tsOf(run[b]), tsOf(run[a])) })
+		// outside a thread, a direct message moves from subject to subject:
+		// each subject's messages are their own
+		from := 0
+		for k := 1; k <= len(run); k++ {
+			if k == len(run) || h.Threads[h.Items[run[k]].ID] == "" && !sameRun(h, tsOf(run[k-1]), run[k-1], tsOf(run[k]), run[k]) {
+				runs = append(runs, run[from:k])
+				from = k
+			}
+		}
+	}
+	gone := map[int]bool{}
+	for _, run := range runs {
 		if len(run) < 2 {
 			continue
 		}
-		tsOf := func(i int) string { _, ts, _ := strings.Cut(h.Items[i].ID, "/"); return ts }
-		sort.SliceStable(run, func(a, b int) bool { return tsAfter(tsOf(run[b]), tsOf(run[a])) })
 		newest := run[len(run)-1]
 		m := h.Items[newest]
+		topic := h.Topics[h.Items[run[0]].ID]
 		var texts []string
 		count := 0
 		for _, i := range run {
@@ -278,6 +347,7 @@ func mergeRuns(h *heard) {
 				}
 			}
 			delete(h.Threads, c.ID)
+			delete(h.Topics, c.ID)
 			delete(h.Keys, c.ID)
 			delete(h.Pulls, c.ID)
 			gone[i] = true
@@ -286,6 +356,9 @@ func mergeRuns(h *heard) {
 		m.Count = min(count, 99)
 		if first := h.Items[run[0]]; first.Before != nil {
 			m.Before = first.Before
+		}
+		if topic != "" {
+			h.Topics[m.ID] = topic
 		}
 		h.Items[newest] = m
 	}
@@ -307,6 +380,28 @@ func chatAge(kind string) time.Duration {
 }
 
 // tooOld says whether a message no longer waits for the owner by its age.
+// sameTopic says whether an earlier message (at) of a conversation outside
+// a thread is about the same subject as the message ts: from topic on, where
+// the agent said the subject starts, or, when it did not, at most topicGap
+// before it.
+func sameTopic(ts, topic, at string) bool {
+	if topic != "" {
+		return !tsAfter(topic, at)
+	}
+	return tsTime(ts).Sub(tsTime(at)) <= topicGap
+}
+
+// sameRun says whether two messages in a row of one person in a direct
+// message, a older than b, are about the same subject: the subject the agent
+// gave each, or, when it gave none, no long pause between them.
+func sameRun(h *heard, aTS string, a int, bTS string, b int) bool {
+	ta, tb := h.Topics[h.Items[a].ID], h.Topics[h.Items[b].ID]
+	if ta != "" && tb != "" {
+		return ta == tb
+	}
+	return sameTopic(bTS, tb, aTS)
+}
+
 func tooOld(kind string, at, now time.Time) bool { return at.Before(now.Add(-chatAge(kind))) }
 
 // chatRank orders waiting messages by what they want of the owner (a

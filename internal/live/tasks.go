@@ -52,6 +52,7 @@ type looked struct {
 	repo.State
 	published bool
 	sent      string // the commit the owner last pushed as this branch
+	commits   []repo.Commit
 	at        time.Time
 }
 
@@ -117,6 +118,7 @@ func (l *Live) look(t store.Task, fresh bool) looked {
 		return looked{}
 	}
 	seen = looked{State: state, at: time.Now()}
+	seen.commits, _ = repo.Commits(l.folder(t.Key), t.Branch, t.Base)
 	if r, known := l.repository(t.Repo); known {
 		seen.sent = r.Sent(t.Branch)
 		seen.published = state.Tip != "" && seen.sent == state.Tip
@@ -130,8 +132,64 @@ func (l *Live) look(t store.Task, fresh bool) looked {
 // lookAgain forgets what was seen, so the next page shows what is there now.
 func (l *Live) lookAgain() {
 	l.mu.Lock()
-	l.looks, l.reposAt = map[string]looked{}, time.Time{}
+	l.looks, l.branches, l.reposAt = map[string]looked{}, map[string]branchLook{}, time.Time{}
 	l.mu.Unlock()
+}
+
+// lookAtBranches forgets what was seen in the branches, after an agent's
+// turn that may have committed.
+func (l *Live) lookAtBranches() {
+	l.mu.Lock()
+	l.looks, l.branches = map[string]looked{}, map[string]branchLook{}
+	l.mu.Unlock()
+}
+
+// branchLook is what was last read of a branch in one of the owner's own
+// checkouts.
+type branchLook struct {
+	commits []repo.Commit
+	at      time.Time
+}
+
+// ownCommits lists the commits of a pull request's head branch in the
+// owner's own checkout, when it has that branch.
+func (l *Live) ownCommits(r repo.Repo, head, base string) []repo.Commit {
+	key := r.Dir + "\n" + head + "\n" + base
+	l.mu.Lock()
+	seen, ok := l.branches[key]
+	l.mu.Unlock()
+	if ok && time.Since(seen.at) < lookEvery {
+		return seen.commits
+	}
+	seen = branchLook{at: time.Now()}
+	if r.Has("refs/heads/" + head) {
+		for _, b := range []string{"refs/remotes/origin/" + base, "refs/heads/" + base} {
+			if r.Has(b) {
+				seen.commits, _ = repo.Commits(r.Dir, head, b)
+				break
+			}
+		}
+	}
+	l.mu.Lock()
+	l.branches[key] = seen
+	l.mu.Unlock()
+	return seen.commits
+}
+
+// shownCommits are a branch's commits as the page gets them, and how many
+// wait to be pushed.
+func shownCommits(cs []repo.Commit) ([]model.Commit, int) {
+	if len(cs) == 0 {
+		return nil, 0
+	}
+	out, n := make([]model.Commit, 0, len(cs)), 0
+	for _, c := range cs {
+		out = append(out, model.Commit{Hash: c.Hash, Title: c.Title, Time: c.Time, Unpushed: !c.Pushed})
+		if !c.Pushed {
+			n++
+		}
+	}
+	return out, n
 }
 
 // update changes one task. Every change goes through here, so two things
@@ -185,8 +243,8 @@ func (l *Live) work(f *model.Facts, in *Inputs) {
 	in.ReposNamed, in.Repos = l.o.ReposDir != "" || len(repos) > 0, len(repos) // copies the app made count as a named folder
 	in.CanCopy = l.copyDir() != ""
 	for _, r := range repos {
+		// a repository is not a project: projects are the tracker's
 		f.Repositories = append(f.Repositories, model.Repository{Name: r.Name, Kind: "code", DefaultBranch: r.DefaultBranch})
-		f.Projects = append(f.Projects, model.Project{ID: r.Name, Name: r.Name, DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})
 	}
 	running := map[string]model.Agent{}
 	for _, a := range f.Assistant.Agents {
@@ -195,6 +253,7 @@ func (l *Live) work(f *model.Facts, in *Inputs) {
 		}
 	}
 	tasks, _ := l.o.Store.Tasks()
+	in.OwnRepos = map[string]string{}
 	prOf := map[string]string{}
 	for _, t := range tasks {
 		s := l.look(t, false)
@@ -205,6 +264,7 @@ func (l *Live) work(f *model.Facts, in *Inputs) {
 		mt := model.Task{Key: t.Key, Project: t.Repo, Title: t.Title, Summary: firstLine(t.Text, 200), Started: t.Phase != phaseNew,
 			Steps: []model.Step{}, Checks: model.Checks{Tests: t.Tests, Notes: append([]string{}, t.Checks...)}, Plan: t.Plan, Problem: t.Problem, Updated: t.Updated,
 			ConflictAskedAt: t.ConflictAsked}
+		in.OwnRepos[t.Key] = t.Repo // its project is found once the tracker is read
 		copy(mt.StageDates[:], t.Dates[:])
 		for _, st := range t.Steps {
 			mt.Steps = append(mt.Steps, model.Step{Text: st.Text, State: st.State, Time: st.Time})
@@ -230,6 +290,7 @@ func (l *Live) work(f *model.Facts, in *Inputs) {
 			pr := model.PullRequest{ID: prID(t), Task: t.Key, Kind: "code", Title: t.Title, Repo: t.Repo, State: model.PRDraft,
 				CI: model.CI{State: model.CINone, Checks: []model.Check{}}, Reviewers: []model.Reviewer{}, Head: t.Branch, Base: t.Base, Tip: s.Tip,
 				Description: t.Description, Updated: t.Updated}
+			pr.Commits, pr.ToPush = shownCommits(s.commits)
 			switch {
 			case s.published:
 				pr.State, mt.Stage = model.PRPublished, 3

@@ -20,6 +20,7 @@ import com.vossforge.slackoff.model.WaitRow
 import com.vossforge.slackoff.model.projectPage
 import com.vossforge.slackoff.model.projectsPage
 import com.vossforge.slackoff.model.starring
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -101,12 +102,12 @@ class ProjectsPageTest {
         val page = checkNotNull(project("checkout"))
         assertEquals(listOf("Not started", "Assistant works", "Your review", "Colleagues' review", "Merge", "Release"), page.board.map { it.name })
         assertEquals(
-            listOf(listOf("LAN-215", "LAN-232"), listOf("LAN-211"), listOf("LAN-204"), listOf("LAN-198", "LAN-176", "LAN-228"), listOf("LAN-187"), listOf("LAN-169")),
+            listOf(listOf("LAN-232", "LAN-215"), listOf("LAN-211"), listOf("LAN-204"), listOf("LAN-198", "LAN-176", "LAN-228"), listOf("LAN-187"), listOf("LAN-169")),
             page.board.map { column -> column.cards.map { it.key } },
         )
-        assertEquals(ProjectPage.BoardCard("LAN-215", "Promo codes (marketing wants it yesterday)"), page.board[0].cards[0])
-        assertEquals("●", page.board[0].cards[1].mark)
-        assertEquals("Your turn: Read the plan: build it, or say what to change", page.board[0].cards[1].says)
+        assertEquals(ProjectPage.BoardCard("LAN-215", "Promo codes (marketing wants it yesterday)", age = "2 days ago"), page.board[0].cards[1])
+        assertEquals("●", page.board[0].cards[0].mark)
+        assertEquals("Your turn: Read the plan: build it, or say what to change", page.board[0].cards[0].says)
         val failing = page.board[3].cards[1]
         assertEquals("▲", failing.mark)
         assertTrue(failing.wrong)
@@ -123,7 +124,7 @@ class ProjectsPageTest {
         val page = checkNotNull(project("checkout"))
         assertEquals(listOf("Your turn", "Problem", "Assistant", "Colleagues", "Idle", "Not started"), page.list.map { it.turn.word })
         assertEquals(
-            listOf(listOf("LAN-204", "LAN-198", "LAN-187", "LAN-232"), listOf("LAN-176"), listOf("LAN-211"), listOf("LAN-228"), listOf("LAN-169"), listOf("LAN-215")),
+            listOf(listOf("LAN-232", "LAN-204", "LAN-198", "LAN-187"), listOf("LAN-176"), listOf("LAN-211"), listOf("LAN-228"), listOf("LAN-169"), listOf("LAN-215")),
             page.list.map { group -> group.rows.map { it.key } },
         )
         assertEquals(
@@ -135,11 +136,17 @@ class ProjectsPageTest {
     }
 
     @Test
-    fun `the owner's order of tasks is kept`() {
-        val ordered = Fixture.changed { tree -> tree.inside("settings") { it.with("taskOrder", json("""["LAN-232","LAN-187","LAN-204"]""")) } }
+    fun `tasks come newest first, whatever order the owner once gave`() {
+        val ordered = Fixture.changed { tree -> tree.inside("settings") { it.with("taskOrder", json("""["LAN-169","LAN-187","LAN-204"]""")) } }
         val page = checkNotNull(project("checkout", ordered))
-        assertEquals(listOf("LAN-232", "LAN-187", "LAN-204", "LAN-198"), page.list[0].rows.map { it.key })
-        assertEquals(listOf("LAN-232", "LAN-215"), page.board[0].cards.map { it.key })
+        assertEquals(listOf("LAN-232", "LAN-204", "LAN-198", "LAN-187"), page.list[0].rows.map { it.key })
+        assertEquals("the same moment falls back to the key", listOf("LAN-198", "LAN-176", "LAN-228"), page.board[3].cards.map { it.key })
+
+        val fresh = Fixture.changed { tree ->
+            tree.inside("derived") { d -> d.inside("tasks") { t -> t.inside("LAN-187") { it.with("latest", "2026-12-04T18:50:00Z") }.inside("LAN-232") { it.with("latest", JsonNull) } } }
+        }
+        val again = checkNotNull(project("checkout", fresh))
+        assertEquals("a new turn brings a task up; one with no time goes last", listOf("LAN-187", "LAN-204", "LAN-198", "LAN-232"), again.list[0].rows.map { it.key })
     }
 
     @Test
@@ -307,22 +314,12 @@ class ProjectsPageTest {
     }
 
     @Test
-    fun `tasks keep the order the owner gave them`() {
+    fun `each task says quietly when it last moved`() {
         val page = checkNotNull(project("checkout"))
-        assertEquals(listOf("LAN-204", "LAN-198", "LAN-187", "LAN-211", "LAN-215", "LAN-176", "LAN-232", "LAN-228", "LAN-169"), page.keys)
-        assertNull("the first cannot go up", page.moved("LAN-204", -1))
-        assertNull(page.moved("LAN-169", 1))
-        assertNull(page.moved("LAN-999", 1))
-        val down = checkNotNull(page.moved("LAN-204", 1)).settings?.taskOrder.orEmpty()
-        assertEquals(listOf("LAN-198", "LAN-204", "LAN-187"), down.take(3))
-        assertTrue("the whole order travels, the other projects' tasks too", "LAN-219" in down)
-        assertEquals("settings.update", page.moved("LAN-204", 1)?.type)
-
-        val ordered = Fixture.changed { it.inside("settings") { st -> st.with("taskOrder", json("[\"LAN-169\", \"LAN-221\", \"LAN-228\"]")) } }
-        val again = checkNotNull(project("checkout", ordered))
-        assertEquals("the named come first, the rest keep their places", listOf("LAN-169", "LAN-228", "LAN-204"), again.keys.take(3))
-        val up = checkNotNull(again.moved("LAN-228", -1)).settings?.taskOrder.orEmpty()
-        assertEquals("another project's task between them stays where it was", listOf("LAN-228", "LAN-169", "LAN-221"), up.take(3))
+        assertEquals("1 hour ago", page.board[0].cards[0].age)
+        assertEquals("a row that already says how long it waits says no more", "", page.list[3].rows[0].age)
+        val none = Fixture.changed { tree -> tree.inside("derived") { d -> d.inside("tasks") { t -> t.inside("LAN-232") { it.with("latest", JsonNull) } } } }
+        assertEquals("", checkNotNull(project("checkout", none)).board[0].cards.single { it.key == "LAN-232" }.age)
     }
 
     @Test
@@ -358,6 +355,7 @@ class ProjectsPageTest {
         assertEquals(Action("project.overview", scope = "other", model = "", effort = ""), own.writeOverview())
         assertEquals("the model picked travels", "opus", own.writeOverview(Picker(model = "opus")).model)
         assertEquals(Action("pick.set", scope = "shown", id = "other", mode = "hidden"), own.hide)
+        assertEquals("it says what it hides", "Hide project", ProjectPage.HIDE)
         assertEquals(ProjectPage.REFRESH, checkNotNull(project("checkout", Fixture.own)).overviewButton)
 
         val writing = Fixture.own.copy(projects = Fixture.own.projects.map { if (it.id == "other") it.copy(briefWriting = true) else it })

@@ -64,6 +64,8 @@ protocol Backend: Sendable {
     func task(_ key: String) async throws -> TaskExtras
     /// Something written down about a project, read when its page is opened.
     func note(project: String, note: String) async throws -> NoteText
+    /// A waiting chat message and the messages around it, read when it is opened; `fresh` reads them again.
+    func chat(_ id: String, fresh: Bool) async throws -> ChatContext
     /// The team lead's view, read while its page is open; the server refuses it while it is off.
     func team() async throws -> Team
     /// One whole file of a pull request, as its latest commit holds it.
@@ -169,6 +171,10 @@ struct Server: Backend {
 
     func note(project: String, note: String) async throws -> NoteText {
         try await read(NoteText.self, request("api/note", query: ["project": project, "note": note]))
+    }
+
+    func chat(_ id: String, fresh: Bool) async throws -> ChatContext {
+        try await read(ChatContext.self, request("api/chat", query: fresh ? ["id": id, "fresh": "1"] : ["id": id]))
     }
 
     func team() async throws -> Team {

@@ -54,6 +54,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var learned: Learned?
     /// The scenarios clicked through in the app, by task.
     var uiScenarios: [String: [Scenario]] = [:]
+    /// Which blocks the server is reading again now; each fills by itself when its read lands.
+    var reading = Reading()
 
     init() {}
 
@@ -92,6 +94,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         knowledge = c.read("knowledge", or: nil)
         learned = c.read("learned", or: nil)
         uiScenarios = c.read("uiScenarios", or: [:])
+        reading = c.read("reading", or: Reading())
     }
 
     private struct Assistant: Decodable {
@@ -108,6 +111,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var isDemo: Bool { app.mode == "demo" }
     /// The owner's own data: only what the app really read is shown.
     var isOwn: Bool { app.mode == "real" }
+    /// Whether any block is being read again, the chat's own look included.
+    var readingAny: Bool { chat.looking || reading.any }
 
     /// Whether a part of the app has what it needs: always in the demo, by what is connected otherwise.
     func can(_ id: String) -> Bool {
@@ -190,7 +195,7 @@ struct Settings: Decodable, Equatable, Sendable {
     var theme = "system"
     /// The projects the owner starred: "My projects".
     var favourites: [String] = []
-    /// The order the owner gave to tasks; a task that is not named comes after those that are.
+    /// An order of tasks once set by hand; kept so older settings still read, but tasks now stand newest first.
     var taskOrder: [String] = []
     /// What runs on a schedule.
     var trackerSync = false
@@ -269,6 +274,32 @@ struct Settings: Decodable, Equatable, Sendable {
 }
 
 /// The alerts of the last week as the server read them.
+/// The blocks being read again: `code` the pull requests and reviews, `tracker`, `chat` and `alerts`.
+/// What was read before is shown meanwhile, with a quiet "reading…" beside the block.
+struct Reading: Decodable, Equatable, Sendable {
+    var code = false
+    var tracker = false
+    var chat = false
+    var alerts = false
+
+    /// The quiet word beside a block whose new read has not landed yet.
+    static let mark = " · reading…"
+
+    var any: Bool { code || tracker || chat || alerts }
+
+    init(code: Bool = false, tracker: Bool = false, chat: Bool = false, alerts: Bool = false) {
+        (self.code, self.tracker, self.chat, self.alerts) = (code, tracker, chat, alerts)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        code = c.read("code", or: false)
+        tracker = c.read("tracker", or: false)
+        chat = c.read("chat", or: false)
+        alerts = c.read("alerts", or: false)
+    }
+}
+
 struct Errors: Decodable, Equatable, Sendable {
     var readAt = ""
     /// Why the alerts could not be read, when they could not.
@@ -515,6 +546,18 @@ struct Setup: Decodable, Equatable, Sendable {
         var version = ""
         /// It answers and reviews when picked; it changes no files.
         var readsOnly = false
+        /// "claude.ai", "other", "yes", "none", or empty while unknown.
+        var signed = ""
+        /// What keeps it from working, as its last run said; nil while all is fine.
+        var plan: Plan?
+
+        init(id: String, name: String, installed: Bool, signed: String = "", plan: Plan? = nil) {
+            self.id = id
+            self.name = name
+            self.installed = installed
+            self.signed = signed
+            self.plan = plan
+        }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
@@ -523,6 +566,33 @@ struct Setup: Decodable, Equatable, Sendable {
             installed = c.read("installed", or: false)
             version = c.read("version", or: "")
             readsOnly = c.read("readsOnly", or: false)
+            signed = c.read("signed", or: "")
+            plan = c.read("plan", or: nil)
+        }
+    }
+
+    /// What keeps an agent from working: `kind` is limit, plan, credit, key or signin; `until` when a limit resets, a server
+    /// time, or empty; `link` the provider's usage or billing page, or empty.
+    struct Plan: Decodable, Equatable, Sendable {
+        var kind = ""
+        var say = ""
+        var until = ""
+        var fix = ""
+        var link = ""
+        var label = ""
+
+        init(kind: String, say: String, until: String = "", fix: String = "", link: String = "", label: String = "") {
+            (self.kind, self.say, self.until, self.fix, self.link, self.label) = (kind, say, until, fix, link, label)
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            kind = c.read("kind", or: "")
+            say = c.read("say", or: "")
+            until = c.read("until", or: "")
+            fix = c.read("fix", or: "")
+            link = c.read("link", or: "")
+            label = c.read("label", or: "")
         }
     }
 
@@ -1091,12 +1161,19 @@ struct PullRequest: Decodable, Equatable, Sendable {
     /// Why the owner closed it from the app, and when; empty while it is open.
     var closeReason = ""
     var closedAt = ""
+    /// The branch's commits as the local folder holds them, the ones not pushed yet first; empty without a local branch.
+    var commits: [Commit] = []
+    /// How many of them the code host does not have yet.
+    var toPush = 0
+    /// What the latest reviewer who asked for changes asked; nil when nobody asks.
+    var changesAsked: ChangesAsk?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         id = c.read("id", or: "")
         task = c.read("task", or: "")
         key = c.read("key", or: "")
+        changesAsked = c.read("changesAsked", or: nil)
         review = c.read("review", or: "")
         number = c.read("number", or: 0)
         title = c.read("title", or: "")
@@ -1127,6 +1204,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
         fix = c.read("fix", or: nil)
         closeReason = c.read("closeReason", or: "")
         closedAt = c.read("closedAt", or: "")
+        commits = c.read("commits", or: [])
+        toPush = c.read("toPush", or: 0)
     }
 
     private struct CI: Decodable {
@@ -1144,6 +1223,62 @@ struct PullRequest: Decodable, Equatable, Sendable {
             again = c.read("again", or: false)
             rerunning = c.read("rerunning", or: false)
         }
+    }
+}
+
+/// What a reviewer asked to change, as the code host keeps it: the review's words and the conversations on the code that are not resolved.
+struct ChangesAsk: Decodable, Equatable, Sendable {
+    var person = ""
+    var time = ""
+    var summary = ""
+    var link = ""
+    var threads: [AskThread] = []
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        person = c.read("person", or: "")
+        time = c.read("time", or: "")
+        summary = c.read("summary", or: "")
+        link = c.read("link", or: "")
+        threads = (c.read("threads", or: []) as [AskThread]).filter { !$0.comments.isEmpty }
+    }
+}
+
+/// One open conversation on the code: its place, the lines it is on (each with its mark), and what was said.
+struct AskThread: Decodable, Equatable, Sendable {
+    var id = ""
+    var file = ""
+    var line = 0
+    var code = ""
+    var comments: [AskComment] = []
+    var link = ""
+
+    /// "src/cart.go:12", or the file alone when the line is not known.
+    var place: String { line > 0 && !file.isEmpty ? "\(file):\(line)" : file }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        file = c.read("file", or: "")
+        line = c.read("line", or: 0)
+        code = c.read("code", or: "")
+        comments = c.read("comments", or: [])
+        link = c.read("link", or: "")
+    }
+}
+
+struct AskComment: Decodable, Equatable, Sendable {
+    var person = ""
+    var text = ""
+    var time = ""
+    var link = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        person = c.read("person", or: "")
+        text = c.read("text", or: "")
+        time = c.read("time", or: "")
+        link = c.read("link", or: "")
     }
 }
 
@@ -1171,6 +1306,34 @@ struct TestReport: Decodable, Equatable, Sendable {
         text = c.read("text", or: "")
         problem = c.read("problem", or: false)
     }
+}
+
+/// One commit of a branch: its hash shortened, unpushed while only the local folder has it.
+struct Commit: Decodable, Equatable, Sendable {
+    var hash = ""
+    var title = ""
+    var time = ""
+    var unpushed = false
+
+    init(hash: String = "", title: String = "", time: String = "", unpushed: Bool = false) {
+        self.hash = hash
+        self.title = title
+        self.time = time
+        self.unpushed = unpushed
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        hash = c.read("hash", or: "")
+        title = c.read("title", or: "")
+        time = c.read("time", or: "")
+        unpushed = c.read("unpushed", or: false)
+    }
+}
+
+/// "3 commits to push", or empty when nothing waits to be pushed.
+func toPushLine(_ n: Int) -> String {
+    n <= 0 ? "" : n == 1 ? "1 commit to push" : "\(n) commits to push"
 }
 
 struct Check: Decodable, Equatable, Sendable {
@@ -1342,6 +1505,9 @@ struct ReviewerThread: Decodable, Equatable, Sendable {
     var ownerReply = ""
     var status = "" // open, published, answered, skipped
     var time = ""
+    /// What was said in the conversation before `text`, from its start.
+    var earlier: [AskComment] = []
+    var link = ""
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -1355,6 +1521,8 @@ struct ReviewerThread: Decodable, Equatable, Sendable {
         ownerReply = c.read("ownerReply", or: "")
         status = c.read("status", or: "")
         time = c.read("time", or: "")
+        earlier = c.read("earlier", or: [])
+        link = c.read("link", or: "")
     }
 }
 
@@ -1549,6 +1717,8 @@ struct ChatItem: Decodable, Equatable, Sendable {
     var quote = ""
     var reply = ""
     var reaction = ""
+    /// The owner marked it 👀 or ⏳: on it, the answer still owed.
+    var looking = false
     /// The title the assistant suggests for a task made from the message.
     var taskTitle = ""
     /// Where the message stands in the chat.
@@ -1605,6 +1775,7 @@ struct ChatItem: Decodable, Equatable, Sendable {
         quote = c.read("quote", or: "")
         reply = c.read("reply", or: "")
         reaction = c.read("reaction", or: "")
+        looking = c.read("looking", or: false)
         // "You asked: … · They answered: …", and the thread when it is more than that one line
         if let b = c.read("before", or: Before?.none), let you = b.you, !you.isEmpty {
             before = (b.asked == true ? "You asked: " : "You wrote: ") + you + ((b.them ?? "").isEmpty ? "" : " · They answered: " + b.them!)
@@ -1720,6 +1891,8 @@ struct TaskPull: Decodable, Equatable, Sendable {
     var host = ""
     /// Why a closed one was closed, when the app closed it.
     var reason = ""
+    /// The other tickets it is for, besides this task's.
+    var also: [String] = []
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -1732,6 +1905,7 @@ struct TaskPull: Decodable, Equatable, Sendable {
         review = c.read("review", or: "")
         link = c.read("link", or: "")
         host = c.read("host", or: "")
+        also = c.read("also", or: [])
     }
 }
 
@@ -1759,6 +1933,10 @@ struct TurnView: Decodable, Equatable, Sendable {
     var pulls: [TaskPull] = []
     var repos = 0
     var pullsOff = ""
+    /// For a pull request: the tracker tickets it is for, the main one first (from its task, branch, title, description and commits).
+    var tickets: [String] = []
+    /// For a task: its last activity (an update, an assistant turn, a new pull request or comment), or when it was made.
+    var latest = ""
 
     init() {}
 
@@ -1779,6 +1957,8 @@ struct TurnView: Decodable, Equatable, Sendable {
         pulls = c.read("pulls", or: [])
         repos = c.read("repos", or: 0)
         pullsOff = c.read("pullsOff", or: "")
+        tickets = c.read("tickets", or: [])
+        latest = c.read("latest", or: "")
     }
 
     struct Todo: Decodable, Equatable, Sendable {

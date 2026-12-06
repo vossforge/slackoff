@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -130,13 +131,20 @@ func (l *Live) forgetFeed(id string) { _ = l.o.Store.DeleteMeta(metaFeed(id)) }
 
 // readFeeds reads every feed the owner set up again, now, because the owner
 // asked: also one whose last read failed, and with a fresh list of the
-// agent's connectors.
+// agent's connectors; but not one read well a moment ago (FreshFor). They
+// run side by side.
 func (l *Live) readFeeds() {
-	if _, _, err := l.pick(""); err != nil {
+	_, _, err := l.pick("")
+	kind, _ := trackerKindOf(l.settings().Tracker)
+	if l.stale(feedTracker) && (err == nil || direct(kind.id)) { // YouTrack is read without an agent
+		l.readTracker(true)
+	}
+	if err != nil {
 		return
 	}
-	l.readTracker(true)
-	l.readChat(true)
+	if l.stale(feedChat) {
+		l.readChat(true)
+	}
 	l.readAlerts(true)
 }
 
@@ -247,8 +255,12 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	if s.Failed && fails == 0 {
 		fails = 1 // kept by an older version
 	}
+	// A failure that passes by itself is told at once only when nothing was
+	// ever read to show instead: with a last good read, the owner keeps
+	// seeing it, also after pressing refresh, until warnAfter failures in a
+	// row say that something is wrong for longer.
 	fail := func(problem string) {
-		s.Failed, s.Problem, s.Fails, s.Act, s.Tell = true, problem, fails+1, false, fresh || s.At == nil
+		s.Failed, s.Problem, s.Fails, s.Act, s.Tell = true, problem+triedAgain, fails+1, false, s.At == nil
 		l.saveFed(k.id, s)
 	}
 	failOwner := func(problem string) { // trying again by itself would not help
@@ -313,10 +325,13 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	choice, _ := l.choose(engine.ID, playbook.Bulk, playbook.Signs{}, playbook.Choice{})
 	res, err := l.o.Run(context.Background(), runner.Request{Engine: engine.ID, Program: program, Dir: l.o.WorkDir, Prompt: r.prompt(use),
 		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Tools: toolsOf(l.readTools(engine.ID), use), Commands: commands, Timeout: k.timeout, Env: l.agentEnv(engine.ID)}, func(string) {})
-	l.spend(engine.ID, res)
+	l.ran(engine.ID, res, err)
 	switch {
 	case errors.Is(err, runner.ErrSignIn):
 		failOwner(engine.Name + " is not signed in on this machine. Sign in once in a terminal there, then check again.")
+		return
+	case errors.Is(err, runner.ErrTimeout):
+		fail(the(k.what) + " took longer than " + minutes(k.timeout) + " to read and was stopped.")
 		return
 	case err != nil:
 		fail(the(k.what) + " could not be read: " + err.Error() + ".")
@@ -325,6 +340,10 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 	answer, err := jsonObject(res.Answer)
 	if err != nil {
 		fail(the(k.what) + " could not be read: " + engine.Name + " did not answer in the agreed shape.")
+		return
+	}
+	if why := saidError(answer); why != "" { // the agent answered with what went wrong instead
+		fail(the(k.what) + " could not be read. " + engine.Name + " said: " + why)
 		return
 	}
 	var said struct {
@@ -375,9 +394,9 @@ func notReached(agent, what string, use []string, res runner.Result) (why string
 			problems = append(problems, what+" could not be read: the app lets the agent only read there, and kept it from "+strings.Join(blocked, ", ")+", as their names do not say they only read.")
 		case !res.Listed: // the run does not say
 		case i < 0:
-			problems = append(problems, label+" is in the list of connectors, but it was not among the connectors "+agent+" had started when the read began. Check again in a moment.")
+			problems = append(problems, label+" is in the list of connectors, but it was not among the connectors "+agent+" had started when the read began.")
 		case res.Servers[i].Status == "pending":
-			problems = append(problems, label+" was still starting in "+agent+" when it was asked, so it had none of its tools yet. Check again in a moment.")
+			problems = append(problems, label+" was still starting in "+agent+" when it was asked, so it had none of its tools yet.")
 		case res.Servers[i].Status == "needs-auth":
 			owner = true
 			problems = append(problems, label+" asked "+agent+" for a sign-in when it was asked. Connect it again at claude.ai, or type /mcp in Claude Code.")
@@ -385,9 +404,9 @@ func notReached(agent, what string, use []string, res runner.Result) (why string
 			owner = true
 			problems = append(problems, label+" is switched off in "+agent+" for the folder it reads in. Switch it on with /mcp in Claude Code there.")
 		case res.Servers[i].Status != "connected":
-			problems = append(problems, label+" did not start in "+agent+" when it was asked ("+res.Servers[i].Status+"). Check again in a moment.")
+			problems = append(problems, label+" did not start in "+agent+" when it was asked ("+res.Servers[i].Status+").")
 		default:
-			problems = append(problems, label+" was connected, but "+agent+" answered that it could not reach it. Check again in a moment.")
+			problems = append(problems, label+" was connected, but "+agent+" answered that it could not reach it.")
 		}
 	}
 	return strings.Join(problems, " "), owner
@@ -451,18 +470,78 @@ func (l *Live) missingAgain(p plugged, all bool) {
 	}
 }
 
-// jsonObject takes the one JSON object out of an answer, also when the
-// agent put it in a code fence or wrote a line around it.
+// jsonObject takes the JSON object out of an answer, also when the agent
+// put it in a code fence or wrote prose around it, braces and all. Of the
+// objects found, the largest is the answer: a word in braces in the prose
+// is not valid JSON, and an example the agent quoted is smaller.
 func jsonObject(answer string) ([]byte, error) {
-	start, end := strings.IndexByte(answer, '{'), strings.LastIndexByte(answer, '}')
-	if start < 0 || end < start {
+	var best []byte
+	for i := 0; i < len(answer); i++ {
+		if answer[i] != '{' {
+			continue
+		}
+		var raw json.RawMessage
+		d := json.NewDecoder(strings.NewReader(answer[i:]))
+		if d.Decode(&raw) != nil {
+			continue
+		}
+		if len(raw) > len(best) {
+			best = raw
+		}
+		i += int(d.InputOffset()) - 1 // the next object starts after this one
+	}
+	if best == nil {
+		if strings.Contains(answer, "{") {
+			return nil, errors.New("not valid JSON")
+		}
 		return nil, errors.New("no JSON object")
 	}
-	text := []byte(answer[start : end+1])
-	if !json.Valid(text) {
-		return nil, errors.New("not valid JSON")
+	return best, nil
+}
+
+// again closes the reason of a failure that passes by itself: the owner
+// has nothing to do.
+const triedAgain = " It is tried again by itself."
+
+// saidError gives what an agent wrote when it answered with an error
+// instead of the agreed shape, {"error": "..."} or {"error": {"message":
+// "..."}}, in one short line; nothing for an answer in the agreed shape.
+func saidError(answer []byte) string {
+	var got map[string]json.RawMessage
+	if json.Unmarshal(answer, &got) != nil {
+		return ""
 	}
-	return text, nil
+	raw, ok := got["error"]
+	if !ok || got["items"] != nil || got["connected"] != nil {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		var obj struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(raw, &obj) != nil || obj.Message == "" {
+			return "an error without words."
+		}
+		text = obj.Message
+	}
+	text = oneLine(text, 160)
+	if text == "" {
+		return "an error without words."
+	}
+	if !strings.HasSuffix(text, ".") && !strings.HasSuffix(text, "…") {
+		text += "."
+	}
+	return text
+}
+
+// minutes says a duration in whole minutes: "7 minutes".
+func minutes(d time.Duration) string {
+	n := int(d.Round(time.Minute) / time.Minute)
+	if n == 1 {
+		return "a minute"
+	}
+	return strconv.Itoa(n) + " minutes"
 }
 
 // the puts "the" before a common noun: the team chat, but Sentry.

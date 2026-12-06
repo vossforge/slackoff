@@ -72,7 +72,7 @@ fun PullsScreen() {
         for (group in page.groups) {
             Box(Modifier.padding(top = 4.dp)) {
                 Fold(group.title + " (${group.rows.size})" + (if (group.note.isEmpty()) "" else " · " + group.note), open = group.open, wrong = group.wrong) {
-                    for (row in group.rows) PullRowView(row, row.to?.let { to -> { ways.go(to) } })
+                    ByTicket(group.rows, { it.ticket }) { row -> PullRowView(row, row.to?.let { to -> { ways.go(to) } }) }
                 }
             }
         }
@@ -96,5 +96,6 @@ private fun PullRowView(row: PullRow, open: (() -> Unit)?) {
         }
         for (w in row.warnings) Text(w, style = Type.small, color = palette.warn)
         Text(row.next, Modifier.padding(top = 2.dp), style = Type.body, color = if (row.wrong) palette.warn else palette.ink)
+        row.merge?.let { Offers(listOf(it)) }
     }
 }

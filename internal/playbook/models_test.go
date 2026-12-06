@@ -46,7 +46,7 @@ func TestTheReviewerIsAlwaysTheOtherAgent(t *testing.T) {
 	}
 	for _, engine := range []string{"claude-code", "codex"} {
 		uses := Uses(engine, false)
-		if len(uses) != 6 {
+		if len(uses) != 7 {
 			t.Fatalf("%s: %d lines", engine, len(uses))
 		}
 		for _, u := range uses {

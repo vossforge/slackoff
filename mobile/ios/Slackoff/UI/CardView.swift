@@ -84,13 +84,17 @@ struct CardView: View {
                 .font(Type.body).foregroundStyle(Palette.soft).lineLimit(1)
         case .more(let summary, let detail):
             Fold(summary) { Text(detail).font(Type.body).foregroundStyle(Palette.soft) }
+        case .conversation(let id):
+            Fold(ChatRead.title) { ConversationView(id: id) }
         }
     }
 
     @ViewBuilder
     private var buttons: some View {
         ForEach(card.buttons) { button in
-            if button.primary {
+            if button.picks, case .send = button.does {
+                PickingButton(label: button.label, primary: button.primary) { press(button, picker: $0) }
+            } else if button.primary {
                 Button(button.label) { press(button) }.buttonStyle(PrimaryButton())
             } else {
                 Button(button.label) { press(button) }.buttonStyle(PlainButton())
@@ -116,9 +120,10 @@ struct CardView: View {
         .padding(.top, 4)
     }
 
-    private func press(_ button: CardButton) {
+    private func press(_ button: CardButton, picker: Picker = Picker()) {
         switch button.does {
-        case .send(let action):
+        case .send(let chosen):
+            let action = picker.on(chosen)
             if let confirm = button.confirm { // it leaves the phone for good: asked once more
                 asked = Asked(confirm: confirm) { [store] in await store.act(action, done: button.done) }
             } else {
@@ -370,6 +375,62 @@ struct KeyLinks: View {
     }
 }
 
+/// One ticket's head over its pull requests: the key (to its task), the task's title, and how many.
+struct TicketHeadView: View {
+    var head: TicketHead
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            KeyLinks(keys: [head.key])
+            if !head.title.isEmpty { Text(head.title).font(Type.title).lineLimit(2) }
+            Text(head.count).font(Type.small).foregroundStyle(Palette.soft)
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+/// A list of things about pull requests, those of one ticket together as one card under the ticket's head
+/// (the model puts them next to each other); the rest as they are.
+struct ByTicket<Item: Identifiable, Content: View>: View {
+    var items: [Item]
+    var ticket: (Item) -> TicketHead?
+    @ViewBuilder var content: (Item) -> Content
+
+    private struct Run: Identifiable {
+        var id: String
+        var head: TicketHead?
+        var items: [Item]
+    }
+
+    private var runs: [Run] {
+        var out: [Run] = []
+        for it in items {
+            let head = ticket(it)
+            if let head, let last = out.last, last.head?.key.key == head.key.key {
+                out[out.count - 1].items.append(it)
+            } else {
+                out.append(Run(id: head.map { "ticket:" + $0.key.key } ?? "\(it.id)", head: head, items: [it]))
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        ForEach(runs) { run in
+            if let head = run.head {
+                VStack(alignment: .leading, spacing: 8) {
+                    TicketHeadView(head: head)
+                    ForEach(run.items) { content($0) }
+                }
+                .padding(8)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.line))
+            } else {
+                ForEach(run.items) { content($0) }
+            }
+        }
+    }
+}
+
 /// A task's pull requests, from every repository: "2 pull requests · 2 repos", grouped by repository when there are several.
 struct TaskPullsView: View {
     var list: TaskPullList
@@ -392,9 +453,59 @@ struct TaskPullsView: View {
                         }
                         OutMark(link: r.out)
                     }
+                    if let merge = r.merge { MergeButton(offer: merge).padding(.vertical, 2) }
                 }
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// The conversation around a chat message, read from the chat when it is opened: the messages as plain text,
+/// the owner's own marked, the message itself standing out. A quiet line while it is read, one if it fails.
+private struct ConversationView: View {
+    let id: String
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        Group {
+            switch store.around(id) {
+            case .reading:
+                Text(ChatRead.readingLine).font(Type.small).foregroundStyle(Palette.soft)
+            case .failed:
+                HStack(spacing: 8) {
+                    Text(ChatRead.failedLine).font(Type.small).foregroundStyle(Palette.soft)
+                    Button(ChatRead.again) { Task { await store.loadChat(id, fresh: true) } }.buttonStyle(PlainButton())
+                }
+            case .read(let context):
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(context.messages.enumerated()), id: \.offset) { _, m in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text((m.mine ? "You" : m.who) + " · " + Words.ago(m.time, now: store.now)).font(Type.small).foregroundStyle(Palette.soft)
+                            Text(verbatim: m.text).font(Type.body).foregroundStyle(Palette.ink).textSelection(.enabled)
+                        }
+                        .padding(.leading, 10)
+                        .overlay(alignment: .leading) { Rectangle().fill(m.isThis ? Palette.clay : m.mine ? Palette.lineStrong : .clear).frame(width: 2) }
+                    }
+                }
+            }
+        }
+        .task(id: id) { await store.loadChat(id) }
+    }
+}
+
+/// The Merge button of a pull request that can merge now, where it is listed: asked once more, then sent.
+struct MergeButton: View {
+    @Environment(Store.self) private var store
+    var offer: Offer
+    @State private var asked: Asked?
+
+    var body: some View {
+        Button(offer.label) {
+            let run = { [store, offer] in await store.act(offer.action, done: offer.done) }
+            if let confirm = offer.confirm { asked = Asked(confirm: confirm, run: run) } else { Task { _ = await run() } }
+        }
+        .buttonStyle(PrimaryButton())
+        .sheet(item: $asked) { ConfirmSheet(asked: $0) }
     }
 }

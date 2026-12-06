@@ -171,6 +171,7 @@ type dialect interface {
 type reading struct {
 	Result
 	failed string            // the agent's own words about why it failed
+	errs   []string          // what else it said went wrong, for what the plan keeps it from
 	uses   map[string]string // the connector tools called, by the call's id
 	signIn bool
 	step   func(string)
@@ -238,6 +239,7 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 	defer cancel()
 
 	res, err := runOnce(ctx, d, req, timeout, onStep)
+	res.Tools = withRefused(req, res)
 	if late := lateReads(req, res); err == nil && len(late) > 0 && res.Session != "" {
 		// The agent was refused a tool that only reads, because the app did
 		// not know it before this run listed it: it is asked once more, in
@@ -260,10 +262,36 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 		}
 		again.Prompt = "The app now allows " + strings.Join(late, ", ") + " and the other tools of the same connectors that only read: they were refused before only because the app did not know them yet. Carry on with the last request." + AnswerIn(req.Language)
 		if more, err := runOnce(ctx, d, again, timeout, onStep); err == nil {
+			more.Tools = withRefused(again, more)
 			return merged(res, more, late), nil
 		}
 	}
 	return res, err
+}
+
+// withRefused is the list of tools a run said the agent has, with the ones
+// this run refused by name put back: Claude Code leaves a refused tool out
+// of the list it starts with, though the agent still has it. Without them,
+// what the app learns from a read-only run would lose the tools that send a
+// reply or a reaction, and their buttons would go. Only tools of a connector
+// the run listed any tool of are put back.
+func withRefused(req Request, res Result) []string {
+	if req.Engine != "claude-code" || req.Access != ReadOnly || len(res.Tools) == 0 {
+		return res.Tools
+	}
+	_, changes, _ := toolsFor(req.Tools)
+	send := sendable(req)
+	out := res.Tools
+	for _, t := range changes {
+		if slices.Contains(send, t) || slices.Contains(out, t) || !slices.ContainsFunc(res.Tools, func(x string) bool { return ToolServer(x) == ToolServer(t) }) {
+			continue
+		}
+		if len(out) == len(res.Tools) {
+			out = slices.Clone(res.Tools)
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 // lateReads are the connector tools a read-only Claude Code run was
@@ -373,9 +401,17 @@ func runOnce(ctx context.Context, d dialect, req Request, timeout time.Duration,
 	case errors.Is(ctx.Err(), context.Canceled):
 		return r.Result, context.Canceled
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return r.Result, fmt.Errorf("the agent did not finish in %s and was stopped", timeout.Round(time.Minute))
+		return r.Result, TimedOut(timeout)
 	case r.signIn || signInTrouble(r.failed) || signInTrouble(lastErr.text):
 		return r.Result, ErrSignIn
+	case waitErr != nil || r.failed != "":
+		for _, said := range append([]string{r.failed, lastErr.text}, r.errs...) {
+			if p := planTrouble(said, r.Limits, time.Now()); p != nil {
+				return r.Result, p
+			}
+		}
+	}
+	switch {
 	case req.Model != "" && (modelTrouble(r.failed) || modelTrouble(lastErr.text)):
 		return r.Result, fmt.Errorf("%w: %s", ErrNoModel, req.Model)
 	case r.failed != "":
@@ -396,6 +432,21 @@ func runOnce(ctx context.Context, d dialect, req Request, timeout time.Duration,
 	r.Answer = strings.TrimSpace(r.Answer)
 	return r.Result, nil
 }
+
+// ErrTimeout is a run that did not finish in its time and was stopped.
+var ErrTimeout = errors.New("the agent did not finish in time")
+
+// timedOut is ErrTimeout with the time the run had.
+type timedOut struct{ after time.Duration }
+
+func (e timedOut) Error() string {
+	return fmt.Sprintf("the agent did not finish in %s and was stopped", e.after.Round(time.Minute))
+}
+
+func (e timedOut) Is(target error) bool { return target == ErrTimeout }
+
+// TimedOut is the error of a run stopped after the time it had.
+func TimedOut(after time.Duration) error { return timedOut{after} }
 
 // ErrNoModel means the account cannot use the model the run asked for.
 var ErrNoModel = errors.New("the agent's account cannot use this model")
@@ -424,6 +475,13 @@ func signInTrouble(text string) bool {
 		}
 	}
 	return false
+}
+
+// erred keeps what the agent said went wrong, a few lines at most.
+func (r *reading) erred(text string) {
+	if text = oneLine(text, 300); text != "" && len(r.errs) < 8 {
+		r.errs = append(r.errs, text)
+	}
 }
 
 // lastLine keeps the last non-empty line written to it.

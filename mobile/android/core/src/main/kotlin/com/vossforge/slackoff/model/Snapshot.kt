@@ -64,12 +64,17 @@ data class Snapshot(
     val learned: Learned? = null,
     /** What was clicked through in the app for a task, by its key. */
     val uiScenarios: Map<String, List<UiScenario>> = emptyMap(),
+    /** Which blocks the server is reading again now; each fills by itself when its read lands. */
+    val reading: Reading = Reading(),
 ) {
     /** The invented data of the demo, not the owner's own. */
     val isDemo get() = app.mode == "demo"
 
     /** The owner's own data: only what the app really read is shown. */
     val isOwn get() = app.mode == "real"
+
+    /** Whether any block is being read again, the chat's own look included. */
+    val readingAny get() = chat.looking || reading.any
 
     /** Whether a part of the app has what it needs: always in the demo, by what is connected otherwise. */
     fun can(id: String) = !isOwn || capabilities.any { it.id == id && it.state == "ready" }
@@ -105,6 +110,7 @@ data class Snapshot(
                 ReviewerThread(
                     it.text("id"), it.text("pr"), it.text("person"), it.text("text"), file = it.text("file"), line = it.number("line"),
                     draftReply = it.text("draftReply"), ownerReply = it.text("ownerReply"), status = it.text("status"), time = it.text("time"),
+                    earlier = it.list("earlier") { c -> AskComment(c.text("person"), c.text("text"), c.text("time"), c.text("link")) }, link = it.text("link"),
                 )
             },
             questions = o.list("questions") {
@@ -135,7 +141,7 @@ data class Snapshot(
                             it.text("reaction"), taskTitle = it.text("taskTitle"), link = it.text("link"), pr = it.text("pr"), prThread = it.text("prThread"),
                             draft = it.text("draft"), drafting = it.flag("drafting"), task = it.text("task"),
                             prLink = it.text("prLink"), ticket = it.text("ticket"), ticketLink = it.text("ticketLink"), ticketMine = it.flag("ticketMine"),
-                            count = it.long("count").toInt(),
+                            count = it.long("count").toInt(), looking = it.flag("looking"),
                         ).let { c -> chatBefore(it["before"] as? JsonObject, c.who).let { (line, thread) -> c.copy(before = line, beforeThread = thread) } }
                     },
                 )
@@ -199,6 +205,7 @@ data class Snapshot(
             waitingAnswers = o.list("waitingAnswers") {
                 WaitingAnswer(it.text("project"), it.text("task"), it.text("person"), it.text("about"), it.text("since"), it.flag("sent"), it.text("reminded"))
             },
+            reading = o.part("reading").let { r -> Reading(r.flag("code"), r.flag("tracker"), r.flag("chat"), r.flag("alerts")) },
             errors = o.part("errors").let { e ->
                 Errors(
                     readAt = e.text("readAt"), error = e.text("error"), partial = e.flag("partial"),
@@ -232,7 +239,12 @@ data class Snapshot(
                 Setup(
                     present = o["setup"] is JsonObject,
                     engine = u.text("engine"),
-                    engines = u.list("engines") { Setup.Engine(it.text("id"), it.text("name"), it.flag("installed"), it.text("version"), it.flag("readsOnly")) },
+                    engines = u.list("engines") {
+                        Setup.Engine(
+                            it.text("id"), it.text("name"), it.flag("installed"), it.text("version"), it.flag("readsOnly"), it.text("signed"),
+                            (it["plan"] as? JsonObject)?.let { p -> Setup.Plan(p.text("kind"), p.text("say"), p.text("until"), p.text("fix"), p.text("link"), p.text("label")) },
+                        )
+                    },
                     keyPlace = u.text("keyPlace"),
                     models = u.list("models") { Setup.ModelUse(it.text("what"), it.text("model")) },
                     skills = u.list("skills") { Skill(it.text("id"), it.text("name"), it.text("about"), it.text("takes"), it.text("needs"), it.text("asks"), it.flag("writes")) },
@@ -282,7 +294,7 @@ data class ApplyState(val state: String, val step: String = "")
 
 /**
  * @property favourites the projects the owner starred: "My projects".
- * @property taskOrder the order the owner gave to tasks; a task that is not named comes after those that are.
+ * @property taskOrder an order of tasks once set by hand; kept so older settings still read, but tasks now stand newest first.
  * @property trackerSync what runs on a schedule, with [overnight] and [noCleanup].
  * @property answerStyle how the assistant should talk to the owner, in the owner's own words.
  * @property tracker where tasks come from: none, github or agent.
@@ -490,7 +502,19 @@ data class Setup(
     data class Plug(val name: String, val state: String = "")
 
     /** `readsOnly`: it answers and reviews when picked; it changes no files. */
-    data class Engine(val id: String, val name: String, val installed: Boolean, val version: String = "", val readsOnly: Boolean = false)
+    /** @property signed "claude.ai", "other", "yes", "none", or empty while unknown. @property plan what keeps it from working; null while all is fine. */
+    data class Engine(
+        val id: String, val name: String, val installed: Boolean, val version: String = "", val readsOnly: Boolean = false,
+        val signed: String = "", val plan: Plan? = null,
+    )
+
+    /**
+     * What keeps an agent from working, as its last run said.
+     * @property kind limit, plan, credit, key, signin.
+     * @property until when a limit resets, a server time; empty when not said.
+     * @property link the provider's usage or billing page, or empty.
+     */
+    data class Plan(val kind: String, val say: String, val until: String = "", val fix: String = "", val link: String = "", val label: String = "")
 
     data class ModelUse(val what: String, val model: String)
 }
@@ -750,7 +774,46 @@ data class PullRequest(
     val closeReason: String = "",
     /** When the owner closed it; empty when open. */
     val closedAt: String = "",
+    /** The branch's commits as the local folder holds them, the ones not pushed yet first; empty without a local branch. */
+    val commits: List<Commit> = emptyList(),
+    /** How many of [commits] the code host does not have yet. */
+    val toPush: Int = 0,
+    /** What the latest reviewer who asked for changes asked; null when nobody asks. */
+    val changesAsked: ChangesAsk? = null,
 )
+
+/** One commit of a branch: [hash] shortened, [unpushed] while only the local folder has it. */
+data class Commit(val hash: String, val title: String, val time: String = "", val unpushed: Boolean = false)
+
+/** "3 commits to push", or empty when nothing waits to be pushed. */
+fun toPushLine(n: Int): String = when {
+    n <= 0 -> ""
+    n == 1 -> "1 commit to push"
+    else -> "$n commits to push"
+}
+
+/** What a reviewer asked to change, as the code host keeps it: the review's words and the conversations on the code that are not resolved. */
+data class ChangesAsk(val person: String, val time: String, val summary: String = "", val link: String = "", val threads: List<AskThread> = emptyList())
+
+/** One open conversation on the code: its place, the lines it is on (each with its mark), and what was said. */
+data class AskThread(val id: String, val file: String, val line: Int = 0, val code: String = "", val comments: List<AskComment> = emptyList(), val link: String = "") {
+    /** "src/cart.go:12", or the file alone when the line is not known. */
+    val place: String get() = if (line > 0 && file.isNotEmpty()) "$file:$line" else file
+}
+
+data class AskComment(val person: String, val text: String, val time: String = "", val link: String = "")
+
+internal fun changesAsk(v: Any?): ChangesAsk? = (v as? JsonObject)?.let { a ->
+    ChangesAsk(
+        a.text("person"), a.text("time"), a.text("summary"), a.text("link"),
+        a.list("threads") { t ->
+            AskThread(
+                t.text("id"), t.text("file"), t.number("line"), t.text("code"),
+                t.list("comments") { AskComment(it.text("person"), it.text("text"), it.text("time"), it.text("link")) }, t.text("link"),
+            )
+        }.filter { it.comments.isNotEmpty() },
+    )
+}
 
 /**
  * What the assistant found when it ran a pull request's tests and lint.
@@ -848,6 +911,9 @@ data class ReviewerThread(
     val ownerReply: String = "",
     val status: String = "",
     val time: String = "",
+    /** What was said in the conversation before [text], from its start. */
+    val earlier: List<AskComment> = emptyList(),
+    val link: String = "",
 )
 
 /** `status` is open or answered. */
@@ -903,6 +969,19 @@ data class ReviewRequest(
 
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */
 data class Draft(val id: String, val file: String, val line: Int, val side: String, val text: String, val mine: Boolean)
+
+/**
+ * The blocks being read again: [code] the pull requests and reviews, [tracker], [chat] and [alerts].
+ * What was read before is shown meanwhile, with a quiet "reading…" beside the block.
+ */
+data class Reading(val code: Boolean = false, val tracker: Boolean = false, val chat: Boolean = false, val alerts: Boolean = false) {
+    val any get() = code || tracker || chat || alerts
+
+    companion object {
+        /** The quiet word beside a block whose new read has not landed yet. */
+        const val MARK = " · reading…"
+    }
+}
 
 /**
  * @property note [error] with its link, and whether something the owner set up is broken; only a broken one is a warning.
@@ -967,6 +1046,8 @@ data class ChatItem(
     val beforeThread: String = "",
     /** How many messages in a row from the person this one stands for, when more than one. */
     val count: Int = 0,
+    /** The owner marked it 👀 or ⏳: on it, the answer still owed. */
+    val looking: Boolean = false,
 )
 
 /** The exchange just before a message: "You asked: … · They answered: …", and the thread when it is more than that one line. */
@@ -1042,6 +1123,10 @@ data class TurnView(
     val pulls: List<TaskPull> = emptyList(),
     val repos: Int = 0,
     val pullsOff: String = "",
+    /** For a pull request: the tracker tickets it is for, the main one first (from its task, branch, title, description and commits). */
+    val tickets: List<String> = emptyList(),
+    /** For a task: when something last happened to it; tasks are listed newest first by it. */
+    val latest: String = "",
 )
 
 /** What a text holds when it is one JSON object, and null when it is anything else. */
@@ -1092,9 +1177,9 @@ private fun JsonObject.view() = TurnView(
     text("turn"), text("text"), text("since"), list("actions") { it.text("text") }, text("problem"), flag("running"),
     text("group"), flag("mergeable"), text("mergeBlock"), number("unfixedNotes"), number("column"),
     list("pulls") {
-        TaskPull(it.text("id"), it.text("repo"), it.number("number"), it.text("title"), it.text("state"), it.text("review"), it.text("link"), it.text("host"), it.text("reason"))
+        TaskPull(it.text("id"), it.text("repo"), it.number("number"), it.text("title"), it.text("state"), it.text("review"), it.text("link"), it.text("host"), it.text("reason"), it.texts("also"))
     },
-    number("repos"), text("pullsOff"),
+    number("repos"), text("pullsOff"), texts("tickets"), latest = text("latest"),
 )
 
 private fun JsonObject.project() = Project(
@@ -1143,5 +1228,7 @@ private fun pullRequest(p: JsonObject) = PullRequest(
     },
     checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),
     testing = p.flag("testing"), tested = testReport(p["tested"]),
+    commits = p.list("commits") { Commit(it.text("hash"), it.text("title"), it.text("time"), it.flag("unpushed")) }, toPush = p.number("toPush"),
+    changesAsked = changesAsk(p["changesAsked"]),
     closeReason = p.text("closeReason"), closedAt = p.text("closedAt"),
 )

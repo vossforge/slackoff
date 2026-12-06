@@ -115,7 +115,7 @@ func windowName(minutes int, scope string) string {
 	return n
 }
 
-var claudeModel = regexp.MustCompile(`^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$`)
+var claudeModel = regexp.MustCompile(`^claude-(fable|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$`)
 
 // modelName shortens Claude's model names: "claude-opus-4-7" is "Opus 4.7".
 // Other agents' names are shown as they give them.

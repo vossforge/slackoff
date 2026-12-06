@@ -77,6 +77,12 @@ func TestATrackerGroupNamedAsARepositoryIsOneProjectWithIt(t *testing.T) {
 	if project(facts, "Shop") != nil {
 		t.Error("the group is shown apart from the repository")
 	}
+	if p := project(facts, "shop"); p == nil || p.Name != "Shop" {
+		t.Errorf("the project is not the tracker's, by its name: %+v", facts.Projects)
+	}
+	if own := ownTask(t, facts); own.Project != "shop" {
+		t.Errorf("the task begun in the repository is not in the group named as it is: %q", own.Project)
+	}
 }
 
 func TestAHiddenProjectLeavesThePagesAndIsNotProposedAgain(t *testing.T) {

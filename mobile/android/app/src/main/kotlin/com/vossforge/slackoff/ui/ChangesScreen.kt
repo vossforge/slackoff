@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Asked
 import com.vossforge.slackoff.model.ChangesPage
 import com.vossforge.slackoff.model.CodeWords
 import com.vossforge.slackoff.model.ReviewAsk
@@ -254,8 +256,19 @@ private fun Code(
 ) {
     val ways = LocalWays.current
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp)) {
+        page.asked?.let { AskedBox(it) }
         if (page.description.isNotEmpty()) {
             Fold("Description") { Text(marked(page.description, palette.raised), style = Type.body) }
+        }
+        if (page.commits.isNotEmpty()) {
+            Fold("Commits · ${page.commits.size}" + if (page.commitsNote.isNotEmpty()) " · " + page.commitsNote else "", open = page.commitsNote.isNotEmpty()) {
+                for (c in page.commits) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(c.title, style = Type.body)
+                        Text(c.hash + " · " + c.note, style = Type.small, color = palette.soft)
+                    }
+                }
+            }
         }
         val report = page.testing?.report
         Fold(
@@ -296,31 +309,27 @@ private fun Code(
                 return@Column
             }
         }
-        if (page.openThreads.isNotEmpty()) {
-            Fold("Open reviewer threads (${page.openThreads.size})", open = true) {
-                for (t in page.openThreads) {
-                    Text(
-                        t.text,
-                        Modifier.fillMaxWidth().clickable(role = Role.Button) { goThread(t) }.padding(vertical = 6.dp),
-                        style = Type.body, color = palette.accent,
-                    )
-                }
-            }
-        }
+        if (page.openThreads.isNotEmpty()) CommentsLine(page, goThread)
         when {
             page.noCode != null -> Text(page.noCode!!, style = Type.body, color = palette.soft)
             page.files.isEmpty() -> Text("Loading the changes…", style = Type.body, color = palette.soft)
         }
         page.hint?.let { Text(it, style = Type.small, color = palette.soft) }
         if (page.noCode == null && page.files.isNotEmpty()) {
-            Flow {
-                PlainButton(CodeWords.ALL) { ways.go(Place.Code(page.id)) }
-                if (page.settled.isNotEmpty()) {
+            if (page.settled.isNotEmpty()) {
+                Flow {
                     Text(page.settled, Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
                     PlainButton(page.settledButton, onClick = toggleSettled)
                 }
             }
-            if (!tests) ChangedFiles(page.files, open, goFile)
+            if (!tests) {
+                ChangedFiles(
+                    page.files, open, goFile,
+                    comments = page.commentCounts,
+                    onTalk = { file -> page.openThreads.firstOrNull { it.file == file }?.let(goThread) },
+                    all = { ways.go(Place.Code(page.id)) },
+                )
+            }
         }
     }
     if (tests && page.tests != null) return
@@ -351,9 +360,9 @@ private fun Bottom(page: ChangesPage) {
     val ways = LocalWays.current
     val busy = rememberBusy()
     val asking = rememberAsking()
-    fun take(offer: Offer) {
+    fun take(offer: Offer, action: Action = offer.action) {
         val go: suspend com.vossforge.slackoff.Store.(String) -> Boolean = { why ->
-            val done = act(if (why.isEmpty()) offer.action else offer.action.copy(text = why), offer.done)
+            val done = act(if (why.isEmpty()) action else action.copy(text = why), offer.done)
             if (done) offer.then?.let { ways.go(it) }
             done
         }
@@ -366,7 +375,13 @@ private fun Bottom(page: ChangesPage) {
             Flow {
                 for (offer in page.offers) {
                     val enabled = !busy.on && !(page.approveDisabled && offer.action.type == "pr.approve")
-                    if (offer.primary) PrimaryButton(offer.label, enabled) { take(offer) } else PlainButton(offer.label, enabled) { take(offer) }
+                    if (offer.picks) {
+                        PickingButton(offer.label, offer.primary, enabled, offer.action) { take(offer, it) }
+                    } else if (offer.primary) {
+                        PrimaryButton(offer.label, enabled) { take(offer) }
+                    } else {
+                        PlainButton(offer.label, enabled) { take(offer) }
+                    }
                 }
             }
         }
@@ -382,16 +397,23 @@ internal fun Offers(offers: List<Offer>) {
     val asking = rememberAsking()
     Flow {
         for (offer in offers) {
-            val take = {
+            val take = { action: Action ->
                 val go: suspend com.vossforge.slackoff.Store.(String) -> Boolean = { why ->
-                    val done = act(if (why.isEmpty()) offer.action else offer.action.copy(text = why), offer.done)
+                    val done = act(if (why.isEmpty()) action else action.copy(text = why), offer.done)
                     if (done) offer.then?.let { ways.go(it) }
                     done
                 }
                 val confirm = offer.confirm
                 if (confirm != null) asking.askWhy(confirm, go) else phone.run(busy, { go("") })
             }
-            if (offer.primary) PrimaryButton(offer.label, !busy.on) { take() } else PlainButton(offer.label, !busy.on) { take() }
+            if (offer.picks) {
+                // the assistant does it: who does it is joined to the button, in the button's look
+                PickingButton(offer.label, offer.primary, !busy.on, offer.action) { take(it) }
+            } else if (offer.primary) {
+                PrimaryButton(offer.label, !busy.on) { take(offer.action) }
+            } else {
+                PlainButton(offer.label, !busy.on) { take(offer.action) }
+            }
         }
     }
 }
@@ -412,6 +434,7 @@ fun PublishBox(publish: Publish) {
             Modifier.fillMaxWidth().background(palette.surface, shape).border(1.dp, palette.line, shape).padding(10.dp),
             style = Type.small.copy(fontFamily = FontFamily.Monospace),
         )
+        if (publish.toPush.isNotEmpty()) Text(publish.toPush, style = Type.small, color = palette.soft)
         Flow {
             PlainButton("Copy the command") {
                 clipboard.setText(AnnotatedString(publish.command))
@@ -431,6 +454,11 @@ private fun ThreadView(page: ChangesPage, box: ThreadBox) {
     var writing by remember(box.id) { mutableStateOf(false) }
     val text = rememberTextFieldState()
     val soft = palette.soft
+    // what was said before, from the start of the conversation, then the last word with its buttons
+    for (c in box.earlier) {
+        Text(c.person + " · " + c.time, style = Type.small, color = palette.soft)
+        Text(c.text, style = Type.body)
+    }
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(box.who) }
@@ -740,6 +768,61 @@ private fun ScenarioView(sc: ScenarioRow) {
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * One quiet line above the code in place of a list: how many comments wait, and "next ›" going through them in the order of the code.
+ * A comment on no line shown here is named under it, with the way to it on the code host.
+ */
+@Composable
+private fun CommentsLine(page: ChangesPage, goThread: (com.vossforge.slackoff.model.ThreadLine) -> Unit) {
+    val uri = LocalUriHandler.current
+    val placed = page.openThreads.filter { it.placed }
+    var last by rememberSaveable(page.id) { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(page.commentsLine, style = Type.small, color = palette.soft)
+            if (placed.isNotEmpty()) {
+                PlainButton("next ›") {
+                    val t = placed[(placed.indexOfFirst { it.id == last } + 1) % placed.size]
+                    last = t.id
+                    goThread(t)
+                }
+            }
+        }
+        for (t in page.openThreads.filter { !it.placed }) {
+            Text((if (t.file.isEmpty()) "" else t.file + " · ") + t.text, style = Type.small, color = palette.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            t.link?.let { link -> LeadLink(link.label, small = true) { runCatching { uri.openUri(link.url) } } }
+        }
+    }
+}
+
+/** What a reviewer asked: who and when, their words, and each open conversation with its code; all plain text. */
+@Composable
+private fun AskedBox(a: Asked) {
+    val uri = LocalUriHandler.current
+    Fold("What was asked" + if (a.threads.isEmpty()) "" else " · " + a.threads.size, open = true) {
+        Text(a.person + " · " + a.time, style = Type.small, color = palette.soft)
+        a.link?.let { link -> LeadLink(link.label) { runCatching { uri.openUri(link.url) } } }
+        if (a.summary.isNotEmpty()) Text(a.summary, style = Type.body)
+        for (t in a.threads) {
+            Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(4.dp)) {
+                if (t.place.isNotEmpty()) Text(t.place, style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft)
+                if (t.code.isNotEmpty()) {
+                    Text(
+                        t.code,
+                        Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(6.dp)).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft, softWrap = false,
+                    )
+                }
+                for (c in t.comments) {
+                    Text(c.person + " · " + c.time, style = Type.small, color = palette.soft)
+                    Text(c.text, style = Type.body)
+                }
+                t.link?.let { link -> LeadLink(link.label) { runCatching { uri.openUri(link.url) } } }
             }
         }
     }

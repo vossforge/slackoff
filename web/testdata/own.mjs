@@ -167,6 +167,28 @@ const firsts = all(page).filter((e) => e.classList.contains("first"));
 check(firsts.length === 1, "home: not one first mark: " + firsts.length);
 check(text(all(page).filter((e) => e.tag === "article" && all(e).includes(firsts[0])).at(-1) || "").includes("Can you fix the cart total"), "home: the first mark is not on the top one");
 
+// on a wide window Home has its columns even when one group has all the
+// cards: they flow down the first column, then on into the free ones, in
+// the rules' order; an empty group takes no room; a phone keeps one list
+{
+  const many = Array.from({ length: 7 }, (_, i) => ({ ...asks, id: `C0ACME01/17723664${i}0.000100`, text: `Question number ${i + 1}?` }));
+  state.snap = snap(ready, { chat: many.map((c) => c.id), count: 7, order: many.map((c) => ({ kind: "chat", id: c.id })) }, { chat: { items: many, lookedAt: now } });
+  const cols = (width) => { globalThis.innerWidth = width; const p = draw(); return all(p).filter((e) => e.classList.contains("home-column")).map((c) => (text(c).match(/Question number \d/g) || []).map((q) => +q.at(-1))); };
+  let laid = cols(1440);
+  check(JSON.stringify(laid) === "[[1,2,3],[4,5],[6,7]]", "home, one group, wide: not three columns in order: " + JSON.stringify(laid));
+  laid = cols(1000);
+  check(JSON.stringify(laid) === "[[1,2,3,4],[5,6,7]]", "home, one group, 1000px: not two columns: " + JSON.stringify(laid));
+  laid = cols(390);
+  check(laid.length === 1 && laid[0].length === 7, "home, phone: not one list: " + JSON.stringify(laid));
+  globalThis.innerWidth = 1440;
+  page = draw();
+  const heads = all(page).filter((e) => e.tag === "h2");
+  check(heads.filter((e) => text(e) === "Colleagues ask" && e.getAttribute("aria-hidden") !== "true").length === 1, "home, one group: the heading is said more than once: " + heads.map(text));
+  check(!text(page).includes("The assistant asks") || heads.some((e) => text(e) === "The assistant asks" && e.getAttribute("aria-hidden") === "true"), "home, one group: an empty group has a heading");
+  check(all(page).filter((e) => e.classList.contains("first")).length === 1, "home, one group: not one first mark");
+  delete globalThis.innerWidth;
+}
+
 // a reaction takes seconds: the button shows the emoji dimmed and waits; the current one, pressed again, comes off
 {
   const posted = [];

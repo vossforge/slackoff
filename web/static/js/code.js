@@ -4,9 +4,11 @@
 // The code of a pull request beyond its changes: a whole file, every file of the project, where a name is used.
 import { h, icon, flash } from "./dom.js";
 import { state, loadCode } from "./store.js";
+import { fileTree, treeView, folderCount } from "./filetree.js";
 
 const NAME = /^[\p{L}\p{N}_$][\p{L}\p{N}_$.-]*$/u;
-const MOST_FILES = 400; // rows of the list of files drawn at once; the filter narrows the rest
+const MOST_FILES = 400; // rows of the tree drawn at once; the filter narrows the rest
+const folded = new Map(); // pull request → the folders opened in its tree, while the page is open
 
 /** The name the reader has just selected, if it is one. */
 export function selectedName() {
@@ -42,25 +44,27 @@ export function openCode(id, first = {}) {
 
   const fileButton = (file, line, ...inside) => h("button", { class: "code-link", onclick: () => show({ file, line }) }, inside);
 
+  // Every file of the project as folders, closed until opened; while a part of
+  // a name is typed, only the files that have it, in their folders, opened.
+  // Down from the box steps into the tree; Enter opens the first file found.
   function drawFiles(files) {
     title.textContent = "All files";
-    let filter = "";
-    const list = h("div", { class: "code-files" });
-    const fill = () => {
-      const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
-      const fits = files.filter((f) => words.every((w) => f.toLowerCase().includes(w)));
-      const mine = fits.filter((f) => changedFiles.has(f)), rest = fits.filter((f) => !changedFiles.has(f));
-      const row = (f) => fileButton(f, 0, f, changedFiles.has(f) ? h("span", { class: "code-changed" }, "changed") : null);
-      list.replaceChildren(...[
-        !fits.length ? h("p", { class: "empty" }, "No file has this in its name.") : null,
-        mine.map(row), rest.slice(0, MOST_FILES).map(row),
-        rest.length > MOST_FILES ? h("p", { class: "muted small" }, `And ${rest.length - MOST_FILES} more: type a part of the name to narrow the list.`) : null,
-      ].flat().filter(Boolean));
-    };
+    if (!folded.has(id)) folded.set(id, new Map());
+    const kept = folded.get(id);
+    const tree = treeView({
+      top: fileTree(files, changedFiles), label: "All files", most: MOST_FILES, empty: "No file has this in its name.",
+      kept: { get: (path) => kept.get(path), set: (path, v) => kept.set(path, v) },
+      go: (file) => show({ file, line: 0 }),
+      folder: (r) => folderCount(r),
+      file: (r) => (r.changed ? h("span", { class: "tree-dot", title: "Changed by the pull request", "aria-label": "changed" }) : null),
+    });
     const box = h("input", { type: "text", class: "code-filter", placeholder: `Filter ${files.length} files by name`, "aria-label": "Filter the files by name",
-      oninput: (e) => { filter = e.target.value; fill(); } });
-    fill();
-    body.replaceChildren(box, list);
+      oninput: (e) => tree.draw(e.target.value),
+      onkeydown: (e) => {
+        if (e.key === "ArrowDown") { e.preventDefault(); tree.first(); }
+        else if (e.key === "Enter") { const file = tree.firstFile(); if (file) { e.preventDefault(); show({ file, line: 0 }); } }
+      } });
+    body.replaceChildren(box, tree);
     box.focus();
   }
 

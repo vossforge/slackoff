@@ -241,7 +241,9 @@ func (s *Server) snapshot() Snapshot {
 	if s.applier != nil && info.Mode == modeReal {
 		info.Apply = s.applier.Status()
 	}
-	return Snapshot{Facts: f, Derived: rules.Derive(&f, s.now()), Stages: model.Stages, App: info}
+	d := rules.Derive(&f, s.now())
+	f.Tasks = rules.NewestFirst(f.Tasks, d.Tasks) // newest first, as every page lists them
+	return Snapshot{Facts: f, Derived: d, Stages: model.Stages, App: info}
 }
 
 // look tells the phones what is new among what waits. It runs aside, one at
@@ -326,6 +328,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/conversation", s.private(s.conversation))
 	mux.HandleFunc("/api/note", s.private(s.note))
 	mux.HandleFunc("/api/team", s.private(s.team))
+	mux.HandleFunc("/api/chat", s.private(s.chat))
 	mux.HandleFunc("/api/action", s.action)
 	mux.HandleFunc("/api/devices", s.device)
 	mux.HandleFunc("/api/attention", s.attention)
@@ -544,6 +547,18 @@ func (s *Server) team(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
+}
+
+// chat is a waiting chat message as written and the messages around it,
+// read when the owner opens it. fresh=1 reads it again.
+func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	c, err := s.src.ChatContext(q.Get("id"), q.Get("fresh") == "1")
+	if err != nil {
+		fail(w, http.StatusNotFound, "not_found", "This message is not there anymore")
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
 }
 
 func (s *Server) action(w http.ResponseWriter, r *http.Request) {
