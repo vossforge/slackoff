@@ -37,6 +37,8 @@ struct HomePage: Equatable, Sendable {
     var chatLook: ChatLook?
     /// The line about the assistant; nil while it has nothing to say.
     var live: String?
+    /// Where the assistant works now: the line leads straight to one, or lists several.
+    var places: [WorkPlace] = []
     /// "3 errors nobody took", and the way to them.
     var errors: Lead?
     var sections: [HomeSection] = []
@@ -326,6 +328,7 @@ extension HomePage {
         errors = s.errorsLead
         if live.state == "working" { // an idle assistant needs no line
             self.live = "\(live.text) · \(Words.span(live.since, now: now))" + (live.count > 1 ? " · \(live.count) agents running" : "")
+            places = WorkPlace.of(s.agents)
         }
         let idle = "Nothing needs you right now. " + (live.state == "working" ? "The assistant is busy: \(live.text)."
             : live.state == "paused" ? "The assistant is paused." : "The assistant is free.")
@@ -337,6 +340,7 @@ extension HomePage {
             if first {
                 errors = nil
                 self.live = nil
+                places = []
                 return
             }
         }

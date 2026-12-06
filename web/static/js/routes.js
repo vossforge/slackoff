@@ -18,6 +18,43 @@ export function settingsHref(tab, at) {
 }
 
 /**
+ * The address of the page where a piece of the assistant's work shows, by
+ * the place the server names for it; "" for a place this page does not know.
+ */
+export function placeHref(p) {
+  const id = encodeURIComponent(p?.id || "");
+  switch (p?.kind) {
+    case "task": return `#/task/${id}/chat`;
+    case "changes": return "#/changes/" + id;
+    case "review": return "#/review/" + id;
+    case "prs": return "#/prs";
+    case "colleagues": return "#/?at=colleagues";
+    case "errors": return "#/errors";
+    case "projects": return "#/projects";
+    case "project": return "#/project/" + id;
+    case "note": return `#/note/${encodeURIComponent(p.project || "")}/${id}`;
+    case "assistant": return "#/assistant";
+    case "knowledge": return "#/assistant?at=knowledge";
+    case "learned": return "#/assistant?at=learned";
+    case "app": return settingsHref("app");
+    default: return "";
+  }
+}
+
+/**
+ * Where the line about the assistant leads: one link for each place an
+ * agent works in now, in the order they started, each place once.
+ */
+export function workPlaces(agents) {
+  const out = [];
+  for (const g of agents || []) {
+    const href = placeHref(g.place);
+    if (href && !out.some((s) => s.href === href)) out.push({ href, name: g.place.name || g.task || g.text });
+  }
+  return out;
+}
+
+/**
  * The address an old one leads to now, or "" when it is current. Phones and
  * old links keep working: the System page and the picker are tabs of
  * Settings, and Settings alone opens its first tab.

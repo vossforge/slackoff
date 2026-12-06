@@ -11,7 +11,7 @@ import { flowScreen, loginScreen, firstFlow, openTour, openOwnData, isCodeHost }
 import { shown, can, ownHome } from "./own.js";
 import { searchButton, listenForPalette } from "./palette.js";
 import { settingsPage, needsMark } from "./settings.js";
-import { redirectOf, settingsHref } from "./routes.js";
+import { redirectOf, settingsHref, workPlaces } from "./routes.js";
 import { teamPage, teamOn } from "./team.js";
 
 const root = document.getElementById("app");
@@ -66,13 +66,19 @@ function liveLine() {
     : live.state === "paused" ? "The assistant is paused"
       : live.state === "free" ? "The assistant is free"
         : `${live.text} · ${span(live.since)}` + (live.count > 1 ? ` · ${live.count} agents running` : "");
+  // a click leads where the work is: straight there from one place, through a short list from several
+  const dot = h("span", { class: "dot " + (state.offline ? "off" : live.state), "aria-hidden": "true" });
+  const places = state.offline ? [] : workPlaces(s.assistant.agents);
+  if (places.length < 2) {
+    state.open.live = false;
+    return h("div", { class: "live" + (state.offline ? " off" : "") }, places.length
+      ? h("a", { class: "live-line", href: places[0].href, title: "Open " + places[0].name }, dot, text)
+      : h("span", { class: "live-line" }, dot, text));
+  }
   const open = state.open.live;
-  return h("div", { class: "live" + (state.offline ? " off" : "") },
-    h("button", { class: "live-line", "aria-expanded": String(!!open), onclick: () => { state.open.live = !open; changed(); } },
-      h("span", { class: "dot " + (state.offline ? "off" : live.state), "aria-hidden": "true" }), text),
-    open ? h("div", { class: "live-list" }, !s.assistant.agents.length ? h("p", { class: "muted" }, "Nothing is running.")
-      : s.assistant.agents.map((g) => h("a", { href: g.task ? `#/task/${g.task}/chat` : g.id === "general" ? "#/assistant" : settingsHref("connections", "agents"), onclick: () => { state.open.live = false; } },
-        g.task ? g.task + " · " : "", g.text, h("span", { class: "muted" }, " · " + span(g.since))))) : null);
+  return h("div", { class: "live" },
+    h("button", { class: "live-line", "aria-expanded": String(!!open), onclick: () => { state.open.live = !open; changed(); } }, dot, text),
+    open ? h("div", { class: "live-list" }, places.map((p) => h("a", { href: p.href, onclick: () => { state.open.live = false; } }, p.name))) : null);
 }
 
 function freshness(phone) {

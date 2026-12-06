@@ -1416,9 +1416,19 @@ struct Agent: Decodable, Equatable, Sendable {
     var since = ""
     /// What a background run is about; empty for the one that answers.
     var about = ""
+    /// Where its work shows; nil for a place the server does not name.
+    var place: AgentPlace?
+
+    init(id: String, task: String = "", text: String = "", place: AgentPlace? = nil) {
+        self.id = id
+        self.task = task
+        self.text = text
+        self.place = place
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
+        place = c.read("place", or: nil)
         id = c.read("id", or: "")
         about = c.read("about", or: "")
         task = c.read("task", or: "")

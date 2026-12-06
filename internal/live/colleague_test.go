@@ -49,7 +49,7 @@ func TestTheAssistantReviewsAColleaguesPullRequest(t *testing.T) {
 	if r.Status != "working" || r.ReviewStarted == nil || len(r.Drafts) != 0 {
 		t.Fatalf("while the assistant reads: %+v", r)
 	}
-	if now := f.Facts().Assistant.Agents; len(now) != 1 || now[0].About != "Review of "+gifts {
+	if now := f.Facts().Assistant.Agents; len(now) != 1 || now[0].About != "Review of "+gifts || now[0].Place == nil || *now[0].Place != (model.Place{Kind: "review", ID: gifts, Name: gifts}) {
 		t.Errorf("what the assistant is said to do: %+v", now)
 	}
 	refused(t, f.do(t, action.Action{Type: "review.start", ID: gifts}), "already at work")

@@ -157,6 +157,16 @@ func TestSeedTimesAreRelativeToNow(t *testing.T) {
 	}
 }
 
+// The test data's agents lead to the task they work on, as the ones started later do.
+func TestSeedAgentsLeadWhereTheyWork(t *testing.T) {
+	h := newHarness(t, "")
+	for _, a := range h.Facts().Assistant.Agents {
+		if a.Place == nil || a.Place.Kind != "task" || a.Place.ID != a.Task {
+			t.Errorf("%s leads to %+v", a.ID, a.Place)
+		}
+	}
+}
+
 // Every error of the test data says all a source can say of it, so the
 // opened error shows each line.
 func TestSeedErrorsHaveFullDetails(t *testing.T) {

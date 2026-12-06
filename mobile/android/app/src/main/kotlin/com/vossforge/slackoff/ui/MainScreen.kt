@@ -164,6 +164,13 @@ fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
                 stacks.getValue("team").clear()
                 page = "team"
             },
+            tab = { id, to ->
+                stacks[id]?.let { s ->
+                    s.clear()
+                    to?.let { s.add(it) }
+                    page = id
+                }
+            },
         )
     }
 

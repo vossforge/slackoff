@@ -127,6 +127,7 @@ type Live struct {
 	lacking  map[string]bool          // engine/model: the models the agent's account turned down
 	hubs     map[string]hub           // what was last read from each code host
 	feeds    map[string]bool          // the reads through a connector that run right now
+	fedSince map[string]time.Time     // when each read through an agent began
 	plugs    map[string]plugged       // the last list of each agent's connectors
 	listing  map[string]chan struct{} // a list of an agent's connectors under way; closed when it is kept
 	signs    map[string]signLook      // how each agent was last seen signed in
@@ -198,7 +199,7 @@ func New(o Options) (*Live, error) {
 		o.CheckGeminiKey = CheckGeminiKey
 	}
 	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, branches: map[string]branchLook{}, hubs: map[string]hub{},
-		feeds: map[string]bool{}, plugs: map[string]plugged{}, listing: map[string]chan struct{}{}, signs: map[string]signLook{}}
+		feeds: map[string]bool{}, fedSince: map[string]time.Time{}, plugs: map[string]plugged{}, listing: map[string]chan struct{}{}, signs: map[string]signLook{}}
 	l.recover()
 	l.settingsFromSource(true)
 	return l, nil
@@ -322,7 +323,7 @@ func (l *Live) Facts() model.Facts {
 		WaitingAnswers:   []model.WaitingAnswer{},
 		ReviewRequests:   []model.ReviewRequest{},
 		Chat:             model.Chat{Items: []model.ChatItem{}, Discussions: []model.Discussion{}},
-		Assistant:        model.Assistant{Agents: l.working()},
+		Assistant:        model.Assistant{Agents: append(l.working(), l.reads()...)},
 		Queue:            []model.QueueItem{},
 		Activity:         []model.ActivityItem{},
 		MorningBrief:     model.MorningBrief{Important: []string{}, Overnight: []string{}, Meetings: []model.Meeting{}},

@@ -871,7 +871,10 @@ data class Finished(val text: String, val time: String, val task: String, val ki
  * @property id the name it is stopped by: the conversation it answers in, or its own when it works in the background.
  * @property about what a background run is about; empty for the one that answers.
  */
-data class Agent(val id: String, val task: String, val text: String, val since: String, val about: String = "")
+data class Agent(val id: String, val task: String, val text: String, val since: String, val about: String = "", val place: AgentPlace? = null)
+
+/** Where a piece of the assistant's work shows, as the server names it: a kind, what it is about, and a short name. */
+data class AgentPlace(val kind: String, val id: String = "", val project: String = "", val name: String = "")
 
 /** Something the assistant will take up when it gets to it. `whenever` is now, background or overnight: "when" in the server's words. */
 data class Queued(val task: String, val text: String, val whenever: String)
@@ -1209,7 +1212,10 @@ private fun JsonObject.dated() = Dated(text("text", text("title", text("what")))
 private fun JsonObject.dated(name: String) = (this[name] as? JsonObject)?.dated()
 
 /** A run of the assistant, as the snapshot and a conversation both name it. */
-internal fun JsonObject.agent() = Agent(text("id"), text("task"), text("text"), text("since"), text("about"))
+internal fun JsonObject.agent() = Agent(
+    text("id"), text("task"), text("text"), text("since"), text("about"),
+    (this["place"] as? JsonObject)?.let { AgentPlace(it.text("kind"), it.text("id"), it.text("project"), it.text("name")) },
+)
 
 private fun JsonObject.document() = Document(text("kind"), text("name"), text("link"), text("date"), text("task"))
 

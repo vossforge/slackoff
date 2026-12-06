@@ -135,7 +135,10 @@ func loadSeed(now time.Time) (state, error) {
 	for name, c := range st.Conversations {
 		c.Name = name
 	}
-	st.TeamShown = true // the seed turns the team view on
+	st.TeamShown = true                     // the seed turns the team view on
+	for i, a := range st.Assistant.Agents { // the seed's agents lead where they work, as the ones started later do
+		st.Assistant.Agents[i].Place = model.PlaceOf(a.ID, nil)
+	}
 	return st, nil
 }
 
@@ -321,6 +324,18 @@ func (m *Mock) Note(project, note string) (model.KnowledgeNote, bool) {
 
 // --- lookups; callers hold the lock ---
 
+// noteOf finds the project and the title of a note, for where the agent writing it works.
+func (m *Mock) noteOf(id string) (string, string, bool) {
+	for _, p := range m.st.Projects {
+		for _, n := range p.Notes {
+			if n.ID == id {
+				return p.ID, n.Title, true
+			}
+		}
+	}
+	return "", "", false
+}
+
 func (m *Mock) task(key string) *model.Task {
 	for i := range m.st.Tasks {
 		if m.st.Tasks[i].Key == key {
@@ -501,7 +516,7 @@ func (m *Mock) say(conv, role, text string, steps ...string) {
 func (m *Mock) startAgent(id, taskKey, text string) {
 	m.stopAgent(id)
 	now := m.now().UTC()
-	m.st.Assistant.Agents = append(m.st.Assistant.Agents, model.Agent{ID: id, Task: taskKey, Text: text, Since: now})
+	m.st.Assistant.Agents = append(m.st.Assistant.Agents, model.Agent{ID: id, Task: taskKey, Text: text, Since: now, Place: model.PlaceOf(id, m.noteOf)})
 	if t := m.task(taskKey); t != nil {
 		t.AssistantNow = &model.Activity{Text: text, Since: now}
 	}

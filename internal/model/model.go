@@ -993,6 +993,19 @@ type Agent struct {
 	// About names the work, for an agent that works in the background of a
 	// conversation; empty for the one that answers.
 	About string `json:"about,omitempty"`
+	// Place is the page where this work shows; missing where there is none.
+	Place *Place `json:"place,omitempty"`
+}
+
+// Place is a page of the app, by its kind and what it is about, and the
+// short name it goes by. Kinds: task (its conversation), changes and
+// review (a pull request), prs, colleagues (on Home), errors, projects,
+// project, note (with Project), assistant, knowledge, learned, app.
+type Place struct {
+	Kind    string `json:"kind"`
+	ID      string `json:"id,omitempty"`
+	Project string `json:"project,omitempty"`
+	Name    string `json:"name"`
 }
 
 type Assistant struct {
