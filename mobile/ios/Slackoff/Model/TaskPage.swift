@@ -99,7 +99,7 @@ extension Snapshot {
     func also(_ id: String, but ticket: String) -> String { TicketHead.also(ticketsOf(id).filter { $0 != ticket }) }
 }
 
-/// A tracker key on a pull request: `to` the task in the app when there is one, `tracker` to open it in the tracker.
+/// A tracker key on a pull request: a tap opens it in the `tracker` when it has an address there, else `to` the task in the app.
 struct KeyLink: Equatable, Identifiable, Sendable {
     var key: String
     var to: Place?

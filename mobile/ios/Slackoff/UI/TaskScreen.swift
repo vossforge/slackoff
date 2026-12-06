@@ -51,7 +51,7 @@ struct TaskScreen: View {
     @ViewBuilder
     private func content(_ page: TaskPage) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(page.crumb).font(Type.small).foregroundStyle(Palette.soft)
+            Text(crumb(page)).font(Type.small).foregroundStyle(Palette.soft).tint(Palette.soft)
             Text(page.title).font(Type.heading).accessibilityAddTraits(.isHeader)
             if page.close != nil || page.writeDocument != nil { // the page's own actions, under its head
                 Flow {
@@ -175,9 +175,8 @@ struct TaskScreen: View {
             } else {
                 MarkdownText(text: t.original)
             }
-            // who wrote it, and on the same line the way to the tracker, a link in the accent
-            (Text(t.byline).foregroundStyle(Palette.soft) + Text(page.tracker.flatMap(URL.init(string:)).map { AttributedString(" · ") + trackerLink($0) } ?? AttributedString()))
-                .font(Type.small).tint(Palette.accent)
+            // who wrote it; the ticket opens in the tracker from its key, over the page
+            Text(t.byline).font(Type.small).foregroundStyle(Palette.soft)
             if !t.comments.isEmpty {
                 Fold(TaskPage.commentsTitle(t.comments.count), open: part == "ticket") {
                     ForEach(t.comments) { CommentView(comment: $0, key: page.key, ask: { asked = $0 }) }
@@ -192,17 +191,18 @@ struct TaskScreen: View {
                 }
                 .font(Type.small)
             }
-            if let link = page.tracker.flatMap(URL.init(string:)) { Text(trackerLink(link, "Open in the tracker")).font(Type.body).tint(Palette.accent) }
         }
     }
 
-    /// The way to the ticket in the tracker, underlined in the accent so that it reads as a link.
-    private func trackerLink(_ url: URL, _ words: String = "open in the tracker") -> AttributedString {
-        var link = AttributedString(words)
-        link.link = url
-        link.foregroundColor = Palette.accent
-        link.underlineStyle = .single
-        return link
+    /// "Project › LAN-232 · In review": a tap on the key opens the ticket in the tracker, when there is one;
+    /// quietly underlined so that it reads as a link.
+    private func crumb(_ page: TaskPage) -> AttributedString {
+        var all = AttributedString(page.crumb)
+        if let url = page.tracker.flatMap(URL.init(string:)), let at = all.range(of: page.key) {
+            all[at].link = url
+            all[at].underlineStyle = .single
+        }
+        return all
     }
 
     /// The plan, and while it waits for the owner's yes a way to change it by hand.

@@ -467,28 +467,33 @@ fun Facts(facts: List<String>, out: String = "", modifier: Modifier = Modifier, 
     }
 }
 
-/** Tracker keys: each leads to its task in the app, and a small "↗" opens it in the tracker. */
+/** Tracker keys: a tap on one opens it in the tracker when it has an address there; otherwise it leads to its task in the app. */
 @Composable
 fun KeyLinks(keys: List<KeyLink>, gap: Boolean = true) {
     val ways = LocalWays.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     for (k in keys) {
         val to = k.to
-        if (to == null) {
-            Text(k.key, style = Type.small, color = palette.soft)
-        } else {
-            LeadLink(k.key, underline = true, small = true) { ways.go(to) }
+        when {
+            k.tracker.isNotEmpty() -> LeadLink(k.key, underline = true, small = true) { runCatching { uri.openUri(k.tracker) } }
+            to != null -> LeadLink(k.key, underline = true, small = true) { ways.go(to) }
+            else -> Text(k.key, style = Type.small, color = palette.soft)
         }
-        OutMark(k.tracker, "Open ${k.key} in the tracker")
         if (gap || k != keys.last()) Text("  ", style = Type.small)
     }
 }
 
-/** One ticket's head over its pull requests: the key (to its task), the task's title, and how many. */
+/** One ticket's head over its pull requests: the key (to the tracker), the task's title (to the task), and how many. */
 @Composable
 fun TicketHeadView(head: TicketHead) {
+    val ways = LocalWays.current
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         KeyLinks(listOf(head.key))
-        if (head.title.isNotEmpty()) Text(head.title + "  ", Modifier.weight(1f, fill = false), style = Type.title)
+        val to = head.key.to
+        if (head.title.isNotEmpty()) {
+            val title = Modifier.weight(1f, fill = false)
+            Text(head.title + "  ", if (to == null) title else title.clickable(role = Role.Button) { ways.go(to) }, style = Type.title)
+        }
         Text(head.count, style = Type.small, color = palette.soft)
     }
 }

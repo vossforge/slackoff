@@ -228,6 +228,7 @@ final class TaskPageTests: XCTestCase {
     func testTheTaskPageSaysTheTrackerStateAndTheAssigneeAndItsPullRequests() throws {
         let p = try XCTUnwrap(page("LAN-176"))
         XCTAssertEqual(p.crumb, "Checkout rewrite, take 3 › LAN-176 · In review · Demo Owner")
+        XCTAssertEqual(p.tracker, "https://tracker.example.test/LAN-176", "its key in the crumb opens the ticket in the tracker")
         XCTAssertEqual(p.pulls, TaskPullList(Fixture.snapshot, key: "LAN-176"))
         let card = ProjectPage(Fixture.snapshot, id: "checkout", now: Fixture.now, zone: utc)?.board.flatMap(\.cards).first { $0.key == "LAN-176" }
         XCTAssertEqual(card?.pulls, p.pulls, "its card on the project page lists them too")

@@ -67,7 +67,7 @@ fun taskPulls(s: Snapshot, key: String): TaskPullList? {
 }
 
 /**
- * A tracker key on a pull request: [to] the task in the app when there is one, [tracker] to open it in the tracker.
+ * A tracker key on a pull request: a tap opens it in the [tracker] when it has an address there, else [to] the task in the app.
  */
 data class KeyLink(val key: String, val to: Place? = null, val tracker: String = "")
 

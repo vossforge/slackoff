@@ -434,31 +434,43 @@ private struct FactsLayout: Layout {
     }
 }
 
-/// Tracker keys: each leads to its task in the app, and a small "↗" opens it in the tracker.
+/// Tracker keys: a tap on one opens it in the tracker when it has an address there; otherwise it leads to its task in the app.
 struct KeyLinks: View {
     var keys: [KeyLink]
     @Environment(\.ways) private var ways
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ForEach(keys) { k in
-            if let to = k.to {
+            if let url = URL(string: k.tracker), !k.tracker.isEmpty {
+                Button { openURL(url) } label: { Text(k.key).underline() }
+                    .font(Type.small).tint(Palette.accent).buttonStyle(.borderless)
+                    .accessibilityHint("Opens \(k.key) in the tracker")
+            } else if let to = k.to {
                 Button(k.key) { ways.go(to) }.font(Type.small).tint(Palette.accent).buttonStyle(.borderless)
             } else {
                 Text(k.key).font(Type.small).foregroundStyle(Palette.soft)
             }
-            OutMark(link: k.tracker, label: "Open \(k.key) in the tracker")
         }
     }
 }
 
-/// One ticket's head over its pull requests: the key (to its task), the task's title, and how many.
+/// One ticket's head over its pull requests: the key (to the tracker), the task's title (to the task), and how many.
 struct TicketHeadView: View {
     var head: TicketHead
+    @Environment(\.ways) private var ways
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             KeyLinks(keys: [head.key])
-            if !head.title.isEmpty { Text(head.title).font(Type.title).lineLimit(2) }
+            if !head.title.isEmpty {
+                if let to = head.key.to {
+                    Button { ways.go(to) } label: { Text(head.title).font(Type.title).lineLimit(2).multilineTextAlignment(.leading) }
+                        .buttonStyle(.plain)
+                } else {
+                    Text(head.title).font(Type.title).lineLimit(2)
+                }
+            }
             Text(head.count).font(Type.small).foregroundStyle(Palette.soft)
         }
         .padding(.horizontal, 4)

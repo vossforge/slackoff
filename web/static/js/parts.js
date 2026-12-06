@@ -406,12 +406,13 @@ export function checkList(p) {
   c.state === "fail" && c.detail ? h("p", { class: "fact why" }, c.detail) : null]); // why it failed, without a trip to the code host
 }
 
-/** A tracker key: it leads to the task in the app when there is one (known: the server matched it to one),
- * and a small "↗" opens it in the tracker. */
+/** A tracker key. When the tracker has an address for it the key itself opens it there, in a new tab, quietly
+ * underlined; otherwise it leads to the task in the app when there is one (known: the server matched it to one). */
 export function keyLink(key, known = false) {
   if (!key) return null;
-  const t = task(key), out = t?.link?.startsWith("https://") ? link(t.link, "↗", { title: "Open in the tracker", "aria-label": "Open " + key + " in the tracker" }) : null;
-  return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key), out ? [" ", out] : null);
+  const t = task(key);
+  if (t?.link?.startsWith("https://")) return h("span", { class: "key-link" }, link(t.link, key, { class: "key in-tracker", title: "Open " + key + " in the tracker" }));
+  return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key));
 }
 
 /** The tickets of the tracker a pull request is for, the main one first: the server reads them from its task,
@@ -432,11 +433,11 @@ export function byTicket(items, idOf = (x) => x.id) {
   return [...groups.values(), ...loose];
 }
 
-/** One ticket as a card: its key (to the task, when there is one) and title, then its pull requests. */
+/** One ticket as a card: its key (to the tracker) and title (to the task), then its pull requests. */
 export function ticketGroup(key, rows, count) {
   const t = task(key);
   return h("section", { class: "ticket-group", data: { ticket: key } },
-    h("div", { class: "ticket-head" }, keyLink(key), t?.title ? h("span", { class: "ticket-title" }, t.title) : null,
+    h("div", { class: "ticket-head" }, keyLink(key), t?.title ? h("a", { class: "ticket-title", href: "#/task/" + key }, t.title) : null,
       h("span", { class: "muted small" }, count === 1 ? "1 pull request" : count + " pull requests")),
     rows);
 }

@@ -182,7 +182,7 @@ function questionCard(q) {
 
 function approvalCard(key) {
   const t = task(key), first = prsOf(key).find((p) => p.state === "ready");
-  const el = card("spark", "Ready for your review", h("a", { href: "#/task/" + key }, key),
+  const el = card("spark", "Ready for your review", keyLink(key, true),
     first ? h("a", { class: "title", href: changesOf(first.id) }, t.title) : h("p", { class: "title" }, t.title), checksLine(t));
   return first ? leading(el, changesOf(first.id), "See the changes") : el;
 }
@@ -190,7 +190,7 @@ function approvalCard(key) {
 /** A plan the assistant wrote and builds only on the owner's yes. The yes is given on the task's page, where the whole plan is. */
 function planCard(key) {
   const t = task(key), steps = (t.plan || "").split("\n").filter((l) => l.trim());
-  return leading(card("spark", "A plan to approve", h("a", { href: "#/task/" + key }, key),
+  return leading(card("spark", "A plan to approve", keyLink(key, true),
     h("a", { class: "title", href: "#/task/" + key }, t.title),
     steps.length ? h("p", { class: "muted one-line" }, steps.length === 1 ? "" : `${steps.length} steps, first: `, steps[0].replace(/^\s*\d+[.)]\s*/, "")) : null),
   "#/task/" + key, "Read the plan");
@@ -541,7 +541,7 @@ function taskCard(t) {
   const v = taskView(t.key), wrong = v.turn === "problem" ? v.text : v.problem;
   const to = "#/task/" + t.key;
   return h("div", { class: "card small-card" },
-    h("div", { class: "card-top" }, h("a", { class: "key", href: to }, t.key),
+    h("div", { class: "card-top" }, keyLink(t.key, true),
       wrong ? tip("wrong", "▲", wrong) : v.turn === "mine" ? tip("mine", "●", "Your turn: " + v.text) : null),
     h("a", { class: "title", href: to }, t.title),
     taskPulls(t.key), // its pull requests, from every repository

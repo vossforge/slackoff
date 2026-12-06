@@ -64,6 +64,8 @@ class TaskPullsTest {
     fun `the task page says the tracker state and the assignee, and lists its pull requests`() {
         val page = taskPage(s, "LAN-176", Fixture.now)!!
         assertEquals("Checkout rewrite, take 3 › LAN-176 · In review · Demo Owner", page.crumb)
+        assertEquals("its key in the crumb opens the ticket in the tracker", "https://tracker.example.test/LAN-176", page.tracker)
+        assertEquals("https://tracker.example.test/LAN-176", keyLink(s, "LAN-176")!!.tracker)
         assertEquals(taskPulls(s, "LAN-176"), page.pulls)
     }
 
