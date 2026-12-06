@@ -96,5 +96,6 @@ private fun PullRowView(row: PullRow, open: (() -> Unit)?) {
         }
         for (w in row.warnings) Text(w, style = Type.small, color = palette.warn)
         Text(row.next, Modifier.padding(top = 2.dp), style = Type.body, color = if (row.wrong) palette.warn else palette.ink)
+        row.merge?.let { Offers(listOf(it)) }
     }
 }

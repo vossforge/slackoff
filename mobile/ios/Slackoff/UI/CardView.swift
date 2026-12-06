@@ -392,9 +392,26 @@ struct TaskPullsView: View {
                         }
                         OutMark(link: r.out)
                     }
+                    if let merge = r.merge { MergeButton(offer: merge).padding(.vertical, 2) }
                 }
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// The Merge button of a pull request that can merge now, where it is listed: asked once more, then sent.
+struct MergeButton: View {
+    @Environment(Store.self) private var store
+    var offer: Offer
+    @State private var asked: Asked?
+
+    var body: some View {
+        Button(offer.label) {
+            let run = { [store, offer] in await store.act(offer.action, done: offer.done) }
+            if let confirm = offer.confirm { asked = Asked(confirm: confirm, run: run) } else { Task { _ = await run() } }
+        }
+        .buttonStyle(PrimaryButton())
+        .sheet(item: $asked) { ConfirmSheet(asked: $0) }
     }
 }

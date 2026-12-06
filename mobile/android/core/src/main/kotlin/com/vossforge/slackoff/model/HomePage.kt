@@ -331,7 +331,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
             "pull:$id", CardSource.CodeHost(p.host), s.derived.prs[id]?.text ?: "", facts = listOf(name(p)), pieces = listOf(CardPiece.Title(p.title)),
             // a task of the same tracker key is the same piece of work: its key leads there
             leads = toChanges(id), also = task(p.key, "Open ${p.key}"), out = codeHostLink(p.link),
-        )
+        ).add(s.mergeOffer(p)?.let(WayOn::Button)) // ready to merge: the button is here, not only on the pull request's page
     }
 
     fun question(id: String): HomeCard? {

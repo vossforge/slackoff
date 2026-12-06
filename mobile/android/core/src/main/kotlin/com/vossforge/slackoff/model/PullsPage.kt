@@ -42,6 +42,8 @@ data class PullRow(
     val out: String = "",
     /** The tracker keys it names: each leads to its task, and to the tracker. */
     val keys: List<KeyLink> = emptyList(),
+    /** The Merge button, with its confirm, when it can merge now; null otherwise. */
+    val merge: Offer? = null,
 )
 
 private val groups = listOf(
@@ -87,6 +89,7 @@ private fun row(p: PullRequest, s: Snapshot, now: Instant): PullRow {
         wrong = v.turn == "problem",
         to = Place.Changes(p.id),
         out = codeHostLink(p.link),
+        merge = s.mergeOffer(p),
     )
 }
 

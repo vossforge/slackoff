@@ -351,9 +351,12 @@ private struct Builder {
     func pull(_ id: String) -> HomeCard? {
         guard let p = pullRequest(id) else { return nil }
         // a task of the same tracker key is the same piece of work: its key leads there
-        return HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
-                        facts: [name(p)], pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)),
-                        key: p.key.isEmpty ? nil : Lead(label: p.key, to: .task(p.key)), out: HomePage.secure(p.link))
+        var card = HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
+                            facts: [name(p)], pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)),
+                            key: p.key.isEmpty ? nil : Lead(label: p.key, to: .task(p.key)), out: HomePage.secure(p.link))
+        // ready to merge: the button is here, not only on the pull request's page
+        card.add(s.mergeOffer(p).map(WayOn.offer))
+        return card
     }
 
     func question(_ id: String) -> HomeCard? {

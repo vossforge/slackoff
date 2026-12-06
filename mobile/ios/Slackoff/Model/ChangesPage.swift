@@ -26,17 +26,25 @@ enum WayOn: Equatable, Sendable {
 }
 
 extension Snapshot {
-    /// The merge button of an approved pull request, or the reason there is none; nil when it is not approved.
+    /// The merge button of a pull request the server calls mergeable, one that needs no review too; for an approved
+    /// one that cannot merge, the reason there is none; nil otherwise. The server's one answer, mergeable, is what
+    /// its line says "ready to merge" by, so the two agree.
     func merging(_ p: PullRequest) -> WayOn? {
-        guard p.state == "approved" else { return nil }
+        guard p.number > 0, p.state != "merged", p.state != "closed" else { return nil }
         let view = derived.prs[p.id] ?? TurnView()
-        guard view.mergeable else { return view.mergeBlock.isEmpty ? nil : .note(view.mergeBlock) }
+        guard view.mergeable else { return p.state != "approved" || view.mergeBlock.isEmpty ? nil : .note(view.mergeBlock) }
         let usual = defaultBranch(p.repo)
         return .offer(Offer(label: "Merge into " + p.base, confirm: Confirm(
             title: "Merge this pull request?",
             lines: ["\(p.title) — \(Names.pullRequest(p))", "It merges \(p.head) into \(p.base)" + (p.host.isEmpty ? ", under your name." : " on \(p.host), under your name.")],
             warning: p.base == usual ? "" : "Careful: \(p.base) is not the repository's default branch (\(usual)).",
             yes: "Merge into " + p.base), action: Action(type: "pr.merge", pr: p.id), done: "Merged into " + p.base))
+    }
+
+    /// The Merge button, with its confirm, of a pull request that can merge now; nil otherwise.
+    func mergeOffer(_ p: PullRequest) -> Offer? {
+        if case .offer(let offer) = merging(p) { return offer }
+        return nil
     }
 
     /// The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
@@ -72,7 +80,7 @@ extension Snapshot {
     func mergeReason(_ p: PullRequest) -> String? {
         guard p.number > 0, p.state != "merged", p.state != "closed" else { return nil }
         let view = derived.prs[p.id] ?? TurnView()
-        if p.state == "approved", view.mergeable { return nil }
+        if view.mergeable { return nil }
         let why: String
         if p.conflict { why = "It conflicts with \(p.base)" }
         else if p.checksState == "fail" { why = "Checks are failing" }
@@ -86,7 +94,7 @@ extension Snapshot {
     /// Everything done to a published pull request, in one row under its title: merge, fix and push, close.
     func pullActions(_ p: PullRequest, now: Date, more: [Offer] = []) -> (notes: [String], offers: [Offer]) {
         guard p.number > 0 else { return ([], []) }
-        let mergeable = p.state == "approved" && (derived.prs[p.id] ?? TurnView()).mergeable
+        let mergeable = (derived.prs[p.id] ?? TurnView()).mergeable
         var notes = mergeReason(p).map { [$0] } ?? []
         var offers: [Offer] = []
         for way in (mergeable ? [merging(p)].compactMap { $0 } : []) + fixingConflict(p, now: now) {

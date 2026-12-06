@@ -9,6 +9,7 @@ import com.vossforge.slackoff.model.KeyLink
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.PullRow
 import com.vossforge.slackoff.model.PullsPage
+import com.vossforge.slackoff.model.mergeOffer
 import com.vossforge.slackoff.model.pullsPage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,6 +57,8 @@ class PullsPageTest {
                 facts = listOf("lantern/api #405", "code", "updated 1 day ago"), next = "Approved; ready to merge · Mira Okafor approved",
                 to = Place.Changes("lantern/api#405"), out = "https://code.example.test/lantern/api/pull/405",
                 keys = listOf(KeyLink("LAN-187", Place.Task("LAN-187"), "https://tracker.example.test/LAN-187")),
+                // ready to merge: its button is on the row, the one the page of the pull request has
+                merge = Fixture.snapshot.mergeOffer(Fixture.snapshot.pullRequests.single { it.id == "lantern/api#405" }),
             ),
             page.groups[2].rows[0],
         )

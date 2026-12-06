@@ -45,6 +45,8 @@ struct PullRow: Equatable, Identifiable, Sendable {
     var out = ""
     /// The tracker keys it names: each leads to its task, and to the tracker.
     var keys: [KeyLink] = []
+    /// The Merge button, with its confirm, when it can merge now; nil otherwise.
+    var merge: Offer?
 }
 
 extension Names {
@@ -112,6 +114,7 @@ extension PullsPage {
         let who = s.reviewers(p)
         row.next = v.text + (v.since.isEmpty ? "" : " · " + Words.span(v.since, now: now)) + (who.isEmpty ? "" : " · " + who)
         row.wrong = v.turn == "problem"
+        row.merge = s.mergeOffer(p)
         return row
     }
 

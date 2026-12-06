@@ -339,6 +339,10 @@ type PullRequest struct {
 	After     string     `json:"after,omitempty"` // the PR this one must follow in a chain
 	Reviewers []Reviewer `json:"reviewers"`
 	Conflict  bool       `json:"conflict"`
+	// Hold is what the code host says keeps it from merging, when the
+	// reviews and checks would let it: "rights", "checks", "behind",
+	// "blocked" or "pending"; empty when nothing does.
+	Hold string `json:"hold,omitempty"`
 	// Review is what the branch's rules say about reviews: "required" when
 	// they want one it does not have yet, "none" when no rule wants one,
 	// empty when that is not known.

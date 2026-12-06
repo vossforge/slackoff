@@ -27,6 +27,8 @@ struct TaskPullList: Equatable, Sendable {
         var facts: String
         var to: Place?
         var out = ""
+        /// The Merge button, with its confirm, when it can merge now; nil otherwise.
+        var merge: Offer?
     }
 
     init(count: String, off: String = "", groups: [Group]) {
@@ -41,7 +43,8 @@ struct TaskPullList: Equatable, Sendable {
         let several = v.repos > 1
         let row = { (p: TaskPull) in
             Row(id: p.id, title: p.title, facts: [several ? "" : p.repo, p.state, p.review].filter { !$0.isEmpty }.joined(separator: " · "),
-                to: s.pullRequests.contains { $0.id == p.id } ? .changes(p.id) : nil, out: HomePage.secure(p.link))
+                to: s.pullRequests.contains { $0.id == p.id } ? .changes(p.id) : nil, out: HomePage.secure(p.link),
+                merge: s.pullRequests.first { $0.id == p.id }.flatMap { s.mergeOffer($0) })
         }
         let n = v.pulls.count
         count = (n == 1 ? "1 pull request" : "\(n) pull requests") + (several ? " · \(v.repos) repos" : "")

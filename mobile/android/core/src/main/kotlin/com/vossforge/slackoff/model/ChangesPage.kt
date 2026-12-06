@@ -33,11 +33,15 @@ sealed interface WayOn {
     data class Note(val text: String) : WayOn
 }
 
-/** The merge button of an approved pull request, or the reason there is none; null when it is not approved. */
+/**
+ * The merge button of a pull request the server calls mergeable, one that needs no review too; for an approved
+ * one that cannot merge, the reason there is none; null otherwise. The server's one answer, mergeable, is what
+ * its line says "ready to merge" by, so the two agree.
+ */
 fun Snapshot.merging(p: PullRequest): WayOn? {
-    if (p.state != "approved") return null
+    if (p.number == 0 || p.state == "merged" || p.state == "closed") return null
     val view = derived.prs[p.id] ?: TurnView()
-    if (!view.mergeable) return view.mergeBlock.takeIf { it.isNotEmpty() }?.let(WayOn::Note)
+    if (!view.mergeable) return view.mergeBlock.takeIf { p.state == "approved" && it.isNotEmpty() }?.let(WayOn::Note)
     val usual = defaultBranch(p.repo)
     val into = "Merge into " + p.base
     return WayOn.Button(
@@ -109,11 +113,14 @@ fun closing(p: PullRequest): Offer? {
     )
 }
 
+/** The Merge button, with its confirm, of a pull request that can merge now; null otherwise. */
+fun Snapshot.mergeOffer(p: PullRequest): Offer? = (merging(p) as? WayOn.Button)?.offer
+
 /** Why it cannot be merged yet, in one calm line; null when it can, or is merged. */
 fun Snapshot.mergeReason(p: PullRequest): String? {
     if (p.number == 0 || p.state == "merged" || p.state == "closed") return null
     val view = derived.prs[p.id] ?: TurnView()
-    if (p.state == "approved" && view.mergeable) return null
+    if (view.mergeable) return null
     val why = when {
         p.conflict -> "It conflicts with ${p.base}"
         p.checksState == "fail" -> "Checks are failing"
@@ -133,7 +140,7 @@ data class PullActions(val notes: List<String> = emptyList(), val offers: List<O
 
 fun Snapshot.pullActions(p: PullRequest, now: Instant, more: List<Offer> = emptyList()): PullActions {
     if (p.number == 0) return PullActions()
-    val merge = if (p.state == "approved" && (derived.prs[p.id] ?: TurnView()).mergeable) merging(p) else null
+    val merge = if ((derived.prs[p.id] ?: TurnView()).mergeable) merging(p) else null
     val ways = listOfNotNull(merge) + fixingConflict(p, now)
     return PullActions(
         notes = listOfNotNull(mergeReason(p)) + ways.filterIsInstance<WayOn.Note>().map { it.text },

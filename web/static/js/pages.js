@@ -227,7 +227,8 @@ const taskLink = (p) => keyLink(p.task, true);
 function pullCard(p) {
   // a task of the same tracker key is the same piece of work: its key leads there
   return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), keyLink(p.key, true), outLink(p.link, p.host)],
-    h("a", { class: "title", href: changesOf(p.id) }, p.title)), changesOf(p.id), "Open the pull request");
+    h("a", { class: "title", href: changesOf(p.id) }, p.title),
+    prView(p.id).mergeable ? h("div", { class: "row" }, mergeControl(p)) : null), changesOf(p.id), "Open the pull request");
 }
 
 // What people talked about in the owner's channels: for reading, nothing to answer.

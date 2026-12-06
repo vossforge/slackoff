@@ -382,7 +382,8 @@ export function taskPulls(key) {
   const row = (p, repo) => h("p", { class: "line-item pull-line" },
     repo ? h("span", { class: "muted" }, p.repo + " · ") : null,
     prById(p.id) ? h("a", { href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", {}, p.title),
-    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "")), " ", outLink(p.link, p.host));
+    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "")), " ", outLink(p.link, p.host),
+    prById(p.id) ? mergeControl(prById(p.id)) : null);
   const repos = [...new Set(pulls.map((p) => p.repo))];
   return h("div", { class: "task-pulls" },
     h("p", { class: "muted small" }, pulls.length === 1 ? "1 pull request" : pulls.length + " pull requests", v.repos > 1 ? " · " + v.repos + " repos" : "",
@@ -458,7 +459,7 @@ export function testReport(p) {
 export function mergeReason(p) {
   if (!p.number || p.state === "merged" || p.state === "closed") return null;
   const v = prView(p.id);
-  if (p.state === "approved" && v.mergeable) return null;
+  if (v.mergeable) return null;
   const why = p.conflict ? `It conflicts with ${p.base}` : p.ci?.state === "fail" ? "Checks are failing" : v.mergeBlock ? v.mergeBlock
     : p.state === "draft" ? "It is a draft" : p.state === "changes" ? "Changes were asked for" : "It is not approved yet";
   return h("span", { class: "muted merge-reason" }, "Not ready to merge: " + why[0].toLowerCase() + why.slice(1));
@@ -467,7 +468,7 @@ export function mergeReason(p) {
 /** Everything done to one pull request, in one row under its title: merge, fix and push, close. */
 export function prActions(p, more = []) {
   if (!p.number) return null;
-  const items = [p.state === "approved" && prView(p.id).mergeable ? mergeControl(p) : mergeReason(p), conflictControl(p), ...more, closeControl(p)].flat().filter(Boolean);
+  const items = [prView(p.id).mergeable ? mergeControl(p) : mergeReason(p), conflictControl(p), ...more, closeControl(p)].flat().filter(Boolean);
   return items.length ? h("div", { class: "row pr-actions" }, items) : null;
 }
 
@@ -478,11 +479,13 @@ function prMenu(p) {
     () => h("button", { class: "quiet", onclick: () => { state.open.popup = null; closePull(p); } }, "Close…"));
 }
 
-/** The merge button, or the reason there is none. */
+/**
+ * The Merge button with its confirm, wherever a pull request is ready to merge. It goes by the
+ * server's one answer, mergeable: the line that says "ready to merge" says it by the same answer,
+ * and while it is false that line already says why, so nothing is drawn here.
+ */
 export function mergeControl(p) {
-  const v = prView(p.id);
-  if (p.state !== "approved") return null;
-  if (!v.mergeable) return h("span", { class: "muted" }, v.mergeBlock);
+  if (!p?.number || p.state === "merged" || p.state === "closed" || !prView(p.id).mergeable) return null;
   const repoDefault = state.snap.repositories.find((r) => r.name === p.repo)?.defaultBranch || "main";
   return h("button", {
     class: "primary",

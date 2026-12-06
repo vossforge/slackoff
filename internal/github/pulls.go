@@ -45,7 +45,8 @@ fragment asked on PullRequest {
   timelineItems(last: 30, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ...on ReviewRequestedEvent { createdAt requestedReviewer { ...on User { login } } } } }
 }
 fragment review on PullRequest {
-  reviewDecision
+  reviewDecision mergeStateStatus
+  repository { viewerPermission }
   ...asked
   reviewRequests(first: 30) { nodes { requestedReviewer { __typename ...on User { login } ...on Team { name } ...on Bot { login } ...on Mannequin { login } } } }
   latestReviews(first: 30) { nodes { state submittedAt author { __typename login } } }
@@ -83,10 +84,12 @@ type gqlPull struct {
 	HeadOid    string    `json:"headRefOid"`
 	Mergeable  string    `json:"mergeable"`
 	Decision   string    `json:"reviewDecision"`
+	MergeState string    `json:"mergeStateStatus"`
 	Author     *gqlActor `json:"author"`
 	Repository struct {
-		Name    string `json:"nameWithOwner"`
-		Default *struct {
+		Name       string `json:"nameWithOwner"`
+		Permission string `json:"viewerPermission"`
+		Default    *struct {
 			Name string `json:"name"`
 		} `json:"defaultBranchRef"`
 	} `json:"repository"`
@@ -176,7 +179,8 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 	if err != nil {
 		return Pulls{}, ErrUnreachable
 	}
-	res, err := c.send(ctx, http.MethodPost, "/graphql", token, "application/json", bytes.NewReader(question))
+	// mergeStateStatus was a preview once: servers that still want it read the header, the rest ignore it
+	res, err := c.send(ctx, http.MethodPost, "/graphql", token, "application/vnd.github.merge-info-preview+json, application/json", bytes.NewReader(question))
 	if err != nil {
 		return Pulls{}, err
 	}
@@ -317,12 +321,41 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 		}
 	}
 	p.ChecksHidden = n.checksHidden && p.CI == "" // an overall result that did arrive is enough to go by
+	p.Hold = hold(n, p.CI)
 	for _, t := range n.Threads.Nodes {
 		if th, ok := thread(t); ok {
 			p.Threads = append(p.Threads, th)
 		}
 	}
 	return p, true
+}
+
+// hold says what GitHub says keeps one of the owner's pull requests from
+// merging: the token's rights in the repository, then its merge state.
+// BLOCKED is the branch's rules: required checks while some still run, a
+// review it lacks (the review decision says that one), or another rule.
+func hold(n gqlPull, ci string) string {
+	switch n.Repository.Permission {
+	case "READ", "TRIAGE":
+		return host.HoldRights
+	}
+	switch n.MergeState {
+	case "BLOCKED":
+		switch {
+		case ci == CheckRunning:
+			return host.HoldChecks
+		case n.Decision == "REVIEW_REQUIRED" || n.Decision == "CHANGES_REQUESTED":
+			return "" // the review state says it
+		}
+		return host.HoldBlocked
+	case "BEHIND":
+		return host.HoldBehind
+	case "UNKNOWN":
+		if n.Mergeable == "UNKNOWN" {
+			return host.HoldPending
+		}
+	}
+	return ""
 }
 
 func check(c gqlCheck) (Check, bool) {

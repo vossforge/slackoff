@@ -34,7 +34,9 @@ final class PullsPageTests: XCTestCase {
         XCTAssertEqual(page.groups[2].rows[0], PullRow(
             id: "lantern/api#405", title: "Fix the one-cent bug accounting found", badge: "Approved", checks: "✓ checks passed",
             facts: ["lantern/api #405", "code", "updated 1 day ago"], next: "Approved; ready to merge · Mira Okafor approved", to: .changes("lantern/api#405"), out: "https://code.example.test/lantern/api/pull/405",
-            keys: [KeyLink(key: "LAN-187", to: .task("LAN-187"), tracker: "https://tracker.example.test/LAN-187")]))
+            keys: [KeyLink(key: "LAN-187", to: .task("LAN-187"), tracker: "https://tracker.example.test/LAN-187")],
+            // ready to merge: its button is on the row, the one the page of the pull request has
+            merge: Fixture.snapshot.mergeOffer(Fixture.snapshot.pullRequests.first { $0.id == "lantern/api#405" }!)))
         let failing = page.groups[0].rows[0]
         XCTAssertEqual(failing.checks, "✕ checks failing")
         XCTAssertTrue(failing.checksFail)
@@ -515,5 +517,40 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertEqual(page("lantern/web#388", untested)?.tests?.ownEmpty, "The assistant has not run tests for this task yet.")
         XCTAssertEqual([TestsTab.checksTitle, TestsTab.ownTitle, TestsTab.scenariosTitle], ["Checks on the code host", "The assistant's own tests", "Clicked through in the app"])
         XCTAssertEqual([ChangesPage.changesTab, ChangesPage.testsTab], ["Changes", "Tests"])
+    }
+    /// A pull request the server calls ready to merge has its Merge button wherever it is shown; one that cannot merge has none.
+    func testAReadyPullRequestHasItsMergeButtonWhereverItIsShown() {
+        let ready = Fixture.changed { tree in
+            tree["pullRequests"] = (tree["pullRequests"] as! [[String: Any]]).map { p in
+                var p = p
+                if p["id"] as? String == "lantern/api#412" { p["task"] = "" }
+                return p
+            }
+            var d = tree["derived"] as! [String: Any], prs = d["prs"] as! [String: Any], home = d["home"] as! [String: Any]
+            for id in ["lantern/api#412", "lantern/api#398"] {
+                var v = prs[id] as! [String: Any]
+                v["mergeable"] = true
+                prs[id] = v
+            }
+            home["pulls"] = ["lantern/api#412"]
+            home["order"] = nil
+            d["prs"] = prs
+            d["home"] = home
+            tree["derived"] = d
+        }
+        let card = HomePage(ready, now: Fixture.now).sections.flatMap(\.cards).first { $0.id == "pull:lantern/api#412" }
+        let merge = card?.buttons.first { $0.label == "Merge into main" }
+        XCTAssertEqual(merge?.does, .send(Action(type: "pr.merge", pr: "lantern/api#412")), "a ready pull request no task holds: on its Home card")
+        XCTAssertNotNil(merge?.confirm, "asked once more")
+
+        let rows = PullsPage(ready, now: Fixture.now).groups.flatMap(\.rows)
+        XCTAssertEqual(rows.first { $0.id == "lantern/api#412" }?.merge?.action.type, "pr.merge")
+        XCTAssertNotNil(rows.first { $0.id == "lantern/api#405" }?.merge, "approved and mergeable")
+        XCTAssertNil(rows.first { $0.id == "lantern/docs#77" }?.merge, "approved, and the server says it cannot merge")
+
+        let lines = TaskPullList(ready, key: "LAN-176")!.groups.flatMap(\.rows)
+        XCTAssertEqual(lines.first { $0.title == "Order confirmation, sent only once" }?.merge?.action.type, "pr.merge")
+        XCTAssertNil(lines.first { $0.title == "Order confirmation page reads the sent flag" }?.merge, "only on the code host")
+        XCTAssertNil(TaskPullList(Fixture.snapshot, key: "LAN-176")!.groups.flatMap(\.rows).compactMap(\.merge).first)
     }
 }
