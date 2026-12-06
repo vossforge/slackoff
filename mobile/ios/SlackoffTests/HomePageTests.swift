@@ -132,6 +132,7 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(card?.pieces.last, .muted("Waits for a second approval"))
         XCTAssertEqual(card?.buttons, [CardButton(label: "Fix the conflict", primary: true, does: .send(Action(type: "task.fixConflicts", task: "LAN-187")))])
 
+        // an old ask is no timer: what shows is the task's run, from the server
         let asked = blocks(Fixture.changed { tree in
             var pulls = tree["pullRequests"] as! [[String: Any]]
             let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#398" }!
@@ -142,23 +143,26 @@ final class HomePageTests: XCTestCase {
             tasks[task]["conflictAskedAt"] = "2026-12-04T17:57:50Z"
             tree["tasks"] = tasks
         }, now: Fixture.now)
-        let problem = asked.sections[1].cards.first { $0.id == "problem:lantern/api#398" }
-        XCTAssertEqual(problem?.pieces.last, .muted("Fix asked 1 hour ago"))
-        XCTAssertEqual(problem?.buttons, [], "it is not asked twice within six hours")
+        XCTAssertEqual(asked.sections[1].cards.first { $0.id == "problem:lantern/api#398" }?.buttons.map(\.label), ["Fix the conflict"])
 
-        // while the task's assistant works it says so in a few words that do not change; its live words stay in its chat
-        let working = blocks(Fixture.changed { tree in
-            var pulls = tree["pullRequests"] as! [[String: Any]]
-            let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#398" }!
-            pulls[at]["conflict"] = true
-            tree["pullRequests"] = pulls
-            var tasks = tree["tasks"] as! [[String: Any]]
-            let task = tasks.firstIndex { $0["key"] as? String == "LAN-176" }!
-            tasks[task]["conflictAskedAt"] = "2026-12-04T17:57:50Z"
-            tasks[task]["assistantNow"] = ["text": "Merging main into agent/LAN-176", "since": "2026-12-04T17:57:50Z"]
-            tree["tasks"] = tasks
-        }, now: Fixture.now)
-        XCTAssertEqual(working.sections[1].cards.first { $0.id == "problem:lantern/api#398" }?.pieces.last, .muted("Resolving…"))
+        // while the task's assistant works: a few words, the time, and Stop; its live words stay in its chat
+        func withFix(_ fix: [String: Any]) -> HomePage {
+            blocks(Fixture.changed { tree in
+                var pulls = tree["pullRequests"] as! [[String: Any]]
+                let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#398" }!
+                pulls[at]["conflict"] = true
+                pulls[at]["fix"] = fix
+                tree["pullRequests"] = pulls
+            }, now: Fixture.now)
+        }
+        let working = withFix(["asked": "2026-12-04T18:55:50Z", "running": true, "stop": "task:LAN-176"]).sections[1].cards.first { $0.id == "problem:lantern/api#398" }
+        XCTAssertEqual(working?.pieces.last, .muted("Resolving… · 2 min"))
+        XCTAssertEqual(working?.buttons, [CardButton(label: "Stop", primary: false, does: .send(Action(type: "assistant.stop", id: "task:LAN-176")))])
+
+        // what came of it shows at once
+        let failed = withFix(["asked": "2026-12-04T18:55:50Z", "problem": "The assistant finished without a fix. Its chat says why."]).sections[1].cards.first { $0.id == "problem:lantern/api#398" }
+        XCTAssertEqual(failed?.pieces.last, .muted("The assistant finished without a fix. Its chat says why."))
+        XCTAssertEqual(failed?.buttons, [CardButton(label: "Try again", primary: true, does: .send(Action(type: "task.fixConflicts", task: "LAN-176")))])
     }
 
     func testReviewsAndColleagues() {

@@ -97,8 +97,13 @@ func TestTheDemoFixOfATasksPullRequestIsTheTasksFix(t *testing.T) {
 	if task := findTask(func() model.Facts { f, _ := h.derived(); return f }(), "LAN-228"); task.ConflictAskedAt == nil {
 		t.Fatal("the task was not asked to fix its conflict")
 	}
-	if p := fixOf(h, id); p.Fix != nil {
-		t.Fatalf("a task's pull request got a fix of its own: %+v", p.Fix)
+	// what the pull request shows is the task's run, stopped with the task's Stop, never a push of its own
+	if p := fixOf(h, id); p.Fix == nil || !p.Fix.Running || p.Fix.Stop != "task:LAN-228" || p.Fix.Ready {
+		t.Fatalf("a task's pull request does not show its task's run: %+v", p.Fix)
+	}
+	h.mustDo(action.Action{Type: "assistant.stop", ID: "task:LAN-228"})
+	if p := fixOf(h, id); p.Fix == nil || p.Fix.Running || p.Fix.Problem == "" {
+		t.Fatalf("a stopped fix does not say so: %+v", p.Fix)
 	}
 }
 

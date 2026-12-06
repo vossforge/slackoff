@@ -246,7 +246,7 @@ ul.plain { list-style: none; padding: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .block > .under-title { margin: -4px 0 8px; }
 .meta .what { color: var(--ink); flex-basis: 100%; font-size: 13.5px; }
-.meta .what::after { display: none; }
+.meta > strong.what::after { display: none; } /* the first line ends there: no dot hangs after it */
 .row-item.problem .what { color: var(--warn); }
 /* what a reviewer asked: their own words as they wrote them, and the code they are on */
 .asked-text { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -63,6 +63,9 @@ type TaskState struct {
 	// ConflictAsked is when the owner last asked the assistant to resolve
 	// the merge conflicts of the task's pull request.
 	ConflictAsked *time.Time `json:"conflictAsked,omitempty"`
+	// ConflictTip is the commit the pull request stood on then: another
+	// one since says the assistant pushed.
+	ConflictTip string `json:"conflictTip,omitempty"`
 }
 
 // TaskStep is one thing done for a task.

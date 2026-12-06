@@ -804,6 +804,11 @@ func (m *Mock) do(a action.Action) error {
 				m.stopAgent(ag.ID)
 			}
 		}
+		for i := range m.st.PullRequests { // a stopped fix says so, with Try again
+			if fx := m.st.PullRequests[i].Fix; fx != nil && fx.Running && (a.ID == "" || a.ID == fx.Stop) {
+				fx.Running, fx.Stop, fx.Files, fx.Problem = false, "", nil, "Stopped before the conflict was fixed."
+			}
+		}
 
 	case "conversation.new": // everything said so far is dropped; the next question starts from nothing
 		delete(m.st.Conversations, a.Scope)
@@ -1234,10 +1239,20 @@ func (m *Mock) do(a action.Action) error {
 		}
 		t.ConflictAskedAt = &now
 		conv := "task:" + t.Key
+		for i := range m.st.PullRequests {
+			if pr := &m.st.PullRequests[i]; pr.Task == t.Key && pr.Conflict {
+				pr.Fix = &model.ConflictFix{Asked: now, Running: true, Stop: conv}
+			}
+		}
 		m.say(conv, "event", "You asked the assistant to resolve the merge conflicts.")
 		m.startAgent(conv, t.Key, "Resolving the merge conflict")
 		m.soon(NoteFixDelay, func() {
 			m.stopAgent(conv)
+			for i := range m.st.PullRequests {
+				if pr := &m.st.PullRequests[i]; pr.Task == t.Key && pr.Fix != nil && pr.Fix.Asked.Equal(now) && pr.Fix.Running {
+					pr.Fix.Running, pr.Fix.Stop, pr.Fix.Committed = false, "", true
+				}
+			}
 			m.say(conv, "assistant", "The conflict is resolved and committed locally. Push the branch yourself when you are ready; nothing was pushed.", "Merged the fresh base", "Ran the tests of the touched code")
 			m.conversation(conv).State = model.ConvDone
 		})
@@ -1274,14 +1289,14 @@ func (m *Mock) do(a action.Action) error {
 		if pr.Fix != nil && pr.Fix.Running {
 			return refuse("The assistant is fixing it already")
 		}
-		id, head, base := pr.ID, pr.Head, pr.Base
-		pr.Fix = &model.ConflictFix{Asked: now, Running: true, Step: "Merging " + base + " into " + head}
+		id, head := pr.ID, pr.Head
+		pr.Fix = &model.ConflictFix{Asked: now, Running: true, Stop: "conflict:" + id, Files: []string{"src/footer.tsx"}}
 		conv := "conflict:" + id
 		m.startAgent(conv, "", "Resolving the merge conflict of "+head)
 		m.soon(NoteFixDelay, func() {
 			m.stopAgent(conv)
-			if pr := m.pr(id); pr != nil && pr.Fix != nil && pr.Fix.Asked.Equal(now) {
-				pr.Fix.Running, pr.Fix.Step, pr.Fix.Ready = false, "", true
+			if pr := m.pr(id); pr != nil && pr.Fix != nil && pr.Fix.Asked.Equal(now) && pr.Fix.Running {
+				pr.Fix.Running, pr.Fix.Stop, pr.Fix.Ready = false, "", true
 				pr.Fix.Files, pr.Fix.Tests = []string{"src/footer.tsx"}, "passed"
 				pr.Fix.Diff = demoFixDiff
 			}

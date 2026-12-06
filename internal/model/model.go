@@ -455,12 +455,19 @@ type TestReport struct {
 // ConflictFix is the assistant's fix of a merge conflict: the fresh base
 // merged into the pull request's head in a folder of its own. Nothing is
 // pushed until the owner presses for it.
+//
+// On a pull request a task holds it says the same of the task's assistant,
+// asked in the task's chat: at work, pushed, or why nothing came of it. It
+// is never Ready there: the task's assistant pushes its own branch.
 type ConflictFix struct {
 	Asked   time.Time `json:"asked"`
 	Running bool      `json:"running,omitempty"`
-	Step    string    `json:"step,omitempty"` // what the assistant is doing while it runs
-	// Files are the files that were in conflict; Tests says how the tests
-	// of the code it touched went: passed, failed or none.
+	// Stop is what assistant.stop takes to stop it while it runs. What the
+	// assistant does meanwhile is in its chat, not here.
+	Stop string `json:"stop,omitempty"`
+	// Files are the files that were in conflict, known once the merge
+	// stopped at them, also while it runs; Tests says how the tests of the
+	// code it touched went: passed, failed or none.
 	Files []string `json:"files,omitempty"`
 	Tests string   `json:"tests,omitempty"`
 	Diff  string   `json:"diff,omitempty"` // how the conflicts were resolved
@@ -469,6 +476,12 @@ type ConflictFix struct {
 	Ready   bool   `json:"ready,omitempty"`
 	// PushNote is the one line the code host refused the last push with.
 	PushNote string `json:"pushNote,omitempty"`
+	// Committed says a task's assistant committed the merge in the task's
+	// folder and it waits for its push.
+	Committed bool `json:"committed,omitempty"`
+	// Pushed is when the fix was pushed, while the code host still says
+	// the pull request conflicts: it has not looked at it again yet.
+	Pushed *time.Time `json:"pushed,omitempty"`
 }
 
 type LineNote struct {

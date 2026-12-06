@@ -83,9 +83,31 @@ extension Snapshot {
         return nil
     }
 
-    /// What a conflict being fixed says, in the buttons' place: the same few words while the assistant works,
-    /// so nothing around them moves. What it is doing is in its chat.
+    /// The few words a conflict being fixed starts with, before the assistant has found the files.
     static let resolving = "Resolving…"
+
+    /// A fix that runs this long takes longer than usual; the run stops by itself at 30 minutes.
+    static let slowFix: TimeInterval = 15 * 60
+
+    /// Where a conflict's fix stands, the same for a task's pull request and one no task holds: being resolved,
+    /// one line with the files and the time, and Stop; pushed and waiting for the code host to look again;
+    /// committed and waiting for the owner's push; or why there is none, with Try again. Nil when there is
+    /// nothing to say, or a fix is ready to push. What the assistant does is in its chat, never here.
+    static func fixState(_ p: PullRequest, now: Date, again: (String) -> WayOn) -> [WayOn]? {
+        guard let fix = p.fix else { return nil }
+        if fix.running {
+            let took = Words.date(fix.asked).map { now.timeIntervalSince($0) } ?? 0
+            let n = fix.files.count
+            let words = took >= slowFix ? "Taking longer than usual" : n > 0 ? "Resolving \(n) file" + (n == 1 ? "" : "s") : resolving
+            var ways: [WayOn] = [.note(took >= 60 ? words + " · " + Words.span(fix.asked, now: now) : words)]
+            if !fix.stop.isEmpty { ways.append(.offer(Offer(label: "Stop", primary: false, action: Action(type: "assistant.stop", id: fix.stop)))) }
+            return ways
+        }
+        if !fix.pushed.isEmpty { return [.note("Pushed · waiting for \(p.host.isEmpty ? "the code host" : p.host) to check again")] }
+        if fix.committed { return [.note("Merged · waiting for your push")] }
+        if !fix.problem.isEmpty { return [.note(fix.problem), again("Try again")] }
+        return nil
+    }
 
     /// The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
     /// a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
@@ -93,17 +115,12 @@ extension Snapshot {
         guard p.conflict else { return [] }
         if !p.task.isEmpty {
             guard let t = tasks.first(where: { $0.key == p.task }) else { return [] }
-            if let asked = Words.date(t.conflictAskedAt), now.timeIntervalSince(asked) < 6 * 3600 {
-                return [.note(t.now != nil ? Self.resolving : "Fix asked " + Words.ago(t.conflictAskedAt, now: now))]
-            }
-            return [.offer(Offer(label: "Fix the conflict", primary: true, action: Action(type: "task.fixConflicts", task: t.key)))]
+            let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: true, action: Action(type: "task.fixConflicts", task: t.key))) }
+            return Self.fixState(p, now: now, again: ask) ?? [ask("Fix the conflict")]
         }
         let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: true, action: Action(type: "pr.fixConflicts", pr: p.id), picks: true)) }
         guard let fix = p.fix else { return [ask("Fix the conflict")] }
-        if fix.running {
-            return [.note(Self.resolving)]
-        }
-        guard fix.ready else { return (fix.problem.isEmpty ? [] : [.note(fix.problem)]) + [ask(fix.problem.isEmpty ? "Fix the conflict" : "Try again")] }
+        guard fix.ready else { return Self.fixState(p, now: now, again: ask) ?? [ask("Fix the conflict")] }
         let said = Self.fixed(fix)
         var ways: [WayOn] = [.note(said)]
         if !fix.pushNote.isEmpty { ways.append(.note(fix.pushNote)) }

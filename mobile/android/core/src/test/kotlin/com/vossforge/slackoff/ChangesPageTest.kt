@@ -250,12 +250,18 @@ class ChangesPageTest {
         assertEquals(listOf(Offer("Fix the conflict", action = Action("pr.fixConflicts", pr = "lantern/web#388"), picks = true)), ask.actions.dropLast(2))
         assertTrue("on the Home card too", CardButton(ask.actions.first()).picks)
 
-        val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Merging main into mia/footer"}""")))
-        assertEquals(nothing, running.actions.dropLast(2))
-        // a few words that do not change while it works, so the buttons beside them keep still; what it does is in its chat
-        assertEquals(listOf("Resolving…"), running.actionNotes.filter { "Resolving" in it || "Merging" in it || "asked" in it })
-        val later = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Resolving src/footer.tsx and running the tests of the footer"}""")))
-        assertEquals(running.actionNotes, later.actionNotes)
+        val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"stop":"conflict:lantern/web#388","files":["a.txt","b.txt","c.txt"]}""")))
+        // one short line, the files and the time, and Stop; what it does is in its chat
+        assertEquals(listOf(Offer("Stop", primary = false, action = Action("assistant.stop", id = "conflict:lantern/web#388"))), running.actions.dropLast(2))
+        assertEquals(listOf("Resolving 3 files · 3 min"), running.actionNotes.filter { "Resolving" in it || "asked" in it })
+        val slow = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:40:50Z","running":true,"stop":"conflict:lantern/web#388"}""")))
+        assertTrue(slow.actionNotes.toString(), "Taking longer than usual · 17 min" in slow.actionNotes)
+        val stopped = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","problem":"Stopped before the conflict was fixed."}""")))
+        assertTrue(stopped.actionNotes.toString(), "Stopped before the conflict was fixed." in stopped.actionNotes)
+        assertEquals(listOf("Try again"), stopped.actions.dropLast(2).map { it.label })
+        val pushed = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","pushed":"2026-12-04T18:56:50Z"}""")))
+        assertTrue(pushed.actionNotes.toString(), "Pushed · waiting for GitHub to check again" in pushed.actionNotes)
+        assertEquals(nothing, pushed.actions.dropLast(2))
 
         val ready = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","ready":true,"files":["footer.txt"],"tests":"passed","diff":"+links"}""")))
         assertTrue(ready.actionNotes.toString(), "Fixed: 1 file resolved, the tests passed" in ready.actionNotes)

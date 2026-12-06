@@ -296,12 +296,18 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertEqual(Array(ask.actions.dropLast(2)), [Offer(label: "Fix the conflict", primary: true, action: Action(type: "pr.fixConflicts", pr: id), picks: true)])
         XCTAssertTrue(CardButton(ask.actions[0]).picks, "the choice of who fixes it is on the Home card too")
 
-        let running = try XCTUnwrap(page(id, ownConflict(["asked": asked, "running": true, "step": "Merging main into mia/footer"])))
-        XCTAssertEqual(Array(running.actions.dropLast(2)), [])
-        // a few words that do not change while it works, so the buttons beside them keep still; what it does is in its chat
-        XCTAssertEqual(running.actionNotes.filter { $0.contains("Resolving") || $0.contains("Merging") || $0.contains("asked") }, ["Resolving…"])
-        let later = try XCTUnwrap(page(id, ownConflict(["asked": asked, "running": true, "step": "Resolving src/footer.tsx and running the tests of the footer"])))
-        XCTAssertEqual(later.actionNotes, running.actionNotes)
+        let running = try XCTUnwrap(page(id, ownConflict(["asked": asked, "running": true, "stop": "conflict:" + id, "files": ["a.txt", "b.txt", "c.txt"]])))
+        // one short line, the files and the time, and Stop; what it does is in its chat
+        XCTAssertEqual(Array(running.actions.dropLast(2)), [Offer(label: "Stop", primary: false, action: Action(type: "assistant.stop", id: "conflict:" + id))])
+        XCTAssertEqual(running.actionNotes.filter { $0.contains("Resolving") || $0.contains("asked") }, ["Resolving 3 files · 3 min"])
+        let slow = try XCTUnwrap(page(id, ownConflict(["asked": "2026-12-04T18:40:50Z", "running": true, "stop": "conflict:" + id])))
+        XCTAssertTrue(slow.actionNotes.contains("Taking longer than usual · 17 min"), "\(slow.actionNotes)")
+        let stopped = try XCTUnwrap(page(id, ownConflict(["asked": asked, "problem": "Stopped before the conflict was fixed."])))
+        XCTAssertTrue(stopped.actionNotes.contains("Stopped before the conflict was fixed."), "\(stopped.actionNotes)")
+        XCTAssertEqual(stopped.actions.dropLast(2).map(\.label), ["Try again"])
+        let pushed = try XCTUnwrap(page(id, ownConflict(["asked": asked, "pushed": "2026-12-04T18:56:50Z"])))
+        XCTAssertTrue(pushed.actionNotes.contains("Pushed · waiting for GitHub to check again"), "\(pushed.actionNotes)")
+        XCTAssertEqual(Array(pushed.actions.dropLast(2)), [])
 
         let ready = try XCTUnwrap(page(id, ownConflict(["asked": asked, "ready": true, "files": ["footer.txt"], "tests": "passed", "diff": "+links"])))
         XCTAssertTrue(ready.actionNotes.contains("Fixed: 1 file resolved, the tests passed"), "\(ready.actionNotes)")

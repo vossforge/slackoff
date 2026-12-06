@@ -1079,13 +1079,14 @@ struct Activity: Decodable, Equatable, Sendable {
 }
 
 /// The assistant's merge of the fresh base into a pull request's branch, made in a folder of its own.
-/// Nothing is pushed until the owner presses "Push the fix".
+/// Nothing is pushed until the owner presses "Push the fix". The same of a task's pull request comes
+/// from the task's own run, and is never ready there.
 struct ConflictFix: Decodable, Equatable, Sendable {
     var asked = ""
     var running = false
-    /// What it does now, while it runs.
-    var step = ""
-    /// The files whose conflicts it resolved.
+    /// What assistant.stop takes to stop it, while it runs.
+    var stop = ""
+    /// The files whose conflicts it resolves, known once the merge stopped at them.
     var files: [String] = []
     /// "passed", "failed" or "none".
     var tests = ""
@@ -1096,6 +1097,10 @@ struct ConflictFix: Decodable, Equatable, Sendable {
     var ready = false
     /// Why the last push was refused, in one line.
     var pushNote = ""
+    /// A task's assistant committed the merge, and it waits for its push.
+    var committed = false
+    /// When the fix was pushed, while the code host still says it conflicts.
+    var pushed = ""
 
     init() {}
 
@@ -1103,13 +1108,15 @@ struct ConflictFix: Decodable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: Field.self)
         asked = c.read("asked", or: "")
         running = c.read("running", or: false)
-        step = c.read("step", or: "")
+        stop = c.read("stop", or: "")
         files = c.read("files", or: [])
         tests = c.read("tests", or: "")
         diff = c.read("diff", or: "")
         problem = c.read("problem", or: "")
         ready = c.read("ready", or: false)
         pushNote = c.read("pushNote", or: "")
+        committed = c.read("committed", or: false)
+        pushed = c.read("pushed", or: "")
     }
 }
 
