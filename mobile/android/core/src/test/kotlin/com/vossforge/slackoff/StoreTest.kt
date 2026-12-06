@@ -694,5 +694,8 @@ class StoreTest {
         assertFalse(kept.fullAnswers)
         assertFalse(store.shown.fullAnswers)
         assertFalse("a new start remembers it", store().shown.fullAnswers)
+        store.showFullAnswers(true)
+        assertTrue(store().shown.fullAnswers)
+        assertTrue("whole answers until the owner chooses", Kept().fullAnswers)
     }
 }

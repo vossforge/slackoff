@@ -263,8 +263,9 @@ struct AnswersBox: Equatable, Sendable {
     static let note = "Short shows the first paragraph; the rest is one click away. Kept on this device."
     static let change = "Change"
     static let done = "Done"
-    /// Where the phone keeps the choice.
-    static let key = "fullAnswers"
+    /// Where the phone keeps the choice: true only when the owner chose short answers.
+    /// An older "fullAnswers" choice is not carried over, so answers are whole until chosen again.
+    static let key = "shortAnswers"
 
     init(full: Bool, style: String) {
         self.full = full

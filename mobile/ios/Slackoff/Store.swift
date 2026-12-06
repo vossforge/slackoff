@@ -46,7 +46,7 @@ final class Store {
     private(set) var codes: [String: CodeRead] = [:]
     /// Assistant answers shown whole, or only their first paragraph. Kept on this phone.
     var fullAnswers: Bool {
-        didSet { remembered.set(fullAnswers, forKey: AnswersBox.key) }
+        didSet { remembered.set(!fullAnswers, forKey: AnswersBox.key) }
     }
     /// How a kept passphrase is unlocked ("Face ID"); nil while none is kept or the phone cannot check the owner.
     private(set) var unlockWith: String?
@@ -119,7 +119,7 @@ final class Store {
         self.bell = bell
         self.connectTo = connectTo
         now = clock()
-        fullAnswers = remembered.object(forKey: AnswersBox.key) as? Bool ?? true
+        fullAnswers = !remembered.bool(forKey: AnswersBox.key)
         keepPassphrase = remembered.object(forKey: Self.keepKey) as? Bool ?? true
         notify = remembered.bool(forKey: Self.notifyKey)
         checkVault()

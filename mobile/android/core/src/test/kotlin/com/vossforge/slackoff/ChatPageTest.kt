@@ -24,6 +24,19 @@ class ChatPageTest {
     private val now = checkNotNull(Words.instant("2026-12-04T20:00:00Z"))
 
     @Test
+    fun `the whole answer is shown unless the owner chose short ones`() {
+        val full = chatPage(Fixture.taskTalk, now = now, zone = utc)
+        val answers = full.lines.filterIsInstance<ChatLine.Answer>()
+        assertTrue(answers.isNotEmpty())
+        answers.forEach { assertEquals("by default there is no fold", "", it.rest) }
+        val short = chatPage(Fixture.taskTalk, now = now, zone = utc, full = false).lines.filterIsInstance<ChatLine.Answer>()
+        assertEquals(answers.size, short.size)
+        answers.zip(short).forEach { (whole, cut) ->
+            assertEquals("nothing of the answer is lost", whole.text, if (cut.rest.isEmpty()) cut.text else cut.text + "\n\n" + cut.rest)
+        }
+    }
+
+    @Test
     fun `a conversation is told day by day`() {
         val page = chatPage(Fixture.taskTalk, now = now, zone = utc)
         assertEquals(7, page.lines.size)

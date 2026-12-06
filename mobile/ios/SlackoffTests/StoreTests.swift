@@ -560,6 +560,13 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(store.fullAnswers, "whole answers until the owner chooses")
         store.fullAnswers = false
         XCTAssertFalse(self.store().fullAnswers, "the choice is remembered")
+        store.fullAnswers = true
+        XCTAssertTrue(self.store().fullAnswers)
+    }
+
+    func testAnOlderShortChoiceIsNotCarriedOver() {
+        defaults.set(false, forKey: "fullAnswers")
+        XCTAssertTrue(store().fullAnswers, "whole answers, as on the web")
     }
 
     func testWhatTheServerDoesNotTakeIsSaidInWords() async {
