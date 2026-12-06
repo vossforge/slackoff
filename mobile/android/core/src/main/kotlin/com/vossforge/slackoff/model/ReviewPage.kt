@@ -35,6 +35,8 @@ data class ReviewPage(
     val noCode: String? = null,
     val writing: Writing? = null,
     val verdicts: List<Verdict> = emptyList(),
+    /** The pull request on its code host. */
+    val hostLink: HostLink? = null,
 ) {
     data class Asks(val who: String, val note: String)
 
@@ -88,6 +90,7 @@ data class ReviewPage(
     )
 
     companion object {
+        const val GONE = "It no longer waits for your review."
         const val START = "Ask the assistant for a review"
         const val START_NOTE = "The assistant only prepares drafts. Nothing is published without you."
         const val READING = "The assistant is reading the changes…"
@@ -116,6 +119,7 @@ fun reviewPage(s: Snapshot, id: String, changes: Changes?, now: Instant): Review
         name = (listOf(pr, "by " + s.person(r.author), Names.branches(r.base, r.head)) + if (r.tickets.isEmpty()) emptyList() else listOf(r.tickets.joinToString(", "))).joinToString(" · "),
         title = r.title,
         explanation = r.explanation,
+        hostLink = HostLink.of(r.link, there),
         description = if (s.isOwn) r.description else "",
         verdict = if (r.judged) (if (r.verdict == "approve") "You approved this pull request " else "You asked for changes ") + Words.ago(r.verdictTime, now) + "." else null,
         asks = if (r.judged || !s.isOwn) {

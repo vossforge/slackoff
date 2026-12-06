@@ -218,6 +218,9 @@ ul.plain { list-style: none; padding: 0; }
 .reactions { display: flex; gap: 2px; padding: 2px; }
 .reaction { width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: none; font-size: 19px; }
 .reaction:hover { background: var(--raised); }
+.reaction.chosen { background: var(--raised); }
+.icon-button.pending { opacity: 0.45; cursor: progress; animation: breathe 1.2s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity: 0.8; } }
 .hide-card:hover { background: var(--raised); color: var(--ink); }
 .row-item:has(.hide-card) .meta { padding-right: 28px; }
 .notice.error { background: var(--warn); color: #fff; }
@@ -1024,3 +1027,8 @@ details.why > p { margin: 4px 0 0; }
 .team-row .team-fold.stuck > summary { color: var(--warn); }
 .team-items li { margin: 4px 0; }
 @media (max-width: 760px) { .team-row { grid-template-columns: 1fr; } .team-row .team-facts { text-align: left; } }
+
+/* what was said with the person just before a message: one quiet line, the thread behind it */
+.before { margin: 2px 0 0; }
+.before summary { cursor: pointer; }
+.before-thread p { margin: 2px 0 0 12px; }

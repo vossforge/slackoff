@@ -9,6 +9,11 @@
 import Foundation
 
 struct HomePage: Equatable, Sendable {
+    /// An address the app opens outside itself: only a secure one.
+    static func secure(_ link: String) -> String { link.hasPrefix("https://") ? link : "" }
+    /// The quiet mark on the one card to do first.
+    static let firstMark = "first"
+
     /// Every block named in one line; empty when nothing waits.
     var summary = ""
     /// What is said instead of the cards when nothing waits.
@@ -106,6 +111,28 @@ struct HomeCard: Equatable, Identifiable, Sendable {
     var key: Lead?
     /// The message where it was written, opened outside the app; empty when there is none.
     var link = ""
+    /// The pull request on its code host, a small "↗" among the facts; empty when there is none.
+    var out = ""
+}
+
+/// A pull request someone asks the owner to look at, and the ticket it is for: one quiet line on the message.
+struct Look: Equatable, Sendable {
+    /// The pull request's short name (lantern/web#392), opened at `link`; empty when it is the owner's own, which opens in the app.
+    var name: String
+    var link: String
+    /// The tracker's key, opened at `ticketLink` when that is known.
+    var ticket = ""
+    var ticketLink = ""
+    var mine = false
+
+    /// "LAN-240", or "LAN-240, yours".
+    var ticketLabel: String { mine ? ticket + ", yours" : ticket }
+
+    /// lantern/web#392 from the pull request's address.
+    static func nameOf(_ link: String) -> String {
+        guard let m = link.firstMatch(of: /^https:\/\/[^\/]+\/(.+?)\/(?:pull|-\/merge_requests)\/(\d+)/) else { return "Pull request" }
+        return "\(m.1)#\(m.2)"
+    }
 }
 
 /// What the owner can do about a colleague's message, right on its card.
@@ -125,12 +152,14 @@ struct Talk: Equatable, Sendable {
     var drafting = false
     /// The reaction that is on the message already, or empty.
     var reaction = ""
-    /// "👍 is on Jonas's message": the name the reactions are reported with.
+    /// The person's first name, as the card says it.
     var first: String
     /// Said after the card was put away, with the way to bring it back.
     var hidden: String
     /// The owner's pull request the message is about, at the comment it belongs to when that is known.
     var pull: Place?
+    /// The pull request the message asks the owner to look at, on the code host, and its ticket.
+    var look: Look?
     /// Whether a reply and a reaction can be sent: not where the agent has no tool that sends them.
     var canReply = true
     var canReact = true
@@ -139,6 +168,18 @@ struct Talk: Equatable, Sendable {
 
     /// The reactions the server accepts.
     static let reactions = ["👍", "✅", "👀", "🙏", "❤️"]
+
+    /// What a press on `pressed` in the reactions sends: the current one comes off, another takes its place.
+    func choosing(_ pressed: String) -> Action {
+        pressed == reaction ? Action(type: "chat.unreact", id: id) : Action(type: "chat.react", id: id, text: pressed)
+    }
+
+    /// The reaction button's face. While `sending` is on its way (an empty one: the current one coming off)
+    /// it shows that emoji; the button is dimmed meanwhile.
+    func face(sending: String? = nil) -> String {
+        let shown = sending.map { $0.isEmpty ? reaction : $0 } ?? reaction
+        return shown.isEmpty ? "React" : shown
+    }
 }
 
 extension ChatLook {
@@ -219,8 +260,6 @@ extension HomePage {
         for thread in lists.replies.compactMap({ id in s.reviewerThreads.first { $0.id == id } }) {
             if let i = waiting.firstIndex(where: { $0.pr == thread.pr }) { waiting[i].threads.append(thread) } else { waiting.append((thread.pr, [thread])) }
         }
-        // the comments waiting on each pull request, for the ranked list
-        let threads = Dictionary(waiting.map { ($0.pr, $0.threads) }, uniquingKeysWith: +)
         var mine: [HomeCard] = []
         for id in lists.problems {
             let threads = waiting.first { $0.pr == id }?.threads
@@ -252,39 +291,33 @@ extension HomePage {
         chatLook = ChatLook(
             text: looking ? "Looking, about a minute…"
                 : warning.map { "The last look failed: " + $0 }
-                ?? (chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now)),
+                // past the cap, how many more wait, quietly: they come on a later look
+                ?? (chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now) + (chat.more > 0 ? " · +\(chat.more) more" : "")),
             wrong: !looking && warning != nil, looking: looking,
             button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))))
 
-        // What to do first comes first: what blocks others, what is broken, what is close to done,
-        // then the rest, the longest waiting first. The server ranks it; one list without headings.
-        if !lists.order.isEmpty {
-            let inProblem = Set(lists.problems)
-            let ranked = lists.order.compactMap { r -> HomeCard? in
-                switch r.kind {
-                case "chat", "work": build.chat(r.id)
-                case "review": build.review(r.id)
-                case "question": build.question(r.id)
-                case "plan": build.plan(r.id)
-                case "approval": build.approval(r.id)
-                case "message": build.message(r.id)
-                case "problem": build.problem(r.id, threads[r.id])
-                case "replies": inProblem.contains(r.id) ? nil : threads[r.id].flatMap { build.replies(r.id, $0) }
-                case "merge": build.merge(r.id)
-                case "pull": build.pull(r.id)
-                default: nil
-                }
+        // What to do first comes first in each block: what blocks others, what is broken, what is close
+        // to done, then the rest, the longest waiting first. The server ranks it; what it does not
+        // name follows in its block's own order. One quiet "first" on the card to do first of all.
+        let rank = Dictionary(lists.order.map { ($0.kind == "work" ? "chat" : $0.kind) + ":" + $0.id }.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        func ranked(_ cards: [HomeCard]) -> [HomeCard] {
+            cards.enumerated().map { (at: rank[$1.id] ?? rank.count + $0, card: $1) }.sorted { $0.at < $1.at }.map(\.card)
+        }
+        let top = (assistant + mine + reviews + colleagues).filter { rank[$0.id] != nil }.min { rank[$0.id]! < rank[$1.id]! }?.id
+        func marked(_ cards: [HomeCard]) -> [HomeCard] {
+            ranked(cards).map { c in
+                var c = c
+                if c.id == top { c.facts.append(HomePage.firstMark) }
+                return c
             }
-            sections = ranked.isEmpty ? [] : [HomeSection(title: "", cards: ranked)]
-            return
         }
 
-        // By where it comes from: the assistant, the code host, the chat.
+        // By where it comes from: the assistant, the code host, the chat; a phone stacks them.
         sections = [
-            HomeSection(title: "The assistant asks", cards: assistant),
-            HomeSection(title: "My pull requests", cards: mine),
-            HomeSection(title: "Your review is asked", cards: reviews),
-            HomeSection(title: "Colleagues ask", cards: colleagues),
+            HomeSection(title: "The assistant asks", cards: marked(assistant)),
+            HomeSection(title: "My pull requests", cards: marked(mine)),
+            HomeSection(title: "Your review is asked", cards: marked(reviews)),
+            HomeSection(title: "Colleagues ask", cards: marked(colleagues)),
         ].filter { !$0.cards.isEmpty }
     }
 }
@@ -316,7 +349,7 @@ private struct Builder {
         // a task of the same tracker key is the same piece of work: its key leads there
         return HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: s.derived.prs[id]?.text ?? "",
                         facts: [name(p)], pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)),
-                        key: p.key.isEmpty ? nil : Lead(label: p.key, to: .task(p.key)))
+                        key: p.key.isEmpty ? nil : Lead(label: p.key, to: .task(p.key)), out: HomePage.secure(p.link))
     }
 
     func question(_ id: String) -> HomeCard? {
@@ -380,6 +413,7 @@ private struct Builder {
         }
         card.add(s.fixingConflict(p, now: now))
         card.leads = Lead(label: "Open the pull request", to: .changes(id))
+        card.out = HomePage.secure(p.link)
         return card
     }
 
@@ -392,6 +426,7 @@ private struct Builder {
         card.pieces += threads.prefix(2).map { .said(who: person($0.person), text: $0.text) }
         if n > 2 { card.pieces.append(.muted("and \(n - 2) more \(Words.plural(n - 2, "comment", "comments"))")) }
         card.leads = Lead(label: n == 1 ? "Open the reply" : "Open the replies", to: .changes(id, thread: threads.first?.id))
+        card.out = HomePage.secure(p.link)
         return card
     }
 
@@ -405,6 +440,7 @@ private struct Builder {
         card.add(s.merging(p)) // merging is asked once more, with what merges into what
         card.add(s.fixingConflict(p, now: now))
         card.leads = Lead(label: "Open the pull request", to: .changes(id))
+        card.out = HomePage.secure(p.link)
         return card
     }
 
@@ -415,6 +451,7 @@ private struct Builder {
                             pieces: [.title(r.title)])
         if !r.explanation.isEmpty { card.pieces.append(.muted(r.explanation)) }
         card.leads = Lead(label: "Open the review", to: .review(id))
+        card.out = HomePage.secure(r.link)
         return card
     }
 
@@ -422,23 +459,36 @@ private struct Builder {
         guard let c = s.chat.items.first(where: { $0.id == id }) else { return nil }
         // the person's own words say what there is to answer; the summary stands in when they are not known
         var card = HomeCard(id: "chat:" + id, source: .chat, what: c.who + (Self.chatKinds[c.kind] ?? " wrote to you"),
-                            facts: [c.place, Words.ago(c.time, now: now)].filter { !$0.isEmpty },
+                            facts: [c.place, Words.ago(c.time, now: now), c.count > 1 ? "\(c.count) messages" : ""].filter { !$0.isEmpty },
                             pieces: [c.quote.isEmpty ? .text(c.text) : .quote(c.quote)])
+        // what was said with them just before: one quiet line, the thread behind it
+        if !c.before.isEmpty { card.pieces.append(c.beforeThread.isEmpty ? .muted(c.before) : .more(summary: c.before, detail: c.beforeThread)) }
         if !c.reply.isEmpty { card.pieces.append(.muted("You replied: " + c.reply)) }
         if !c.reaction.isEmpty { card.pieces.append(.muted("You reacted " + c.reaction)) }
         let first = c.who.split(separator: " ").first.map(String.init) ?? c.who, demo = s.isDemo
         // what the app cannot do with these messages has no button: no tool sends it
+        let pull = pullRequest(c.pr).map { Place.changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) }
         let cannot = s.chat.cannot, wantsWork = c.kind == "wants_work" && c.task.isEmpty && !cannot.contains("task")
         card.talk = Talk(id: c.id, reply: c.reply.isEmpty ? "Reply" : "Reply again", placeholder: "Your reply to " + first,
                          note: "Goes to \(c.place) as your own message.", sent: demo ? "With the test data nothing is really sent" : "Your reply is sent",
                          task: wantsWork ? c.taskTitle : nil, taskDone: demo ? "The task is created in the test data" : "The task is created",
                          draft: c.draft, drafting: c.drafting, reaction: c.reaction, first: first,
                          hidden: "Hidden. It comes back if \(first) writes again",
-                         pull: pullRequest(c.pr).map { .changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) },
+                         pull: pull, look: look(c, own: pull != nil),
                          canReply: !cannot.contains("reply"), canReact: !cannot.contains("react"),
                          taskNote: demo ? "A new task in your tracker, with this message as its description." : "A new task, with this message as its description.")
         if !c.task.isEmpty { card.key = Lead(label: c.task, to: .task(c.task)) }
+        // the ticket of the pull request, when it is the owner's task, opens there
+        else if c.ticketMine, let lead = task(c.ticket, "Open " + c.ticket) { card.leads = lead }
         card.link = c.link
         return card
+    }
+
+    /// The pull request a message asks the owner to look at, and its ticket; the owner's own pull request opens in the app instead.
+    private func look(_ c: ChatItem, own: Bool) -> Look? {
+        let link = !own && c.prLink.hasPrefix("https://") ? c.prLink : ""
+        if link.isEmpty && c.ticket.isEmpty { return nil }
+        return Look(name: link.isEmpty ? "" : Look.nameOf(link), link: link, ticket: c.ticket,
+                    ticketLink: c.ticketLink.hasPrefix("https://") ? c.ticketLink : "", mine: c.ticketMine)
     }
 }

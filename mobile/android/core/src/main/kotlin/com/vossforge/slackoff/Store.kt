@@ -15,6 +15,7 @@ import com.vossforge.slackoff.model.CodeAnswer
 import com.vossforge.slackoff.model.CodeView
 import com.vossforge.slackoff.model.CodeWords
 import com.vossforge.slackoff.model.Files
+import com.vossforge.slackoff.model.HostLink
 import com.vossforge.slackoff.model.SettingsPage
 import com.vossforge.slackoff.model.settingsPage
 import com.vossforge.slackoff.model.AssistantPage
@@ -151,6 +152,8 @@ data class Shown(
     val notifyProblem: String? = null,
     /** Reading everything again was pressed and has not finished; the button turns from the press on, not only once the server says so. */
     val refreshPressed: Pressed? = null,
+    /** The review requests seen, with the way to each on its code host: one answered or closed meanwhile still has its way there. */
+    val reviewsSeen: Map<String, HostLink> = emptyMap(),
 ) {
     val needsLogin get() = session?.needsLogin ?: false
 
@@ -810,7 +813,8 @@ class Store(
         change {
             // a press of the refresh button lasts until the server has been seen reading and then stops
             val press = refreshPressed?.let { if (snap.chat.looking) it.copy(seen = true) else if (it.seen) null else it }
-            copy(snapshot = snap, session = session?.copy(mode = snap.app.mode), offline = false, loaded = true, now = at, refreshPressed = press)
+            val seen = snap.reviewRequests.mapNotNull { r -> HostLink.of(r.link, "")?.let { r.id to HostLink("The pull request on " + r.host.ifEmpty { "the code host" }, it.url) } }
+            copy(snapshot = snap, session = session?.copy(mode = snap.app.mode), offline = false, loaded = true, now = at, refreshPressed = press, reviewsSeen = reviewsSeen + seen)
         }
         rereadChanges()
     }

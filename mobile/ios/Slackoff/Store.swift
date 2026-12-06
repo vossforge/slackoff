@@ -15,6 +15,8 @@ import Observation
 final class Store {
     private(set) var address: ServerAddress?
     private(set) var snapshot: Snapshot?
+    /// The review requests seen, with the way to each on its code host: one answered or closed meanwhile still has its way there.
+    private(set) var reviewsSeen: [String: OutLink] = [:]
     private(set) var session: SessionInfo?
     /// The server did not answer the last time it was asked.
     private(set) var offline = false
@@ -842,6 +844,9 @@ final class Store {
         // a press of the refresh button lasts until the server has been seen reading and then stops
         if let p = refreshPressed { refreshPressed = snap.chat.looking ? (p.at, true) : p.seen ? nil : p }
         snapshot = snap
+        for r in snap.reviewRequests where r.link.hasPrefix("https://") {
+            reviewsSeen[r.id] = OutLink(label: "The pull request on " + (r.host.isEmpty ? "the code host" : r.host), link: r.link)
+        }
         if session != nil { session?.mode = snap.app.mode }
         offline = false
         loaded = true

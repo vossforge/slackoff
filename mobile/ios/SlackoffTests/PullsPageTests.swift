@@ -33,7 +33,7 @@ final class PullsPageTests: XCTestCase {
     func testARowSaysWhatItIsWhereItLivesAndWhatHappensNext() {
         XCTAssertEqual(page.groups[2].rows[0], PullRow(
             id: "lantern/api#405", title: "Fix the one-cent bug accounting found", badge: "Approved", checks: "✓ checks passed",
-            facts: ["LAN-187", "lantern/api #405", "code", "updated 1 day ago"], next: "Approved; ready to merge · Mira Okafor approved", to: .changes("lantern/api#405")))
+            facts: ["LAN-187", "lantern/api #405", "code", "updated 1 day ago"], next: "Approved; ready to merge · Mira Okafor approved", to: .changes("lantern/api#405"), out: "https://code.example.test/lantern/api/pull/405"))
         let failing = page.groups[0].rows[0]
         XCTAssertEqual(failing.checks, "✕ checks failing")
         XCTAssertTrue(failing.checksFail)
@@ -46,7 +46,7 @@ final class PullsPageTests: XCTestCase {
         XCTAssertEqual(page.groups[1].rows[2].next, "Reply to Priya Raman · 6 hours · Tomas Lind has not answered, Priya Raman commented")
         XCTAssertEqual(page.groups[6].rows[0], PullRow(
             id: "review:rr2", title: "Skeleton loaders instead of the eternal spinner",
-            facts: ["Elif Kaya", "lantern/web #392", "main ← grid-skeletons", "asked 3 hours ago"], next: "not started", to: .review("rr2")))
+            facts: ["Elif Kaya", "lantern/web #392", "main ← grid-skeletons", "asked 3 hours ago"], next: "not started", to: .review("rr2"), out: "https://code.example.test/lantern/web/pull/392"))
     }
 
     func testWhatToBeCarefulAboutIsSaid() {

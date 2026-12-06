@@ -247,7 +247,7 @@ class StoreTest {
         assertEquals("100.64.0.5:7878", store.shown.address?.shown)
         assertTrue(store.shown.loaded)
         assertFalse(store.shown.offline)
-        assertEquals("replies:lantern/web#388", store.shown.home?.sections?.first()?.cards?.first()?.id) // Home in the server's order
+        assertEquals("replies:lantern/web#388", store.shown.home?.sections?.get(1)?.cards?.first()?.id) // each block in the server's order
         store.pause()
 
         val again = store()

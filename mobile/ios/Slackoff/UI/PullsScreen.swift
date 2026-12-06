@@ -52,7 +52,10 @@ private struct PullRowView: View {
                 }
                 .padding(.vertical, 1)
             }
-            Text(row.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft).multilineTextAlignment(.leading)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(row.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft).multilineTextAlignment(.leading)
+                OutMark(link: row.out)
+            }
             ForEach(row.warnings, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.warn) }
             Text(row.next).font(Type.body).foregroundStyle(row.wrong ? Palette.warn : Palette.ink).multilineTextAlignment(.leading).padding(.top, 2)
         }

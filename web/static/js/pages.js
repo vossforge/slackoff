@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -31,6 +31,9 @@ function leading(el, href, label) {
 }
 
 const REACTIONS = ["👍", "✅", "👀", "🙏", "❤️"]; // the same list the server accepts
+const reacting = new Map(); // message -> the emoji on its way ("" while one is taken off)
+/** A pull request's short name from its address: lantern/web#392. */
+const prRef = (href) => { const m = /^https:\/\/[^/]+\/(.+?)\/(?:pull|-\/merge_requests)\/(\d+)/.exec(href); return m ? m[1] + "#" + m[2] : "Pull request"; };
 const CHAT_KIND = { answered_me: " answered you", wants_work: " asks for work no task covers" };
 
 function chatCard(c) {
@@ -52,16 +55,40 @@ function chatCard(c) {
   const draft = () => { state.open[key] = true; state.open[wantKey] = true; act({ type: "chat.draft", id: c.id, text: (state.drafts[key] || "").trim() }); };
   if (state.open[wantKey] && c.draft && !c.drafting) { state.drafts[key] = c.draft; delete state.open[wantKey]; }
   const magic = () => h("button", { class: "icon-button round magic" + (c.drafting ? " spinning" : ""), disabled: !!c.drafting, title: c.drafting ? "The assistant is writing the reply…" : "The assistant writes the reply; you read it, change it and send it", "aria-label": "Reply with the assistant's help", onclick: draft }, icon("spark"));
-  const react = popup("react:" + c.id, { class: "icon-button round", title: "Put a reaction on the message", "aria-label": "React to the message" }, c.reaction || "☺",
-    () => h("div", { class: "reactions" }, REACTIONS.map((r) => h("button", { class: "reaction", "aria-label": "React with " + r, onclick: () => { state.open.popup = null; act({ type: "chat.react", id: c.id, text: r }, `${r} is on ${c.who.split(" ")[0]}'s message`); } }, r))));
+  // A reaction goes through the assistant and takes seconds: the button shows the emoji dimmed until it is on the message.
+  // The current one, pressed again or with Remove, comes off; another one takes its place.
+  const busy = reacting.get(c.id);
+  const reactWith = async (r) => {
+    state.open.popup = null;
+    reacting.set(c.id, r);
+    changed();
+    await act(r ? { type: "chat.react", id: c.id, text: r } : { type: "chat.unreact", id: c.id });
+    reacting.delete(c.id);
+    changed();
+  };
+  const react = popup("react:" + c.id, { class: "icon-button round" + (busy !== undefined ? " pending" : ""), disabled: busy !== undefined, "aria-busy": busy !== undefined ? "true" : null,
+    title: busy !== undefined ? "Sending…" : c.reaction ? "Change or remove your reaction" : "Put a reaction on the message", "aria-label": "React to the message" },
+  busy !== undefined ? busy || c.reaction || "☺" : c.reaction || "☺",
+  () => h("div", { class: "reactions" }, REACTIONS.map((r) => r === c.reaction
+    ? h("button", { class: "reaction chosen", "aria-pressed": "true", "aria-label": "Remove " + r, onclick: () => reactWith("") }, r)
+    : h("button", { class: "reaction", "aria-label": "React with " + r, onclick: () => reactWith(r) }, r)),
+  c.reaction ? h("button", { class: "subtle", onclick: () => reactWith("") }, "Remove") : null));
   const hide = async () => { // put away: nothing is needed, or it is dealt with elsewhere; a new message brings the card back
     if (await act({ type: "chat.hide", id: c.id })) notice("Hidden. It comes back if " + c.who.split(" ")[0] + " writes again", "info", { label: "Undo", run: () => act({ type: "chat.unhide", id: c.id }) });
   };
-  return card("chat", c.who + (CHAT_KIND[c.kind] || " wrote to you"), [h("span", {}, c.where), h("span", {}, ago(c.time)), c.task ? h("a", { href: "#/task/" + c.task }, c.task) : null],
+  // the pull request someone asks the owner to look at, on the code host (the owner's own opens in the app, below),
+  // and the ticket it is for: one quiet mark when it is the owner's, nothing more when it is someone else's
+  const ticket = c.ticket ? h("span", {}, c.ticketMine && task(c.ticket) ? h("a", { href: "#/task/" + c.ticket }, c.ticket) : link(c.ticketLink, c.ticket, { title: "Open the ticket" }),
+    c.ticketMine ? h("span", { title: "Assigned to you" }, ", yours") : null) : null;
+  const facts = [h("span", {}, c.where), h("span", {}, ago(c.time)), c.count > 1 ? h("span", {}, c.count + " messages") : null,
+    ticket || (c.task ? h("a", { href: "#/task/" + c.task }, c.task) : null),
+    c.prLink && !ownPR ? link(c.prLink, prRef(c.prLink), { title: "Open the pull request" }) : null];
+  return card("chat", c.who + (CHAT_KIND[c.kind] || " wrote to you"), facts,
     h("button", { class: "hide-card", title: "Hide: nothing is needed here", "aria-label": "Hide this message", onclick: hide }, "×"),
     // the person's own words say what there is to answer; the summary stands in when they are not known.
     // The message is also the way to the original: a click opens it in the chat.
     link(c.link, c.quote ? h("blockquote", {}, c.quote) : h("p", {}, c.text), { class: "message-link", title: "Open in the chat" }),
+    before(c),
     c.reply ? h("p", { class: "muted" }, "You replied: " + c.reply) : null,
     c.reaction ? h("p", { class: "muted" }, "You reacted " + c.reaction) : null,
     state.open[key] ? replyBox(key, {
@@ -79,6 +106,20 @@ function chatCard(c) {
         // the card holds the person's words alone; the pull request they are about opens beside them,
         // at the place of the review the message belongs to when that is known
         ownPR ? h("a", { class: "button icon-button round", href: changesOf(ownPR.id, thread && thread.id), title: "Open the pull request", "aria-label": "Open the pull request" }, icon("pr")) : null));
+}
+
+/** What was said with the person just before the message: one quiet line, the thread behind it. Nothing when nothing was. */
+export function beforeLine(b) {
+  if (!b?.you) return "";
+  return (b.asked ? "You asked: " : "You wrote: ") + b.you + (b.them ? " · They answered: " + b.them : "");
+}
+function before(c) {
+  const line = beforeLine(c.before);
+  if (!line) return null;
+  const thread = c.before.thread || [];
+  if (thread.length < 2) return h("p", { class: "muted small before" }, line);
+  return fold("before:" + c.id, line, () => h("div", { class: "before-thread" },
+    thread.map((l) => h("p", { class: "muted small" }, h("strong", {}, l.mine ? "You" : (l.who || c.who).split(" ")[0]), ": ", l.text))), "muted small before");
 }
 
 /**
@@ -144,15 +185,16 @@ function messageCard(m) {
 }
 
 function reviewCard(r) {
-  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [h("span", {}, prName(r)), h("span", {}, ago(r.time))],
-    h("a", { class: "title", href: "#/review/" + r.id }, r.title), h("p", { class: "muted" }, r.explanation)),
-  "#/review/" + r.id, "Open the review");
+  const to = reviewHref(r);
+  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [h("span", {}, prName(r)), h("span", {}, ago(r.time)), outLink(r.link, r.host)],
+    h("a", { class: "title", href: to }, r.title), h("p", { class: "muted" }, r.explanation)),
+  to, "Open the review");
 }
 
 // One card for a pull request, however many comments wait on it.
 function repliesCard(p, threads) {
   const n = threads.length, first = changesOf(p.id, threads[0].id);
-  return leading(card(source("pr", p.host), "Needs your reply", [h("span", {}, n === 1 ? "1 comment from a reviewer" : `${n} comments from reviewers`), h("span", {}, n === 1 ? "a reply is drafted" : "replies are drafted")],
+  return leading(card(source("pr", p.host), "Needs your reply", [h("span", {}, n === 1 ? "1 comment from a reviewer" : `${n} comments from reviewers`), h("span", {}, n === 1 ? "a reply is drafted" : "replies are drafted"), outLink(p.link, p.host)],
     h("a", { class: "title", href: first }, p.title),
     threads.slice(0, 2).map((th) => h("p", { class: "one-line" }, h("strong", {}, person(th.person)), ": ", th.text)),
     n > 2 ? h("p", { class: "muted small" }, `and ${n - 2} more ${n - 2 === 1 ? "comment" : "comments"}`) : null),
@@ -162,7 +204,7 @@ function repliesCard(p, threads) {
 // A pull request that cannot go on as it is: failing checks or a conflict.
 function problemCard(p, threads) {
   const failed = (p.ci?.checks || []).filter((c) => c.state === "fail"), fix = conflictControl(p);
-  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), h("span", {}, prName(p))],
+  const el = card(source("pr", p.host), prView(p.id).text, [taskLink(p), h("span", {}, prName(p)), outLink(p.link, p.host)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     failed.length ? h("p", { class: "muted" }, "Failed: ", failed.map((c, i) => [i ? ", " : "", link(c.link, c.name)])) : null,
     threads ? h("p", { class: "muted" }, threads.length === 1 ? "1 comment from a reviewer also waits for your reply." : `${threads.length} comments from reviewers also wait for your reply.`) : null,
@@ -172,7 +214,7 @@ function problemCard(p, threads) {
 }
 
 function mergeCard(p) {
-  return card(source("pr", p.host), "Ready to merge", [taskLink(p), h("span", {}, prName(p))],
+  return card(source("pr", p.host), "Ready to merge", [taskLink(p), h("span", {}, prName(p)), outLink(p.link, p.host)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title),
     reviewersLine(p),
     h("div", { class: "row" }, mergeControl(p), conflictControl(p)));
@@ -184,7 +226,7 @@ const taskLink = (p) => (p.task ? h("a", { href: "#/task/" + p.task }, p.task) :
 // A pull request no task holds that waits for the owner: what it needs, and the way to it.
 function pullCard(p) {
   // a task of the same tracker key is the same piece of work: its key leads there
-  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), p.key ? h("a", { href: "#/task/" + p.key }, p.key) : null],
+  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), p.key ? h("a", { href: "#/task/" + p.key }, p.key) : null, outLink(p.link, p.host)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title)), changesOf(p.id), "Open the pull request");
 }
 
@@ -193,10 +235,14 @@ function refresh(chat) {
   // only a chat that is set up and broken is named here; one not set up is Settings' business
   const note = chat.note ? (chat.note.broken ? chat.note : null) : chat.error ? { text: chat.error, broken: true } : null;
   const looking = refreshing();
-  const text = looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) : "";
+  // past the cap, how many more wait, quietly: they come on a later look
+  const text = looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) + (chat.more > 0 ? " · +" + chat.more + " more" : "") : "";
   const go = !looking && note?.link ? [" · ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
   return h("div", { class: "head-side" }, h("span", { class: note && !looking ? "small warn-text" : "small muted", title: note?.detail || null }, text, go), refreshButton());
 }
+
+// The line of a card that says what it is and where it comes from.
+const metaOf = (el) => { for (const c of el.children || []) { if (c.classList?.contains("meta")) return c; const m = c.nodeType === 1 && metaOf(c); if (m) return m; } return null; };
 
 export function home() {
   const s = state.snap, d = s.derived.home;
@@ -217,10 +263,21 @@ export function home() {
     merge: (id) => mergeCard(pr(id)),
     pull: (id) => pullCard(pr(id)),
   };
-  const colleagues = [...d.chat.map(make.chat), ...d.work.map(make.work)];
-  const reviews = d.reviews.map(make.review);
-  const assistant = [...d.questions.map(make.question), ...(d.plans || []).map(make.plan), ...d.approvals.map(make.approval), ...d.messages.map(make.message)];
-  const mine = [...(d.problems || []).map(make.problem), ...[...waiting.keys()].map(make.replies), ...d.merges.map(make.merge), ...(d.pulls || []).map(make.pull)].filter(Boolean);
+  // what to do first comes first in each column: what blocks others, what is
+  // broken, what is close to done, then the longest waiting (rules.rank)
+  const rank = new Map((d.order || []).map((r, i) => [r.kind + ":" + r.id, i]));
+  const column = (...lists) => lists.flatMap(([kind, ids]) => (ids || []).map((id, i) => ({ el: make[kind](id), at: rank.get(kind + ":" + id) ?? rank.size + i })))
+    .filter((c) => c.el).sort((a, b) => a.at - b.at);
+  const columns = [
+    column(["question", d.questions], ["plan", d.plans], ["approval", d.approvals], ["message", d.messages]),
+    column(["problem", d.problems], ["replies", [...waiting.keys()]], ["merge", d.merges], ["pull", d.pulls]),
+    column(["review", d.reviews]),
+    column(["chat", d.chat], ["work", d.work]),
+  ];
+  // one quiet mark on the card to do first of all: the first the rank names that is shown
+  const top = columns.flat().filter((c) => c.at < rank.size).sort((a, b) => a.at - b.at)[0];
+  if (top) metaOf(top.el)?.append(h("span", { class: "muted small first" }, "first"));
+  const [assistant, mine, reviews, colleagues] = columns.map((c) => c.map(({ el }) => el));
   // The line under the heading names every block, so nothing hides behind "more".
   const summary = [
     [assistant.length, "from the assistant"],
@@ -230,9 +287,6 @@ export function home() {
   ].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(" · ");
   const live = s.derived.live;
   const errors = (s.errors?.groups || []).filter((g) => !g.reacted && !g.mark).length; // only what nobody took
-  // what to do first comes first: what blocks others, what is broken, what is
-  // close to done, then the rest, the longest waiting first (rules.rank)
-  const ranked = d.order ? d.order.map((r) => make[r.kind]?.(r.id)).filter(Boolean) : null;
 
   return h("div", {},
     h("header", { class: "page-head" },
@@ -241,8 +295,7 @@ export function home() {
       summary ? h("p", { class: "muted" }, summary) : null),
     errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} ${errors === 1 ? "error" : "errors"} nobody took`)) : null,
     summary ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
-    ranked ? (ranked.length ? section("", ranked) : null)
-      : h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
+    h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
         assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
         mine.length || reviews.length ? h("div", {},
           mine.length ? section("My pull requests", mine) : null,
@@ -259,11 +312,11 @@ const REVIEW_STATE = { new: "not started", starting: "the assistant is starting"
 function requestRow(r) {
   return h("article", { class: "pr-row" }, source("pr", r.host),
     h("div", { class: "grow" },
-      h("a", { class: "title", href: "#/review/" + r.id }, r.title),
-      h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time))),
+      h("a", { class: "title", href: reviewHref(r) }, r.title),
+      h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time)), outLink(r.link, r.host)),
       h("p", { class: "next" }, r.verdict ? (r.verdict.kind === "approve" ? "You approved it " : "You asked for changes ") + ago(r.verdict.time)
         : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : isOwn() ? "Waits for your review" : REVIEW_STATE[r.status] || r.status)),
-    r.verdict ? null : way("#/review/" + r.id, "Open the review"));
+    r.verdict ? null : way(reviewHref(r), "Open the review"));
 }
 
 export function pulls() {
@@ -325,18 +378,40 @@ export function projects(all) {
             h("p", { class: "muted" }, `${g.done + g.inReview + g.inProgress + g.notStarted} tasks · ${g.mine} waiting for you`)));
       }));
   }
-  const starred = s.projects.filter((p) => fav.includes(p.id)), mine = starred.length ? starred : s.projects; // nothing starred yet: show them all rather than an empty page
+  const starred = s.projects.filter((p) => fav.includes(p.id)), shown = starred.length ? starred : s.projects; // nothing starred yet: show them all rather than an empty page
+  const mine = shown.filter((p) => !isQuiet(p)), still = shown.filter(isQuiet), hidden = s.hiddenProjects || [];
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, starred.length ? "My projects" : "Projects"), starred.length ? go("#/projects/all", "All projects") : null),
-    !mine.length ? empty("No projects yet.") : null,
-    h("div", { class: "cards" }, mine.map((p) => {
+    !shown.length ? empty("No projects yet.") : null,
+    projectCards(mine),
+    still.length ? fold("projects:quiet", `+${still.length} quiet`, () => projectCards(still)) : null,
+    hidden.length ? fold("projects:hidden", `Hidden (${hidden.length})`, () => hidden.map((x) => h("p", { class: "line-item" },
+      h("span", { class: "grow" }, x.name), h("button", { class: "quiet", onclick: () => act({ type: "pick.set", scope: "shown", id: x.id, mode: "other" }, x.name + " is shown again") }, "Show")))) : null);
+}
+
+/** A project with no task and no overview is quiet: it waits behind a fold, out of the way. */
+export function isQuiet(p) {
+  const g = state.snap.derived.projects[p.id];
+  return !p.brief && !p.briefWriting && !(g && g.done + g.inReview + g.inProgress + g.notStarted);
+}
+
+function projectCards(list) {
+  const s = state.snap;
+  return h("div", { class: "cards" }, list.map((p) => {
       const g = s.derived.projects[p.id];
       return h("a", { class: "card", href: "#/project/" + p.id },
         h("h2", {}, p.name), h("p", {}, p.focus),
         h("p", {}, g.mine ? h("strong", {}, `${g.mine} waiting for you`) : h("span", { class: "muted" }, "Nothing waits for you")),
         progressBar(g),
         p.nextMeeting ? h("p", { class: "muted small" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null);
-    })));
+  }));
+}
+
+/** Asks the assistant to read the project and write its overview; it only reads. Asked again, it is written anew. */
+function overviewButton(p) {
+  const key = "overview:" + p.id;
+  return withPicker(key, h("button", { class: p.brief ? "quiet" : "", onclick: () => act({ type: "project.overview", scope: p.id, ...picked(key) }, "The assistant is reading the project. Nothing is changed") },
+    p.brief ? "Refresh" : "Write overview"));
 }
 
 function ordered(tasks) {
@@ -369,8 +444,10 @@ const LIST_ORDER = ["mine", "problem", "assistant", "decision", "colleagues", "i
 
 function brief(p) {
   const b = p.brief;
-  if (!b) return empty(p.notes.length ? "No overview has been written yet." : "No overview yet. With your agents connected, one can be written from this project's tasks.");
-  return h("div", {},
+  const doing = p.briefWriting ? h("p", { class: "line-item", role: "status" }, h("span", { class: "dot working" }), " Writing the overview…")
+    : p.briefError ? h("p", { class: "muted small" }, p.briefError) : null;
+  if (!b) return h("div", {}, doing, p.briefWriting ? null : h("div", { class: "row" }, overviewButton(p)));
+  return h("div", {}, doing,
     section("What it is", h("p", {}, b.about), h("p", {}, b.ownerPart)),
     // What others owe comes first and in full: what the owner owes is already on Home and on every other board.
     b.blockers?.length ? box("Waiting for others", b.blockers.map((x) => waitRow(p.id, { who: x.who, name: x.who, about: x.text, reminded: x.reminded, meta: x.since ? "since " + day(x.since) : "" })),
@@ -381,7 +458,7 @@ function brief(p) {
     b.areas?.length ? section("Parts of the project", b.areas.map((a) => h("div", {}, h("h3", {}, a.name),
       a.parts.map((x) => h("p", { class: "line-item" }, h("strong", {}, x.name), " — ", x.what, " ", h("span", { class: "muted" }, "· " + x.state.replace("_", " "))))))) : null,
     b.decisions?.length ? section("Decisions", b.decisions.map((x) => h("p", { class: "line-item" }, x.text, h("span", { class: "muted" }, x.reason ? " — " + x.reason : "", x.source ? " · " + x.source : "")))) : null,
-    h("p", { class: "muted small" }, "Written " + ago(b.generatedAt)));
+    h("div", { class: "row" }, h("span", { class: "muted small" }, "Written " + ago(b.generatedAt)), p.briefWriting ? null : overviewButton(p)));
 }
 
 /** The deadline of a project: one line with the date as a tag, red when it is two weeks away or closer. */
@@ -403,7 +480,7 @@ function newTask(project) {
 export function project(id) {
   const s = state.snap, p = byId(s.projects, id);
   if (!p) return empty("This project no longer exists.");
-  const written = !isOwn() || !!p.brief; // one's own projects have no overview until something writes one; documents can be asked for in both
+  const written = !isOwn() || !!p.brief || !!p.briefWriting; // one's own projects have no overview until one is asked for; documents can be asked for in both
   const view = written ? prefs.get("projectView", "board") : prefs.get("projectView", "board") === "list" ? "list" : "board";
   const tasks = ordered(s.tasks.filter((t) => t.project === id));
   const tab = (name, label) => choice("tab", "projectView", name, view === name, false, { class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
@@ -436,7 +513,7 @@ export function project(id) {
   return h("div", {},
     h("header", { class: "page-head" },
       h("div", { class: "head-line" }, h("div", { class: "title-row" }, h("h1", {}, p.name), star(id)),
-        !documentOpen(id) ? h("span", { class: "row head-actions" }, writeDocument(id)) : null), // a page action; its form opens under the head
+        !documentOpen(id) ? h("span", { class: "row head-actions" }, !written ? overviewButton(p) : null, writeDocument(id)) : null), // page actions; the document's form opens under the head
       documentOpen(id) ? writeDocument(id) : null,
       h("p", {}, p.focus),
       p.brief?.deadline ? deadline(p.brief.deadline) : null,
@@ -455,7 +532,9 @@ export function project(id) {
     !(p.brief?.documents?.length || p.notes.length) ? null : section("Documents",
       (p.brief?.documents || []).map((x) => h("p", { class: "line-item" }, link(x.link, x.label))),
       p.notes.map((n) => n.writing ? h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…"))
-        : h("p", { class: "line-item" }, h("a", { href: `#/note/${id}/${n.id}` }, n.title), h("span", { class: "muted" }, (n.task ? " · " + n.task : "") + " · updated " + day(n.updated))))));
+        : h("p", { class: "line-item" }, h("a", { href: `#/note/${id}/${n.id}` }, n.title), h("span", { class: "muted" }, (n.task ? " · " + n.task : "") + " · updated " + day(n.updated))))),
+    // put away: it leaves every page and is not proposed again; Projects brings it back
+    h("p", { class: "row" }, h("button", { class: "quiet small", onclick: () => act({ type: "pick.set", scope: "shown", id, mode: "hidden" }, p.name + " is hidden. Projects shows it again") }, "Hide")));
 }
 
 export function note(projectId, noteId) {

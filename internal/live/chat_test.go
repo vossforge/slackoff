@@ -21,7 +21,7 @@ import (
 const chatAnswer = `{"connected": true, "team_domain": "acme",
  "items": [
   {"kind": "wants_reply", "who": "Mia Example", "channel_id": "C0123ABCD", "channel_name": "payments", "ts": "1772358000.000100", "thread_ts": "1772350000.000200",
-   "summary": "Asks whether the tax rounding fix goes out today", "text": "the whole message, which must not be kept", "link": "https://evil.example/x"},
+   "summary": "Asks whether the tax rounding fix goes out today", "text": "the whole message, which must not be kept", "link": "https://evil.example/x", "before": {"you": "Says the fix is in review", "them": "Asks for the date"}},
   {"kind": "answered_me", "who": "Sam Example", "channel_id": "D0456EFGH", "ts": "1772361000.000300", "summary": "Says the staging database is back"},
   {"kind": "wants_work", "who": "Bot", "channel_id": "not-an-id", "ts": "1772361000.000400", "summary": "Bad channel"},
   {"kind": "gossip", "who": "Lee Example", "channel_id": "C0123ABCD", "ts": "1772361000.000500", "summary": "Not a kind"},
@@ -255,5 +255,43 @@ func TestOldMessagesAreDroppedAndTheLongestWaitingStay(t *testing.T) {
 	facts := settledFeed(t, f, feedChat)
 	if len(facts.Chat.Items) != 1 || facts.Chat.Items[0].Kind != "wants_reply" {
 		t.Errorf("after two days = %+v", facts.Chat.Items)
+	}
+}
+
+// A message comes with what the owner last wrote to the person just before,
+// and what they answered then, read in the same look at the chat; the reply
+// the assistant drafts goes on from there. No exchange, no context.
+func TestAMessageKeepsTheExchangeJustBeforeIt(t *testing.T) {
+	if p := chatPrompt([]string{"slack"}); !strings.Contains(p, `"before"`) || !strings.Contains(p, "do not look for more") {
+		t.Errorf("the prompt does not ask for the exchange before: %s", p)
+	}
+	long := strings.Repeat("word ", 40)
+	thread := `{"mine": true, "text": "Old one"}`
+	for range maxBefore + 2 {
+		thread += `, {"who": "Mia Example", "text": "` + long + `"}`
+	}
+	data, err := keepHeard(chatNow)([]byte(`{"team_domain": "acme", "items": [
+	  {"kind": "wants_reply", "who": "Mia Example", "channel_id": "D0123ABCD", "ts": "`+chatTS(time.Hour)+`", "summary": "Asks for a look",
+	   "before": {"you": "Is it ready?", "you_asked": true, "them": "Almost, tests run.", "thread": [`+thread+`]}},
+	  {"kind": "wants_reply", "who": "Sam Example", "channel_id": "C0123ABCD", "ts": "`+chatTS(2*time.Hour)+`", "summary": "Asks something", "before": {"you": "  ", "them": "x"}},
+	  {"kind": "wants_reply", "who": "Kim Example", "channel_id": "C0123ABCD", "ts": "`+chatTS(3*time.Hour)+`", "summary": "Asks something else", "before": null}]}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var h heard
+	_ = json.Unmarshal(data, &h)
+	by := map[string]model.ChatItem{}
+	for _, c := range h.Items {
+		by[c.Who] = c
+	}
+	b := by["Mia Example"].Before
+	if b == nil || b.You != "Is it ready?" || !b.Asked || b.Them != "Almost, tests run." {
+		t.Fatalf("before = %+v", b)
+	}
+	if len(b.Thread) != maxBefore || b.Thread[0].Mine || b.Thread[0].Who != "Mia Example" || len(strings.Fields(b.Thread[0].Text)) > chatWords+1 {
+		t.Errorf("the thread keeps the last %d lines, each short: %+v", maxBefore, b.Thread)
+	}
+	if by["Sam Example"].Before != nil || by["Kim Example"].Before != nil {
+		t.Errorf("no words of the owner's, no context: %+v %+v", by["Sam Example"].Before, by["Kim Example"].Before)
 	}
 }

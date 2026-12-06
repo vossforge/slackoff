@@ -359,11 +359,15 @@ func (l *Live) Facts() model.Facts {
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
 	linkByKey(&f, in.ChatKeys)
+	system, ticket := l.ticketWhere(&f)
+	linkPulls(&f, in.ChatPulls, in.ChatKeys, system, ticket)
 	l.pickFacts(&f, setup, &in)
 	l.copyFacts(&in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
 	l.documentFacts(&f)
+	l.overviewFacts(&f)
+	l.hideProjects(&f)
 	setupKinds(setup, chosen)
 	setupNotes(setup, in)
 	if in.TrackerDirect {
@@ -476,6 +480,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.closeTask(a)
 	case "document.write":
 		err = l.writeDocument(a)
+	case "project.overview":
+		err = l.writeOverview(a)
 	case "note.add":
 		err = l.addNote(a, model.NoteNew)
 	case "line.comment":
@@ -525,6 +531,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.replyChat(a)
 	case "chat.react":
 		err = l.reactChat(a)
+	case "chat.unreact":
+		err = l.unreactChat(a)
 	case "chat.draft":
 		err = l.draftChat(a)
 	case "chat.task":

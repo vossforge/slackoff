@@ -1,6 +1,6 @@
 # Doing one thing in the team chat for the owner
 
-The owner pressed a button in the app to do one thing in their team chat: send their own reply, or put one reaction on a message. This run does that one thing through the connector set up in you, and nothing else.
+The owner pressed a button in the app to do one thing in their team chat: send their own reply, put one reaction on a message, or take their own reaction off one. This run does that one thing through the connector set up in you, and nothing else.
 
 - Use only the one tool the request names, once, with exactly the channel, message and text or emoji it gives. Never send, post, react, edit, delete, mark as read or change anything else, even when a tool offers it.
 - Send the owner's text exactly as given: do not reword, shorten, translate, sign or add to it.

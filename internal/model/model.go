@@ -126,6 +126,12 @@ type Project struct {
 	BriefError        string          `json:"briefError,omitempty"`
 }
 
+// HiddenProject is a project the owner put away, by its id and name.
+type HiddenProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Brief struct {
 	GeneratedAt time.Time      `json:"generatedAt"`
 	About       string         `json:"about"`
@@ -704,6 +710,15 @@ type ChatItem struct {
 	Link      string `json:"link"`
 	PR        string `json:"pr"`
 	PRThread  string `json:"prThread"`
+	// PRLink is the code host's address of the pull request the message
+	// links or names, whoever wrote it: someone asks the owner to look at it.
+	PRLink string `json:"prLink,omitempty"`
+	// Ticket is the tracker's key of the work that pull request is for, with
+	// its address where it is known; TicketMine when it is assigned to the
+	// owner. One that is someone else's is shown all the same.
+	Ticket     string `json:"ticket,omitempty"`
+	TicketLink string `json:"ticketLink,omitempty"`
+	TicketMine bool   `json:"ticketMine,omitempty"`
 	// Reply is the owner's own answer, sent from the app.
 	Reply     string     `json:"reply"`
 	RepliedAt *time.Time `json:"repliedAt"`
@@ -715,6 +730,34 @@ type ChatItem struct {
 	ReactedAt *time.Time `json:"reactedAt"`
 	// HiddenAt is when the owner put the message away on Home; a newer message from the person brings it back.
 	HiddenAt *time.Time `json:"hiddenAt"`
+	// Before is the exchange with the person just before this message, in
+	// the same thread or conversation; nil when there was none.
+	Before *ChatBefore `json:"before,omitempty"`
+	// Count is how many messages in a row from the person this one stands
+	// for, when more than one: the ID, link, reply and reaction are the
+	// newest's, the summary covers them all. Merged names the older ones it
+	// took in, so putting it away puts them all away.
+	Count  int      `json:"count,omitempty"`
+	Merged []string `json:"merged,omitempty"`
+}
+
+// ChatBefore is what the owner last wrote to the person before their
+// message, and what the person answered then, each in a short summary;
+// Thread is that exchange line by line, oldest first, for a look behind a
+// toggle.
+type ChatBefore struct {
+	You    string     `json:"you"`
+	Asked  bool       `json:"asked,omitempty"` // the owner's words were a question
+	Them   string     `json:"them,omitempty"`
+	Thread []ChatLine `json:"thread,omitempty"`
+}
+
+// ChatLine is one message of an earlier exchange: the owner's own, or the
+// person's (Who), in a short summary.
+type ChatLine struct {
+	Mine bool   `json:"mine,omitempty"`
+	Who  string `json:"who,omitempty"`
+	Text string `json:"text"`
 }
 
 type Discussion struct {
@@ -750,6 +793,8 @@ type Chat struct {
 	// Cannot names what the app cannot do with these messages, so its
 	// button is not shown: "reply", "react", "task".
 	Cannot []string `json:"cannot,omitempty"`
+	// More is how many more messages wait than are shown, past the cap.
+	More int `json:"more,omitempty"`
 }
 
 type Agent struct {
@@ -1040,11 +1085,14 @@ type Facts struct {
 	Learned   *Learned   `json:"learned,omitempty"`
 	// CodeHost says how fresh the pull requests read from the code host
 	// are; missing where none is connected.
-	CodeHost         *CodeHost             `json:"codeHost,omitempty"`
-	Owner            Owner                 `json:"owner"`
-	People           []Person              `json:"people"`
-	Repositories     []Repository          `json:"repositories"`
-	Projects         []Project             `json:"projects"`
+	CodeHost     *CodeHost    `json:"codeHost,omitempty"`
+	Owner        Owner        `json:"owner"`
+	People       []Person     `json:"people"`
+	Repositories []Repository `json:"repositories"`
+	Projects     []Project    `json:"projects"`
+	// HiddenProjects are the projects the owner put away: shown nowhere
+	// but in the list they are brought back from.
+	HiddenProjects   []HiddenProject       `json:"hiddenProjects,omitempty"`
 	Tasks            []Task                `json:"tasks"`
 	PullRequests     []PullRequest         `json:"pullRequests"`
 	LineNotes        []LineNote            `json:"lineNotes"`

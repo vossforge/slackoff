@@ -34,6 +34,8 @@ type Inputs struct {
 	ChatRead bool
 	// ChatKeys holds the tracker keys each message names, by its id.
 	ChatKeys map[string][]string
+	// ChatPulls holds the pull requests each message links or names, by its id.
+	ChatPulls map[string][]string
 	// Alerts are the alert sources the owner named, and how their reads go.
 	Alerts []sourceState
 	// Overnight work is on; TrackerSync: the tracker is read overnight too.

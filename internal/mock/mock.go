@@ -53,6 +53,10 @@ type state struct {
 	// demo shows it; turned off later, it stays off. A state saved before
 	// the demo showed it has none and is turned on once.
 	TeamShown bool `json:"teamShown,omitempty"`
+	// Stowed are the projects the owner hid, with their tasks, to be shown
+	// again as they were.
+	Stowed      []model.Project `json:"stowed,omitempty"`
+	StowedTasks []model.Task    `json:"stowedTasks,omitempty"`
 }
 
 // Mock implements source.Source.
@@ -365,6 +369,10 @@ func draftReply(c model.ChatItem, hint string) string {
 	first, _, _ := strings.Cut(c.Who, " ")
 	if hint != "" {
 		return fmt.Sprintf("Hi %s, %s. Tell me if you need anything else from me.", first, strings.TrimRight(hint, ". "))
+	}
+	if c.Before != nil && c.Kind == "wants_reply" {
+		// it goes on from what was said before
+		return fmt.Sprintf("Hi %s, thanks for waiting on the tests. Yes, I will look at it before standup.", first)
 	}
 	switch c.Kind {
 	case "answered_me":
@@ -947,6 +955,28 @@ func (m *Mock) do(a action.Action) error {
 			}
 		})
 
+	case "project.overview":
+		var p *model.Project
+		for i := range m.st.Projects {
+			if m.st.Projects[i].ID == a.Scope {
+				p = &m.st.Projects[i]
+			}
+		}
+		if p == nil {
+			return errNotFound
+		}
+		p.BriefWriting, p.BriefError = true, ""
+		agent, project := "overview:"+p.ID, p.ID
+		m.startAgent(agent, "", "Writing the overview of "+p.Name)
+		m.soon(ReviewDelay, func() {
+			m.stopAgent(agent)
+			for i := range m.st.Projects {
+				if p := &m.st.Projects[i]; p.ID == project {
+					p.BriefWriting, p.Brief = false, m.overviewOf(p)
+				}
+			}
+		})
+
 	case "chat.draft":
 		c := m.chatItem(a.ID)
 		if c == nil {
@@ -966,6 +996,13 @@ func (m *Mock) do(a action.Action) error {
 			return errNotFound
 		}
 		c.Reaction, c.ReactedAt = a.Text, &now
+
+	case "chat.unreact":
+		c := m.chatItem(a.ID)
+		if c == nil {
+			return errNotFound
+		}
+		c.Reaction, c.ReactedAt = "", nil
 
 	case "chat.hide", "chat.unhide":
 		for i := range m.st.Chat.Items {

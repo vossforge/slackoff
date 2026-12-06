@@ -24,6 +24,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     /// The names of the stages a task goes through, first to last.
     var stages: [String] = []
     var projects: [Project] = []
+    /// The projects the owner put away: shown nowhere but in the list they are brought back from.
+    var hiddenProjects: [HiddenProject] = []
     /// What the owner wrote under lines of code: notes for the assistant, comments for colleagues.
     var lineNotes: [LineNote] = []
     var repositories: [Repository] = []
@@ -70,6 +72,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         app = c.read("app", or: AppInfo())
         stages = c.read("stages", or: [])
         projects = c.read("projects", or: [])
+        hiddenProjects = c.read("hiddenProjects", or: [])
         lineNotes = c.read("lineNotes", or: [])
         repositories = c.read("repositories", or: [])
         agents = c.read("assistant", or: Assistant()).agents
@@ -644,6 +647,23 @@ struct Person: Decodable, Equatable, Sendable {
     }
 }
 
+/// A project the owner put away.
+struct HiddenProject: Decodable, Equatable, Sendable {
+    var id = ""
+    var name = ""
+
+    init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        name = c.read("name", or: "")
+    }
+}
+
 struct Project: Decodable, Equatable, Sendable {
     var id = ""
     var name = ""
@@ -655,6 +675,10 @@ struct Project: Decodable, Equatable, Sendable {
     var notes: [Note] = []
     /// The overview the assistant wrote from the project's tasks; nil until there is one.
     var brief: Brief?
+    /// The assistant is writing its overview.
+    var briefWriting = false
+    /// Why the last overview asked for could not be written.
+    var briefError = ""
 
     /// Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why).
     struct Dated: Decodable, Equatable, Sendable {
@@ -786,6 +810,8 @@ struct Project: Decodable, Equatable, Sendable {
         name = c.read("name", or: "")
         focus = c.read("focus", or: "")
         nextMeeting = c.read("nextMeeting", or: nil)
+        briefWriting = c.read("briefWriting", or: false)
+        briefError = c.read("briefError", or: "")
         decisionsThisWeek = c.read("decisionsThisWeek", or: [])
         notes = c.read("notes", or: [])
         brief = c.read("brief", or: nil)
@@ -1280,6 +1306,8 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
     var explanation = ""
     var time = ""
     var host = ""
+    /// The pull request on its code host.
+    var link = ""
     /// The owner has said approve or changes.
     var judged = false
     /// What the owner said ("approve" or "changes") and when; empty before that.
@@ -1347,6 +1375,7 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
         stale = c.read("stale", or: false)
         summaryForAuthor = c.read("summaryForAuthor", or: "")
         tickets = c.read("tickets", or: [])
+        link = c.read("link", or: "")
         id = c.read("id", or: "")
         repo = c.read("repo", or: "")
         number = c.read("number", or: 0)
@@ -1368,11 +1397,14 @@ struct Chat: Decodable, Equatable, Sendable {
     var items: [ChatItem] = []
     /// What the app cannot do with these messages, so its button is not shown: "reply", "react", "task".
     var cannot: [String] = []
+    /// How many more messages wait than are shown, past the cap.
+    var more = 0
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
+        more = c.read("more", or: 0)
         lookedAt = c.read("lookedAt", or: "")
         looking = c.read("looking", or: false)
         error = c.read("error", or: "")
@@ -1419,19 +1451,44 @@ struct ChatItem: Decodable, Equatable, Sendable {
     /// The owner's pull request the message is about, and the reviewer's comment it belongs to, when known.
     var pr = ""
     var prThread = ""
+    /// The address of the pull request the message asks the owner to look at, the owner's own or someone else's.
+    var prLink = ""
+    /// The ticket that pull request is for, by its tracker key; where it is read, and whether it is assigned to the owner.
+    var ticket = ""
+    var ticketLink = ""
+    var ticketMine = false
     /// A reply the assistant wrote for the owner to change and send; `drafting` while it writes.
     var draft = ""
     var drafting = false
     /// The task the message is about, by its tracker key, or the task made of it.
     var task = ""
+    /// What was said with the person just before the message, in one line, and its thread one message to a line; empty when nothing was.
+    var before = ""
+    var beforeThread = ""
+    /// How many messages in a row from the person this one stands for, when more than one.
+    var count = 0
+
+    /// The exchange just before a message, as the server sends it.
+    private struct Before: Decodable {
+        struct Line: Decodable { var mine: Bool?; var who: String?; var text: String? }
+        var you: String?
+        var asked: Bool?
+        var them: String?
+        var thread: [Line]?
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         task = c.read("task", or: "")
+        count = c.read("count", or: 0)
         taskTitle = c.read("taskTitle", or: "")
         link = c.read("link", or: "")
         pr = c.read("pr", or: "")
         prThread = c.read("prThread", or: "")
+        prLink = c.read("prLink", or: "")
+        ticket = c.read("ticket", or: "")
+        ticketLink = c.read("ticketLink", or: "")
+        ticketMine = c.read("ticketMine", or: false)
         draft = c.read("draft", or: "")
         drafting = c.read("drafting", or: false)
         id = c.read("id", or: "")
@@ -1443,6 +1500,14 @@ struct ChatItem: Decodable, Equatable, Sendable {
         quote = c.read("quote", or: "")
         reply = c.read("reply", or: "")
         reaction = c.read("reaction", or: "")
+        // "You asked: … · They answered: …", and the thread when it is more than that one line
+        if let b = c.read("before", or: Before?.none), let you = b.you, !you.isEmpty {
+            before = (b.asked == true ? "You asked: " : "You wrote: ") + you + ((b.them ?? "").isEmpty ? "" : " · They answered: " + b.them!)
+            let lines = (b.thread ?? []).map { l in
+                (l.mine == true ? "You" : String(((l.who ?? "").isEmpty ? who : l.who!).split(separator: " ").first ?? "")) + ": " + (l.text ?? "")
+            }
+            beforeThread = lines.count < 2 ? "" : lines.joined(separator: "\n")
+        }
     }
 }
 

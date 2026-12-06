@@ -248,4 +248,51 @@ final class ProjectsPageTests: XCTestCase {
             .text("#hashtag stays 2019. A year, not a list"),
         ])
     }
+
+    func testAQuietProjectWaitsBehindAFoldAndAHiddenOneCanBeShownAgain() {
+        let s = Fixture.changed { tree in
+            var settings = tree["settings"] as! [String: Any]
+            settings["favourites"] = [String]()
+            tree["settings"] = settings
+            tree["projects"] = (tree["projects"] as! [[String: Any]]) + [["id": "docs", "name": "docs"]]
+            tree["hiddenProjects"] = [["id": "design-tokens", "name": "Design tokens"]]
+        }
+        let page = ProjectsPage(s, now: Fixture.now, zone: utc)
+        XCTAssertEqual(page.cards.map(\.id), ["checkout", "search", "other"])
+        XCTAssertEqual(page.quiet.map(\.id), ["docs"])
+        XCTAssertEqual(page.quietFold, "+1 quiet")
+        XCTAssertEqual(page.hiddenFold, "Hidden (1)")
+        XCTAssertEqual(page.hidden.first?.show, Action(type: "pick.set", id: "design-tokens", mode: "other", scope: "shown"))
+        let all = ProjectsPage(s, all: true, now: Fixture.now, zone: utc)
+        XCTAssertTrue(all.cards.map(\.id).contains("docs"), "the full list has every project, the quiet too")
+        XCTAssertTrue(all.quiet.isEmpty && all.hidden.isEmpty)
+    }
+
+    func testTheOverviewIsWrittenOnAskingAndAProjectCanBeHidden() throws {
+        let mine = Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] }
+        let own = try XCTUnwrap(project("other", in: mine))
+        XCTAssertEqual(own.overviewButton, ProjectPage.writeOverviewLabel)
+        XCTAssertFalse(own.overviewWriting)
+        XCTAssertEqual(own.writeOverview(), Action(type: "project.overview", scope: "other"))
+        var picker = Picker()
+        picker.model = "opus"
+        XCTAssertEqual(own.writeOverview(picker).model, "opus", "the model picked travels")
+        XCTAssertEqual(own.hide, Action(type: "pick.set", id: "other", mode: "hidden", scope: "shown"))
+        XCTAssertEqual(project("checkout", in: mine)?.overviewButton, ProjectPage.refresh)
+
+        let writing = Fixture.changed { tree in
+            tree["app"] = ["name": "Slackoff", "mode": "real"]
+            tree["projects"] = (tree["projects"] as! [[String: Any]]).map { p in
+                var p = p
+                if p["id"] as? String == "other" { p["briefWriting"] = true; p["briefError"] = "it broke" }
+                return p
+            }
+        }
+        let page = try XCTUnwrap(project("other", in: writing))
+        XCTAssertTrue(page.hasOverview, "the overview tab shows while it is written")
+        XCTAssertTrue(page.overviewWriting)
+        XCTAssertEqual(page.overviewButton, "", "no button while it is written")
+        XCTAssertEqual(page.noOverview, "")
+        XCTAssertEqual(page.overviewError, "it broke")
+    }
 }

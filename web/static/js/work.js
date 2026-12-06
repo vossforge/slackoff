@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen } from "./parts.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
 const STEP = { working: "working", done: "done", waiting: "waiting", failed: "failed" };
@@ -480,7 +480,10 @@ function scrollToThread(id, thread) {
 
 export function reviewPage(id) {
   const s = state.snap, r = byId(s.reviewRequests, id);
-  if (!r) return empty("This review request no longer exists.");
+  if (!r) { // answered or closed since the link was made: no dead end, the way to the code host stays
+    const seen = reviewSeen(id);
+    return h("div", {}, empty("It no longer waits for your review."), seen ? h("p", { class: "muted" }, link(seen.link, (seen.name || "The pull request") + " on " + (seen.host || "the code host") + " ↗")) : null);
+  }
   const conv = "review:" + id, own = isOwn(), there = r.host || "the code host";
   if (state.watching !== conv) { state.watching = conv; watchConversation(conv, 4000, 30000); }
   if (state.diffs[id] === undefined) loadDiff(id);

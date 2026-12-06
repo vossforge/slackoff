@@ -23,10 +23,12 @@ import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.Deed.Send
 import com.vossforge.slackoff.model.Fix
 import com.vossforge.slackoff.model.HomeCard
+import com.vossforge.slackoff.model.HomePage
 import com.vossforge.slackoff.model.HomeSection
 import com.vossforge.slackoff.model.Lead
 import com.vossforge.slackoff.model.Own
 import com.vossforge.slackoff.model.PickPart
+import com.vossforge.slackoff.model.Look
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.Talk
@@ -46,40 +48,50 @@ class HomePageTest {
     private val nothing = emptyList<HomeSection>()
 
     @Test
-    fun `home is one list in the order the server ranked it`() {
+    fun `each block is in the order the server ranked it`() {
         // what blocks others, what is broken, what is close to done, then the rest (rules.rank), as pages.js shows it
         val ranked = homePage(Fixture.snapshot, Fixture.now)
-        assertEquals(listOf(""), ranked.sections.map { it.title })
+        assertEquals(listOf("The assistant asks", "My pull requests", "Your review is asked", "Colleagues ask"), ranked.sections.map { it.title })
         assertEquals(
             listOf(
-                "replies:lantern/web#388", "chat:c3", "chat:c4", "review:rr2", "problem:lantern/api#398",
-                "merge:lantern/api#405", "approval:LAN-204", "question:q1", "plan:LAN-232",
+                listOf("approval:LAN-204", "question:q1", "plan:LAN-232"),
+                listOf("replies:lantern/web#388", "problem:lantern/api#398", "merge:lantern/api#405"),
+                listOf("review:rr2"),
+                listOf("chat:c3", "chat:c4"),
             ),
-            ranked.sections[0].cards.map { it.id },
+            ranked.sections.map { section -> section.cards.map { it.id } },
         )
         assertEquals("the line under the heading still names every block", page.summary, ranked.summary)
-        assertEquals("each card says what it said in its block", page.sections.flatMap { it.cards }.toSet(), ranked.sections[0].cards.toSet())
+        // one quiet mark, on the one card to do first
+        val marked = ranked.sections.flatMap { it.cards }.filter { HomePage.FIRST in it.facts }
+        assertEquals(listOf("replies:lantern/web#388"), marked.map { it.id })
+        assertEquals(
+            "each card says what it said in its block",
+            page.sections.flatMap { it.cards }.toSet(),
+            ranked.sections.flatMap { it.cards }.map { it.copy(facts = it.facts - HomePage.FIRST) }.toSet(),
+        )
     }
 
     @Test
-    fun `the ranked list leaves out what it cannot show`() {
+    fun `the rank leaves out what it cannot show`() {
         fun ranked(order: String, change: (JsonObject) -> JsonObject = { it }) = homePage(
             Fixture.changed { tree -> change(tree).inside("derived") { d -> d.inside("home") { it.with("order", json(order)) } } },
             Fixture.now,
         )
-        // a kind the app does not know, and a thing the facts do not hold
-        assertEquals(
-            listOf("review:rr2"),
-            ranked("""[{"kind":"poll","id":"x"},{"kind":"question","id":"gone"},{"kind":"review","id":"rr2"}]""").sections.single().cards.map { it.id },
-        )
-        // what the order does not name is not shown, though its list names it
-        assertEquals(nothing, ranked("[]").sections)
+        // a kind the app does not know, and a thing the facts do not hold: the first shown is marked
+        val odd = ranked("""[{"kind":"poll","id":"x"},{"kind":"question","id":"gone"},{"kind":"review","id":"rr2"}]""")
+        assertEquals(listOf("review:rr2"), odd.sections.flatMap { it.cards }.filter { HomePage.FIRST in it.facts }.map { it.id })
+        // what the rank does not name still shows, after what it names, and nothing is marked
+        val none = ranked("[]")
+        assertEquals(page.sections.map { s -> s.cards.map { it.id } }, none.sections.map { s -> s.cards.map { it.id } })
+        assertTrue(none.sections.flatMap { it.cards }.none { HomePage.FIRST in it.facts })
         // comments on a pull request that also fails are on its problem card, once
         val both = ranked("""[{"kind":"problem","id":"lantern/web#388"},{"kind":"replies","id":"lantern/web#388"}]""") { tree ->
             tree.inside("derived") { d -> d.inside("home") { it.with("problems", json("""["lantern/web#388"]""")) } }
         }
-        val cards = both.sections.single().cards
-        assertEquals(listOf("problem:lantern/web#388"), cards.map { it.id })
+        val cards = both.sections.single { it.title == "My pull requests" }.cards
+        assertEquals("problem:lantern/web#388", cards[0].id)
+        assertEquals(1, cards.count { it.id.endsWith("lantern/web#388") })
         assertEquals(Muted("1 comment from a reviewer also waits for your reply."), cards[0].pieces.last())
         // an older server ranks nothing: the blocks stay
         assertNull(Snapshot.parse("""{"derived":{"home":{"chat":["c3"]}}}""")?.derived?.home?.order)
@@ -172,7 +184,7 @@ class HomePageTest {
             HomeCard(
                 "problem:lantern/api#398", CodeHost(""), "Checks are failing", facts = listOf("LAN-176", "lantern/api #398"), wrong = true,
                 pieces = listOf(Title("Order confirmation, sent only once"), Muted("Failed: integration tests")),
-                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")),
+                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")), out = "https://code.example.test/lantern/api/pull/398",
             ),
             cards[0],
         )
@@ -183,7 +195,7 @@ class HomePageTest {
                     Title("Autocomplete that knows where you live"),
                     Said("Priya Raman", "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
                 ),
-                leads = Lead("Open the reply", Place.Changes("lantern/web#388", thread = "t1")),
+                leads = Lead("Open the reply", Place.Changes("lantern/web#388", thread = "t1")), out = "https://code.example.test/lantern/web/pull/388",
             ),
             cards[1],
         )
@@ -202,7 +214,7 @@ class HomePageTest {
                         done = "Merged into main",
                     ),
                 ),
-                leads = Lead("Open the pull request", Place.Changes("lantern/api#405")),
+                leads = Lead("Open the pull request", Place.Changes("lantern/api#405")), out = "https://code.example.test/lantern/api/pull/405",
             ),
             cards[2],
         )
@@ -246,7 +258,7 @@ class HomePageTest {
                         Title("Skeleton loaders instead of the eternal spinner"),
                         Muted("Shows grey placeholders while products load, so the page at least looks fast."),
                     ),
-                    leads = Lead("Open the review", Place.Review("rr2")),
+                    leads = Lead("Open the review", Place.Review("rr2")), out = "https://code.example.test/lantern/web/pull/392",
                 ),
             ),
             page.sections[2].cards,
@@ -259,7 +271,27 @@ class HomePageTest {
             colleagues[0].pieces,
         )
         assertEquals("Viktor Brandt asks for work no task covers", colleagues[1].what)
-        assertEquals(listOf("direct message", "1 hour ago"), colleagues[1].facts)
+        assertEquals("three messages in a row are one, and say so quietly", listOf("direct message", "1 hour ago", "3 messages"), colleagues[1].facts)
+    }
+
+    @Test
+    fun `past the cap the look at the chat says quietly how many more wait`() {
+        val more = blocks(Fixture.changed { t -> t.inside("chat") { it.with("more", kotlinx.serialization.json.JsonPrimitive(4)) } }, Fixture.now)
+        assertTrue(more.chatLook!!.text, more.chatLook!!.text.endsWith(" · +4 more"))
+        assertTrue(!page.chatLook!!.text.contains("more"))
+    }
+
+    @Test
+    fun `a message shows what was said with the person just before, and nothing when nothing was`() {
+        val cards = page.sections[3].cards
+        assertEquals(Muted("You wrote: Dark mode is planned for next quarter, after the checkout work."), cards.first { it.id == "chat:c3" }.pieces[1])
+        assertTrue("nothing before, nothing shown", cards.first { it.id == "chat:c4" }.pieces.none { it is Muted || it is More })
+        val asked = blocks(Fixture.changed { t -> t.inside("chat") { c -> c.having("items", "c4") { it.with("before", kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"you": "Is the token rotated?", "asked": true, "them": "Not yet.", "thread": [{"mine": true, "text": "Is the token rotated?"}, {"who": "Jonas Weber", "text": "Not yet."}]}""")) } } }, Fixture.now)
+        assertEquals(
+            More("You asked: Is the token rotated? · They answered: Not yet.", "You: Is the token rotated?\nJonas: Not yet."),
+            asked.sections[3].cards.first { it.id == "chat:c4" }.pieces[1],
+        )
     }
 
     @Test
@@ -292,6 +324,31 @@ class HomePageTest {
         assertEquals("👀", talk?.reaction)
         assertEquals("It happens to the best of us.", talk?.draft)
         assertEquals("the pull request the message is about opens at the comment it belongs to", Place.Changes("lantern/web#388", thread = "t1"), talk?.pull)
+    }
+
+    @Test
+    fun `an ask to look at a pull request shows its link and its ticket, the owner's or not`() {
+        fun look(mine: Boolean, pr: String = "") = blocks(
+            Fixture.changed { tree ->
+                tree.inside("chat") { chat ->
+                    chat.having("items", "c4") {
+                        it.with("prLink", "https://code.example.test/lantern/web/pull/392").with("ticket", if (mine) "LAN-204" else "LAN-240")
+                            .with("ticketLink", "https://tracker.example.test/browse/LAN-240").with("ticketMine", JsonPrimitive(mine)).with("pr", pr)
+                    }
+                }
+            },
+            Fixture.now,
+        ).sections.flatMap { it.cards }.first { it.id == "chat:c4" }
+        val theirs = look(mine = false)
+        assertEquals(Look("lantern/web#392", "https://code.example.test/lantern/web/pull/392", "LAN-240", "https://tracker.example.test/browse/LAN-240"), theirs.talk?.look)
+        assertEquals("someone else's ticket is shown as it is", "LAN-240", theirs.talk?.look?.ticketLabel)
+        assertEquals("and it leads to no task of the owner's", null, theirs.leads)
+        val mine = look(mine = true)
+        assertEquals("LAN-204, yours", mine.talk?.look?.ticketLabel)
+        assertEquals("the owner's ticket opens as their task", Place.Task("LAN-204"), mine.leads?.to)
+        val own = look(mine = true, pr = "lantern/web#388")
+        assertEquals("the owner's own pull request opens in the app, not on the code host", "", own.talk?.look?.link)
+        assertEquals(Place.Changes("lantern/web#388", thread = null), own.talk?.pull)
     }
 
     /** The fixture with more comments on its one pull request that waits for a reply. */
@@ -399,7 +456,7 @@ class HomePageTest {
             HomeCard(
                 "pull:lantern/api#398", CodeHost(""), "Checks are failing", facts = listOf("lantern/api #398"),
                 pieces = listOf(Title("Order confirmation, sent only once")),
-                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")),
+                leads = Lead("Open the pull request", Place.Changes("lantern/api#398")), out = "https://code.example.test/lantern/api/pull/398",
             ),
             page.sections.first { it.title == "My pull requests" }.cards.first { it.id.startsWith("pull:") },
         )
@@ -438,5 +495,17 @@ class HomePageTest {
         assertEquals("https://chat.example.test/archives/dm-viktor/p3003", card.link)
         assertEquals("Open in the chat", card.linkLabel)
         assertEquals("", page.sections.flatMap { it.cards }.first { it.id == "question:q1" }.link)
+    }
+
+    @Test
+    fun `every pull request has its way to the code host, and a review named with a slash still opens`() {
+        val cards = homePage(Fixture.snapshot, Fixture.now).sections.flatMap { it.cards }
+        assertEquals("https://code.example.test/lantern/web/pull/392", cards.first { it.id == "review:rr2" }.out)
+        assertTrue(cards.filter { it.id.substringBefore(":") in setOf("replies", "problem", "merge", "review") }.all { it.out.isNotEmpty() })
+        assertEquals("https://code.example.test/lantern/web/pull/392", com.vossforge.slackoff.model.reviewPage(Fixture.snapshot, "rr2", null, Fixture.now)?.hostLink?.url)
+        val rows = com.vossforge.slackoff.model.pullsPage(Fixture.snapshot, Fixture.now).groups.flatMap { it.rows }
+        assertEquals("a local branch has no address: no arrow", "", rows.first { it.id == "lantern/api@agent/LAN-204-saved-cards" }.out)
+        assertEquals("", com.vossforge.slackoff.model.codeHostLink("javascript:alert(1)"))
+        assertEquals(Place.Review("acme/web#392"), com.vossforge.slackoff.model.ProjectPage.place("#/review/acme%2Fweb%23392"))
     }
 }
