@@ -463,6 +463,16 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		}
 		f.Tasks = append(f.Tasks, mt)
 	}
+	// a project the owner works on in a tracker the app reads itself was
+	// read whole: one with nothing of the owner's is shown, and empty
+	if direct(kind.id) {
+		for id := range picked {
+			if !projects[id] {
+				projects[id] = true
+				added[id] = nameOr(names[id], id)
+			}
+		}
+	}
 	ids := make([]string, 0, len(added))
 	for id := range added {
 		ids = append(ids, id)

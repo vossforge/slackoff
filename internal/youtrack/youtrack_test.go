@@ -67,7 +67,7 @@ func (f *fake) server(t *testing.T) *httptest.Server {
 func TestTheTokenGoesInTheHeaderAndTheSearchNamesThePickedProjects(t *testing.T) {
 	f := &fake{}
 	c := Client{Base: f.server(t).URL}
-	got, more, err := c.Issues(context.Background(), token, []string{"APP", "WEB"})
+	got, more, err := c.Issues(context.Background(), token, "", []string{"APP", "WEB"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestTheTokenGoesInTheHeaderAndTheSearchNamesThePickedProjects(t *testing.T)
 		t.Fatalf("read %d issues (more: %v); want all 250 over three pages", len(got), more)
 	}
 	if len(f.queries) != 3 {
-		t.Errorf("asked %d pages; want 3", len(f.queries))
+		t.Errorf("asked %d pages; want 3: without the owner's login only the assigned ones are searched", len(f.queries))
 	}
 	for _, a := range f.auth {
 		if a != "Bearer "+token {
@@ -97,7 +97,7 @@ func TestTheTokenGoesInTheHeaderAndTheSearchNamesThePickedProjects(t *testing.T)
 func TestNoProjectPickedAsksNothing(t *testing.T) {
 	f := &fake{}
 	c := Client{Base: f.server(t).URL}
-	got, _, err := c.Issues(context.Background(), token, []string{"", "not a name!"})
+	got, _, err := c.Issues(context.Background(), token, "example-user", []string{"", "not a name!"})
 	if err != nil || len(got) != 0 || len(f.queries) != 0 {
 		t.Errorf("got %d issues, %v, after %d questions; want nothing asked", len(got), err, len(f.queries))
 	}
@@ -106,16 +106,16 @@ func TestNoProjectPickedAsksNothing(t *testing.T) {
 func TestReadingStopsAtThePageLimit(t *testing.T) {
 	var pages atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		pages.Add(1)
+		page := pages.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		var items []string
 		for i := 0; i < perPage; i++ {
-			items = append(items, `{"idReadable":"APP-1","summary":"Again"}`)
+			items = append(items, fmt.Sprintf(`{"idReadable":"APP-%d","summary":"Again"}`, int(page)*perPage+i))
 		}
 		fmt.Fprint(w, "["+strings.Join(items, ",")+"]")
 	}))
 	defer s.Close()
-	got, more, err := Client{Base: s.URL}.Issues(context.Background(), token, []string{"APP"})
+	got, more, err := Client{Base: s.URL}.Issues(context.Background(), token, "", []string{"APP"})
 	if err != nil || !more || len(got) != MaxPages*perPage || pages.Load() != MaxPages {
 		t.Errorf("read %d issues in %d pages, more %v, %v; want %d pages and more", len(got), pages.Load(), more, err, MaxPages)
 	}
@@ -136,7 +136,7 @@ func TestARefusedTokenIsSaidAndNeverShown(t *testing.T) {
 	if !errors.Is(err, host.ErrRejected) {
 		t.Fatalf("err = %v; want the token refused", err)
 	}
-	_, _, err = c.Issues(context.Background(), "perm:wrong-made-up-token", []string{"APP"})
+	_, _, err = c.Issues(context.Background(), "perm:wrong-made-up-token", "example-user", []string{"APP"})
 	if !errors.Is(err, host.ErrRejected) || strings.Contains(err.Error(), "made-up") {
 		t.Errorf("err = %v", err)
 	}
