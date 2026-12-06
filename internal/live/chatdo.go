@@ -224,19 +224,22 @@ func (l *Live) chatPlaceNow(ctx context.Context) (chatPlace, error) {
 }
 
 // chatCannot is what the buttons of the chat's messages cannot do with the
-// agent as it is: send a reply or a reaction without its tool, or make a
-// task without a repository to put it in.
+// agent as it is: send a reply or a reaction, or take a reaction off, without
+// its tool, or make a task without a repository to put it in.
 func (l *Live) chatCannot() []string {
 	var out []string
 	// While the chat's tools are not known yet, the buttons show: a press
 	// says in one line what is missing, if anything turns out to be.
 	if engine, _, err := l.pick(""); err == nil && l.chatToolsKnown(engine.ID) {
-		send, react, _ := chatTools(l.knownTools(engine.ID))
+		send, react, unreact := chatTools(l.knownTools(engine.ID))
 		if send == "" {
 			out = append(out, "reply")
 		}
 		if react == "" {
 			out = append(out, "react")
+		}
+		if unreact == "" {
+			out = append(out, "unreact")
 		}
 	}
 	if len(l.repositories()) == 0 {

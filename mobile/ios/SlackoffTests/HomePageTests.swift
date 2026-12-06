@@ -490,6 +490,17 @@ final class HomePageTests: XCTestCase {
         let some = blocks(chat(own: true) { chat, _ in chat["cannot"] = ["react"] }, now: Fixture.now).sections.flatMap(\.cards)
         let half = try XCTUnwrap(some.first { $0.id == "chat:c3" }?.talk)
         XCTAssertEqual([half.canReply, half.canReact, half.task != nil], [true, false, true])
+        XCTAssertTrue(half.canUnreact, "the connector's tools say nothing against Remove")
+        // a connector that cannot take a reaction off: no Remove, and once one is on, no picker that would replace it
+        let stuck = blocks(chat(own: true) { chat, _ in chat["cannot"] = ["unreact"] }, now: Fixture.now).sections.flatMap(\.cards)
+        let fresh = try XCTUnwrap(stuck.first { $0.id == "chat:c3" }?.talk)
+        XCTAssertEqual([fresh.canReact, fresh.canUnreact], [true, false])
+        let on = blocks(chat(own: true) { chat, items in
+            chat["cannot"] = ["unreact"]
+            if let at = items.firstIndex(where: { $0["id"] as? String == "c3" }) { items[at]["reaction"] = "👀" }
+        }, now: Fixture.now).sections.flatMap(\.cards)
+        let kept = try XCTUnwrap(on.first { $0.id == "chat:c3" }?.talk)
+        XCTAssertEqual([kept.canReact, kept.canUnreact], [false, false], "a reaction that cannot come off is not replaced")
 
         // what the buttons send, in the browser's words
         func sent(_ action: Action) throws -> [String: String] {

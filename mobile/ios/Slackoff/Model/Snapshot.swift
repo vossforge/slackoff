@@ -1668,7 +1668,7 @@ struct Chat: Decodable, Equatable, Sendable {
     var note: Note?
     /// The messages in the order the app ranked them: a question first, the longest-waiting first.
     var items: [ChatItem] = []
-    /// What the app cannot do with these messages, so its button is not shown: "reply", "react", "task".
+    /// What the app cannot do with these messages, so its button is not shown: "reply", "react", "unreact", "task".
     var cannot: [String] = []
     /// How many more messages wait than are shown, past the cap.
     var more = 0

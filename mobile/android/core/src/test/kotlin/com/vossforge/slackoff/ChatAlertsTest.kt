@@ -182,6 +182,13 @@ class ChatAlertsTest {
         assertEquals(Action("chat.hide", id = "c3"), bare.hiding)
         val some = talk(Fixture.changed { tree -> tree.inside("chat") { it.with("cannot", json("""["react"]""")) } }, "c3")
         assertEquals(listOf(true, false), listOf(some.canReply, some.canReact))
+        assertTrue("the connector's tools say nothing against Remove", ask.canUnreact)
+        // a connector that cannot take a reaction off: no Remove, and once one is on, no picker that would replace it
+        val stuck = Fixture.changed { tree -> tree.asOwn().with("capabilities", json("""[{"id":"chat","state":"ready"}]""")).inside("chat") { it.with("cannot", json("""["unreact"]""")) } }
+        val fresh = talk(stuck, "c3")
+        assertEquals(listOf(true, false), listOf(fresh.canReact, fresh.canUnreact))
+        val on = talk(Fixture.changed { tree -> tree.asOwn().with("capabilities", json("""[{"id":"chat","state":"ready"}]""")).inside("chat") { c -> c.with("cannot", json("""["unreact"]""")).having("items", "c3") { it.with("reaction", "👀") } } }, "c3")
+        assertEquals(listOf(false, false), listOf(on.canReact, on.canUnreact))
         assertEquals("the test data keeps its words", "A new task in your tracker, with this message as its description.", some.taskNote)
     }
 

@@ -237,7 +237,7 @@ private fun TalkView(talk: Talk) {
                 for (reaction in Talk.reactions) {
                     PlainButton(reaction, enabled = !reactBusy.on) { choose(reaction) }
                 }
-                if (talk.reaction.isNotEmpty()) PlainButton("Remove", enabled = !reactBusy.on) { choose(talk.reaction) }
+                if (talk.reaction.isNotEmpty() && talk.canUnreact) PlainButton("Remove", enabled = !reactBusy.on) { choose(talk.reaction) }
                 PlainButton("Cancel", onClick = close)
             }
             Open.Nothing -> Flow {

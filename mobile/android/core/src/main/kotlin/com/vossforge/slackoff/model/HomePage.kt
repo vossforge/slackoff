@@ -127,7 +127,8 @@ data class Look(val name: String, val link: String, val ticket: String = "", val
  * @property pull the owner's pull request the message is about, at the comment it belongs to when that is known.
  * @property look the pull request someone asks the owner to look at, on the code host, and the ticket it is for.
  * @property canReply the app can send a reply (and draft one) with the agent's connector; [canReact], a reaction. Without, the button is not shown.
- * @property canReact see [canReply].
+ * @property canReact see [canReply]; not once a reaction is on that the connector cannot take off, since another would replace it.
+ * @property canUnreact the connector can take the owner's reaction off: without, there is no Remove.
  */
 data class Talk(
     val id: String,
@@ -146,6 +147,7 @@ data class Talk(
     val look: Look? = null,
     val canReply: Boolean = true,
     val canReact: Boolean = true,
+    val canUnreact: Boolean = true,
     /** Said under the box for a new task's title. */
     val taskNote: String = "A new task in your tracker, with this message as its description.",
 ) {
@@ -498,7 +500,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 hidden = "Hidden. It comes back if $first writes again",
                 pull = pull,
                 look = look(c, own = pull != null),
-                canReply = "reply" !in cannot, canReact = "react" !in cannot,
+                canReply = "reply" !in cannot, canReact = "react" !in cannot && ("unreact" !in cannot || c.reaction.isEmpty()), canUnreact = "unreact" !in cannot,
                 taskNote = if (demo) "A new task in your tracker, with this message as its description." else "A new task, with this message as its description.",
             ),
             leads = task(task, "Open $task"),
