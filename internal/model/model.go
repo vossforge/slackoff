@@ -554,6 +554,21 @@ type EngineInfo struct {
 	Checking bool   `json:"checking,omitempty"` // the sign-in is being looked at right now
 	// KeySaved says the app keeps a key for it (Gemini), given on the page.
 	KeySaved bool `json:"keySaved,omitempty"`
+	// Plan says what keeps it from working, as its last run said: a usage
+	// limit, an ended plan, no credit, or being signed out; nil while all is fine.
+	Plan *EnginePlan `json:"plan,omitempty"`
+}
+
+// EnginePlan is what keeps an agent from working, from its own error
+// words only, never its account: Say what is wrong, Fix what to do, and
+// Link the provider's usage or billing page, where one helps.
+type EnginePlan struct {
+	Kind  string     `json:"kind"` // limit, plan, credit, key or signin
+	Say   string     `json:"say"`
+	Until *time.Time `json:"until,omitempty"` // when a usage limit resets, where the agent said so
+	Fix   string     `json:"fix"`
+	Link  string     `json:"link,omitempty"`
+	Label string     `json:"label,omitempty"`
 }
 
 // Setup is what the owner has chosen for their own data.

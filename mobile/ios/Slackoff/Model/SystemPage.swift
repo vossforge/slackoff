@@ -103,6 +103,28 @@ struct SystemPage: Equatable, Sendable {
         /// "In use", "Answers when picked", or nothing.
         var chip = ""
         var button: CardButton?
+        var plan: PlanLine?
+    }
+
+    /// "Usage limit until 14:00. It works again after the reset…", in the warning style, with where to fix it.
+    struct PlanLine: Equatable, Sendable {
+        var text: String
+        var link = ""
+        var label = ""
+
+        /// Nil while all is fine, once a limit has reset, or when "Not signed in" says it already.
+        static func of(_ e: Setup.Engine, now: Date, zone: TimeZone = .current) -> PlanLine? {
+            guard let p = e.plan, !(p.kind == "signin" && e.signed == "none") else { return nil }
+            if let until = Words.date(p.until), until <= now { return nil }
+            let linked = p.link.hasPrefix("https://")
+            return PlanLine(text: state(p, zone: zone) + ". " + p.fix, link: linked ? p.link : "", label: linked ? (p.label.isEmpty ? "Open" : p.label) + " ↗" : "")
+        }
+
+        /// The state in a few words: "Usage limit until 14:00".
+        static func state(_ p: Setup.Plan, zone: TimeZone = .current) -> String {
+            let at = Words.clock(p.until, zone: zone)
+            return p.say + (at.isEmpty ? "" : " until " + at)
+        }
     }
 
     /// One part of the app in one line: its name, its state in a few words, why on request, and the way to mend it.
@@ -248,6 +270,7 @@ struct SystemPage: Equatable, Sendable {
 
         agents = s.setup.engines.map { e in
             var row = AgentRow(id: e.id, name: e.name, text: e.installed ? "Found on this machine" + (e.version.isEmpty ? "" : ", version " + e.version) : "Not found on this machine")
+            row.plan = PlanLine.of(e, now: now)
             if s.setup.engine == e.id {
                 row.chip = "In use"
             } else if e.installed, e.readsOnly {

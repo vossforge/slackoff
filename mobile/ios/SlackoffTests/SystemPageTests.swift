@@ -453,4 +453,22 @@ final class SystemPageTests: XCTestCase {
                        ["How the assistant answers", "The length of the answers", "Short", "Detailed"])
         XCTAssertEqual(AnswersBox.note, "Short shows the first paragraph; the rest is one click away. Kept on this device.")
     }
+    func testAnAgentItsPlanStopsSaysSoInOneWarningLineAndNothingWhileAllIsFine() {
+        let utc = TimeZone(identifier: "UTC")!
+        let soon = Fixture.now.addingTimeInterval(7200)
+        let at = ISO8601DateFormatter().string(from: soon)
+        let limit = Setup.Plan(kind: "limit", say: "Usage limit", until: at, fix: "It works again after the reset.", link: "https://example.test/usage", label: "Open usage")
+        let codex = Setup.Engine(id: "codex", name: "Codex", installed: true, signed: "yes")
+        XCTAssertNil(SystemPage.PlanLine.of(codex, now: Fixture.now, zone: utc), "all is fine")
+        var limited = codex
+        limited.plan = limit
+        XCTAssertEqual(SystemPage.PlanLine.of(limited, now: Fixture.now, zone: utc),
+                       SystemPage.PlanLine(text: "Usage limit until " + Words.clock(at, zone: utc) + ". It works again after the reset.", link: "https://example.test/usage", label: "Open usage ↗"))
+        XCTAssertTrue(Words.clock(at, zone: utc).contains(":"))
+        XCTAssertNil(SystemPage.PlanLine.of(limited, now: soon.addingTimeInterval(60), zone: utc), "the limit has reset")
+        let ended = Setup.Engine(id: "codex", name: "Codex", installed: true, plan: Setup.Plan(kind: "plan", say: "Subscription ended", fix: "Renew the plan to keep working."))
+        XCTAssertEqual(SystemPage.PlanLine.of(ended, now: Fixture.now, zone: utc), SystemPage.PlanLine(text: "Subscription ended. Renew the plan to keep working."))
+        let out = Setup.Engine(id: "codex", name: "Codex", installed: true, signed: "none", plan: Setup.Plan(kind: "signin", say: "Signed out", fix: "Sign in again."))
+        XCTAssertNil(SystemPage.PlanLine.of(out, now: Fixture.now, zone: utc), "\"Not signed in\" says it already")
+    }
 }

@@ -257,7 +257,7 @@ func (l *Live) chatRun(ctx context.Context, at chatPlace, kind playbook.Kind, ru
 	choice, _ := l.choose(at.engine.ID, playbook.Bulk, playbook.Signs{}, playbook.Choice{})
 	res, err := l.o.Run(ctx, runner.Request{Engine: at.engine.ID, Program: at.program, Dir: l.o.WorkDir, Prompt: prompt, Rules: rules, Model: choice.Model, Effort: choice.Effort,
 		Access: runner.ReadOnly, Connectors: at.use, Tools: at.tools, Send: send, Timeout: timeout, Env: l.agentEnv(at.engine.ID)}, func(string) {})
-	l.spend(at.engine.ID, res)
+	l.ran(at.engine.ID, res, err)
 	switch {
 	case errors.Is(err, runner.ErrSignIn):
 		return nil, refuse("%s is not signed in on this machine", at.engine.Name)

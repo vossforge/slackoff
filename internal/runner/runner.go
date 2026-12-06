@@ -171,6 +171,7 @@ type dialect interface {
 type reading struct {
 	Result
 	failed string            // the agent's own words about why it failed
+	errs   []string          // what else it said went wrong, for what the plan keeps it from
 	uses   map[string]string // the connector tools called, by the call's id
 	signIn bool
 	step   func(string)
@@ -376,6 +377,14 @@ func runOnce(ctx context.Context, d dialect, req Request, timeout time.Duration,
 		return r.Result, fmt.Errorf("the agent did not finish in %s and was stopped", timeout.Round(time.Minute))
 	case r.signIn || signInTrouble(r.failed) || signInTrouble(lastErr.text):
 		return r.Result, ErrSignIn
+	case waitErr != nil || r.failed != "":
+		for _, said := range append([]string{r.failed, lastErr.text}, r.errs...) {
+			if p := planTrouble(said, r.Limits, time.Now()); p != nil {
+				return r.Result, p
+			}
+		}
+	}
+	switch {
 	case req.Model != "" && (modelTrouble(r.failed) || modelTrouble(lastErr.text)):
 		return r.Result, fmt.Errorf("%w: %s", ErrNoModel, req.Model)
 	case r.failed != "":
@@ -424,6 +433,13 @@ func signInTrouble(text string) bool {
 		}
 	}
 	return false
+}
+
+// erred keeps what the agent said went wrong, a few lines at most.
+func (r *reading) erred(text string) {
+	if text = oneLine(text, 300); text != "" && len(r.errs) < 8 {
+		r.errs = append(r.errs, text)
+	}
 }
 
 // lastLine keeps the last non-empty line written to it.

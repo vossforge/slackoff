@@ -248,7 +248,12 @@ data class Snapshot(
                 Setup(
                     present = o["setup"] is JsonObject,
                     engine = u.text("engine"),
-                    engines = u.list("engines") { Setup.Engine(it.text("id"), it.text("name"), it.flag("installed"), it.text("version"), it.flag("readsOnly")) },
+                    engines = u.list("engines") {
+                        Setup.Engine(
+                            it.text("id"), it.text("name"), it.flag("installed"), it.text("version"), it.flag("readsOnly"), it.text("signed"),
+                            (it["plan"] as? JsonObject)?.let { p -> Setup.Plan(p.text("kind"), p.text("say"), p.text("until"), p.text("fix"), p.text("link"), p.text("label")) },
+                        )
+                    },
                     keyPlace = u.text("keyPlace"),
                     models = u.list("models") { Setup.ModelUse(it.text("what"), it.text("model")) },
                     skills = u.list("skills") { Skill(it.text("id"), it.text("name"), it.text("about"), it.text("takes"), it.text("needs"), it.text("asks"), it.flag("writes")) },
@@ -506,7 +511,19 @@ data class Setup(
     data class Plug(val name: String, val state: String = "")
 
     /** `readsOnly`: it answers and reviews when picked; it changes no files. */
-    data class Engine(val id: String, val name: String, val installed: Boolean, val version: String = "", val readsOnly: Boolean = false)
+    /** @property signed "claude.ai", "other", "yes", "none", or empty while unknown. @property plan what keeps it from working; null while all is fine. */
+    data class Engine(
+        val id: String, val name: String, val installed: Boolean, val version: String = "", val readsOnly: Boolean = false,
+        val signed: String = "", val plan: Plan? = null,
+    )
+
+    /**
+     * What keeps an agent from working, as its last run said.
+     * @property kind limit, plan, credit, key, signin.
+     * @property until when a limit resets, a server time; empty when not said.
+     * @property link the provider's usage or billing page, or empty.
+     */
+    data class Plan(val kind: String, val say: String, val until: String = "", val fix: String = "", val link: String = "", val label: String = "")
 
     data class ModelUse(val what: String, val model: String)
 }

@@ -128,6 +128,7 @@ type Live struct {
 	feeds    map[string]bool     // the reads through a connector that run right now
 	plugs    map[string]plugged  // the last list of each agent's connectors
 	signs    map[string]signLook // how each agent was last seen signed in
+	plans    map[string]planLook // what last kept each agent from working: its plan, its limits, its sign-in
 	login    signInState         // the sign-in of an agent started from the page
 	rlook    repoLook            // the last list of repositories on GitHub
 	copies   copyState           // the copies of picked repositories being made
@@ -349,6 +350,7 @@ func (l *Live) Facts() model.Facts {
 		if e.Installed {
 			info.Signed, info.Checking = l.engineSigned(e.ID)
 			info.KeySaved = l.keySaved(e.ID)
+			info.Plan = l.enginePlan(e.ID)
 		}
 		setup.Engines = append(setup.Engines, info)
 		a := model.Access{ID: e.ID, Name: e.Name, Status: model.AccessMissing, Note: "Not found on this machine.", Fix: "Install it and sign in once in a terminal, then check again."}

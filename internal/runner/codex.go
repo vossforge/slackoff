@@ -140,6 +140,7 @@ func (codex) read(line []byte, r *reading) {
 			}
 		case "error":
 			r.signIn = r.signIn || signInTrouble(l.Item.Message)
+			r.erred(l.Item.Message)
 		}
 	case "turn.completed":
 		if l.Usage != nil {
@@ -154,6 +155,7 @@ func (codex) read(line []byte, r *reading) {
 		}
 	case "error":
 		r.signIn = r.signIn || signInTrouble(l.Message)
+		r.erred(l.Message)
 	}
 }
 
