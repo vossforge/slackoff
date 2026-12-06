@@ -119,6 +119,9 @@ func (l *Live) forgetSources(before, after []model.AlertSource) {
 
 // alerted is what is kept of one read of the alerts.
 type alerted struct {
+	// Shape is alertsShape for a read kept by this version; a read kept
+	// before the details were asked for has none.
+	Shape   int                `json:"shape,omitempty"`
 	Partial bool               `json:"partial,omitempty"`
 	Groups  []model.ErrorGroup `json:"groups"`
 }
@@ -137,17 +140,19 @@ func alertsPrompt(src model.AlertSource) func([]string) string {
 
 `+readRules+`
 
+A search shows only a preview of a message, and alert bots (Sentry, Datadog, PagerDuty, Grafana, Google Cloud and the like) put most of what they say in attachments, blocks and fields. So open every alert itself with the tool that reads the channel's history or one message, and read the replies in its thread too.
+
 Answer with one JSON object of this shape:
 {"connected": true,
  "team_domain": "the workspace's domain as in its links (acme for acme.slack.com)",
  "complete": true when you reached messages %d days old or the start of the channel, false when the read stopped early for another reason than the page limit,
  "partial": true when you stopped at the page limit,
- "alerts": [{"ts": "the alert message's ts exactly as the chat gives it",
+ "alerts": [{"ts": "the alert message's own ts exactly as the chat gives it, not a reply's",
    "channel_id": "the channel's id exactly as the chat gives it",
    "title": "what failed, in your own words, 12 words at most, without ids, numbers or names of customers",
    "signature": "the alert's error line (the exception or error message), as written",
    "reacted": true when the alert has a reaction or a reply from a person,
-`+detailFields("the alert's full text as posted", "a stack trace in the alert or its thread")+`}]}`, src.Place, through, AlertDays, alertPage, alertPages, AlertDays)
+`+detailFields(`the alert's full text as posted: its text, the text of its attachments and blocks, and each of its fields as one line \"Name: value\" (such as Service: api), for every alert`, "a stack trace in the alert or its thread, as written, for every alert")+`}]}`, src.Place, through, AlertDays, alertPage, alertPages, AlertDays)
 		}
 		what, id, site, reacted, stack := alertWords(src)
 		return fmt.Sprintf(`Read %s, %s.
@@ -166,16 +171,17 @@ Answer with one JSON object of this shape:
    "reacted": %s,
    "status": "the state the source gives it (such as unresolved, triggered, acknowledged, resolved, ignored, muted), or empty",
    "assigned": true when the source shows it assigned to someone, otherwise false,
-`+detailFields("the full error message as the source gives it", stack)+`}]}`, what, through, AlertDays, alertPage, alertPages, site, AlertDays, id, reacted)
+`+detailFields("the full error message as the source gives it, for the newest alert of each error only, else empty", stack+", as written, for the newest alert of each error only, else empty")+`}]}`, what, through, AlertDays, alertPage, alertPages, site, AlertDays, id, reacted)
 	}
 }
 
 // detailFields asks for what the source says of an error, for the owner to
-// read on a tap. Only the newest alert of each error carries it, so the
-// answer stays small.
+// read on a tap. A source that groups the errors itself gives the message
+// of the newest alert of each only, so the answer stays small; a chat does
+// not group them, so there every alert carries its own.
 func detailFields(message, stack string) string {
-	return `   "message": "` + message + `, for the newest alert of each error only, else empty",
-   "stack": "` + stack + `, as written, for the newest alert of each error only, else empty",
+	return `   "message": "` + message + `",
+   "stack": "` + stack + `",
    "where": "where it happened: file and line, or the function, or empty",
    "service": "the service or project it happened in, or empty",
    "environment": "the environment it happened in (such as production), or empty",
@@ -355,7 +361,10 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 			link    string
 			title   string
 			reacted bool
-			detail  *model.ErrorDetail
+			// signature is the alert's error line; detail, what the
+			// source told of it beyond that line
+			signature string
+			detail    *model.ErrorDetail
 		}
 		groups := map[string][]one{}
 		seen := map[string]bool{}
@@ -387,11 +396,16 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 				continue
 			}
 			seen[key] = true
-			o.detail = errorDetail(a.Message, a.Signature, a.Stack, a.Where, a.Service, a.Env, a.FirstSeen, a.LastSeen, a.Count)
+			o.signature = a.Signature
+			o.detail = errorDetail(a.Message, a.Stack, a.Where, a.Service, a.Env, a.FirstSeen, a.LastSeen, a.Count)
+			if src.Kind == "chat" || src.Kind == "other" {
+				// what a bot posted as fields fills what the answer left empty
+				o.detail = mergeDetail(o.detail, botDetail(a.Message, a.Stack))
+			}
 			id := fingerprint(a.Signature) // the same error on any day is one group
 			groups[id] = append(groups[id], o)
 		}
-		out := alerted{Partial: got.Partial, Groups: []model.ErrorGroup{}}
+		out := alerted{Shape: alertsShape, Partial: got.Partial, Groups: []model.ErrorGroup{}}
 		for id, list := range groups {
 			g := model.ErrorGroup{ID: id, Alerts: []model.Alert{}, Source: sourceName(src)}
 			sort.SliceStable(list, func(a, b int) bool { return list[a].at.After(list[b].at) })
@@ -399,6 +413,8 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 				g.Alerts = append(g.Alerts, model.Alert{Time: o.at, Link: o.link})
 				g.Detail = mergeDetail(g.Detail, o.detail) // the newest first
 			}
+			// with no message from any alert, the error line is the message
+			g.Detail = mergeDetail(g.Detail, errorDetail(list[0].signature, "", "", "", "", "", "", 0))
 			g.Title, g.Reacted = list[0].title, list[0].reacted
 			out.Groups = append(out.Groups, g)
 		}
@@ -496,12 +512,9 @@ const (
 
 // errorDetail keeps what the source said of one alert, cut to size; nil
 // when it said nothing. The error line stands in for a missing message.
-func errorDetail(message, signature, stack, where, service, env, first, last string, count int) *model.ErrorDetail {
+func errorDetail(message, stack, where, service, env, first, last string, count int) *model.ErrorDetail {
 	d := model.ErrorDetail{Message: block(message, detailMessage), Stack: block(stack, detailStack), Where: oneLine(where, 300),
 		Service: oneLine(service, 100), Environment: oneLine(env, 60), FirstSeen: seenAt(first), LastSeen: seenAt(last), Count: max(count, 0)}
-	if d.Message == "" {
-		d.Message = block(signature, detailMessage)
-	}
 	if d == (model.ErrorDetail{}) {
 		return nil
 	}
@@ -510,7 +523,14 @@ func errorDetail(message, signature, stack, where, service, env, first, last str
 
 // mergeDetail fills what the newer detail lacks from the older one; the
 // first seen is the earlier, the last seen the later, the count the higher.
+// A detail that holds nothing counts as none.
 func mergeDetail(newer, older *model.ErrorDetail) *model.ErrorDetail {
+	if newer != nil && *newer == (model.ErrorDetail{}) {
+		newer = nil
+	}
+	if older != nil && *older == (model.ErrorDetail{}) {
+		older = nil
+	}
 	switch {
 	case newer == nil && older == nil:
 		return nil
@@ -579,7 +599,7 @@ func (l *Live) alertsFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	for _, src := range f.Settings.AlertSources {
 		k := sourceFeed(src)
 		s := l.fed(k.id)
-		if last, ok := l.idle(k.id); engineReady && ok && olderThan(last.Tried, now, AlertsEvery) {
+		if last, ok := l.idle(k.id); engineReady && ok && (olderThan(last.Tried, now, AlertsEvery) || olderShape(last)) {
 			l.readFeed(k, feedRead{prompt: alertsPrompt(src), keep: keepAlerted(src, now)}, false)
 		}
 		f.Errors.Reading = f.Errors.Reading || l.feeding(k.id)
@@ -617,13 +637,27 @@ func (l *Live) errorGroups() []model.ErrorGroup {
 	return mergeGroups(reads)
 }
 
+// alertsShape is the shape of the reads this version keeps: 2 since every
+// chat alert is read in full, with its details.
+const alertsShape = 2
+
+// olderShape says a read was kept by an older version, without the details
+// this one asks for: it is read again at once, not after the hour. Once:
+// when that read fails, the old one stays and the hour counts again.
+func olderShape(s fed) bool {
+	var a struct {
+		Shape int `json:"shape"`
+	}
+	return len(s.Data) > 0 && !s.Failed && json.Unmarshal(s.Data, &a) == nil && a.Shape < alertsShape
+}
+
 // readAlerts reads every alert source in the background, each at most
 // once an hour: also the owner's refresh waits for the hour.
 func (l *Live) readAlerts(fresh bool) {
 	now := l.o.Now().UTC()
 	for _, src := range l.settings().AlertSources {
 		k := sourceFeed(src)
-		if olderThan(l.fed(k.id).Tried, now, AlertsEvery) {
+		if s := l.fed(k.id); olderThan(s.Tried, now, AlertsEvery) || olderShape(s) {
 			l.readFeed(k, feedRead{prompt: alertsPrompt(src), keep: keepAlerted(src, now)}, fresh)
 		}
 	}
