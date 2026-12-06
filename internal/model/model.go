@@ -385,6 +385,9 @@ type PullRequest struct {
 	// Changes is what the latest reviewer who asked for changes asked,
 	// while the pull request waits for them; nil otherwise.
 	Changes *ChangesAsk `json:"changesAsked,omitempty"`
+	// CommitTitles are the headlines of its first commits, as the code host
+	// gives them: the tracker keys they name join it to its tickets.
+	CommitTitles []string `json:"commitTitles,omitempty"`
 }
 
 // ChangesAsk is what a reviewer asked to change, as the code host keeps

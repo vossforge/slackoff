@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, loadChat, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark, byTicket, ticketGroup, alsoFor } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -346,7 +346,7 @@ export function home() {
   // what to do first comes first in each column: what blocks others, what is
   // broken, what is close to done, then the longest waiting (rules.rank)
   const rank = new Map((d.order || []).map((r, i) => [r.kind + ":" + r.id, i]));
-  const column = (...lists) => lists.flatMap(([kind, ids]) => (ids || []).map((id, i) => ({ el: make[kind](id), at: rank.get(kind + ":" + id) ?? rank.size + i })))
+  const column = (...lists) => lists.flatMap(([kind, ids]) => (ids || []).map((id, i) => ({ id, el: make[kind](id), at: rank.get(kind + ":" + id) ?? rank.size + i })))
     .filter((c) => c.el).sort((a, b) => a.at - b.at);
   const columns = [
     column(["question", d.questions], ["plan", d.plans], ["approval", d.approvals], ["message", d.messages]),
@@ -358,6 +358,11 @@ export function home() {
   const top = columns.flat().filter((c) => c.at < rank.size).sort((a, b) => a.at - b.at)[0];
   if (top) metaOf(top.el)?.append(h("span", { class: "muted small first" }, "first"));
   const [assistant, mine, reviews, colleagues] = columns.map((c) => c.map(({ el }) => el));
+  // my pull requests by ticket: one card for a ticket with all of its, where the most urgent of them would be;
+  // each keeps its own card, rank and mark inside; those for no ticket after, as they are
+  const mineCards = byTicket(columns[1]).map((g) => ({ ...g, at: Math.min(...g.items.map((c) => c.at)) }))
+    .sort((a, b) => !a.key - !b.key || a.at - b.at)
+    .map((g) => g.key ? ticketGroup(g.key, g.items.map((c) => { const also = alsoFor(c.id, g.key); if (also) metaOf(c.el)?.append(also); return c.el; }), g.items.length) : g.items[0].el);
   // The line under the heading names every block, so nothing hides behind "more".
   const summary = [
     [assistant.length, "from the assistant"],
@@ -379,7 +384,7 @@ export function home() {
     summary || code || talk ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
     homeGrid([ // by where it comes from: the assistant, the code host, the chat
       [{ title: "The assistant asks" }, ...assistant.map((card) => ({ card }))],
-      [{ title: ["My pull requests", readingMark("code")], keep: !!code }, ...mine.map((card) => ({ card })), ...(reviews.length ? [{ title: ["Your review is asked", readingMark("code")] }] : []), ...reviews.map((card) => ({ card }))],
+      [{ title: ["My pull requests", readingMark("code")], keep: !!code }, ...mineCards.map((card) => ({ card })), ...(reviews.length ? [{ title: ["Your review is asked", readingMark("code")] }] : []), ...reviews.map((card) => ({ card }))],
       [{ title: ["Colleagues ask", readingMark("chat")], keep: !!talk }, ...colleagues.map((card) => ({ card }))],
     ]));
 }
@@ -423,15 +428,16 @@ function requestRow(r) {
 export function pulls() {
   const s = state.snap;
   const open = s.pullRequests.filter((p) => p.state !== "merged");
-  let mine = 0;
-  const blocks = GROUPS.map(([group, label]) => {
-    const list = open.filter((p) => prView(p.id).group === group);
-    if (!list.length) return null;
-    const tasks = [...new Set(list.map((p) => p.task))]; // pull requests of one task stay next to each other
-    list.sort((a, b) => tasks.indexOf(a.task) - tasks.indexOf(b.task));
-    const needsMe = NEEDS_ME.has(group);
-    if (needsMe) mine += list.length;
-    return box(label, list.map((p) => prRow(p)), { key: "prs:" + group, open: needsMe, count: list.length, tone: group === "problem" ? "warn" : needsMe ? "mine" : "", note: needsMe ? "waits for you" : "" });
+  const order = GROUPS.map(([g]) => g), at = (p) => order.indexOf(prView(p.id).group);
+  const mine = open.filter((p) => NEEDS_ME.has(prView(p.id).group)).length; // each pull request counts for itself
+  // the pull requests of one ticket together, in the box of the most urgent of them; those for no ticket after
+  const parts = byTicket(open.filter((p) => at(p) >= 0)).map((g) => ({ ...g, box: Math.min(...g.items.map(at)) }));
+  const blocks = GROUPS.map(([group, label], i) => {
+    const here = parts.filter((g) => g.box === i);
+    if (!here.length) return null;
+    const count = here.reduce((n, g) => n + g.items.length, 0), needsMe = NEEDS_ME.has(group);
+    const rows = here.map((g) => g.key ? ticketGroup(g.key, g.items.sort((a, b) => at(a) - at(b)).map((p) => prRow(p, { ticket: g.key })), g.items.length) : prRow(g.items[0]));
+    return box(label, rows, { key: "prs:" + group, open: needsMe, count, tone: group === "problem" ? "warn" : needsMe ? "mine" : "", note: needsMe ? "waits for you" : "" });
   });
   const requests = s.reviewRequests, asked = requests.filter((r) => !r.verdict).length;
   const host = s.codeHost, from = host?.names || "the code host"; // one's own data: how fresh the reading of the code host is

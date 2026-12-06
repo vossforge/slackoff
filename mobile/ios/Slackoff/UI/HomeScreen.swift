@@ -83,7 +83,7 @@ struct HomeScreen: View {
                 ForEach(page.sections) { section in
                     VStack(alignment: .leading, spacing: 8) {
                         if !section.title.isEmpty { Text(section.title + (section.reading ? Reading.mark : "")).font(Type.section).accessibilityAddTraits(.isHeader).padding(.bottom, 2) }
-                        ForEach(section.cards) { CardView(card: $0).id($0.id) }
+                        ByTicket(items: section.cards, ticket: \.ticket) { CardView(card: $0).id($0.id) }
                     }
                     .padding(.top, 10)
                 }

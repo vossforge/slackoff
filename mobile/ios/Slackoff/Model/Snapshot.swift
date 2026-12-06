@@ -1878,6 +1878,8 @@ struct TaskPull: Decodable, Equatable, Sendable {
     var review = ""
     var link = ""
     var host = ""
+    /// The other tickets it is for, besides this task's.
+    var also: [String] = []
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -1889,6 +1891,7 @@ struct TaskPull: Decodable, Equatable, Sendable {
         review = c.read("review", or: "")
         link = c.read("link", or: "")
         host = c.read("host", or: "")
+        also = c.read("also", or: [])
     }
 }
 
@@ -1916,6 +1919,8 @@ struct TurnView: Decodable, Equatable, Sendable {
     var pulls: [TaskPull] = []
     var repos = 0
     var pullsOff = ""
+    /// For a pull request: the tracker tickets it is for, the main one first (from its task, branch, title, description and commits).
+    var tickets: [String] = []
 
     init() {}
 
@@ -1936,6 +1941,7 @@ struct TurnView: Decodable, Equatable, Sendable {
         pulls = c.read("pulls", or: [])
         repos = c.read("repos", or: 0)
         pullsOff = c.read("pullsOff", or: "")
+        tickets = c.read("tickets", or: [])
     }
 
     struct Todo: Decodable, Equatable, Sendable {

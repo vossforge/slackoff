@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ const pullsAnswer = `{"data":{
    "createdAt":"2026-03-01T09:00:00Z","updatedAt":"2026-03-03T10:00:00Z","baseRefName":"main","headRefName":"agent/t-1-round-prices","headRefOid":"abc123","mergeable":"CONFLICTING",
    "author":{"login":"example-login"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
    "reviewDecision":"CHANGES_REQUESTED",
+   "named":{"nodes":[{"commit":{"messageHeadline":"KITE-12 round once"}},{"commit":{"messageHeadline":"tidy"}}]},
    "timelineItems":{"nodes":[
      {"createdAt":"2026-03-01T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
      {"createdAt":"2026-03-02T10:00:00Z","requestedReviewer":{"login":"rosa-lin"}},
@@ -114,6 +116,9 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 	p := got.Mine[0]
 	if p.Repo != "example-org/shop" || p.Number != 12 || p.Author != "example-login" || p.Head != "agent/t-1-round-prices" || p.Base != "main" || p.DefaultBranch != "main" || p.HeadCommit != "abc123" {
 		t.Errorf("the pull request: %+v", p)
+	}
+	if !slices.Equal(p.Commits, []string{"KITE-12 round once", "tidy"}) {
+		t.Errorf("its commit messages, where a ticket may be named: %q", p.Commits)
 	}
 	if !p.Conflict || p.Decision != ReviewChanges || p.CI != CheckFail || p.Draft || p.Merged {
 		t.Errorf("its state: conflict %v, decision %q, checks %q", p.Conflict, p.Decision, p.CI)

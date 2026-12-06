@@ -20,7 +20,7 @@ struct PullsScreen: View {
                 if let nothing = page.nothing { EmptyLine(nothing) }
                 ForEach(page.groups) { group in
                     Fold(group.title + " (\(group.rows.count))" + (group.note.isEmpty ? "" : " · " + group.note), open: group.open, wrong: group.wrong) {
-                        ForEach(group.rows) { row in
+                        ByTicket(items: group.rows, ticket: \.ticket) { row in
                             if let to = row.to {
                                 NavigationLink(value: to) { PullRowView(row: row) }.buttonStyle(.plain)
                             } else {

@@ -64,6 +64,7 @@ import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.KeyLink
 import com.vossforge.slackoff.model.TaskPullList
+import com.vossforge.slackoff.model.TicketHead
 import com.vossforge.slackoff.model.Talk
 import com.vossforge.slackoff.model.CardSource
 import com.vossforge.slackoff.model.HomeCard
@@ -403,6 +404,42 @@ fun KeyLinks(keys: List<KeyLink>) {
         }
         OutMark(k.tracker, "Open ${k.key} in the tracker")
         Text("  ", style = Type.small)
+    }
+}
+
+/** One ticket's head over its pull requests: the key (to its task), the task's title, and how many. */
+@Composable
+fun TicketHeadView(head: TicketHead) {
+    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        KeyLinks(listOf(head.key))
+        if (head.title.isNotEmpty()) Text(head.title + "  ", Modifier.weight(1f, fill = false), style = Type.title)
+        Text(head.count, style = Type.small, color = palette.soft)
+    }
+}
+
+/**
+ * A list of things about pull requests, those of one ticket together as one card under the ticket's head
+ * (the model puts them next to each other); the rest as they are.
+ */
+@Composable
+fun <T> ByTicket(items: List<T>, ticketOf: (T) -> TicketHead?, item: @Composable (T) -> Unit) {
+    var i = 0
+    while (i < items.size) {
+        val head = ticketOf(items[i])
+        if (head == null) {
+            item(items[i])
+            i++
+            continue
+        }
+        var j = i
+        while (j < items.size && ticketOf(items[j])?.key?.key == head.key.key) j++
+        val run = items.subList(i, j)
+        val shape = RoundedCornerShape(10.dp)
+        Column(Modifier.fillMaxWidth().border(1.dp, palette.line, shape).padding(8.dp), Arrangement.spacedBy(8.dp)) {
+            TicketHeadView(head)
+            for (t in run) item(t)
+        }
+        i = j
     }
 }
 

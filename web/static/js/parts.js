@@ -407,6 +407,39 @@ export function keyLink(key, known = false) {
   return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key), out ? [" ", out] : null);
 }
 
+/** The tickets of the tracker a pull request is for, the main one first: the server reads them from its task,
+ * branch, title, description and commit messages (rules.PullTickets). */
+export const ticketsOf = (id) => prView(id)?.tickets || [];
+
+/** Things about pull requests gathered under the first ticket each is for, in the order the first of each
+ * ticket comes; those for no ticket after them, each on its own. A pull request for two tickets is under the
+ * first, and says "also" the other (alsoFor). */
+export function byTicket(items, idOf = (x) => x.id) {
+  const groups = new Map(), loose = [];
+  for (const it of items) {
+    const k = ticketsOf(idOf(it))[0];
+    if (!k) loose.push({ key: "", items: [it] });
+    else if (groups.has(k)) groups.get(k).items.push(it);
+    else groups.set(k, { key: k, items: [it] });
+  }
+  return [...groups.values(), ...loose];
+}
+
+/** One ticket as a card: its key (to the task, when there is one) and title, then its pull requests. */
+export function ticketGroup(key, rows, count) {
+  const t = task(key);
+  return h("section", { class: "ticket-group", data: { ticket: key } },
+    h("div", { class: "ticket-head" }, keyLink(key), t?.title ? h("span", { class: "ticket-title" }, t.title) : null,
+      h("span", { class: "muted small" }, count === 1 ? "1 pull request" : count + " pull requests")),
+    rows);
+}
+
+/** "also KITE-14": quietly, the other tickets a pull request is for, where it shows under one of them. */
+export function alsoFor(id, but, others = null) {
+  const rest = (others || ticketsOf(id)).filter((k) => k !== but);
+  return rest.length ? h("span", { class: "muted small also" }, "also ", rest.map((k, i) => [i ? ", " : "", keyLink(k)])) : null;
+}
+
 /** The pull requests of a task, from every code host and repository: grouped by repository when there are several. */
 export function taskPulls(key) {
   const v = taskView(key), pulls = v.pulls || [];
@@ -414,7 +447,8 @@ export function taskPulls(key) {
   const row = (p, repo) => h("p", { class: "line-item pull-line" },
     repo ? h("span", { class: "muted" }, p.repo + " · ") : null,
     prById(p.id) ? h("a", { href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", {}, p.title),
-    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "") + (toPushLine(prById(p.id)) ? " · " + toPushLine(prById(p.id)) : "")), " ", outLink(p.link, p.host));
+    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "") + (toPushLine(prById(p.id)) ? " · " + toPushLine(prById(p.id)) : "")), " ", outLink(p.link, p.host),
+    p.also?.length ? [" ", alsoFor(p.id, key, p.also)] : null);
   const repos = [...new Set(pulls.map((p) => p.repo))];
   return h("div", { class: "task-pulls" },
     h("p", { class: "muted small" }, pulls.length === 1 ? "1 pull request" : pulls.length + " pull requests", v.repos > 1 ? " · " + v.repos + " repos" : "",
@@ -435,15 +469,16 @@ export function commitList(p) {
   { key: "commits:" + p.id, open: p.toPush > 0, count: cs.length, note: toPushLine(p), pad: true });
 }
 
-/** One pull request as a line of a list: what it is, where it lives, what happens next. */
-export function prRow(p) {
+/** One pull request as a line of a list: what it is, where it lives, what happens next. Under a ticket's card
+ * (ticket) its key is the card's; the row says only what else it is for. */
+export function prRow(p, { ticket = "" } = {}) {
   const v = prView(p.id), who = reviewersLine(p);
   const repoDefault = state.snap.repositories.find((r) => r.name === p.repo)?.defaultBranch || "main";
   return h("article", { class: "pr-row" }, source(p.number ? "pr" : "local", p.host),
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("a", { class: "title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title), stateBadge(p), p.number ? ciBadge(p) : null),
       h("div", { class: "meta" },
-        keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
+        ticket ? alsoFor(p.id, ticket) : keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
         p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null,
         p.toPush ? h("span", {}, toPushLine(p)) : null),

@@ -15,6 +15,8 @@ data class TaskPull(
     val review: String = "",
     val link: String = "",
     val host: String = "",
+    /** The other tickets it is for, besides this task's. */
+    val also: List<String> = emptyList(),
 )
 
 /**
@@ -38,7 +40,7 @@ fun taskPulls(s: Snapshot, key: String): TaskPullList? {
     val several = v.repos > 1
     fun row(p: TaskPull) = TaskPullList.Row(
         p.title,
-        listOf(if (several) "" else p.repo, p.state, p.review, toPushLine(s.pullRequests.firstOrNull { it.id == p.id }?.toPush ?: 0)).filter { it.isNotEmpty() }.joinToString(" · "),
+        listOf(if (several) "" else p.repo, p.state, p.review, toPushLine(s.pullRequests.firstOrNull { it.id == p.id }?.toPush ?: 0), alsoLine(p.also)).filter { it.isNotEmpty() }.joinToString(" · "),
         to = if (s.pullRequests.any { it.id == p.id }) Place.Changes(p.id) else null,
         out = codeHostLink(p.link),
     )
@@ -65,3 +67,37 @@ fun keyLink(s: Snapshot, key: String, known: Boolean = false): KeyLink? {
     val t = s.tasks.firstOrNull { it.key == key }
     return KeyLink(key, if (t != null || known) Place.Task(key) else null, codeHostLink(t?.link.orEmpty()))
 }
+
+/**
+ * One ticket of the tracker as a card over its pull requests: its key (to the task, when there is one),
+ * the task's title, and "2 pull requests".
+ */
+data class TicketHead(val key: KeyLink, val title: String, val count: String)
+
+/** The tickets a pull request is for, the main one first, as the server read them. */
+fun Snapshot.ticketsOf(id: String): List<String> = derived.prs[id]?.tickets.orEmpty()
+
+/**
+ * Things about pull requests gathered under the first ticket each is for, in the order the first of each
+ * ticket comes; those for no ticket after them, each on its own with an empty key. One for two tickets is
+ * under the first and says "also" the other.
+ */
+fun <T> byTicket(s: Snapshot, items: List<T>, idOf: (T) -> String): List<Pair<String, List<T>>> {
+    val groups = LinkedHashMap<String, MutableList<T>>()
+    val loose = mutableListOf<Pair<String, List<T>>>()
+    for (it in items) {
+        val k = s.ticketsOf(idOf(it)).firstOrNull()
+        if (k == null) loose += "" to listOf(it) else groups.getOrPut(k) { mutableListOf() } += it
+    }
+    return groups.map { (k, v) -> k to v.toList() } + loose
+}
+
+fun ticketHead(s: Snapshot, key: String, count: Int) = TicketHead(
+    keyLink(s, key) ?: KeyLink(key), s.tasks.firstOrNull { it.key == key }?.title.orEmpty(), Words.plural(count, "1 pull request", "$count pull requests"),
+)
+
+/** "also KITE-14", quietly; empty when there is no other ticket. */
+fun alsoLine(others: List<String>) = if (others.isEmpty()) "" else "also " + others.joinToString(", ")
+
+/** What else a pull request shown under [ticket] is for. */
+fun Snapshot.alsoFor(id: String, ticket: String) = alsoLine(ticketsOf(id).filter { it != ticket })

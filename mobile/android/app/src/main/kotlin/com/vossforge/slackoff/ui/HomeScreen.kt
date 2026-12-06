@@ -144,7 +144,7 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                 for (section in page.sections) {
                     Column(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp)) {
                         if (section.title.isNotEmpty()) Text(section.title + (if (section.reading) com.vossforge.slackoff.model.Reading.MARK else ""), Modifier.padding(bottom = 2.dp).semantics { heading() }, style = Type.section)
-                        for (c in section.cards) {
+                        ByTicket(section.cards, { it.ticket }) { c ->
                             CardView(c, Modifier.onGloballyPositioned { places[c.id] = it.positionInRoot().y - top + scroll.value })
                         }
                     }

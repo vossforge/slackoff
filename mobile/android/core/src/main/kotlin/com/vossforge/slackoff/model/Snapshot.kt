@@ -1135,6 +1135,8 @@ data class TurnView(
     val pulls: List<TaskPull> = emptyList(),
     val repos: Int = 0,
     val pullsOff: String = "",
+    /** For a pull request: the tracker tickets it is for, the main one first (from its task, branch, title, description and commits). */
+    val tickets: List<String> = emptyList(),
 )
 
 /** What a text holds when it is one JSON object, and null when it is anything else. */
@@ -1185,9 +1187,9 @@ private fun JsonObject.view() = TurnView(
     text("turn"), text("text"), text("since"), list("actions") { it.text("text") }, text("problem"), flag("running"),
     text("group"), flag("mergeable"), text("mergeBlock"), number("unfixedNotes"), number("column"),
     list("pulls") {
-        TaskPull(it.text("id"), it.text("repo"), it.number("number"), it.text("title"), it.text("state"), it.text("review"), it.text("link"), it.text("host"))
+        TaskPull(it.text("id"), it.text("repo"), it.number("number"), it.text("title"), it.text("state"), it.text("review"), it.text("link"), it.text("host"), it.texts("also"))
     },
-    number("repos"), text("pullsOff"),
+    number("repos"), text("pullsOff"), texts("tickets"),
 )
 
 private fun JsonObject.project() = Project(

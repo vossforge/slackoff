@@ -155,6 +155,9 @@ type Pull struct {
 	Threads      []Thread
 	Created      time.Time
 	Updated      time.Time
+	// Commits are the headlines of its first commits, where the code host
+	// gives them with the list.
+	Commits []string
 }
 
 // Pulls is everything one reading returns.

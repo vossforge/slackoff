@@ -572,6 +572,13 @@ a.go-row:hover { background: var(--raised); }
 .column, .small-card .card-top > *, .small-card .task-pulls { min-width: 0; }
 .small-card .title, .small-card .key, .small-card .task-pulls { overflow-wrap: anywhere; }
 .task-pulls { margin: 8px 0; }
+/* one ticket of the tracker and its pull requests, one card */
+.ticket-group { margin: 0 0 8px; padding: 10px 10px 2px; border: 1px solid var(--line); border-left: 3px solid var(--accent-soft); border-radius: var(--radius); }
+.ticket-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 0 4px 8px; }
+.ticket-title { font-weight: 600; }
+.ticket-group .row-item { margin: 0 0 8px; box-shadow: none; }
+.group .ticket-group { margin: 8px; }
+.also .key { color: inherit; }
 .task-pulls .line-item { padding: 5px 0; font-size: 13.5px; }
 .commit { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; font-size: 13.5px; }
 .commit code { color: var(--soft); flex: none; }
