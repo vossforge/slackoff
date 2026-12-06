@@ -33,7 +33,7 @@ struct ErrorsPage: Equatable, Sendable {
         let e = s.errors
         failed = !e.error.isEmpty
         note = (failed ? "The alert channel could not be read: " + e.error : e.readAt.isEmpty ? "" : "Alerts of the last 7 days, read " + Words.ago(e.readAt, now: now))
-            + (e.partial ? " Only the newest alerts are shown." : "")
+            + (e.partial ? " Only the newest alerts are shown." : "") + (s.reading.alerts ? Reading.mark : "")
         guard !e.groups.isEmpty else {
             nothing = "No errors this week."
             return

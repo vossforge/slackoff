@@ -584,7 +584,7 @@ struct AssistantScreen: View {
             }
             // what the conversation offers beside itself: read everything again, or start from nothing
             Flow {
-                Button(looking ? "Looking, about a minute…" : "Refresh context") { Task { await store.refreshContext() } }.disabled(looking || busy)
+                Button(looking ? "Reading…" : "Refresh context") { Task { await store.refreshContext() } }.disabled(looking || busy)
                 Button("New chat") {
                     asked = Asked(confirm: Confirm(title: "Start a new chat?", lines: ["Everything said in this chat is removed. The next question starts from nothing."],
                                                    yes: "Start a new chat")) { [store] in

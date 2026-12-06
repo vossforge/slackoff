@@ -116,6 +116,7 @@ func TestTheChatIsLookedAtEveryFourHoursAndAFailedLookIsTriedAgain(t *testing.T)
 	}
 
 	// A look the owner asked for is told at once when it fails.
+	f.clock = f.clock.Add(FreshFor) // a look a moment old is not looked again
 	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 		t.Fatal(err)
 	}

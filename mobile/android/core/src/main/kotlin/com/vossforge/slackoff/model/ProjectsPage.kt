@@ -204,6 +204,8 @@ data class ProjectPage(
     data class DocRow(val id: String, val title: String, val note: String = "", val to: Place? = null, val link: String? = null, val writing: Boolean = false)
 
     companion object {
+        /** Said among the facts while the tracker is read again. */
+        const val READING_TRACKER = "Reading the tracker…"
         const val MOVE_UP = "Move up"
         const val MOVE_DOWN = "Move down"
         const val NEW_TASK = "New task"
@@ -294,7 +296,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
         deadline = p.brief?.deadline?.let { d ->
             Words.instant(d.time)?.let { ProjectPage.Deadline(Words.day(d.time, zone), d.text, Words.ago(d.time, now), soon = Duration.between(now, it) <= soonWithin) }
         },
-        facts = listOfNotNull(p.nextMeeting?.let { "${it.text} · ${Words.day(it.time, zone)}" }, "${p.notes.size} knowledge notes".takeIf { p.notes.isNotEmpty() }),
+        facts = listOfNotNull(p.nextMeeting?.let { "${it.text} · ${Words.day(it.time, zone)}" }, "${p.notes.size} knowledge notes".takeIf { p.notes.isNotEmpty() }, ProjectPage.READING_TRACKER.takeIf { s.reading.tracker }),
         board = (listOf("Not started") + s.stages.drop(1)).mapIndexedNotNull { i, name ->
             val cards = tasks.filter { view(it).column == i }.map { t ->
                 val v = view(t)

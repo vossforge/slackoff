@@ -62,12 +62,17 @@ data class Snapshot(
     val learned: Learned? = null,
     /** What was clicked through in the app for a task, by its key. */
     val uiScenarios: Map<String, List<UiScenario>> = emptyMap(),
+    /** Which blocks the server is reading again now; each fills by itself when its read lands. */
+    val reading: Reading = Reading(),
 ) {
     /** The invented data of the demo, not the owner's own. */
     val isDemo get() = app.mode == "demo"
 
     /** The owner's own data: only what the app really read is shown. */
     val isOwn get() = app.mode == "real"
+
+    /** Whether any block is being read again, the chat's own look included. */
+    val readingAny get() = chat.looking || reading.any
 
     /** Whether a part of the app has what it needs: always in the demo, by what is connected otherwise. */
     fun can(id: String) = !isOwn || capabilities.any { it.id == id && it.state == "ready" }
@@ -215,6 +220,7 @@ data class Snapshot(
             waitingAnswers = o.list("waitingAnswers") {
                 WaitingAnswer(it.text("project"), it.text("task"), it.text("person"), it.text("about"), it.text("since"), it.flag("sent"), it.text("reminded"))
             },
+            reading = o.part("reading").let { r -> Reading(r.flag("code"), r.flag("tracker"), r.flag("chat"), r.flag("alerts")) },
             errors = o.part("errors").let { e ->
                 Errors(
                     readAt = e.text("readAt"), error = e.text("error"), partial = e.flag("partial"),
@@ -915,6 +921,19 @@ data class ReviewRequest(
 
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */
 data class Draft(val id: String, val file: String, val line: Int, val side: String, val text: String, val mine: Boolean)
+
+/**
+ * The blocks being read again: [code] the pull requests and reviews, [tracker], [chat] and [alerts].
+ * What was read before is shown meanwhile, with a quiet "reading…" beside the block.
+ */
+data class Reading(val code: Boolean = false, val tracker: Boolean = false, val chat: Boolean = false, val alerts: Boolean = false) {
+    val any get() = code || tracker || chat || alerts
+
+    companion object {
+        /** The quiet word beside a block whose new read has not landed yet. */
+        const val MARK = " · reading…"
+    }
+}
 
 /**
  * @property note [error] with its link, and whether something the owner set up is broken; only a broken one is a warning.

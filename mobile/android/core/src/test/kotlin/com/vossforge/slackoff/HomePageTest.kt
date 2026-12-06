@@ -481,7 +481,7 @@ class HomePageTest {
         assertEquals(Deed.Send(Action("context.refresh")), look.button.does)
 
         val looking = blocks(Fixture.changed { it.inside("chat") { c -> c.with("looking", json("true")).with("error", "the chat did not answer") } }, Fixture.now)
-        assertEquals("Looking, about a minute…", looking.chatLook?.text)
+        assertEquals("Reading…", looking.chatLook?.text)
         assertFalse("no warning while it looks again", looking.chatLook!!.warn)
         assertTrue(looking.chatLook!!.looking)
         val failed = blocks(Fixture.changed { it.inside("chat") { c -> c.with("error", "the chat did not answer") } }, Fixture.now)

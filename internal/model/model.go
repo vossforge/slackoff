@@ -1181,6 +1181,14 @@ type AlertSource struct {
 	About string `json:"about,omitempty"`
 }
 
+// Reading names the reads under way, by the block they fill.
+type Reading struct {
+	Code    bool `json:"code,omitempty"`    // the pull requests and reviews, from the code hosts
+	Tracker bool `json:"tracker,omitempty"` // the tracker's tasks
+	Chat    bool `json:"chat,omitempty"`    // the team chat
+	Alerts  bool `json:"alerts,omitempty"`  // the alert channels
+}
+
 // Facts is everything a data source knows at one moment.
 type Facts struct {
 	FetchedAt time.Time `json:"fetchedAt"`
@@ -1190,7 +1198,11 @@ type Facts struct {
 	Learned   *Learned   `json:"learned,omitempty"`
 	// CodeHost says how fresh the pull requests read from the code host
 	// are; missing where none is connected.
-	CodeHost     *CodeHost    `json:"codeHost,omitempty"`
+	CodeHost *CodeHost `json:"codeHost,omitempty"`
+	// Reading says which blocks are being read right now: each page shows
+	// a quiet "reading…" by a block until its read lands, and the rest at
+	// once with what was read before.
+	Reading      Reading      `json:"reading"`
 	Owner        Owner        `json:"owner"`
 	People       []Person     `json:"people"`
 	Repositories []Repository `json:"repositories"`

@@ -130,13 +130,20 @@ func (l *Live) forgetFeed(id string) { _ = l.o.Store.DeleteMeta(metaFeed(id)) }
 
 // readFeeds reads every feed the owner set up again, now, because the owner
 // asked: also one whose last read failed, and with a fresh list of the
-// agent's connectors.
+// agent's connectors; but not one read well a moment ago (FreshFor). They
+// run side by side.
 func (l *Live) readFeeds() {
-	if _, _, err := l.pick(""); err != nil {
+	_, _, err := l.pick("")
+	kind, _ := trackerKindOf(l.settings().Tracker)
+	if l.stale(feedTracker) && (err == nil || direct(kind.id)) { // YouTrack is read without an agent
+		l.readTracker(true)
+	}
+	if err != nil {
 		return
 	}
-	l.readTracker(true)
-	l.readChat(true)
+	if l.stale(feedChat) {
+		l.readChat(true)
+	}
 	l.readAlerts(true)
 }
 

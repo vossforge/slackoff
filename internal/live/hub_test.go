@@ -59,11 +59,14 @@ func reading(t *testing.T, f *fixture, p github.Pulls) model.Facts {
 	return again(t, f)
 }
 
+// again is the owner's refresh, once the code hosts answered: it returns at
+// once, and the pull requests land after.
 func again(t *testing.T, f *fixture) model.Facts {
 	t.Helper()
 	if err := f.do(t, action.Action{Type: "context.refresh"}); err != nil {
 		t.Fatal(err)
 	}
+	until(t, "the code hosts are read", func() bool { return !f.readingNow().Code })
 	return f.Facts()
 }
 

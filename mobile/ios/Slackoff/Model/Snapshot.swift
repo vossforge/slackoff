@@ -52,6 +52,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var learned: Learned?
     /// The scenarios clicked through in the app, by task.
     var uiScenarios: [String: [Scenario]] = [:]
+    /// Which blocks the server is reading again now; each fills by itself when its read lands.
+    var reading = Reading()
 
     init() {}
 
@@ -89,6 +91,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         knowledge = c.read("knowledge", or: nil)
         learned = c.read("learned", or: nil)
         uiScenarios = c.read("uiScenarios", or: [:])
+        reading = c.read("reading", or: Reading())
     }
 
     private struct Assistant: Decodable {
@@ -105,6 +108,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     var isDemo: Bool { app.mode == "demo" }
     /// The owner's own data: only what the app really read is shown.
     var isOwn: Bool { app.mode == "real" }
+    /// Whether any block is being read again, the chat's own look included.
+    var readingAny: Bool { chat.looking || reading.any }
 
     /// Whether a part of the app has what it needs: always in the demo, by what is connected otherwise.
     func can(_ id: String) -> Bool {
@@ -266,6 +271,32 @@ struct Settings: Decodable, Equatable, Sendable {
 }
 
 /// The alerts of the last week as the server read them.
+/// The blocks being read again: `code` the pull requests and reviews, `tracker`, `chat` and `alerts`.
+/// What was read before is shown meanwhile, with a quiet "reading…" beside the block.
+struct Reading: Decodable, Equatable, Sendable {
+    var code = false
+    var tracker = false
+    var chat = false
+    var alerts = false
+
+    /// The quiet word beside a block whose new read has not landed yet.
+    static let mark = " · reading…"
+
+    var any: Bool { code || tracker || chat || alerts }
+
+    init(code: Bool = false, tracker: Bool = false, chat: Bool = false, alerts: Bool = false) {
+        (self.code, self.tracker, self.chat, self.alerts) = (code, tracker, chat, alerts)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        code = c.read("code", or: false)
+        tracker = c.read("tracker", or: false)
+        chat = c.read("chat", or: false)
+        alerts = c.read("alerts", or: false)
+    }
+}
+
 struct Errors: Decodable, Equatable, Sendable {
     var readAt = ""
     /// Why the alerts could not be read, when they could not.

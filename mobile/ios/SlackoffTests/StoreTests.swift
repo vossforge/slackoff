@@ -502,7 +502,7 @@ final class StoreTests: XCTestCase {
         let pressed = Task { await store.refreshContext() }
         for _ in 0..<5 { await Task.yield() }
         XCTAssertTrue(store.refreshing, "it turns at once")
-        XCTAssertEqual(store.home?.chatLook?.text, "Looking, about a minute…")
+        XCTAssertEqual(store.home?.chatLook?.text, "Reading…")
         XCTAssertEqual(store.home?.chatLook?.looking, true)
         // the server says it reads: it goes on turning until the reading is over
         let took = await pressed.value

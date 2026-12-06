@@ -21,12 +21,19 @@ const spinning = () => refreshButton().className.includes("spinning");
 // pressed: it spins before the server has answered
 refreshButton().on.click[0]();
 check(spinning(), "it spins at once");
-check(refreshButton("Refresh context").textContent === "Looking, about a minute…", "the words say it is looking");
+check(refreshButton("Refresh context").textContent === "Reading…", "the words say it is reading");
 // the server says it is reading: it goes on spinning until the reading is over
 await answered(true);
 check(spinning(), "it spins while the server reads");
 state.snap.chat.looking = false;
 check(!spinning(), "it stops once the reading is over");
+// any block still read keeps it spinning; each block says so itself
+const { readingNow, readingMark } = await import("../static/js/parts.js");
+state.snap.reading = { tracker: true };
+check(spinning() && readingNow("tracker") && !readingNow("code"), "the tracker still reads");
+check(readingMark("tracker")?.textContent.includes("reading…") && readingMark("code") == null, "only the block being read says reading…");
+state.snap.reading = {};
+check(!spinning(), "it stops once every block has landed");
 
 // the reading was over by the time the server answered: it stops
 refreshButton().on.click[0]();

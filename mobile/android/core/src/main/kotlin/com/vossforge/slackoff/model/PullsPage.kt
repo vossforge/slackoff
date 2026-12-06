@@ -64,9 +64,12 @@ fun pullsPage(s: Snapshot, now: Instant): PullsPage {
     }
     val requests = s.reviewRequests
     val asked = PullsGroup("Asked for your review", if (requests.any { !it.judged }) "waits for you" else "", open = true, rows = requests.map { row(it, s, now) })
+    // what was read before is shown at once; a new read under way says so quietly
+    val reading = s.reading.code
+    val said = if (open.isEmpty()) "" else (if (mine > 0) "$mine of ${open.size} wait for you." else "None of them waits for you.") + " The rest is with reviewers or the assistant."
     return PullsPage(
-        summary = if (open.isEmpty()) "" else (if (mine > 0) "$mine of ${open.size} wait for you." else "None of them waits for you.") + " The rest is with reviewers or the assistant.",
-        nothing = "No open pull requests and nobody is asking for your review.".takeIf { open.isEmpty() && requests.isEmpty() },
+        summary = if (!reading) said else if (said.isEmpty()) "" else said + Reading.MARK,
+        nothing = (if (reading) "Reading your pull requests…" else "No open pull requests and nobody is asking for your review.").takeIf { open.isEmpty() && requests.isEmpty() },
         groups = if (requests.isEmpty()) blocks else blocks + asked,
     )
 }
