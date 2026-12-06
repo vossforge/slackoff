@@ -178,6 +178,25 @@ func TestSeedErrorsHaveFullDetails(t *testing.T) {
 	}
 }
 
+// In the test data the owner replies under an error raised in the chat and
+// keeps a note of their own on it; an empty note takes it away.
+func TestTheOwnerRepliesUnderAnErrorAndNotesIt(t *testing.T) {
+	h := newHarness(t, "")
+	h.mustDo(action.Action{Type: "error.reply", ID: "payment-timeout", Text: "Looking"})
+	h.mustDo(action.Action{Type: "error.note", ID: "payment-timeout", Text: "Provider deploys"})
+	var g model.ErrorGroup
+	for _, x := range h.Facts().Errors.Groups {
+		if x.ID == "payment-timeout" {
+			g = x
+		}
+	}
+	if g.Reply != "Looking" || g.RepliedAt == nil || g.Note != "Provider deploys" || g.NoteAt == nil || g.Alerts[0].Chat == "" {
+		t.Fatalf("after the reply and the note: %+v", g)
+	}
+	h.mustDo(action.Action{Type: "error.note", ID: "payment-timeout"})
+	h.refused(action.Action{Type: "error.note", ID: "nope", Text: "x"}, "")
+}
+
 func TestFactsAreAPrivateCopyWithoutNoteTexts(t *testing.T) {
 	h := newHarness(t, "")
 	f := h.Facts()

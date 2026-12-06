@@ -139,6 +139,41 @@ final class ErrorsPageTests: XCTestCase {
         XCTAssertNil(lead([(false, "fine"), (false, "on_it"), (true, "")]))
     }
 
+    func testAReplyGoesToTheAlertsThreadANoteStaysHereAndAMarkTheChatCannotShowIsSaidQuietly() throws {
+        let first = page().rows[0]
+        XCTAssertNil(first.reply, "without a message in the chat there is no thread to reply in")
+        XCTAssertNil(first.note)
+        XCTAssertNil(first.replied)
+        XCTAssertNil(first.markChat)
+        XCTAssertEqual(first.noteLabel, "Add a note")
+        func changed(cannot: [String] = []) -> Snapshot {
+            Fixture.changed { tree in
+                var errors = tree["errors"] as! [String: Any]
+                var groups = errors["groups"] as! [[String: Any]]
+                var alerts = groups[0]["alerts"] as! [[String: Any]]
+                alerts[0]["chat"] = "C0DEMOALRT/1700000001.000100"
+                groups[0]["alerts"] = alerts
+                groups[0]["note"] = "Happens when the provider deploys."
+                groups[0]["reply"] = "Looking at it"
+                groups[0]["markChat"] = "here"
+                groups[1]["markChat"] = "left"
+                errors["groups"] = groups
+                tree["errors"] = errors
+                var chat = tree["chat"] as? [String: Any] ?? [:]
+                chat["cannot"] = cannot
+                tree["chat"] = chat
+            }
+        }
+        let rows = page(changed()).rows
+        let row = rows[0]
+        XCTAssertEqual([row.reply, row.note, row.replied, row.markChat, row.noteLabel],
+                       ["Reply again", "Happens when the provider deploys.", "You replied: Looking at it", "Only in SlackOff", "Edit the note"])
+        XCTAssertEqual(rows[1].markChat, "The reaction stays in the chat")
+        XCTAssertEqual(row.replying(" On it "), Action(type: "error.reply", id: "payment-timeout", text: "On it"))
+        XCTAssertEqual(row.noting(" "), Action(type: "error.note", id: "payment-timeout", text: ""))
+        XCTAssertNil(page(changed(cannot: ["reply"])).rows[0].reply, "a chat that cannot send has no reply")
+    }
+
     func testAMarkTravelsEvenWhenItIsTakenOff() throws {
         let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Action(type: "error.mark", id: "payment-timeout", mark: ""))) as! [String: String]
         XCTAssertEqual(sent, ["type": "error.mark", "id": "payment-timeout", "mark": ""])

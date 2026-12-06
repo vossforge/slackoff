@@ -25,6 +25,7 @@ struct ErrorsPage: Equatable, Sendable {
 
     static let filterNames = [("open", "All"), ("new", "Nobody reacted"), ("reacted", "Taken"), ("mine", "With my mark"), ("hidden", "Hidden")]
     private static let marks = [("on_it", "On it", "I am on it"), ("checked", "Checked", "Checked"), ("fine", "Hide", "Fine, hide")]
+    private static let markChat = ["here": "Only in SlackOff", "left": "The reaction stays in the chat"]
     private static let states = ["new": "Nobody reacted", "reacted": "Taken", "hidden": "Hidden"]
 
     init() {}
@@ -42,6 +43,8 @@ struct ErrorsPage: Equatable, Sendable {
         func fits(_ g: Errors.Group, _ f: String) -> Bool { f == "open" ? state(g) != "hidden" : state(g) == f }
         func latest(_ g: Errors.Group) -> Date { g.alerts.compactMap { Words.date($0.time) }.max() ?? .distantPast }
         filters = Self.filterNames.map { id, label in Filter(id: id, label: "\(label) \(e.groups.filter { fits($0, id) }.count)") }
+        // a reply needs a message in the chat to answer under, and a connector that can send
+        let canSend = !s.chat.cannot.contains("reply")
         let asked = words.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         rows = e.groups.filter { fits($0, filter) && (asked.isEmpty || ($0.title + " " + $0.text).lowercased().contains(asked)) }
             .enumerated().sorted { a, b in // what nobody reacted to comes first, then the newest
@@ -61,7 +64,12 @@ struct ErrorsPage: Equatable, Sendable {
                         ErrorRow.Mark(label: label, on: g.mark == mark, action: Action(type: "error.mark", id: g.id, mark: g.mark == mark ? "" : mark))
                     },
                     again: kind == "hidden" ? Action(type: "error.mark", id: g.id, mark: "") : nil,
-                    more: Self.details(g))
+                    more: Self.details(g),
+                    markChat: Self.markChat[g.markChat],
+                    note: g.note.isEmpty ? nil : g.note,
+                    replied: g.reply.isEmpty ? nil : "You replied: " + g.reply,
+                    reply: canSend && g.alerts.contains { !$0.chat.isEmpty } ? (g.reply.isEmpty ? "Reply in the thread" : "Reply again") : nil,
+                    noteLabel: g.note.isEmpty ? "Add a note" : "Edit the note")
             }
         if rows.isEmpty { noFit = "Nothing fits this filter." }
     }
@@ -119,6 +127,29 @@ struct ErrorRow: Equatable, Identifiable, Sendable {
     var again: Action?
     /// What the source gave of the error, shown when the row is opened.
     var more = Details()
+    /// "Only in SlackOff" or "The reaction stays in the chat", said quietly when the owner's mark is not a reaction in the chat.
+    var markChat: String?
+    /// The owner's own note, kept only in the app.
+    var note: String?
+    /// "You replied: …", the owner's last reply in the alert's thread.
+    var replied: String?
+    /// "Reply in the thread" or "Reply again"; nil without a thread, or when the chat cannot send.
+    var reply: String?
+    /// "Add a note" or "Edit the note".
+    var noteLabel = "Add a note"
+
+    static let replyHint = "Reply in the alert's thread"
+    static let replyNote = "Goes to the thread as your own message."
+    static let replySent = "Your reply is sent"
+    static let replyDemo = "With the test data nothing is really sent"
+    static let noteHint = "A note for yourself"
+    static let noteNote = "Only you see it, here."
+
+    /// The owner's words in the thread of the alert, as their own message.
+    func replying(_ text: String) -> Action { Action(type: "error.reply", id: id, text: text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+    /// The owner's note, kept only in the app; empty takes it away.
+    func noting(_ text: String) -> Action { Action(type: "error.note", id: id, text: text.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
     struct Details: Equatable, Sendable {
         /// "2026-12-05 ×2 · 2026-12-04 ×1", when the error came on more than one day.

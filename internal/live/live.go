@@ -615,6 +615,10 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.taskFromChat(a)
 	case "error.mark":
 		err = l.markError(a, l.errorGroups())
+	case "error.reply":
+		err = l.replyError(a, l.errorGroups())
+	case "error.note":
+		err = l.noteError(a, l.errorGroups())
 	case "task.fixConflicts":
 		err = l.fixConflicts(a)
 	case "question.answer", "question.snooze":

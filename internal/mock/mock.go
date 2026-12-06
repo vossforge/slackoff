@@ -1567,7 +1567,31 @@ func (m *Mock) do(a action.Action) error {
 	case "error.mark":
 		for i := range m.st.Errors.Groups {
 			if g := &m.st.Errors.Groups[i]; g.ID == a.ID {
-				g.Mark = a.Mark // the owner's own mark, not a reaction in the channel: the row keeps its place
+				g.Mark = a.Mark // the owner's own mark, not someone's reaction in the channel: the row keeps its place
+				return nil
+			}
+		}
+		return errNotFound
+
+	case "error.reply":
+		for i := range m.st.Errors.Groups {
+			if g := &m.st.Errors.Groups[i]; g.ID == a.ID {
+				if !slices.ContainsFunc(g.Alerts, func(x model.Alert) bool { return x.Chat != "" }) {
+					return refuse("This error was not raised in the team chat: there is no thread to reply in")
+				}
+				g.Reply, g.RepliedAt = strings.TrimSpace(a.Text), &now
+				return nil
+			}
+		}
+		return errNotFound
+
+	case "error.note":
+		for i := range m.st.Errors.Groups {
+			if g := &m.st.Errors.Groups[i]; g.ID == a.ID {
+				g.Note, g.NoteAt = strings.TrimSpace(a.Text), &now
+				if g.Note == "" {
+					g.NoteAt = nil
+				}
 				return nil
 			}
 		}

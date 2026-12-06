@@ -1020,6 +1020,10 @@ type MorningBrief struct {
 type Alert struct {
 	Time time.Time `json:"time"`
 	Link string    `json:"link"`
+	// Chat is the alert's message in the team chat, as "C0123ABCD/1772358000.000100";
+	// empty for an alert from another source. The owner's mark goes there as
+	// a reaction, and a reply into its thread.
+	Chat string `json:"chat,omitempty"`
 }
 
 // ErrorGroup is one error, whenever it came: its alerts share a fingerprint.
@@ -1040,6 +1044,17 @@ type ErrorGroup struct {
 	// Reaction is who took the error where it was raised, and how; nil
 	// when the source did not say (Reacted may still be true).
 	Reaction *ErrorReaction `json:"reaction,omitempty"`
+	// MarkChat says how the owner's mark stands in the team chat: empty when
+	// the reaction is there or there is nothing to say, "here" when the mark
+	// is only in the app (no message in the chat, or the connector could not
+	// react), "left" when the mark was taken off but its reaction stays.
+	MarkChat string `json:"markChat,omitempty"`
+	// Note is the owner's own note on the error, kept only in the app.
+	Note   string     `json:"note,omitempty"`
+	NoteAt *time.Time `json:"noteAt,omitempty"`
+	// Reply is the owner's last reply in the thread of the alert, as sent.
+	Reply     string     `json:"reply,omitempty"`
+	RepliedAt *time.Time `json:"repliedAt,omitempty"`
 }
 
 // ErrorReaction is the last reaction to an error where it was raised.
