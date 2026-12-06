@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// The team lead's view in the words of the browser client (team.js): one row
-// per person with what they work on, what they finished and what is stuck.
-// Facts only: no scores and no ranking. It is off unless turned on; off,
+// The team lead's view in the words of the browser client (team.js): one card
+// per person with their state in a tag or two; what they work on behind one
+// control. Who needs attention stands on top, the rest by name: no ranking. It is off unless turned on; off,
 // nothing of it is shown or read. The page sends nothing but its settings.
 
 import Foundation
@@ -59,8 +59,14 @@ struct Team: Decodable, Equatable, Sendable {
         var merged30 = 0
         var closed7 = 0
         var closed30 = 0
-        /// What waits longer than it should, each with the reason.
+        /// What waits longer than it should, each with the reason, the most urgent first.
         var stuck: [Item] = []
+        /// The state in one or two tags, such as "Blocked" or "Owes 2 reviews".
+        var tags: [Tag] = []
+        /// "Overloaded", "Clear" or "In work".
+        var load = ""
+        /// A red or orange tag: the person stands on top.
+        var attention = false
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
@@ -72,6 +78,26 @@ struct Team: Decodable, Equatable, Sendable {
             closed7 = c.read("closed7", or: 0)
             closed30 = c.read("closed30", or: 0)
             stuck = c.read("stuck", or: [])
+            tags = c.read("tags", or: [])
+            load = c.read("load", or: "")
+            attention = c.read("attention", or: false)
+        }
+    }
+
+    /// A state in a few words; act is red, nudge orange, info gray.
+    struct Tag: Decodable, Equatable, Sendable, Hashable {
+        var tone = ""
+        var text = ""
+
+        init(tone: String, text: String) {
+            self.tone = tone
+            self.text = text
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            tone = c.read("tone", or: "")
+            text = c.read("text", or: "")
         }
     }
 
@@ -83,6 +109,12 @@ struct Team: Decodable, Equatable, Sendable {
         var link = ""
         var since = ""
         var why = ""
+        /// How urgent a stuck one is: act, nudge or info.
+        var tone = ""
+        var draft = false
+        var approved = false
+        var checksFail = false
+        var blocked = false
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
@@ -92,6 +124,11 @@ struct Team: Decodable, Equatable, Sendable {
             link = c.read("link", or: "")
             since = c.read("since", or: "")
             why = c.read("why", or: "")
+            tone = c.read("tone", or: "")
+            draft = c.read("draft", or: false)
+            approved = c.read("approved", or: false)
+            checksFail = c.read("checksFail", or: false)
+            blocked = c.read("blocked", or: false)
         }
     }
 }
@@ -108,34 +145,34 @@ struct TeamPage: Equatable, Sendable {
     /// "Reading…" until the first answer.
     var reading = false
     var failed: String?
-    /// "From GitHub · read 5 min ago · merged and closed: 7 / 30 days · stuck after 3 days"
+    /// "From GitHub · read 5 min ago · stuck after 3 days"
     var top = ""
     /// "2 not read", and what could not be read.
     var notRead: String?
     var problems: [String] = []
-    var rows: [Row] = []
+    /// People with a red or orange tag, by name.
+    var attention: [Card] = []
+    /// Everyone else, by name.
+    var rest: [Card] = []
     var empty: String?
-    /// "Shown: everyone" or "Shown: 2 of 5"; nil when nobody was found.
-    var shown: String?
+    /// "Filter team (4/5)"; nil when nobody was found.
+    var filter: String?
     var picks: [Pick] = []
-    /// "Show everyone", when the view is narrowed.
-    var everyone: Action?
 
-    struct Row: Equatable, Identifiable, Sendable {
+    /// One person: closed, the name, the load and the tags; open, the lines and what was merged.
+    struct Card: Equatable, Identifiable, Sendable {
         var id: String // the login
         var name: String
         /// The login beside the name, when there is a name.
         var login: String?
-        /// "Merged 2 / 3 · Closed 1 / 2"
-        var facts: String
-        /// "2 in work", or "Nothing in work".
-        var work: String
-        var now: [Line]
-        /// "1 stuck"; nil when nothing is.
-        var stuckTitle: String?
-        var stuck: [Line]
+        var load: String
+        var tags: [Team.Tag]
+        var lines: [Line]
+        /// "Merged 1 in 7 days · 2 in 30 days"
+        var merged: String
     }
 
+    /// One item; a stuck one has a [tone] and says [why].
     struct Line: Equatable, Identifiable, Sendable {
         /// PR, Task or Review.
         var kind: String
@@ -144,19 +181,27 @@ struct TeamPage: Equatable, Sendable {
         var link: String?
         var title: String
         var why: String
-        var id: String { kind + ref + why }
+        var tone = ""
+        /// "Draft" or "Approved".
+        var flag = ""
+        var id: String { kind + ref }
     }
 
     struct Pick: Equatable, Identifiable, Sendable {
         var login: String
         var on: Bool
-        /// The view narrowed with this login, or without it.
+        /// The view with this login, or without it.
         var action: Action
         var id: String { login }
     }
 
     static let kinds = ["pull": "PR", "task": "Task", "review": "Review"]
-    static let showEveryone = "Show everyone"
+    static let attentionTitle = "Needs attention"
+    static let restTitle = "Everyone else"
+    static let show = "Show details"
+    static let hide = "Hide details"
+    static let filterTitle = "Filter team"
+    static let done = "Done"
     static let off = "The team view is off."
 
     // the words of the setting on the System page
@@ -179,36 +224,32 @@ struct TeamPage: Equatable, Sendable {
             return
         }
         top = (t.from.isEmpty ? "" : "From " + t.from.joined(separator: ", ") + " · ") + "read " + Words.ago(t.readAt, now: now)
-            + " · merged and closed: 7 / 30 days · stuck after \(t.stuckDays) \(Words.plural(t.stuckDays, "day", "days"))"
+            + " · stuck after \(t.stuckDays) \(Words.plural(t.stuckDays, "day", "days"))"
         if !t.problems.isEmpty {
             notRead = "\(t.problems.count) not read"
             problems = t.problems
         }
-        rows = Self.sorted(t.people).map { p in
-            Row(id: p.login, name: p.name.isEmpty ? p.login : p.name, login: p.name.isEmpty ? nil : p.login,
-                facts: "Merged \(p.merged7) / \(p.merged30) · Closed \(p.closed7) / \(p.closed30)",
-                work: p.now.isEmpty ? "Nothing in work" : "\(p.now.count) in work", now: p.now.map(Self.line),
-                stuckTitle: p.stuck.isEmpty ? nil : "\(p.stuck.count) stuck", stuck: p.stuck.map(Self.line))
-        }
-        if rows.isEmpty {
+        let people = Self.sorted(t.people)
+        attention = people.filter(\.attention).map(Self.card)
+        rest = people.filter { !$0.attention }.map(Self.card)
+        if t.people.isEmpty {
             empty = t.everyone.isEmpty ? "Nobody found yet. Pick the repositories and projects you work on in Settings." : "Nobody chosen has anything open or done."
         }
         let chosen = settings.people
         var all: [String] = []
         for login in t.everyone + chosen where !all.contains(login) { all.append(login) }
         guard !all.isEmpty else { return }
-        shown = Self.shownLabel(chosen: chosen.count, of: all.count)
+        let base = chosen.isEmpty ? all : chosen
+        filter = Self.filterLabel(shown: base.count, of: all.count)
         picks = all.map { login in
-            let on = chosen.contains(login)
-            return Pick(login: login, on: on, action: Self.people(on ? chosen.filter { $0 != login } : chosen + [login]))
+            let on = base.contains(login)
+            let next = on ? base.filter { $0 != login } : base + [login]
+            return Pick(login: login, on: on, action: Self.people(next.count == all.count ? [] : next))
         }
-        if !chosen.isEmpty { everyone = Self.people([]) }
     }
 
-    /// "Shown: everyone", or "Shown: 2 of 5" when the view is narrowed.
-    static func shownLabel(chosen: Int, of all: Int) -> String {
-        chosen == 0 ? "Shown: everyone" : "Shown: \(chosen) of \(all)"
-    }
+    /// "Filter team (4/5)": how many of everyone found are shown.
+    static func filterLabel(shown: Int, of all: Int) -> String { "\(filterTitle) (\(shown)/\(all))" }
 
     /// By name, or by login where there is no name; no ranking.
     static func sorted(_ people: [Team.Person]) -> [Team.Person] {
@@ -219,8 +260,16 @@ struct TeamPage: Equatable, Sendable {
         }
     }
 
+    /// The stuck items first, in the server's order, then the rest of what is open.
+    private static func card(_ p: Team.Person) -> Card {
+        let open = p.now.filter { i in !p.stuck.contains { $0.kind == i.kind && $0.ref == i.ref } }
+        return Card(id: p.login, name: p.name.isEmpty ? p.login : p.name, login: p.name.isEmpty ? nil : p.login, load: p.load, tags: p.tags,
+                    lines: (p.stuck + open).map(line), merged: "Merged \(p.merged7) in 7 days · \(p.merged30) in 30 days")
+    }
+
     private static func line(_ i: Team.Item) -> Line {
-        Line(kind: kinds[i.kind] ?? "", ref: i.ref, link: i.link.hasPrefix("https://") ? i.link : nil, title: i.title, why: i.why)
+        Line(kind: kinds[i.kind] ?? "", ref: i.ref, link: i.link.hasPrefix("https://") ? i.link : nil, title: i.title, why: i.why,
+             tone: i.tone, flag: i.draft ? "Draft" : i.approved ? "Approved" : "")
     }
 
     // what the controls send: only settings

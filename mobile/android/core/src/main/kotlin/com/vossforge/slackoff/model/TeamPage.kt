@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// The team lead's view in words: one row per person with what they work on,
-// what they finished and what is stuck. Facts only: no scores and no
-// ranking. It is off unless turned on; off, nothing of it is shown or read.
+// The team lead's view in words: one card per person with their state in a
+// tag or two; what they work on and finished is behind Show details. Facts
+// only: no scores and no ranking. It is off unless turned on; off, nothing of it is shown or read.
 // The words of the browser client's Team page.
 
 package com.vossforge.slackoff.model
@@ -30,13 +30,17 @@ data class Team(
         /** Null for an answer that holds no team. */
         internal fun of(o: JsonObject): Team? {
             if ("people" !in o) return null
-            fun JsonObject.item() = TeamItem(text("kind"), text("title"), text("ref"), text("link"), text("since"), text("why"))
+            fun JsonObject.item() = TeamItem(
+                text("kind"), text("title"), text("ref"), text("link"), text("since"), text("why"),
+                text("tone"), flag("draft"), flag("approved"), flag("checksFail"), flag("blocked"),
+            )
             return Team(
                 o.text("readAt"), o.number("stuckDays"), o.texts("from"), o.texts("problems"),
                 o.list("people") { p ->
                     TeamPerson(
                         p.text("login"), p.text("name"), p.list("now") { it.item() },
                         p.number("merged7"), p.number("merged30"), p.number("closed7"), p.number("closed30"), p.list("stuck") { it.item() },
+                        p.list("tags") { TeamTag(it.text("tone"), it.text("text")) }, p.text("load"), p.flag("attention"),
                     )
                 },
                 o.texts("everyone"),
@@ -45,7 +49,13 @@ data class Team(
     }
 }
 
-/** One person of the team: [now] is what they work on, [stuck] what waits longer than it should. */
+/**
+ * One person of the team: [now] is what they work on, [stuck] what waits longer than it should.
+ *
+ * @property tags their state in a word or two each, the most urgent first; at most two.
+ * @property load Overloaded, In work or Clear.
+ * @property attention a tag asks the lead to act or to nudge.
+ */
 data class TeamPerson(
     val login: String,
     val name: String = "",
@@ -55,10 +65,31 @@ data class TeamPerson(
     val closed7: Int = 0,
     val closed30: Int = 0,
     val stuck: List<TeamItem> = emptyList(),
+    val tags: List<TeamTag> = emptyList(),
+    val load: String = "",
+    val attention: Boolean = false,
 )
 
-/** A pull request, task or review request; [kind] is pull, task or review, [why] says why it is stuck. */
-data class TeamItem(val kind: String, val title: String, val ref: String, val link: String = "", val since: String = "", val why: String = "")
+/** A word or two of a person's state; [tone] is act (red), nudge (orange) or info (gray). */
+data class TeamTag(val tone: String, val text: String)
+
+/**
+ * A pull request, task or review request; [kind] is pull, task or review, [why] says why it is stuck
+ * and [tone] how much it asks of the lead. The flags are what the source says of it.
+ */
+data class TeamItem(
+    val kind: String,
+    val title: String,
+    val ref: String,
+    val link: String = "",
+    val since: String = "",
+    val why: String = "",
+    val tone: String = "",
+    val draft: Boolean = false,
+    val approved: Boolean = false,
+    val checksFail: Boolean = false,
+    val blocked: Boolean = false,
+)
 
 /** The team lead's view in the settings: [people] narrows it to these logins, none for everybody; [stuckDays] 0 is the usual 3. */
 data class TeamSettings(val on: Boolean = false, val people: List<String> = emptyList(), val stuckDays: Int = 0)
@@ -75,9 +106,12 @@ sealed interface TeamRead {
 /**
  * @property off said instead of everything else while the view is off.
  * @property reading said while the view is read for the first time; [failed] when that did not work.
- * @property top "From GitHub · read 5 min ago · merged and closed: 7 / 30 days · stuck after 3 days".
+ * @property top "From GitHub · read 5 min ago · stuck after 3 days".
  * @property notRead "2 not read", folded over [problems]; null when everything was read.
- * @property nobody said instead of the rows when there are none.
+ * @property attention the cards of who has a red or orange tag, under [ATTENTION]; [rest] the others, by name,
+ *   under [REST] when there are both.
+ * @property nobody said instead of the cards when there are none.
+ * @property filter the one button that narrows who is shown.
  */
 data class TeamPage(
     val off: String? = null,
@@ -86,9 +120,10 @@ data class TeamPage(
     val top: String = "",
     val notRead: String? = null,
     val problems: String = "",
-    val rows: List<TeamRow> = emptyList(),
+    val attention: List<TeamCard> = emptyList(),
+    val rest: List<TeamCard> = emptyList(),
     val nobody: String? = null,
-    val shown: TeamShown? = null,
+    val filter: TeamFilter? = null,
 ) {
     companion object {
         const val TITLE = "Team"
@@ -96,43 +131,55 @@ data class TeamPage(
         const val TURN_ON = "Turn it on in Settings."
         const val READING = "Reading…"
         const val FAILED = "The team view could not be read. "
+        const val ATTENTION = "Needs attention"
+        const val REST = "Everyone else"
+        const val SHOW = "Show details"
+        const val HIDE = "Hide details"
 
         fun save(change: Action.Change) = Action("settings.update", settings = change)
     }
 }
 
 /**
- * One person.
+ * One person's card: closed, only the [name], the [load] in quiet words and the [tags]; open, the [lines] and [merged].
  *
  * @property login shown beside the [name] when the person has a name of their own.
- * @property facts "Merged 2 / 9 · Closed 1 / 4".
- * @property working "2 in work" over [now], or "Nothing in work".
- * @property stuckLine "1 stuck" over [stuck]; null when nothing is.
+ * @property merged "Merged 1 in 7 days · 2 in 30 days".
  */
-data class TeamRow(
+data class TeamCard(
+    val key: String,
     val name: String,
     val login: String? = null,
-    val facts: String,
-    val working: String,
-    val now: List<TeamLine> = emptyList(),
-    val stuckLine: String? = null,
-    val stuck: List<TeamLine> = emptyList(),
+    val load: String = "",
+    val tags: List<TeamTag> = emptyList(),
+    val lines: List<TeamLine> = emptyList(),
+    val merged: String = "",
 )
 
-/** One item: "PR", the [ref] as a [link] where there is a safe one, the [title], and in muted words [why]. */
-data class TeamLine(val kind: String, val ref: String, val link: String? = null, val title: String = "", val why: String = "")
+/**
+ * One item: "PR", the [ref] as a [link] where there is a safe one, the [title], [flag] (Draft or Approved),
+ * and in muted words [why]. A stuck one has a thin bar of its [tone] at the left.
+ */
+data class TeamLine(
+    val kind: String,
+    val ref: String,
+    val link: String? = null,
+    val title: String = "",
+    val why: String = "",
+    val tone: String = "",
+    val flag: String = "",
+)
 
 /**
- * Who is shown: "Shown: everyone" or "Shown: 2 of 5", folded over a box per login.
- *
- * @property everyone the button that shows everyone again; null while everyone is shown.
+ * Who is shown: "Filter team (4/5)", a sheet with a box per login.
  */
-data class TeamShown(val label: String, val people: List<Pick>, val everyone: Action? = null) {
-    /** One login, [on] when chosen; pressing it sends [press]. */
+data class TeamFilter(val label: String, val people: List<Pick>) {
+    /** One login, [on] when shown; pressing it sends [press]. */
     data class Pick(val login: String, val on: Boolean, val press: Action)
 
     companion object {
-        const val EVERYONE = "Show everyone"
+        const val TITLE = "Filter team"
+        const val DONE = "Done"
     }
 }
 
@@ -168,40 +215,52 @@ fun teamPage(s: Snapshot, read: TeamRead?, now: Instant): TeamPage {
         is TeamRead.Read -> read.team
     }
     val days = team.stuckDays
+    val people = team.people.sortedBy { it.name.ifEmpty { it.login }.lowercase() }
     return TeamPage(
         top = (if (team.from.isEmpty()) "" else "From " + team.from.joinToString(", ") + " · ") + "read " + Words.ago(team.readAt, now) +
-            " · merged and closed: 7 / 30 days · stuck after $days ${Words.plural(days, "day", "days")}",
+            " · stuck after $days ${Words.plural(days, "day", "days")}",
         notRead = team.problems.takeIf { it.isNotEmpty() }?.let { "${it.size} not read" },
         problems = team.problems.joinToString(" "),
-        rows = team.people.sortedBy { it.name.ifEmpty { it.login }.lowercase() }.map(::row),
+        attention = people.filter { it.attention }.map(::card),
+        rest = people.filterNot { it.attention }.map(::card),
         nobody = when {
             team.people.isNotEmpty() -> null
             team.everyone.isNotEmpty() -> "Nobody chosen has anything open or done."
             else -> "Nobody found yet. Pick the repositories and projects you work on in Settings."
         },
-        shown = shown(team, s.settings.team.people),
+        filter = filter(team, s.settings.team.people),
     )
 }
 
-private fun row(p: TeamPerson) = TeamRow(
-    name = p.name.ifEmpty { p.login },
-    login = p.login.takeIf { p.name.isNotEmpty() },
-    facts = "Merged ${p.merged7} / ${p.merged30} · Closed ${p.closed7} / ${p.closed30}",
-    working = if (p.now.isEmpty()) "Nothing in work" else "${p.now.size} in work",
-    now = p.now.map(::line),
-    stuckLine = p.stuck.takeIf { it.isNotEmpty() }?.let { "${it.size} stuck" },
-    stuck = p.stuck.map(::line),
+private fun card(p: TeamPerson): TeamCard {
+    fun same(a: TeamItem, b: TeamItem) = a.kind == b.kind && a.ref == b.ref
+    val items = p.stuck + p.now.filter { i -> p.stuck.none { same(it, i) } }
+    return TeamCard(
+        key = p.login,
+        name = p.name.ifEmpty { p.login },
+        login = p.login.takeIf { p.name.isNotEmpty() },
+        load = p.load,
+        tags = p.tags,
+        lines = items.map(::line),
+        merged = "Merged ${p.merged7} in 7 days · ${p.merged30} in 30 days",
+    )
+}
+
+private fun line(i: TeamItem) = TeamLine(
+    itemKinds[i.kind].orEmpty(), i.ref, i.link.takeIf { it.startsWith("https://") }, i.title, i.why, i.tone,
+    if (i.draft) "Draft" else if (i.approved) "Approved" else "",
 )
 
-private fun line(i: TeamItem) = TeamLine(itemKinds[i.kind].orEmpty(), i.ref, i.link.takeIf { it.startsWith("https://") }, i.title, i.why)
-
-private fun shown(team: Team, chosen: List<String>): TeamShown? {
+private fun filter(team: Team, chosen: List<String>): TeamFilter? {
     val all = (team.everyone + chosen).distinct()
     if (all.isEmpty()) return null
-    fun pick(login: String, on: Boolean) = TeamPage.save(Action.Change(teamPeople = if (on) chosen + login else chosen.filter { it != login }))
-    return TeamShown(
-        if (chosen.isEmpty()) "Shown: everyone" else "Shown: ${chosen.size} of ${all.size}",
-        all.map { login -> TeamShown.Pick(login, login in chosen, pick(login, login !in chosen)) },
-        if (chosen.isEmpty()) null else TeamPage.save(Action.Change(teamPeople = emptyList())),
+    val base = chosen.ifEmpty { all }
+    fun pick(login: String, on: Boolean): Action {
+        val next = if (on) (base + login).distinct() else base.filter { it != login }
+        return TeamPage.save(Action.Change(teamPeople = if (next.size == all.size) emptyList() else next))
+    }
+    return TeamFilter(
+        "Filter team (${base.size}/${all.size})",
+        all.map { login -> TeamFilter.Pick(login, login in base, pick(login, login !in base)) },
     )
 }

@@ -1016,11 +1016,25 @@ details.why > p { margin: 4px 0 0; }
   .board { animation: none; mask-image: none; }
 }
 
-/* The team lead's view: one row per person, facts only. */
-.team-rows { margin: 12px 0; }
-.team-row { display: grid; grid-template-columns: minmax(10em, 1fr) auto; gap: 2px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.team-row .team-facts { text-align: right; }
-.team-row .team-fold { grid-column: 1 / -1; }
-.team-row .team-fold.stuck > summary { color: var(--warn); }
-.team-items li { margin: 4px 0; }
-@media (max-width: 760px) { .team-row { grid-template-columns: 1fr; } .team-row .team-facts { text-align: left; } }
+/* The team lead's view: one card per person, its state in a tag or two. */
+.team-group { font-size: 15px; font-weight: 600; color: var(--soft); margin: 20px 0 10px; }
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; margin-bottom: 8px; }
+.team-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.team-card:hover { border-color: var(--line-strong); }
+.team-face { padding: 14px 16px 6px; }
+.team-name { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.team-load { margin-left: auto; }
+.team-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.team-tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; line-height: 1.5; }
+.team-tag.tag-red { background: var(--warn-soft); color: var(--warn); }
+.team-tag.tag-orange { background: var(--accent-soft); color: var(--accent); }
+.team-tag.tag-gray { background: var(--raised); color: var(--soft); }
+.team-card .team-more { margin: 0 8px 6px; font-size: 13px; color: var(--soft); }
+.team-details { border-top: 1px solid var(--line); padding: 12px 16px; }
+.team-items li { margin: 0 0 10px; padding-left: 10px; border-left: 2px solid transparent; }
+.team-items li.bar-red { border-left-color: var(--warn); }
+.team-items li.bar-orange { border-left-color: var(--accent); }
+.team-items li.bar-gray { border-left-color: var(--line-strong); }
+.team-merged { margin: 4px 0 0; }
+.team-who-list li { margin: 6px 0; }
+@media (max-width: 760px) { .team-grid { grid-template-columns: 1fr; } .team-face { cursor: pointer; min-height: 48px; } }

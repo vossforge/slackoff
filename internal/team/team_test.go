@@ -4,7 +4,10 @@
 package team
 
 import (
+	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +125,99 @@ func TestNothingReadIsAnEmptyView(t *testing.T) {
 	team := Build(Input{}, model.TeamSettings{}, now)
 	if team.People == nil || team.Everyone == nil || team.From == nil || team.Problems == nil || len(team.People) != 0 {
 		t.Errorf("%+v", team)
+	}
+}
+
+func tags(p model.TeamPerson) []string {
+	var out []string
+	for _, t := range p.Tags {
+		out = append(out, t.Tone+" "+t.Text)
+	}
+	return out
+}
+
+func TestEachPersonHasAStateInAFewWords(t *testing.T) {
+	team := Build(input(), model.TeamSettings{}, now)
+
+	// mira's PR waits on theo: gray on her card, orange on his
+	mira := person(t, team, "mira")
+	if got := tags(mira); !slices.Equal(got, []string{"act Checks failing", "info Waiting on review"}) || !mira.Attention || mira.Load != "In work" {
+		t.Errorf("mira: %q %v %q", got, mira.Attention, mira.Load)
+	}
+	theo := person(t, team, "theo")
+	if got := tags(theo); !slices.Equal(got, []string{"nudge Owes 1 review", "info Task taking long"}) || !theo.Attention {
+		t.Errorf("theo: %q", got)
+	}
+	ana := person(t, team, "ana")
+	if got := tags(ana); !slices.Equal(got, []string{"act Blocked"}) || !ana.Attention {
+		t.Errorf("ana: %q", got)
+	}
+
+	// only waiting on others is no reason for the lead to step in
+	in := Input{Pulls: []Pull{{Ref: "a/b#1", Author: "kai", Open: true, Created: daysAgo(9)}}}
+	kai := person(t, Build(in, model.TeamSettings{}, now), "kai")
+	if got := tags(kai); !slices.Equal(got, []string{"info Waiting on review"}) || kai.Attention {
+		t.Errorf("kai: %q %v", got, kai.Attention)
+	}
+}
+
+func TestACardShowsAtMostTwoTagsTheMostUrgentFirst(t *testing.T) {
+	in := Input{
+		Pulls: []Pull{
+			{Ref: "a/b#1", Author: "kai", Open: true, Created: daysAgo(1), ChecksFail: true},
+			{Ref: "a/b#2", Author: "lea", Open: true, Created: daysAgo(9), Asked: []Ask{{Login: "kai", Since: daysAgo(8)}}},
+			{Ref: "a/b#3", Author: "lea", Open: true, Created: daysAgo(9), Asked: []Ask{{Login: "kai", Since: daysAgo(7)}}},
+		},
+		Tasks: []Task{{Ref: "X-1", Assignee: "kai", State: Blocked, Since: daysAgo(0.5)}},
+	}
+	kai := person(t, Build(in, model.TeamSettings{}, now), "kai")
+	if got := tags(kai); !slices.Equal(got, []string{"act Blocked", "act Checks failing"}) {
+		t.Errorf("kai: %q", got)
+	}
+	// a task the tracker marks blocked is stuck at once, in the server's order
+	if got := whys(kai.Stuck); !slices.Equal(got, []string{"a/b#2: review asked 8 days ago", "a/b#3: review asked 7 days ago", "a/b#1: checks fail", "X-1: blocked"}) {
+		t.Errorf("kai stuck %q", got)
+	}
+	if kai.Stuck[0].Tone != model.TeamNudge || kai.Stuck[3].Tone != model.TeamAct {
+		t.Errorf("tones %+v", kai.Stuck)
+	}
+	in.Tasks = nil
+	in.Pulls[0].ChecksFail = false
+	kai = person(t, Build(in, model.TeamSettings{}, now), "kai")
+	if got := tags(kai); !slices.Equal(got, []string{"nudge Owes 2 reviews"}) {
+		t.Errorf("kai owes: %q", got)
+	}
+}
+
+func TestTheItemsSayWhatTheSourceSays(t *testing.T) {
+	team := Build(input(), model.TeamSettings{}, now)
+	flags := map[string]model.TeamItem{}
+	for _, p := range team.People {
+		for _, it := range p.Now {
+			flags[it.Ref] = it
+		}
+	}
+	if !flags["acme/web#3"].Draft || !flags["acme/web#4"].Approved || !flags["acme/api#2"].ChecksFail || !flags["APP-2"].Blocked {
+		t.Errorf("flags %+v", flags)
+	}
+	if it := flags["APP-3"]; it.Draft || it.Approved || it.ChecksFail || it.Blocked || it.Tone != "" {
+		t.Errorf("a plain task %+v", it)
+	}
+}
+
+func TestLoadIsSaidInAWord(t *testing.T) {
+	in := Input{}
+	for i := range Overloaded {
+		in.Tasks = append(in.Tasks, Task{Ref: fmt.Sprint("X-", i), Assignee: "kai", State: Doing, Since: daysAgo(0)})
+	}
+	in.Tasks = append(in.Tasks, Task{Ref: "Y-1", Assignee: "lea", State: Doing, Since: daysAgo(0)}, Task{Ref: "Y-2", Assignee: "max", State: Done, Closed: daysAgo(1)})
+	team := Build(in, model.TeamSettings{}, now)
+	for login, want := range map[string]string{"kai": "Overloaded", "lea": "In work", "max": "Clear"} {
+		if p := person(t, team, login); p.Load != want || p.Tags == nil || p.Attention {
+			t.Errorf("%s: %q %v", login, p.Load, p.Tags)
+		}
+	}
+	if b, _ := json.Marshal(person(t, team, "max")); !strings.Contains(string(b), `"tags":[]`) {
+		t.Errorf("tags are a list: %s", b)
 	}
 }

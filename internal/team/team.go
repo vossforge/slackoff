@@ -19,6 +19,10 @@ import (
 const (
 	// StuckDays is how long something may wait when the owner set nothing.
 	StuckDays = 3
+	// Overloaded is how many open items make a person overloaded.
+	Overloaded = 5
+	// maxTags is how many state tags a person's card shows.
+	maxTags = 2
 	// maxItems is how many items one person's lists keep.
 	maxItems = 50
 	day      = 24 * time.Hour
@@ -105,7 +109,8 @@ func Build(in Input, set model.TeamSettings, now time.Time) model.Team {
 
 	for _, p := range in.Pulls {
 		author := row(p.Author)
-		item := model.TeamItem{Kind: model.TeamPull, Title: p.Title, Ref: p.Ref, Link: p.Link, Since: p.Created}
+		item := model.TeamItem{Kind: model.TeamPull, Title: p.Title, Ref: p.Ref, Link: p.Link, Since: p.Created,
+			Draft: p.Draft, Approved: p.Approved, ChecksFail: p.ChecksFail}
 		if !p.Merged.IsZero() && author != nil {
 			if age := now.Sub(p.Merged); age <= 7*day {
 				author.Merged7++
@@ -120,7 +125,7 @@ func Build(in Input, set model.TeamSettings, now time.Time) model.Team {
 		if author != nil {
 			author.Now = append(author.Now, item)
 			if p.ChecksFail {
-				author.Stuck = append(author.Stuck, why(item, "checks fail"))
+				author.Stuck = append(author.Stuck, why(item, "checks fail", model.TeamAct))
 			}
 		}
 		if p.Draft || p.Approved {
@@ -133,7 +138,7 @@ func Build(in Input, set model.TeamSettings, now time.Time) model.Team {
 			}
 		}
 		if author != nil && now.Sub(waiting) > limit {
-			author.Stuck = append(author.Stuck, why(item, "waits for a review "+ago(now, waiting)))
+			author.Stuck = append(author.Stuck, why(item, "waits for a review "+ago(now, waiting), model.TeamInfo))
 		}
 		for _, a := range p.Asked {
 			if strings.EqualFold(a.Login, p.Author) || a.Since.IsZero() || now.Sub(a.Since) <= limit {
@@ -142,7 +147,7 @@ func Build(in Input, set model.TeamSettings, now time.Time) model.Team {
 			if r := row(a.Login); r != nil {
 				asked := item
 				asked.Kind, asked.Since = model.TeamReview, a.Since
-				r.Stuck = append(r.Stuck, why(asked, "review asked "+ago(now, a.Since)+" ago"))
+				r.Stuck = append(r.Stuck, why(asked, "review asked "+ago(now, a.Since)+" ago", model.TeamNudge))
 			}
 		}
 	}
@@ -152,7 +157,7 @@ func Build(in Input, set model.TeamSettings, now time.Time) model.Team {
 		if r == nil {
 			continue
 		}
-		item := model.TeamItem{Kind: model.TeamTask, Title: t.Title, Ref: t.Ref, Link: t.Link, Since: t.Since}
+		item := model.TeamItem{Kind: model.TeamTask, Title: t.Title, Ref: t.Ref, Link: t.Link, Since: t.Since, Blocked: t.State == Blocked}
 		switch t.State {
 		case Done:
 			if !t.Closed.IsZero() && now.Sub(t.Closed) <= 7*day {
@@ -161,14 +166,17 @@ func Build(in Input, set model.TeamSettings, now time.Time) model.Team {
 			if !t.Closed.IsZero() && now.Sub(t.Closed) <= 30*day {
 				r.Closed30++
 			}
-		case Doing, Blocked:
+		case Blocked: // the tracker says so: shown at once
+			r.Now = append(r.Now, item)
+			reason := "blocked"
+			if !t.Since.IsZero() && now.Sub(t.Since) >= day {
+				reason += " " + ago(now, t.Since)
+			}
+			r.Stuck = append(r.Stuck, why(item, reason, model.TeamAct))
+		case Doing:
 			r.Now = append(r.Now, item)
 			if !t.Since.IsZero() && now.Sub(t.Since) > limit {
-				word := "in progress "
-				if t.State == Blocked {
-					word = "blocked "
-				}
-				r.Stuck = append(r.Stuck, why(item, word+ago(now, t.Since)))
+				r.Stuck = append(r.Stuck, why(item, "in progress "+ago(now, t.Since), model.TeamInfo))
 			}
 		}
 	}
@@ -189,6 +197,7 @@ func Build(in Input, set model.TeamSettings, now time.Time) model.Team {
 		}
 		slices.SortStableFunc(r.Now, newestFirst)
 		slices.SortStableFunc(r.Stuck, oldestFirst)
+		r.Tags, r.Load, r.Attention = state(r.Now, r.Stuck)
 		r.Now, r.Stuck = r.Now[:min(len(r.Now), maxItems)], r.Stuck[:min(len(r.Stuck), maxItems)]
 		out.People = append(out.People, *r)
 	}
@@ -198,7 +207,56 @@ func Build(in Input, set model.TeamSettings, now time.Time) model.Team {
 	return out
 }
 
-func why(it model.TeamItem, reason string) model.TeamItem { it.Why = reason; return it }
+func why(it model.TeamItem, reason, tone string) model.TeamItem {
+	it.Why, it.Tone = reason, tone
+	return it
+}
+
+// state says a person's state from what they have open and what is stuck:
+// at most two tags, the most urgent first, and how loaded they are. Only a
+// tag that asks the lead to act or to nudge needs attention.
+func state(open, stuck []model.TeamItem) (tags []model.TeamTag, load string, attention bool) {
+	var blocked, checks, waiting, slow bool
+	owes := 0
+	for _, it := range open {
+		blocked = blocked || it.Blocked
+		checks = checks || it.ChecksFail
+	}
+	for _, it := range stuck {
+		switch {
+		case it.Kind == model.TeamReview:
+			owes++
+		case it.Tone == model.TeamInfo && it.Kind == model.TeamPull:
+			waiting = true
+		case it.Tone == model.TeamInfo && it.Kind == model.TeamTask:
+			slow = true
+		}
+	}
+	add := func(on bool, tone, text string) {
+		if on && len(tags) < maxTags {
+			tags = append(tags, model.TeamTag{Tone: tone, Text: text})
+			attention = attention || tone != model.TeamInfo
+		}
+	}
+	add(blocked, model.TeamAct, "Blocked")
+	add(checks, model.TeamAct, "Checks failing")
+	add(owes == 1, model.TeamNudge, "Owes 1 review")
+	add(owes > 1, model.TeamNudge, fmt.Sprintf("Owes %d reviews", owes))
+	add(waiting, model.TeamInfo, "Waiting on review")
+	add(slow, model.TeamInfo, "Task taking long")
+	if tags == nil {
+		tags = []model.TeamTag{}
+	}
+	switch {
+	case len(open) >= Overloaded:
+		load = "Overloaded"
+	case len(open) == 0:
+		load = "Clear"
+	default:
+		load = "In work"
+	}
+	return tags, load, attention
+}
 
 // ago says how long ago in whole days, the way a person says it.
 func ago(now, since time.Time) string {
