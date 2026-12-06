@@ -286,6 +286,8 @@ struct Errors: Decodable, Equatable, Sendable {
         var days: [Day] = []
         /// Where the alerts were read ("#alerts", "Sentry (acme/backend)").
         var source = ""
+        /// Who took the error and how, in words ("Anna replied", "Ivan · :eyes:", "You reacted"); empty when the source did not say.
+        var taken = ""
         /// What the source said of the error; nil when it said nothing more than the title.
         var detail: Detail?
 
@@ -301,6 +303,16 @@ struct Errors: Decodable, Equatable, Sendable {
             days = c.read("days", or: [])
             source = c.read("source", or: "")
             detail = c.read("detail", or: nil)
+            taken = (c.read("reaction", or: nil) as Reaction?)?.text ?? ""
+        }
+    }
+
+    /// Who took an error and how, as the server put it in words.
+    struct Reaction: Decodable, Equatable, Sendable {
+        var text = ""
+
+        init(from decoder: Decoder) throws {
+            text = try decoder.container(keyedBy: Field.self).read("text", or: "")
         }
     }
 

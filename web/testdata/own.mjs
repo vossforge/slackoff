@@ -178,4 +178,16 @@ check(!full.includes("No details"), "errors: details there, and still \"No detai
 check(all(errorDetails(groups[0])).some((e) => e.tag === "a" && e.getAttribute("href") === "https://acme.sentry.io/issues/4501/"), "errors: no link to the source");
 check(text(errorDetails(groups[3])).includes("No details from #alerts"), "errors: no line that the source gave no details");
 
+// 8. errors: who took one and how is said in its row; "Taken" when the source did not say
+const { errors } = await import("../static/js/pages.js");
+groups.push(
+  { id: "a5", title: "Login is slow", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "#alerts", reaction: { by: "Anna", kind: "reply", text: "Anna replied" } },
+  { id: "a6", title: "Export failed", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "#alerts", reaction: { by: "Ivan", kind: "emoji", emoji: ":eyes:", text: "Ivan · :eyes:" } },
+  { id: "a7", title: "Webhook retried", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "Sentry (acme/backend)", reaction: { kind: "resolved", mine: true, text: "You reacted" } });
+state.snap = snap(ready, {}, { errors: { groups } });
+const errorsPage = text(errors());
+for (const w of ["Anna replied", "Ivan · :eyes:", "You reacted", "Taken 4"]) check(errorsPage.includes(w), `errors: the page lacks "${w}": ${errorsPage}`);
+check(!errorsPage.includes("Somebody reacted"), "errors: still \"Somebody reacted\"");
+check(errorsPage.split("Taken").length - 1 === 2, "errors: \"Taken\" is the filter and the row whose source did not say who");
+
 if (failed) { console.log(failed + " failed"); process.exit(1); }

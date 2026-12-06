@@ -212,6 +212,7 @@ data class Snapshot(
                                     it.text("firstSeen"), it.text("lastSeen"), it.number("count"),
                                 )
                             },
+                            taken = (g["reaction"] as? JsonObject)?.text("text").orEmpty(),
                         )
                     },
                 )
@@ -404,6 +405,8 @@ data class Errors(val readAt: String = "", val error: String = "", val partial: 
         val source: String = "",
         /** What the source said of the error; null when it said nothing more than the title. */
         val detail: Detail? = null,
+        /** Who took it where it was raised, and how: "Anna replied", "Ivan · :eyes:", "You reacted"; empty when the source did not say. */
+        val taken: String = "",
     ) {
         /** Nobody took it: nobody reacted where it was raised, and the owner put no mark on it. */
         val open get() = !reacted && mark.isEmpty()

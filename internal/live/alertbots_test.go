@@ -171,3 +171,57 @@ func TestAReadKeptWithoutDetailsIsReadAgainAtOnce(t *testing.T) {
 		t.Errorf("%d reads", n)
 	}
 }
+
+func TestWhoTookAnErrorAndHowIsSaid(t *testing.T) {
+	for _, c := range []struct {
+		by, kind, emoji string
+		mine            bool
+		want            string
+	}{
+		{"Anna", "reply", "", false, "Anna replied"},
+		{"@Ivan", "emoji", "eyes", false, "Ivan · :eyes:"},
+		{"Ivan", "", ":white_check_mark:", false, "Ivan · :white_check_mark:"},
+		{"Lena", "acknowledged", "", false, "Lena acknowledged"},
+		{"Lena", "assigned", "", false, "Lena took it"},
+		{"Lena", "resolved", "", false, "Lena resolved it"},
+		{"Lena", "comment", "", false, "Lena commented"},
+		{"", "acknowledged", "", false, "Acknowledged"},
+		{"Me Myself", "reply", "", true, "You reacted"},
+		{"Omar", "waved", "", false, "Omar reacted"},
+		{"", "emoji", "<script>", false, ""},
+		{"", "", "", false, ""},
+	} {
+		r := errorReaction(c.by, c.kind, c.emoji, c.mine)
+		if got := ""; r != nil {
+			got = r.Text
+			if got != c.want {
+				t.Errorf("%+v said %q", c, got)
+			}
+		} else if c.want != "" {
+			t.Errorf("%+v said nothing", c)
+		}
+	}
+
+	// the newest alert's reaction is the group's, from a chat and from Sentry alike
+	groups := keptGroups(t, model.AlertSource{Kind: "chat", Place: "#alerts"}, chatAlerts(t,
+		map[string]any{"ts": "1772360000.000100", "channel_id": "C0ALERTS1", "title": "Invoices fail", "signature": "ValueError: address missing",
+			"reacted": true, "reacted_by": "Anna", "reaction": "reply"},
+		map[string]any{"ts": "1772350000.000100", "channel_id": "C0ALERTS1", "title": "Invoices fail", "signature": "ValueError: address missing",
+			"reacted": true, "reacted_by": "Ivan", "reaction": "emoji", "emoji": ":eyes:"}))
+	if r := groups[0].Reaction; !groups[0].Reacted || r == nil || r.Text != "Anna replied" || r.By != "Anna" || r.Kind != "reply" {
+		t.Errorf("the chat's reaction = %+v", r)
+	}
+	sentry := []byte(`{"connected": true, "complete": true, "partial": false, "site": "", "alerts": [
+	 {"id": "4701", "time": "2026-03-01T11:00:00Z", "title": "Cart total is negative", "signature": "ValueError: total below zero", "status": "resolved",
+	  "reacted_by": "Dana", "reaction": "resolved", "reacted_by_me": true}]}`)
+	kept, err := keepAlerted(model.AlertSource{Kind: "sentry", Place: "acme/backend"}, time.Unix(1772366400, 0).UTC())(sentry, nil)
+	var a alerted
+	if err != nil || json.Unmarshal(kept, &a) != nil || len(a.Groups) != 1 || a.Groups[0].Reaction == nil || a.Groups[0].Reaction.Text != "You reacted" || !a.Groups[0].Reaction.Mine {
+		t.Errorf("Sentry's reaction = %s, %v", kept, err)
+	}
+	for _, kind := range []string{"chat", "sentry", "pagerduty", "datadog", "grafana"} {
+		if p := alertsPrompt(model.AlertSource{Kind: kind, Place: "x"})(nil); !strings.Contains(p, `"reacted_by"`) || !strings.Contains(p, `"reacted_by_me"`) {
+			t.Errorf("%s is not asked who reacted", kind)
+		}
+	}
+}

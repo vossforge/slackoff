@@ -547,9 +547,11 @@ export function assistantNotes(lit) {
 const MARKS = [["on_it", "I am on it"], ["checked", "Checked"], ["fine", "Fine, hide"]];
 const MARK_BUTTONS = [["on_it", "On it", "I am looking into this"], ["checked", "Checked", "I looked: nothing to do"], ["fine", "Hide", "It is fine: do not show it"]];
 
-const ERROR_FILTERS = [["open", "All"], ["new", "Nobody reacted"], ["reacted", "Somebody reacted"], ["mine", "With my mark"], ["hidden", "Hidden"]];
-const ERROR_STATE = { new: ["Nobody reacted", "pill pill-changes"], reacted: ["Somebody reacted", "pill"], mine: ["", "pill pill-open"], hidden: ["Hidden", "pill"] };
+const ERROR_FILTERS = [["open", "All"], ["new", "Nobody reacted"], ["reacted", "Taken"], ["mine", "With my mark"], ["hidden", "Hidden"]];
+const ERROR_STATE = { new: ["Nobody reacted", "pill pill-changes"], reacted: ["Taken", "pill"], mine: ["", "pill pill-open"], hidden: ["Hidden", "pill"] };
 const errorState = (g) => g.mark === "fine" ? "hidden" : g.mark ? "mine" : g.reacted ? "reacted" : "new";
+// Who took an error where it was raised, and how: "Anna replied", "Ivan · :eyes:", "You reacted"; "Taken" when the source did not say.
+export const reactedWords = (g) => g.reaction?.text || "Taken";
 
 /**
  * The message and the stack, each said once: the message is left out where
@@ -599,7 +601,7 @@ export function errors() {
       fold("alert:" + g.id, g.title, () => errorDetails(g), "err-main"),
       h("span", { class: "muted" }, g.alerts.length + "×"),
       h("span", { class: "muted" }, ago(new Date(latest(g)).toISOString())),
-      h("span", {}, h("span", { class: cls }, st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : word)),
+      h("span", {}, h("span", { class: cls }, st === "mine" ? MARKS.find(([m]) => m === g.mark)[1] : st === "reacted" ? reactedWords(g) : word)),
       h("span", { class: "err-links" }, link(g.logs, "Logs"), link(g.alerts[0]?.link, "Alert")),
       g.mark === "fine" ? h("button", { class: "quiet", onclick: () => act({ type: "error.mark", id: g.id, mark: "" }) }, "Show again")
         // one press sets a mark, pressing the same one again takes it off

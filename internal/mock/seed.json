@@ -625,6 +625,7 @@
         "source": "#alerts",
         "detail": {"message": "ERROR resizer: out of memory while resizing a 60 MP image", "stack": "ERROR resizer: out of memory while resizing a 60 MP image\n    at scale (resizer/scale.js:58:11)\n    at resize (resizer/index.js:24:5)\n    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)", "where": "resizer/scale.js:58", "service": "image-resizer", "environment": "production", "firstSeen": "@-3d", "lastSeen": "@-3d", "count": 1},
         "reacted": true, "mark": null,
+        "reaction": {"by": "Dana", "kind": "emoji", "emoji": ":eyes:", "text": "Dana · :eyes:"},
         "alerts": [ { "time": "@-3d", "link": "https://chat.example.test/archives/alerts/p4801" } ]
       }
     ]

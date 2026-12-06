@@ -27,7 +27,7 @@ data class ErrorsPage(
     data class Filter(val id: String, val label: String)
 
     companion object {
-        val FILTER_NAMES = listOf("open" to "All", "new" to "Nobody reacted", "reacted" to "Somebody reacted", "mine" to "With my mark", "hidden" to "Hidden")
+        val FILTER_NAMES = listOf("open" to "All", "new" to "Nobody reacted", "reacted" to "Taken", "mine" to "With my mark", "hidden" to "Hidden")
     }
 }
 
@@ -35,7 +35,7 @@ data class ErrorsPage(
  * @property text the line of the log the alert was raised for.
  * @property times "3×"
  * @property last "3 hours ago": when it was last raised.
- * @property state "Nobody reacted", "Somebody reacted", "Hidden", or the owner's own mark in words.
+ * @property state "Nobody reacted", who took it ("Anna replied", or "Taken" when the source did not say), "Hidden", or the owner's own mark in words.
  * @property kind new, reacted, mine, hidden.
  * @property again "Show again", for an error the owner hid.
  * @property details what the source told of the error, behind the row's fold: the row itself stays one line.
@@ -107,7 +107,7 @@ fun errorDetails(g: Errors.Group): ErrorDetails {
 }
 
 private val MARKS = listOf(Triple("on_it", "On it", "I am on it"), Triple("checked", "Checked", "Checked"), Triple("fine", "Hide", "Fine, hide"))
-private val STATES = mapOf("new" to "Nobody reacted", "reacted" to "Somebody reacted", "hidden" to "Hidden")
+private val STATES = mapOf("new" to "Nobody reacted", "reacted" to "Taken", "hidden" to "Hidden")
 
 fun errorsPage(s: Snapshot, filter: String = "open", words: String = "", now: Instant): ErrorsPage {
     val e = s.errors
@@ -132,7 +132,11 @@ fun errorsPage(s: Snapshot, filter: String = "open", words: String = "", now: In
             val last = g.alerts.maxByOrNull { Words.instant(it.time) ?: Instant.MIN }?.time.orEmpty()
             ErrorRow(
                 id = g.id, title = g.title, text = g.text, times = "${g.alerts.size}×", last = Words.ago(last, now),
-                state = if (kind == "mine") MARKS.firstOrNull { it.first == g.mark }?.third ?: g.mark else STATES[kind].orEmpty(), kind = kind,
+                state = when (kind) {
+                    "mine" -> MARKS.firstOrNull { it.first == g.mark }?.third ?: g.mark
+                    "reacted" -> g.taken.ifEmpty { STATES[kind].orEmpty() }
+                    else -> STATES[kind].orEmpty()
+                }, kind = kind,
                 logs = secure(g.logs), alert = secure(g.alerts.firstOrNull()?.link.orEmpty()),
                 // one press sets a mark, pressing the same one again takes it off
                 marks = if (kind == "hidden") {

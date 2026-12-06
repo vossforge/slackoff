@@ -94,6 +94,13 @@ class ChatAlertsTest {
     }
 
     @Test
+    fun `who took an error is said in its row, and plainly Taken when the source did not say`() {
+        assertEquals("Taken", errorsPage(alerts, now = Fixture.now).rows.first { it.id == "a2" }.state)
+        val said = Fixture.changed { tree -> tree.inside("errors") { it.at("groups", 2) { g -> g.with("reaction", json("""{"by":"Anna","kind":"reply","text":"Anna replied"}""")) } } }
+        assertEquals("Anna replied", errorsPage(said, now = Fixture.now).rows.first { it.id == "image-resize-oom" }.state)
+    }
+
+    @Test
     fun `home counts only the errors nobody took`() {
         assertEquals(listOf(true, false, false, true), alerts.errors.groups.map { it.open })
         assertEquals(Lead("2 errors nobody took", Place.Errors), alerts.errorsLead)

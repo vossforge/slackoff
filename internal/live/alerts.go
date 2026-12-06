@@ -152,7 +152,7 @@ Answer with one JSON object of this shape:
    "title": "what failed, in your own words, 12 words at most, without ids, numbers or names of customers",
    "signature": "the alert's error line (the exception or error message), as written",
    "reacted": true when the alert has a reaction or a reply from a person,
-`+detailFields(`the alert's full text as posted: its text, the text of its attachments and blocks, and each of its fields as one line \"Name: value\" (such as Service: api), for every alert`, "a stack trace in the alert or its thread, as written, for every alert")+`}]}`, src.Place, through, AlertDays, alertPage, alertPages, AlertDays)
+`+reactionFields("emoji or reply")+detailFields(`the alert's full text as posted: its text, the text of its attachments and blocks, and each of its fields as one line \"Name: value\" (such as Service: api), for every alert`, "a stack trace in the alert or its thread, as written, for every alert")+`}]}`, src.Place, through, AlertDays, alertPage, alertPages, AlertDays)
 		}
 		what, id, site, reacted, stack := alertWords(src)
 		return fmt.Sprintf(`Read %s, %s.
@@ -171,7 +171,7 @@ Answer with one JSON object of this shape:
    "reacted": %s,
    "status": "the state the source gives it (such as unresolved, triggered, acknowledged, resolved, ignored, muted), or empty",
    "assigned": true when the source shows it assigned to someone, otherwise false,
-`+detailFields("the full error message as the source gives it, for the newest alert of each error only, else empty", stack+", as written, for the newest alert of each error only, else empty")+`}]}`, what, through, AlertDays, alertPage, alertPages, site, AlertDays, id, reacted)
+`+reactionFields("acknowledged, assigned, resolved or commented")+detailFields("the full error message as the source gives it, for the newest alert of each error only, else empty", stack+", as written, for the newest alert of each error only, else empty")+`}]}`, what, through, AlertDays, alertPage, alertPages, site, AlertDays, id, reacted)
 	}
 }
 
@@ -188,6 +188,72 @@ func detailFields(message, stack string) string {
    "first_seen": "when the source first saw this error, as 2026-03-01T12:00:00Z, or empty",
    "last_seen": "when the source last saw this error, as 2026-03-01T12:00:00Z, or empty",
    "count": how many times the source counted this error, or 0`
+}
+
+// reactionFields asks who reacted last to an alert, and how: one of kinds.
+func reactionFields(kinds string) string {
+	return `   "reacted_by": "the display name of the person who reacted last, as the source shows it, or empty",
+   "reaction": "how that person reacted: ` + kinds + `, or empty",
+   "emoji": "the emoji's name as :name: when the reaction is an emoji, else empty",
+   "reacted_by_me": true when that person is the one the connector is signed in as, otherwise false,
+`
+}
+
+// reactionKinds are the ways of taking an error, as said on the pages.
+var reactionKinds = map[string][2]string{ // with a name, without one
+	"reply":        {"%s replied", "Replied"},
+	"acknowledged": {"%s acknowledged", "Acknowledged"},
+	"assigned":     {"%s took it", "Assigned"},
+	"resolved":     {"%s resolved it", "Resolved"},
+	"commented":    {"%s commented", "Commented"},
+}
+
+var emojiName = regexp.MustCompile(`^:[a-z0-9_+'\-]{1,50}:$`)
+
+// errorReaction checks what the source said of a reaction; nil when it
+// said nothing the pages can show.
+func errorReaction(by, kind, emoji string, mine bool) *model.ErrorReaction {
+	r := model.ErrorReaction{By: oneLine(strings.Trim(by, " @"), 60), Kind: strings.ToLower(strings.TrimSpace(kind)), Mine: mine}
+	if e := strings.ToLower(strings.TrimSpace(emoji)); e != "" {
+		if !strings.HasPrefix(e, ":") {
+			e = ":" + strings.Trim(e, ":") + ":"
+		}
+		if emojiName.MatchString(e) {
+			r.Emoji = e
+		}
+	}
+	if r.Kind == "comment" || r.Kind == "note" {
+		r.Kind = "commented"
+	}
+	if r.Kind == "reaction" || r.Emoji != "" && r.Kind == "" {
+		r.Kind = "emoji"
+	}
+	words, known := reactionKinds[r.Kind]
+	switch {
+	case r.Kind == "emoji" && r.Emoji == "":
+		r.Kind = ""
+	case r.Kind != "emoji" && !known:
+		r.Kind, r.Emoji = "", ""
+	case r.Kind != "emoji":
+		r.Emoji = ""
+	}
+	switch {
+	case r.Kind == "" && r.By == "":
+		return nil
+	case r.Mine:
+		r.Text = "You reacted"
+	case r.Kind == "emoji" && r.By != "":
+		r.Text = r.By + " · " + r.Emoji
+	case r.Kind == "emoji":
+		r.Text = r.Emoji
+	case r.Kind == "":
+		r.Text = r.By + " reacted"
+	case r.By != "":
+		r.Text = fmt.Sprintf(words[0], r.By)
+	default:
+		r.Text = words[1]
+	}
+	return &r
 }
 
 // gcpFilter is what is read of Cloud Logging: errors, and the owner's filter.
@@ -333,6 +399,10 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 				Title     string `json:"title"`
 				Signature string `json:"signature"`
 				Reacted   bool   `json:"reacted"`
+				By        string `json:"reacted_by"`
+				How       string `json:"reaction"`
+				Emoji     string `json:"emoji"`
+				ByMe      bool   `json:"reacted_by_me"`
 				Status    string `json:"status"`
 				Assigned  bool   `json:"assigned"`
 				Message   string `json:"message"`
@@ -357,10 +427,11 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 		}
 		site := strings.ToLower(strings.TrimSpace(got.Site))
 		type one struct {
-			at      time.Time
-			link    string
-			title   string
-			reacted bool
+			at       time.Time
+			link     string
+			title    string
+			reacted  bool
+			reaction *model.ErrorReaction
 			// signature is the alert's error line; detail, what the
 			// source told of it beyond that line
 			signature string
@@ -392,6 +463,8 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 				o.link = alertLink(src, site, id, o.at)
 			}
 			o.title, o.reacted = words(oneLine(a.Title, 200), 12), a.Reacted || handled(a.Status, a.Assigned)
+			o.reaction = errorReaction(a.By, a.How, a.Emoji, a.ByMe)
+			o.reacted = o.reacted || o.reaction != nil
 			if seen[key] || o.at.Before(since) || o.at.After(now.Add(time.Hour)) || o.title == "" || strings.TrimSpace(a.Signature) == "" {
 				continue
 			}
@@ -415,7 +488,7 @@ func keepAlerted(src model.AlertSource, now time.Time) func([]byte, json.RawMess
 			}
 			// with no message from any alert, the error line is the message
 			g.Detail = mergeDetail(g.Detail, errorDetail(list[0].signature, "", "", "", "", "", "", 0))
-			g.Title, g.Reacted = list[0].title, list[0].reacted
+			g.Title, g.Reacted, g.Reaction = list[0].title, list[0].reacted, list[0].reaction
 			out.Groups = append(out.Groups, g)
 		}
 		return json.Marshal(out)
@@ -445,6 +518,7 @@ func mergeGroups(reads []alerted) []model.ErrorGroup {
 			m.Alerts = append(m.Alerts, g.Alerts...)
 			if g.Alerts[0].Time.After(latest[g.ID]) {
 				m.Title, m.Reacted, latest[g.ID] = g.Title, g.Reacted, g.Alerts[0].Time
+				m.Reaction = g.Reaction
 				m.Detail = mergeDetail(g.Detail, m.Detail)
 			} else {
 				m.Detail = mergeDetail(m.Detail, g.Detail)
