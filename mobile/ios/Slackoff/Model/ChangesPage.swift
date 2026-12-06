@@ -39,14 +39,40 @@ extension Snapshot {
             yes: "Merge into " + p.base), action: Action(type: "pr.merge", pr: p.id), done: "Merged into " + p.base))
     }
 
-    /// The way to have a conflict fixed by the assistant of the pull request's task, or when it was asked; nil when there is nothing to fix.
-    func fixingConflict(_ p: PullRequest, now: Date) -> WayOn? {
-        // with one's own data nothing fixes a conflict by itself yet
-        guard p.conflict, !isOwn, let t = tasks.first(where: { $0.key == p.task }) else { return nil }
-        if let asked = Words.date(t.conflictAskedAt), now.timeIntervalSince(asked) < 6 * 3600 {
-            return .note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now: now))
+    /// The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
+    /// a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
+    func fixingConflict(_ p: PullRequest, now: Date) -> [WayOn] {
+        guard p.conflict else { return [] }
+        if !p.task.isEmpty {
+            guard let t = tasks.first(where: { $0.key == p.task }) else { return [] }
+            if let asked = Words.date(t.conflictAskedAt), now.timeIntervalSince(asked) < 6 * 3600 {
+                return [.note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now: now))]
+            }
+            return [.offer(Offer(label: "Fix the conflict", primary: false, action: Action(type: "task.fixConflicts", task: t.key)))]
         }
-        return .offer(Offer(label: "Fix the conflict", primary: false, action: Action(type: "task.fixConflicts", task: t.key)))
+        let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: false, action: Action(type: "pr.fixConflicts", pr: p.id))) }
+        guard let fix = p.fix else { return [ask("Fix the conflict")] }
+        if fix.running {
+            return [.note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now: now) + (fix.step.isEmpty ? "" : " · " + fix.step))]
+        }
+        guard fix.ready else { return (fix.problem.isEmpty ? [] : [.note(fix.problem)]) + [ask(fix.problem.isEmpty ? "Fix the conflict" : "Try again")] }
+        let said = Self.fixed(fix)
+        var ways: [WayOn] = [.note(said)]
+        if !fix.pushNote.isEmpty { ways.append(.note(fix.pushNote)) }
+        ways.append(.offer(Offer(label: "Push the fix", confirm: Confirm(
+            title: "Push the fix?",
+            lines: ["\(p.title) — \(Names.pullRequest(p))", said + "."] + fix.files.map { "• " + $0 }
+                + ["It pushes the merge of \(p.base) into \(p.head) to \(p.head) only" + (p.host.isEmpty ? ", under your name." : " on \(p.host), under your name.") + " Never forced, and never to \(p.base)."],
+            warning: fix.tests == "failed" ? "The tests failed." : "",
+            yes: "Push the fix"), action: Action(type: "pr.pushFix", pr: p.id), done: "Pushed the fix to " + p.head)))
+        return ways
+    }
+
+    /// "Fixed: 1 file resolved, the tests passed"
+    static func fixed(_ fix: ConflictFix) -> String {
+        let files = fix.files.isEmpty ? "merged without conflicts" : fix.files.count == 1 ? "1 file resolved" : "\(fix.files.count) files resolved"
+        let tests = ["passed": "the tests passed", "failed": "the tests failed", "none": "no tests were run"][fix.tests] ?? "the tests were not mentioned"
+        return "Fixed: \(files), \(tests)"
     }
 }
 
@@ -484,7 +510,7 @@ extension ChangesPage {
                 offers.append(Offer(label: "Approve", confirm: Confirm(title: "Approve and publish?", lines: lines, yes: "Approve and publish"), action: approve))
             }
         }
-        for way in [s.merging(p), s.fixingConflict(p, now: now)] {
+        for way in [s.merging(p)] + s.fixingConflict(p, now: now).map(Optional.some) {
             switch way {
             case .offer(let offer): offers.append(offer)
             case .note(let note): bottomNotes.append(note)

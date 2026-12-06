@@ -923,6 +923,41 @@ struct Activity: Decodable, Equatable, Sendable {
     }
 }
 
+/// The assistant's merge of the fresh base into a pull request's branch, made in a folder of its own.
+/// Nothing is pushed until the owner presses "Push the fix".
+struct ConflictFix: Decodable, Equatable, Sendable {
+    var asked = ""
+    var running = false
+    /// What it does now, while it runs.
+    var step = ""
+    /// The files whose conflicts it resolved.
+    var files: [String] = []
+    /// "passed", "failed" or "none".
+    var tests = ""
+    var diff = ""
+    /// Why there is no fix, in one sentence.
+    var problem = ""
+    /// The merge is committed and can be pushed.
+    var ready = false
+    /// Why the last push was refused, in one line.
+    var pushNote = ""
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        asked = c.read("asked", or: "")
+        running = c.read("running", or: false)
+        step = c.read("step", or: "")
+        files = c.read("files", or: [])
+        tests = c.read("tests", or: "")
+        diff = c.read("diff", or: "")
+        problem = c.read("problem", or: "")
+        ready = c.read("ready", or: false)
+        pushNote = c.read("pushNote", or: "")
+    }
+}
+
 struct PullRequest: Decodable, Equatable, Sendable {
     var id = ""
     var task = ""
@@ -958,6 +993,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
     /// What the branch's rules say about reviews: "required" when they want one it does not have yet,
     /// "none" when no rule wants one, empty when that is not known.
     var review = ""
+    /// The assistant's fix of the merge conflict of a pull request no task holds; nil when none was asked.
+    var fix: ConflictFix?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
@@ -987,6 +1024,7 @@ struct PullRequest: Decodable, Equatable, Sendable {
         tip = c.read("tip", or: "")
         publish = c.read("publish", or: "")
         link = c.read("link", or: "")
+        fix = c.read("fix", or: nil)
     }
 
     private struct CI: Decodable {

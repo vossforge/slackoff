@@ -211,6 +211,50 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertEqual(TaskPage(approved, key: "LAN-204", now: Fixture.now)?.publishes.map(\.command), ["git push origin agent/LAN-204-saved-cards"])
     }
 
+    /// lantern/web #388 as the owner's own pull request that no task holds, conflicting with main.
+    private func ownConflict(_ fix: [String: Any]? = nil) -> Snapshot {
+        Fixture.changed { tree in
+            tree["app"] = ["name": "Slackoff", "mode": "real"]
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let at = pulls.firstIndex { $0["id"] as? String == "lantern/web#388" }!
+            pulls[at]["task"] = ""
+            pulls[at]["yours"] = true
+            pulls[at]["conflict"] = true
+            pulls[at]["head"] = "mia/footer"
+            pulls[at]["host"] = "GitHub"
+            if let fix { pulls[at]["fix"] = fix }
+            tree["pullRequests"] = pulls
+        }
+    }
+
+    func testTheOwnersOwnConflictedPullRequestIsFixedByTheAssistantAndPushedAfterOneMoreYes() throws {
+        let id = "lantern/web#388", asked = "2026-12-04T18:54:50Z"
+        let ask = try XCTUnwrap(page(id, ownConflict()))
+        XCTAssertEqual(ask.offers, [Offer(label: "Fix the conflict", primary: false, action: Action(type: "pr.fixConflicts", pr: id))])
+
+        let running = try XCTUnwrap(page(id, ownConflict(["asked": asked, "running": true, "step": "Merging main into mia/footer"])))
+        XCTAssertEqual(running.offers, [])
+        XCTAssertTrue(running.bottomNotes.contains("The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer"), "\(running.bottomNotes)")
+
+        let ready = try XCTUnwrap(page(id, ownConflict(["asked": asked, "ready": true, "files": ["footer.txt"], "tests": "passed", "diff": "+links"])))
+        XCTAssertTrue(ready.bottomNotes.contains("Fixed: 1 file resolved, the tests passed"), "\(ready.bottomNotes)")
+        XCTAssertEqual(ready.offers, [Offer(label: "Push the fix", confirm: Confirm(title: "Push the fix?", lines: [
+            "Autocomplete that knows where you live — lantern/web #388",
+            "Fixed: 1 file resolved, the tests passed.",
+            "• footer.txt",
+            "It pushes the merge of main into mia/footer to mia/footer only on GitHub, under your name. Never forced, and never to main.",
+        ], yes: "Push the fix"), action: Action(type: "pr.pushFix", pr: id), done: "Pushed the fix to mia/footer")])
+
+        let refused = "The push was refused: Permission to lantern/web.git denied to mia-example"
+        let again = try XCTUnwrap(page(id, ownConflict(["asked": asked, "ready": true, "files": ["footer.txt"], "tests": "failed", "pushNote": refused])))
+        XCTAssertEqual(again.bottomNotes.filter { $0.contains("refused") }, [refused], "the refusal is one line")
+        XCTAssertEqual(again.offers.first?.confirm?.warning, "The tests failed.")
+
+        let failed = try XCTUnwrap(page(id, ownConflict(["asked": asked, "problem": "The assistant did not finish the merge."])))
+        XCTAssertTrue(failed.bottomNotes.contains("The assistant did not finish the merge."), "\(failed.bottomNotes)")
+        XCTAssertEqual(failed.offers.map(\.label), ["Try again"])
+    }
+
     func testAnApprovedPullRequestIsMergedAfterOneMoreYes() throws {
         let p = try XCTUnwrap(page("lantern/api#405"))
         XCTAssertEqual(p.turnText, "Approved; ready to merge")

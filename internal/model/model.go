@@ -325,6 +325,28 @@ type PullRequest struct {
 	Tip     string    `json:"tip,omitempty"`
 	Diff    string    `json:"diff,omitempty"` // demo source: name of the diff file
 	Updated time.Time `json:"updated"`
+	// Fix is the assistant's fix of its merge conflict, on a pull request
+	// of the owner's own that no task holds.
+	Fix *ConflictFix `json:"fix,omitempty"`
+}
+
+// ConflictFix is the assistant's fix of a merge conflict: the fresh base
+// merged into the pull request's head in a folder of its own. Nothing is
+// pushed until the owner presses for it.
+type ConflictFix struct {
+	Asked   time.Time `json:"asked"`
+	Running bool      `json:"running,omitempty"`
+	Step    string    `json:"step,omitempty"` // what the assistant is doing while it runs
+	// Files are the files that were in conflict; Tests says how the tests
+	// of the code it touched went: passed, failed or none.
+	Files []string `json:"files,omitempty"`
+	Tests string   `json:"tests,omitempty"`
+	Diff  string   `json:"diff,omitempty"` // how the conflicts were resolved
+	// Problem says why there is no fix; Ready says that one waits for the push.
+	Problem string `json:"problem,omitempty"`
+	Ready   bool   `json:"ready,omitempty"`
+	// PushNote is the one line the code host refused the last push with.
+	PushNote string `json:"pushNote,omitempty"`
 }
 
 type LineNote struct {

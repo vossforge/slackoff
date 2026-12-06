@@ -157,6 +157,10 @@ extension HomeCard {
         case nil: break
         }
     }
+
+    mutating func add(_ ways: [WayOn]) {
+        for way in ways { add(way) }
+    }
 }
 
 /// Where a card came from.

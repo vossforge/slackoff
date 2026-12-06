@@ -214,6 +214,48 @@ class ChangesPageTest {
         assertEquals(listOf(command), taskPage(approved, "LAN-204", Fixture.now)?.publishes?.map { it.command })
     }
 
+    /** lantern/web #388 as the owner's own pull request that no task holds, conflicting with main. */
+    private fun ownConflict(fix: String? = null) = Fixture.changed { tree ->
+        tree.asOwn().having("pullRequests", "lantern/web#388") {
+            val own = it.with("task", "").with("yours", json("true")).with("conflict", json("true")).with("head", "mia/footer").with("host", "GitHub")
+            if (fix == null) own else own.with("fix", json(fix))
+        }
+    }
+
+    @Test
+    fun `the owner's own conflicted pull request is fixed by the assistant and pushed after one more yes`() {
+        val ask = checkNotNull(page("lantern/web#388", ownConflict()))
+        assertEquals(listOf(Offer("Fix the conflict", primary = false, action = Action("pr.fixConflicts", pr = "lantern/web#388"))), ask.offers)
+
+        val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Merging main into mia/footer"}""")))
+        assertEquals(nothing, running.offers)
+        assertTrue(running.bottomNotes.toString(), "The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer" in running.bottomNotes)
+
+        val ready = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","ready":true,"files":["footer.txt"],"tests":"passed","diff":"+links"}""")))
+        assertTrue(ready.bottomNotes.toString(), "Fixed: 1 file resolved, the tests passed" in ready.bottomNotes)
+        val push = Confirm(
+            "Push the fix?",
+            listOf(
+                "Autocomplete that knows where you live — lantern/web #388",
+                "Fixed: 1 file resolved, the tests passed.",
+                "• footer.txt",
+                "It pushes the merge of main into mia/footer to mia/footer only on GitHub, under your name. Never forced, and never to main.",
+            ),
+            yes = "Push the fix",
+        )
+        assertEquals(listOf(Offer("Push the fix", confirm = push, action = Action("pr.pushFix", pr = "lantern/web#388"), done = "Pushed the fix to mia/footer")), ready.offers)
+
+        val refused = "The push was refused: Permission to lantern/web.git denied to mia-example"
+        val again = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","ready":true,"files":["footer.txt"],"tests":"failed","pushNote":"$refused"}""")))
+        assertEquals("the refusal is one line", 1, again.bottomNotes.count { it.contains("refused") })
+        assertTrue(again.bottomNotes.toString(), refused in again.bottomNotes)
+        assertEquals("The tests failed.", again.offers.single().confirm?.warning)
+
+        val failed = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","problem":"The assistant did not finish the merge."}""")))
+        assertTrue(failed.bottomNotes.toString(), "The assistant did not finish the merge." in failed.bottomNotes)
+        assertEquals(listOf("Try again"), failed.offers.map { it.label })
+    }
+
     @Test
     fun `an approved pull request is merged after one more yes`() {
         val p = checkNotNull(page("lantern/api#405"))

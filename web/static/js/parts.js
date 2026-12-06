@@ -380,9 +380,33 @@ export function mergeControl(p) {
 
 const SIX_HOURS = 6 * 3600 * 1000;
 
+/** The way out of a merge conflict: a task's assistant fixes its own branch; a pull request no task holds gets a fix of its own, pushed only when the owner says so. */
 export function conflictControl(p) {
-  if (!p.conflict || isOwn()) return null; // with one's own data nothing fixes a conflict by itself yet
-  return fixConflicts(task(p.task));
+  if (!p.conflict) return null;
+  return p.task ? fixConflicts(task(p.task)) : ownFix(p);
+}
+
+const FIX_TESTS = { passed: "the tests passed", failed: "the tests failed", none: "no tests were run" };
+
+function ownFix(p) {
+  const f = p.fix, key = "fix:" + p.id;
+  const ask = (label) => withPicker(key, h("button", { onclick: () => act({ type: "pr.fixConflicts", pr: p.id, ...picked(key) }) }, label));
+  if (f?.running) return h("span", { class: "muted", role: "status" }, "The assistant was asked to fix the conflict " + ago(f.asked) + (f.step ? " · " + f.step : ""));
+  if (!f?.ready) return [f?.problem ? h("span", { class: "warn" }, f.problem) : null, ask(f?.problem ? "Try again" : "Fix the conflict")];
+  const files = f.files?.length ? (f.files.length === 1 ? "1 file resolved" : `${f.files.length} files resolved`) : "merged without conflicts";
+  const tests = FIX_TESTS[f.tests] || "the tests were not mentioned";
+  const push = () => dialog("Push the fix?",
+    h("div", {},
+      h("p", {}, h("strong", {}, p.title), " — ", prName(p)),
+      h("p", {}, "It pushes the merge of ", h("code", {}, p.base), " into ", h("code", {}, p.head), " to ", h("code", {}, p.head), " only", p.host ? ` on ${p.host}, under your name.` : ", under your name.", " Never forced, and never to ", h("code", {}, p.base), "."),
+      f.files?.length ? h("ul", {}, f.files.map((name) => h("li", {}, h("code", {}, name)))) : null,
+      h("p", { class: f.tests === "failed" ? "warn" : "muted" }, tests[0].toUpperCase() + tests.slice(1) + "."),
+      f.diff ? h("details", {}, h("summary", {}, "The changes"), h("pre", { class: "fix-diff" }, f.diff)) : null),
+    "Push the fix",
+    () => act({ type: "pr.pushFix", pr: p.id }, "Pushed the fix to " + p.head));
+  return [h("span", { class: f.tests === "failed" ? "warn" : "muted" }, `Fixed: ${files}, ${tests}`),
+    f.pushNote ? h("span", { class: "warn" }, f.pushNote) : null,
+    h("button", { class: "primary", onclick: push }, "Push the fix")];
 }
 
 export function fixConflicts(t) {

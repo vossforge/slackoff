@@ -1,0 +1,66 @@
+// Copyright (c) 2026 Adrian Voss
+// SPDX-License-Identifier: MIT
+
+package mock
+
+import (
+	"testing"
+
+	"github.com/vossforge/slackoff/internal/action"
+	"github.com/vossforge/slackoff/internal/model"
+)
+
+const ownConflicted = "lantern/web#391"
+
+func fixOf(h *harness, id string) *model.PullRequest {
+	f, _ := h.derived()
+	for i := range f.PullRequests {
+		if f.PullRequests[i].ID == id {
+			return &f.PullRequests[i]
+		}
+	}
+	h.t.Fatalf("no pull request %s", id)
+	return nil
+}
+
+func TestTheDemoFixesTheConflictOfAnOwnPullRequestAndPushesItWhenAsked(t *testing.T) {
+	h := newHarness(t, "")
+	if p := fixOf(h, ownConflicted); p.Task != "" || !p.Yours || !p.Conflict || p.Fix != nil {
+		t.Fatalf("the seed's own conflicted pull request: %+v", p)
+	}
+	h.refused(action.Action{Type: "pr.pushFix", PR: ownConflicted}, "no fix to push")
+
+	h.mustDo(action.Action{Type: "pr.fixConflicts", PR: ownConflicted, Model: "opus"})
+	if p := fixOf(h, ownConflicted); p.Fix == nil || !p.Fix.Running || !p.Fix.Asked.Equal(h.clock) {
+		t.Fatalf("while it runs: %+v", p.Fix)
+	}
+	h.refused(action.Action{Type: "pr.fixConflicts", PR: ownConflicted}, "fixing it already")
+	h.refused(action.Action{Type: "pr.pushFix", PR: ownConflicted}, "no fix to push")
+
+	h.elapse()
+	p := fixOf(h, ownConflicted)
+	if p.Fix == nil || p.Fix.Running || !p.Fix.Ready || p.Fix.Tests != "passed" || len(p.Fix.Files) == 0 || p.Fix.Diff == "" || !p.Conflict {
+		t.Fatalf("the fix: %+v", p.Fix)
+	}
+
+	h.mustDo(action.Action{Type: "pr.pushFix", PR: ownConflicted})
+	if p := fixOf(h, ownConflicted); p.Conflict || p.Fix != nil {
+		t.Fatalf("after the push: conflict %v, fix %+v", p.Conflict, p.Fix)
+	}
+	h.refused(action.Action{Type: "pr.fixConflicts", PR: ownConflicted}, "no longer conflicts")
+}
+
+func TestTheDemoFixOfATasksPullRequestIsTheTasksFix(t *testing.T) {
+	h := newHarness(t, "")
+	const id = "lantern/api#412"
+	h.mu.Lock()
+	h.pr(id).Conflict = true
+	h.mu.Unlock()
+	h.mustDo(action.Action{Type: "pr.fixConflicts", PR: id})
+	if task := findTask(func() model.Facts { f, _ := h.derived(); return f }(), "LAN-228"); task.ConflictAskedAt == nil {
+		t.Fatal("the task was not asked to fix its conflict")
+	}
+	if p := fixOf(h, id); p.Fix != nil {
+		t.Fatalf("a task's pull request got a fix of its own: %+v", p.Fix)
+	}
+}

@@ -55,16 +55,60 @@ fun Snapshot.merging(p: PullRequest): WayOn? {
     )
 }
 
-/** The way to have a conflict fixed by the assistant of the pull request's task, or when it was asked; null when there is nothing to fix. */
-fun Snapshot.fixingConflict(p: PullRequest, now: Instant): WayOn? {
-    // with one's own data nothing fixes a conflict by itself yet
-    val t = tasks.firstOrNull { it.key == p.task }?.takeIf { p.conflict && !isOwn } ?: return null
-    val asked = Words.instant(t.conflictAskedAt)?.takeIf { Duration.between(it, now) < conflictAskedFor }
-    return if (asked != null) {
-        WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now))
-    } else {
-        WayOn.Button(Offer("Fix the conflict", primary = false, action = Action("task.fixConflicts", task = t.key)))
+/**
+ * The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
+ * a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
+ */
+fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
+    if (!p.conflict) return emptyList()
+    if (p.task.isNotEmpty()) {
+        val t = tasks.firstOrNull { it.key == p.task } ?: return emptyList()
+        val asked = Words.instant(t.conflictAskedAt)?.takeIf { Duration.between(it, now) < conflictAskedFor }
+        return listOf(
+            if (asked != null) {
+                WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now))
+            } else {
+                WayOn.Button(Offer("Fix the conflict", primary = false, action = Action("task.fixConflicts", task = t.key)))
+            },
+        )
     }
+    fun ask(label: String) = WayOn.Button(Offer(label, primary = false, action = Action("pr.fixConflicts", pr = p.id)))
+    val fix = p.fix ?: return listOf(ask("Fix the conflict"))
+    if (fix.running) {
+        return listOf(WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now) + if (fix.step.isEmpty()) "" else " · " + fix.step))
+    }
+    if (!fix.ready) return listOfNotNull(fix.problem.takeIf { it.isNotEmpty() }?.let(WayOn::Note), ask(if (fix.problem.isEmpty()) "Fix the conflict" else "Try again"))
+    val said = fixed(fix)
+    val where = if (p.host.isEmpty()) ", under your name." else " on ${p.host}, under your name."
+    return listOfNotNull(
+        WayOn.Note(said),
+        fix.pushNote.takeIf { it.isNotEmpty() }?.let(WayOn::Note),
+        WayOn.Button(
+            Offer(
+                "Push the fix",
+                confirm = Confirm(
+                    "Push the fix?",
+                    listOf("${p.title} — ${Names.pullRequest(p)}", "$said.") + fix.files.map { "• $it" } +
+                        "It pushes the merge of ${p.base} into ${p.head} to ${p.head} only$where Never forced, and never to ${p.base}.",
+                    warning = if (fix.tests == "failed") "The tests failed." else "",
+                    yes = "Push the fix",
+                ),
+                action = Action("pr.pushFix", pr = p.id),
+                done = "Pushed the fix to " + p.head,
+            ),
+        ),
+    )
+}
+
+/** "Fixed: 1 file resolved, the tests passed" */
+fun fixed(fix: ConflictFix): String {
+    val files = when (fix.files.size) {
+        0 -> "merged without conflicts"
+        1 -> "1 file resolved"
+        else -> "${fix.files.size} files resolved"
+    }
+    val tests = mapOf("passed" to "the tests passed", "failed" to "the tests failed", "none" to "no tests were run")[fix.tests] ?: "the tests were not mentioned"
+    return "Fixed: $files, $tests"
 }
 
 /**
@@ -286,7 +330,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     val ready = siblings.filter(::toApprove)
     val unfixed = siblings.sumOf { s.derived.prs[it.id]?.unfixedNotes ?: 0 }
     val approves = toApprove(p) && !p.approved && p.task.isNotEmpty()
-    val ways = listOfNotNull(s.merging(p), s.fixingConflict(p, now))
+    val ways = listOfNotNull(s.merging(p)) + s.fixingConflict(p, now)
 
     return head.copy(
         description = p.description,
