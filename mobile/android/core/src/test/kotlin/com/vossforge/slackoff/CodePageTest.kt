@@ -10,7 +10,7 @@ import com.vossforge.slackoff.model.CodeAnswer
 import com.vossforge.slackoff.model.CodeLine
 import com.vossforge.slackoff.model.CodeView
 import com.vossforge.slackoff.model.CodeWords
-import com.vossforge.slackoff.model.FileRow
+import com.vossforge.slackoff.model.FileTree
 import com.vossforge.slackoff.model.fileList
 import com.vossforge.slackoff.model.foundPage
 import com.vossforge.slackoff.model.jsonObject
@@ -43,15 +43,20 @@ class CodePageTest {
     }
 
     @Test
-    fun `all files, the changed first`() {
-        val files = listOf("README.md", "src/a.ts", "src/b.ts")
-        val list = fileList(files, setOf("src/b.ts"))
-        assertEquals("Filter 3 files by name", list.placeholder)
-        assertEquals(listOf(FileRow("src/b.ts", true), FileRow("README.md", false), FileRow("src/a.ts", false)), list.rows)
+    fun `all files, by folder`() {
+        val top = FileTree.ofNames(listOf("README.md", "src/a.ts", "src/b.ts", "src/deep/c.ts"), setOf("src/b.ts"))
+        val list = fileList(top)
+        assertEquals("Filter 4 files by name", list.placeholder)
+        assertEquals(listOf("src", "README.md"), list.rows.map { it.label })
+        assertEquals("3 files · 1 changed", list.rows[0].counted())
         assertNull(list.empty)
-        assertEquals(listOf("src/a.ts"), fileList(files, emptySet(), " SRC  a. ").rows.map { it.name })
-        assertEquals("No file has this in its name.", fileList(files, emptySet(), "zzz").empty)
-        val many = fileList((1..405).map { "f$it" }, emptySet())
+        val found = fileList(top, " SRC  a. ")
+        assertEquals(listOf("src", "a.ts"), found.rows.map { it.label })
+        assertEquals("src/a.ts", found.first)
+        val open = fileList(top, open = { if (it == "src") true else null })
+        assertEquals(listOf("src", "deep", "a.ts", "b.ts", "README.md"), open.rows.map { it.label })
+        assertEquals("No file has this in its name.", fileList(top, "zzz").empty)
+        val many = fileList(FileTree.ofNames((1..405).map { "f$it" }))
         assertEquals(400, many.rows.size)
         assertEquals("And 5 more: type a part of the name to narrow the list.", many.more)
     }

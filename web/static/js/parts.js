@@ -6,7 +6,7 @@ import { h, ago, span, clock, day, dayName, link, firstParagraph, md, icon, mark
 import { state, act, send, changed, prefs, person, pr as prById, prView, task, taskView, dialog, notice, pendingFor, conversationOf, isOwn, applyCode } from "./store.js";
 import { attachTools, attachedRow, takeAttached, giveBack, takeFiles, sentFiles } from "./attach.js";
 import { selectedName, openCode } from "./code.js";
-import { fileTree, asTree } from "./filetree.js";
+import { fileTree, asTree, treeView, folderCount } from "./filetree.js";
 import { lineAsks } from "./lineask.js";
 
 /** The name as a logo: "SlackOFF", the ending in round orange capitals. */
@@ -793,25 +793,27 @@ export function jumpToFile(id, name) {
 
 /**
  * The changed files above the diff. A few stay a flat list; more are folders
- * that fold, each with how many files changed under it and its +/−. A folder
- * that only holds one folder is one row with it ("src/app/ui"). What is folded
- * stays so while the page is open. A file's name jumps to its diff.
+ * that fold, closed until opened, each with how many files changed under it
+ * and its +/−. A folder that only holds one folder is one row with it
+ * ("src/app/ui"). What is opened stays so while the page is open. A file's
+ * name jumps to its diff. The tree is the one the code sheet uses too.
  */
+const trees = new WeakMap(); // the files of a diff → their folders, built once
 export function changedFiles(id, files) {
-  const fileRow = (f, label) => h("li", { class: "tree-file" },
-    h("button", { class: "tree-link", title: f.path, onclick: () => jumpToFile(id, f.path) }, label), " ", plusMinus(f.added, f.removed));
   if (files.length < 2) return null; // one file is its own list
   if (!asTree(files)) {
     return h("nav", { class: "file-tree flat", "aria-label": "Changed files" },
-      h("ul", {}, files.map((f) => fileRow({ path: f.name, added: f.added, removed: f.removed }, f.name))));
+      h("ul", {}, files.map((f) => h("li", { class: "tree-file" },
+        h("button", { class: "tree-link", title: f.name, onclick: () => jumpToFile(id, f.name) }, f.name), " ", plusMinus(f.added, f.removed)))));
   }
-  const inside = (d) => h("ul", {}, d.dirs.map(folder), d.files.map((f) => fileRow(f, f.name)));
-  const folder = (d) => h("li", { class: "tree-dir" }, folding(`tree:${id}:${d.path}`,
-    h("span", { class: "tree-head" }, h("span", { class: "tree-name" }, d.name + "/"),
-      h("span", { class: "muted" }, d.count === 1 ? "1 file" : d.count + " files"), plusMinus(d.added, d.removed)),
-    () => inside(d), true, null));
-  const top = fileTree(files);
-  return h("nav", { class: "file-tree", "aria-label": "Changed files" }, inside(top));
+  if (!trees.has(files)) trees.set(files, fileTree(files));
+  return h("nav", { class: "changed-files" }, treeView({
+    top: trees.get(files), label: "Changed files",
+    kept: { get: (path) => state.open[`tree:${id}:${path}`], set: (path, v) => { state.open[`tree:${id}:${path}`] = v; } },
+    go: (path) => jumpToFile(id, path),
+    folder: (r) => [h("span", { class: "muted" }, folderCount(r, true)), plusMinus(r.added, r.removed)],
+    file: (r) => plusMinus(r.added, r.removed),
+  }));
 }
 
 export { link, taskView, prById };

@@ -77,9 +77,12 @@ struct CodePage: Equatable, Sendable {
 
     // every file
     var filterPlaceholder = ""
-    var files: [FileRow] = []
+    /// The files as folders (`FileTree.walk`), at most `mostFiles` rows.
+    var files: [TreeRow] = []
     var noFile: String?
     var moreFiles: String?
+    /// The first file drawn, opened by Return in the filter.
+    var firstFile: String?
 
     // one file
     var hint = ""
@@ -89,13 +92,6 @@ struct CodePage: Equatable, Sendable {
     var summary = ""
     var groups: [Group] = []
     var nothingFound: String?
-
-    struct FileRow: Equatable, Identifiable, Sendable {
-        var name: String
-        /// Changed by the pull request: the tag "changed".
-        var changed: Bool
-        var id: String { name }
-    }
 
     struct CodeLine: Equatable, Identifiable, Sendable {
         var number: Int
@@ -129,8 +125,10 @@ struct CodePage: Equatable, Sendable {
         }
     }
 
-    /// The changes of the pull request say which files and which lines it changed.
-    init(_ view: CodeView, read: CodeRead, diff: [DiffFile] = [], filter: String = "") {
+    /// The changes of the pull request say which files and which lines it
+    /// changed. `tree` is every file as folders when it was built before;
+    /// `open` says which folders the owner opened or closed.
+    init(_ view: CodeView, read: CodeRead, diff: [DiffFile] = [], filter: String = "", tree: Folder? = nil, open: (String) -> Bool? = { _ in nil }) {
         title = Self.title(view)
         let changedFiles = Set(diff.map(\.name))
         switch read {
@@ -144,12 +142,12 @@ struct CodePage: Equatable, Sendable {
             switch view {
             case .allFiles:
                 filterPlaceholder = "Filter \(code.files.count) files by name"
-                let words = filter.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-                let fits = code.files.filter { f in words.allSatisfy { f.lowercased().contains($0) } }
-                let mine = fits.filter { changedFiles.contains($0) }, rest = fits.filter { !changedFiles.contains($0) }
-                if fits.isEmpty { noFile = "No file has this in its name." }
-                files = mine.map { FileRow(name: $0, changed: true) } + rest.prefix(Self.mostFiles).map { FileRow(name: $0, changed: false) }
-                if rest.count > Self.mostFiles { moreFiles = "And \(rest.count - Self.mostFiles) more: type a part of the name to narrow the list." }
+                let top = tree ?? FileTree.ofNames(code.files, changed: changedFiles)
+                let drawn = FileTree.walk(top, open: open, words: FileTree.words(filter), most: Self.mostFiles)
+                if drawn.found == 0 { noFile = "No file has this in its name." }
+                files = drawn.rows
+                moreFiles = drawn.moreWords
+                firstFile = drawn.firstFile
             case .file(let path):
                 let green = Set(diff.filter { $0.name == path }.flatMap { $0.lines.filter { $0.kind == "add" }.map(\.new) })
                 var text = code.text

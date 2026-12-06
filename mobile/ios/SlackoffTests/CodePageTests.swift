@@ -31,14 +31,19 @@ final class CodePageTests: XCTestCase {
         XCTAssertEqual(CodePage(.allFiles, read: .failed("")).problem, "The code could not be read.")
     }
 
-    func testAllFilesTheChangedFirst() {
+    func testAllFilesByFolder() {
         var code = Code()
-        code.files = ["README.md", "checkout/a.ts", "checkout/address-form.ts"]
+        code.files = ["README.md", "checkout/a.ts", "checkout/address-form.ts", "checkout/deep/c.ts"]
         let page = CodePage(.allFiles, read: .read(code), diff: Fixture.files)
-        XCTAssertEqual(page.filterPlaceholder, "Filter 3 files by name")
-        XCTAssertEqual(page.files, [.init(name: "checkout/address-form.ts", changed: true), .init(name: "README.md", changed: false), .init(name: "checkout/a.ts", changed: false)])
+        XCTAssertEqual(page.filterPlaceholder, "Filter 4 files by name")
+        XCTAssertEqual(page.files.map(\.label), ["checkout", "README.md"])
+        XCTAssertEqual(page.files[0].counted(), "3 files · 1 changed")
         XCTAssertNil(page.noFile)
-        XCTAssertEqual(CodePage(.allFiles, read: .read(code), filter: " CHECKOUT  a. ").files.map(\.name), ["checkout/a.ts"])
+        let found = CodePage(.allFiles, read: .read(code), filter: " CHECKOUT  a. ")
+        XCTAssertEqual(found.files.map(\.label), ["checkout", "a.ts"])
+        XCTAssertEqual(found.firstFile, "checkout/a.ts")
+        let open = CodePage(.allFiles, read: .read(code), open: { $0 == "checkout" ? true : nil })
+        XCTAssertEqual(open.files.map(\.label), ["checkout", "deep", "a.ts", "address-form.ts", "README.md"])
         XCTAssertEqual(CodePage(.allFiles, read: .read(code), filter: "zzz").noFile, "No file has this in its name.")
         code.files = (1...405).map { "f\($0)" }
         let many = CodePage(.allFiles, read: .read(code))
@@ -106,19 +111,52 @@ final class CodePageTests: XCTestCase {
         XCTAssertEqual(chain.folders[0].folders.map(\.name), ["d/e"])
     }
 
-    func testAFewChangedFilesStayFlatAndAFoldedFolderHidesItsOwn() {
+    func testAFewChangedFilesStayFlatAndFoldersAreClosedUntilOpened() {
         XCTAssertFalse(FileTree.asTree(Array(changed.prefix(5))))
         XCTAssertTrue(FileTree.asTree(changed))
         XCTAssertFalse(FileTree.asTree((1...6).map { DiffFile(name: "n\($0).md") }))
         XCTAssertEqual(FileTree.rows(Array(changed.prefix(1))), [])
         XCTAssertEqual(FileTree.rows(Array(changed.prefix(3))).map(\.label), ["README.md", "src/app/ui/Button.tsx", "src/app/ui/Card.tsx"])
 
-        let rows = FileTree.rows(changed)
+        let closed = FileTree.rows(changed)
+        XCTAssertEqual(closed.map(\.title), ["docs/guide/setup/ · 1 file", "src/ · 4 files", "README.md"])
+        XCTAssertTrue(closed.filter(\.folder).allSatisfy { !$0.open })
+        let opened = Set(["src", "src/app/ui", "src/app/ui/icons", "src/server", "docs/guide/setup"].map(FileTree.key))
+        let rows = FileTree.rows(changed) { opened.contains($0) ? true : nil }
         XCTAssertEqual(rows.map(\.title), ["docs/guide/setup/ · 1 file", "install.md", "src/ · 4 files", "app/ui/ · 3 files", "icons/ · 1 file", "Close.svg", "Button.tsx", "Card.tsx", "server/ · 1 file", "main.go", "README.md"])
         XCTAssertEqual(rows.map(\.depth), [0, 1, 0, 1, 2, 3, 2, 2, 1, 2, 0])
         XCTAssertEqual(rows[9].path, "src/server/main.go")
-        let folded = FileTree.rows(changed) { $0 == FileTree.key("src") ? false : nil }
-        XCTAssertEqual(folded.map(\.title), ["docs/guide/setup/ · 1 file", "install.md", "src/ · 4 files", "README.md"])
-        XCTAssertFalse(folded[2].open)
+    }
+
+    private let project = ["go.mod", "cmd/tool/main.go", "lib/parse/lexer.go", "lib/parse/parser.go", "lib/parse/parser_test.go", "lib/print/print.go", "docs/intro.md"]
+
+    func testAFolderCountsItsFilesAndTheChangedOnes() {
+        let walked = FileTree.walk(FileTree.ofNames(project, changed: ["lib/parse/parser.go", "lib/print/print.go"]))
+        XCTAssertEqual(walked.rows.map(\.label), ["cmd/tool", "docs", "lib", "go.mod"])
+        XCTAssertEqual(walked.rows[2].counted(), "4 files · 2 changed")
+        XCTAssertEqual(walked.rows[2].counted(changesOnly: true), "4 files")
+        XCTAssertEqual([walked.found, walked.more], [7, 0])
+        XCTAssertEqual(walked.firstFile, "go.mod")
+    }
+
+    func testASearchKeepsWhatMatchesInsideOpenedFolders() {
+        let top = FileTree.ofNames(project, changed: ["lib/parse/parser.go"])
+        let found = FileTree.walk(top, words: FileTree.words("  PARSER "))
+        XCTAssertEqual(found.rows.map(\.label), ["lib", "parse", "parser.go", "parser_test.go"])
+        XCTAssertEqual(found.rows[0].counted(), "2 files · 1 changed")
+        XCTAssertEqual(found.firstFile, "lib/parse/parser.go")
+        let closed = FileTree.walk(top, open: { $0 == "lib" ? false : nil }, words: FileTree.words("parser"))
+        XCTAssertEqual(closed.rows.map(\.label), ["lib"])
+        XCTAssertEqual(closed.rows[0].count, 2)
+        XCTAssertTrue(FileTree.walk(top, words: ["zzz"]).rows.isEmpty)
+    }
+
+    func testALargeProjectDrawsOnlyWhatIsOpen() {
+        let top = FileTree.ofNames((0..<50000).map { "pkg\($0 % 40)/sub\($0 % 7)/file\($0).go" })
+        XCTAssertEqual(top.count, 50000)
+        XCTAssertEqual(FileTree.walk(top).rows.count, 40)
+        let search = FileTree.walk(top, words: ["file1"], most: 400)
+        XCTAssertEqual(search.rows.count, 400)
+        XCTAssertGreaterThan(search.more, 0)
     }
 }

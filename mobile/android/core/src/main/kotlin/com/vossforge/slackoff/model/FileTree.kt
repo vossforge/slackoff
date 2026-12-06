@@ -1,9 +1,13 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// The changed files of a pull request as folders, as the web shows them: one
-// row per folder with how many files changed under it and its +/−, and a
-// folder that only holds one folder is one row with it ("src/app/ui").
+// Files as folders, the one way the app lists files, as the web shows them
+// (web/static/js/filetree.js): the changed files above a diff and every file
+// of a pull request in the code sheet. Folders are closed until opened,
+// folders come first and then files, each by name; a folder that only holds
+// one folder is one row with it ("src/app/ui"); a folder says how many files
+// are under it, and how many of them changed. A search keeps only the files
+// that match, inside their folders, opened.
 
 package com.vossforge.slackoff.model
 
@@ -14,15 +18,22 @@ data class Folder(
     val folders: List<Folder> = emptyList(),
     val files: List<TreeFile> = emptyList(),
 ) {
-    val count: Int get() = files.size + folders.sumOf { it.count }
-    val added: Int get() = files.sumOf { it.added } + folders.sumOf { it.added }
-    val removed: Int get() = files.sumOf { it.removed } + folders.sumOf { it.removed }
+    val count: Int = files.size + folders.sumOf { it.count }
+    val changed: Int = files.count { it.changed } + folders.sumOf { it.changed }
+    val added: Int = files.sumOf { it.added } + folders.sumOf { it.added }
+    val removed: Int = files.sumOf { it.removed } + folders.sumOf { it.removed }
 }
 
-/** A file: [name] is its last part, [path] the name its diff goes by. */
-data class TreeFile(val name: String, val path: String, val added: Int, val removed: Int)
+/** A file: [name] is its last part, [path] the name it goes by. */
+data class TreeFile(val name: String, val path: String, val added: Int, val removed: Int, val changed: Boolean = false) {
+    internal val low = path.lowercase()
+}
 
-/** A row of the list: a folder that folds, or a file that goes to its diff. [depth] is how far it is indented. */
+/**
+ * A row of the list: a folder that folds, or a file that opens. [depth] is how
+ * far it is indented. A folder's [count] and [changed] count only what a
+ * search kept; a file's [changed] is 1 when it is changed.
+ */
 data class TreeRow(
     val depth: Int,
     val label: String,
@@ -32,13 +43,29 @@ data class TreeRow(
     val removed: Int,
     val count: Int = 1,
     val open: Boolean = true,
+    val changed: Int = 0,
 ) {
-    /** "src/app/ui/ · 3 files" for a folder; a file is its name. */
-    val title get() = if (folder) "$label/ · ${if (count == 1) "1 file" else "$count files"}" else label
+    /** "12 files", and "· 2 changed" when some are and the list is not of changes alone. */
+    fun counted(changesOnly: Boolean = false): String {
+        val files = if (count == 1) "1 file" else "$count files"
+        return if (changesOnly || changed == 0) files else "$files · $changed changed"
+    }
+
+    /** "src/app/ui/ · 3 files" for a folder of changes; a file is its name. */
+    val title get() = if (folder) "$label/ · ${counted(true)}" else label
+}
+
+/** What a walk drew: the [rows], how many files [found] match, and how many of them the cap left out ([more]). */
+data class TreeRows(val rows: List<TreeRow>, val found: Int, val more: Int) {
+    /** "And 5 more: …", or nothing. */
+    val moreWords get() = if (more > 0) "And $more more: type a part of the name to narrow the list." else null
+
+    /** The first file drawn, for Enter in a search box. */
+    val firstFile get() = rows.firstOrNull { !it.folder }?.path
 }
 
 object FileTree {
-    /** At or under this many files the list stays flat: a tree would only add rows. */
+    /** At or under this many changed files the list above a diff stays flat: a tree would only add rows. */
     const val FLAT_UP_TO = 5
 
     fun asTree(files: List<DiffFile>) = files.size > FLAT_UP_TO && files.any { '/' in it.name }
@@ -46,23 +73,32 @@ object FileTree {
     /** The key a folder's folding is kept under on the page, apart from the files'. */
     fun key(path: String) = "tree:$path"
 
-    /** The files under a top folder with no name, which is never a row of its own. */
-    fun of(files: List<DiffFile>): Folder {
+    /** The words a search is made of: lower case, split at spaces. */
+    fun words(text: String) = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+    /** The changed files of a diff under a top folder with no name, which is never a row of its own. */
+    fun of(files: List<DiffFile>): Folder = build(files.map { TreeFile("", it.name, it.added, it.removed, true) })
+
+    /** Every file of a project by name, those in [changed] marked. */
+    fun ofNames(files: List<String>, changed: Set<String> = emptySet()): Folder =
+        build(files.map { TreeFile("", it, 0, 0, it in changed) })
+
+    private fun build(files: List<TreeFile>): Folder {
         class Node(val name: String, val path: String) {
             val folders = linkedMapOf<String, Node>()
             val files = mutableListOf<TreeFile>()
         }
         val top = Node("", "")
         for (f in files) {
-            val parts = f.name.split('/').filter { it.isNotEmpty() }
+            val parts = f.path.split('/').filter { it.isNotEmpty() }
             var at = top
             for (part in parts.dropLast(1)) {
                 val path = if (at.path.isEmpty()) part else "${at.path}/$part"
                 at = at.folders.getOrPut(part) { Node(part, path) }
             }
-            at.files += TreeFile(parts.lastOrNull() ?: f.name, f.name, f.added, f.removed)
+            at.files += f.copy(name = parts.lastOrNull() ?: f.path)
         }
-        fun build(n: Node, name: String = n.name): Folder {
+        fun make(n: Node, name: String = n.name): Folder {
             var node = n
             var label = name
             // one folder in a folder and nothing else: one row
@@ -72,31 +108,61 @@ object FileTree {
             }
             return Folder(
                 label, node.path,
-                node.folders.values.map { build(it) }.sortedBy { it.name.lowercase() },
+                node.folders.values.map { make(it) }.sortedBy { it.name.lowercase() },
                 node.files.sortedBy { it.name.lowercase() },
             )
         }
-        return build(top)
+        return make(top)
     }
 
     /**
-     * The rows to draw: a few files flat by their whole names, more as folders
-     * first and then files, each folder's own rows left out while it is folded.
-     * [open] says whether the owner folded a folder; one not touched is open.
+     * The rows to draw, walking only into open folders, at most [most] of them.
+     * Without [words] a folder is closed until [open] says true; with words only
+     * the files whose whole path holds every word are kept, inside their
+     * folders, and those are open until [open] says false.
      */
-    fun rows(files: List<DiffFile>, open: (String) -> Boolean? = { null }): List<TreeRow> {
-        if (files.size < 2) return emptyList()
-        if (!asTree(files)) return files.map { TreeRow(0, it.name, it.name, false, it.added, it.removed) }
-        val out = mutableListOf<TreeRow>()
-        fun walk(d: Folder, depth: Int) {
-            for (c in d.folders) {
-                val unfolded = open(key(c.path)) ?: true
-                out += TreeRow(depth, c.name, c.path, true, c.added, c.removed, c.count, unfolded)
-                if (unfolded) walk(c, depth + 1)
-            }
-            for (f in d.files) out += TreeRow(depth, f.name, f.path, false, f.added, f.removed)
+    fun walk(top: Folder, open: (String) -> Boolean? = { null }, words: List<String> = emptyList(), most: Int = Int.MAX_VALUE): TreeRows {
+        val searching = words.isNotEmpty()
+        fun fits(f: TreeFile) = words.all { f.low.contains(it) }
+        val hits = HashMap<String, Pair<Int, Int>>()
+        fun tally(d: Folder): Pair<Int, Int> {
+            var n = 0
+            var c = 0
+            for (f in d.files) if (fits(f)) { n++; if (f.changed) c++ }
+            for (s in d.folders) tally(s).let { n += it.first; c += it.second }
+            return (n to c).also { hits[d.path] = it }
         }
-        walk(of(files), 0)
-        return out
+        val found = if (searching) tally(top).first else top.count
+        val out = mutableListOf<TreeRow>()
+        var seen = 0
+        fun go(d: Folder, depth: Int) {
+            for (s in d.folders) {
+                if (out.size >= most) return
+                val (n, c) = if (searching) hits.getValue(s.path) else s.count to s.changed
+                if (n == 0) continue
+                val opened = open(s.path) ?: searching
+                out += TreeRow(depth, s.name, s.path, true, s.added, s.removed, n, opened, c)
+                if (opened) go(s, depth + 1) else seen += n
+            }
+            for (f in d.files) {
+                if (out.size >= most) return
+                if (searching && !fits(f)) continue
+                out += TreeRow(depth, f.name, f.path, false, f.added, f.removed, changed = if (f.changed) 1 else 0)
+                seen++
+            }
+        }
+        go(top, 0)
+        return TreeRows(out, found, maxOf(0, found - seen))
+    }
+
+    /**
+     * The changed files above a diff: a few flat by their whole names, more as
+     * the tree. [open] says whether the owner opened a folder (under [key]);
+     * [top] is the tree when it was built before.
+     */
+    fun rows(files: List<DiffFile>, open: (String) -> Boolean? = { null }, top: Folder? = null): List<TreeRow> {
+        if (files.size < 2) return emptyList()
+        if (!asTree(files)) return files.map { TreeRow(0, it.name, it.name, false, it.added, it.removed, changed = 1) }
+        return walk(top ?: of(files), { open(key(it)) }).rows
     }
 }

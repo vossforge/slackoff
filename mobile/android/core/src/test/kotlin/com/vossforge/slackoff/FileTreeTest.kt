@@ -61,16 +61,65 @@ class FileTreeTest {
     }
 
     @Test
-    fun rowsAreFoldersFirstAndAFoldedFolderHidesItsOwn() {
-        val rows = FileTree.rows(files)
+    fun foldersAreClosedUntilOpenedAndComeFirst() {
+        val closed = FileTree.rows(files)
+        assertEquals(listOf("docs/guide/setup/ · 1 file", "src/ · 4 files", "README.md"), closed.map { it.title })
+        assertTrue(closed.filter { it.folder }.none { it.open })
+        val opened = setOf("src", "src/app/ui", "src/app/ui/icons", "src/server", "docs/guide/setup").map { FileTree.key(it) }
+        val rows = FileTree.rows(files, { if (it in opened) true else null })
         assertEquals(
             listOf("docs/guide/setup/ · 1 file", "install.md", "src/ · 4 files", "app/ui/ · 3 files", "icons/ · 1 file", "Close.svg", "Button.tsx", "Card.tsx", "server/ · 1 file", "main.go", "README.md"),
             rows.map { it.title },
         )
         assertEquals(listOf(0, 1, 0, 1, 2, 3, 2, 2, 1, 2, 0), rows.map { it.depth })
-        val folded = FileTree.rows(files) { if (it == FileTree.key("src")) false else null }
-        assertEquals(listOf("docs/guide/setup/ · 1 file", "install.md", "src/ · 4 files", "README.md"), folded.map { it.title })
-        assertFalse(folded[2].open)
         assertEquals("src/server/main.go", rows[9].path)
+    }
+
+    private val project = listOf(
+        "go.mod", "cmd/tool/main.go", "lib/parse/lexer.go", "lib/parse/parser.go",
+        "lib/parse/parser_test.go", "lib/print/print.go", "docs/intro.md",
+    )
+
+    @Test
+    fun aFolderCountsItsFilesAndTheChangedOnes() {
+        val top = FileTree.ofNames(project, setOf("lib/parse/parser.go", "lib/print/print.go"))
+        val walked = FileTree.walk(top)
+        assertEquals(listOf("cmd/tool", "docs", "lib", "go.mod"), walked.rows.map { it.label })
+        val lib = walked.rows[2]
+        assertEquals("4 files · 2 changed", lib.counted())
+        assertEquals("4 files", lib.counted(changesOnly = true))
+        assertEquals("1 file", walked.rows[0].counted())
+        assertEquals(7, walked.found)
+        assertEquals(0, walked.more)
+        assertEquals("go.mod", walked.firstFile)
+    }
+
+    @Test
+    fun aSearchKeepsWhatMatchesInsideOpenedFolders() {
+        val top = FileTree.ofNames(project, setOf("lib/parse/parser.go"))
+        val found = FileTree.walk(top, words = FileTree.words("  PARSER "))
+        assertEquals(listOf("lib", "parse", "parser.go", "parser_test.go"), found.rows.map { it.label })
+        assertEquals("2 files · 1 changed", found.rows[0].counted())
+        assertEquals(2, found.found)
+        assertEquals("lib/parse/parser.go", found.firstFile)
+        val closed = FileTree.walk(top, { if (it == "lib") false else null }, FileTree.words("parser"))
+        assertEquals(listOf("lib"), closed.rows.map { it.label })
+        assertEquals(0, closed.more)
+        assertEquals(2, closed.rows[0].count)
+        assertTrue(FileTree.walk(top, words = FileTree.words("zzz")).rows.isEmpty())
+    }
+
+    @Test
+    fun aLargeProjectDrawsOnlyWhatIsOpen() {
+        val many = (0 until 50000).map { "pkg${it % 40}/sub${it % 7}/file$it.go" }
+        val top = FileTree.ofNames(many)
+        assertEquals(50000, top.count)
+        val closed = FileTree.walk(top)
+        assertEquals(40, closed.rows.size)
+        assertEquals(0, closed.more)
+        val search = FileTree.walk(top, words = FileTree.words("file1"), most = 400)
+        assertEquals(400, search.rows.size)
+        assertTrue(search.more > 0)
+        assertTrue(search.moreWords!!.startsWith("And ${search.more} more"))
     }
 }

@@ -21,45 +21,86 @@ struct Spot: Equatable {
     static func head(_ file: String) -> String { "head:" + file }
 }
 
-/// The changed files above the diff: a few in a flat list, more by folder, a
-/// folder with how many files changed under it and its +/−, and one that only
-/// holds one folder named with it ("src/app/ui"). A folder folds, and stays so
-/// while the page is open (in `open`, under `FileTree.key`). A file goes to its diff.
+/// Files as folders, drawn: the one list of files the app has, for the
+/// changed files above a diff and every file in the code sheet
+/// (`FileTree.walk`). A folder opens and closes on a press; with a keyboard,
+/// right opens a folder and left closes it. `after` draws what follows a name
+/// (a folder's count, a file's +/− or "changed").
+struct FileTreeRows<After: View>: View {
+    var rows: [TreeRow]
+    var label: String
+    var toggle: (TreeRow) -> Void
+    var go: (String) -> Void
+    @ViewBuilder var after: (TreeRow) -> After
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                Button {
+                    if row.folder { toggle(row) } else { go(row.path) }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.clay)
+                            .rotationEffect(.degrees(row.open ? 90 : 0)).opacity(row.folder ? 1 : 0).accessibilityHidden(true)
+                        Text(row.folder ? row.label + "/" : row.label)
+                            .font(.system(.footnote, design: .monospaced).weight(row.folder ? .semibold : .regular))
+                            .foregroundStyle(row.folder ? Palette.ink : Palette.accent)
+                            .lineLimit(1).truncationMode(.middle)
+                        after(row)
+                    }
+                    .padding(.leading, CGFloat(row.depth * 14))
+                    .frame(minHeight: 40)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(row.folder ? (row.open ? "open" : "closed") : "")
+                .onKeyPress(.rightArrow) {
+                    guard row.folder, !row.open else { return .ignored }
+                    toggle(row)
+                    return .handled
+                }
+                .onKeyPress(.leftArrow) {
+                    guard row.folder, row.open else { return .ignored }
+                    toggle(row)
+                    return .handled
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// A folder's count, quiet.
+struct TreeCount: View {
+    var row: TreeRow
+    var changesOnly = false
+
+    var body: some View {
+        Text(row.counted(changesOnly: changesOnly)).font(Type.small).foregroundStyle(Palette.soft).lineLimit(1)
+    }
+}
+
+/// The changed files above the diff: a few in a flat list, more by folder,
+/// closed until opened, a folder with how many files changed under it and its
+/// +/−, and one that only holds one folder named with it ("src/app/ui"). What
+/// is opened stays so while the page is open (in `open`, under `FileTree.key`).
+/// A file goes to its diff.
 struct ChangedFiles: View {
     var files: [DiffFile]
     @Binding var open: [String: Bool]
     var go: (String) -> Void
 
     var body: some View {
-        let rows = FileTree.rows(files) { open[$0] }
+        let rows = FileTree.rows(files, open: { open[$0] }, top: FileTree.asTree(files) ? FileTree.of(files) : nil)
         if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(rows) { row in
-                    Button {
-                        if row.folder { open[FileTree.key(row.path)] = !row.open } else { go(row.path) }
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            if row.folder {
-                                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.clay)
-                                    .rotationEffect(.degrees(row.open ? 90 : 0)).accessibilityHidden(true)
-                            }
-                            Text(row.title).font(.system(.footnote, design: .monospaced).weight(row.folder ? .semibold : .regular))
-                                .foregroundStyle(row.folder ? Palette.ink : Palette.accent).multilineTextAlignment(.leading)
-                            Spacer(minLength: 8)
-                            (Text("+\(row.added)").foregroundStyle(Palette.good) + Text(" −\(row.removed)").foregroundStyle(Palette.warn))
-                                .font(.system(.footnote, design: .monospaced))
-                                .accessibilityLabel("\(row.added) added, \(row.removed) removed")
-                        }
-                        .padding(.leading, CGFloat(row.depth * 14))
-                        .frame(minHeight: 40)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(row.folder ? (row.open ? "open" : "closed") : "")
-                }
+            FileTreeRows(rows: rows, label: "Changed files", toggle: { open[FileTree.key($0.path)] = !$0.open }, go: go) { row in
+                if row.folder { TreeCount(row: row, changesOnly: true) }
+                Spacer(minLength: 8)
+                (Text("+\(row.added)").foregroundStyle(Palette.good) + Text(" −\(row.removed)").foregroundStyle(Palette.warn))
+                    .font(.system(.footnote, design: .monospaced))
+                    .accessibilityLabel("\(row.added) added, \(row.removed) removed")
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Changed files")
         }
     }
 }
