@@ -405,6 +405,16 @@ export function reviewersLine(p) {
   return h("span", { class: "muted" }, p.reviewers.map((r, i) => [i ? ", " : "", person(r.person), " ", VERDICT[r.verdict] || r.verdict]));
 }
 
+/**
+ * What automation accounts said: an approval or an ask for changes of a bot is
+ * no person's review, so it stands apart, quiet, and never as "Approved".
+ */
+export function botsLine(p) {
+  const bots = (p.bots || []).filter((b) => b.verdict === "approved" || b.verdict === "changes");
+  if (!bots.length) return null;
+  return h("span", { class: "muted bots" }, "Bots: ", bots.map((b, i) => [i ? ", " : "", b.person, " ", b.verdict === "approved" ? "approved" : "asked for changes"]), " · not a person's review");
+}
+
 const VERDICT_MARK = { approved: ["✓", "ci-ok"], changes: ["✕", "ci-fail"], commented: ["●", "muted"], silent: ["○", "muted"] };
 const CHECK = { ok: "passed", fail: "failed", running: "running" };
 

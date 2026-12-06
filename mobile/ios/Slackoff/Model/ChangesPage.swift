@@ -259,6 +259,8 @@ struct ChangesPage: Equatable, Sendable {
     var baseWarning = ""
     /// "Reviewers: Priya Raman commented"
     var reviewers = ""
+    /// "Bots: review-bot approved · not a person's review": a bot's word, apart and quiet; empty when none said one.
+    var bots = ""
     /// Under the title: why it cannot be merged yet, and what the fix of a conflict is doing, said calmly.
     var actionNotes: [String] = []
     /// Under the title, in one row: merge, fix the conflict, push the fix, close.
@@ -596,6 +598,7 @@ extension ChangesPage {
         self.name = name + " · " + Names.branches(base: p.base, head: p.head)
         baseWarning = p.baseWarning
         reviewers = p.reviewers.isEmpty ? "" : "Reviewers: " + s.reviewers(p)
+        bots = ChangesPage.botsLine(p)
         if siblings.count > 1 {
             self.siblings = siblings.map { Sibling(id: $0.id, kind: $0.kind.prefix(1).uppercased() + $0.kind.dropFirst(), repo: $0.repo, badge: badge($0), current: $0.id == id) }
         }
@@ -801,5 +804,15 @@ extension ChangesPage {
         box.resolved = n.status == "resolved"
         box.short = n.text.count > 90 ? n.text.prefix(90) + "…" : n.text
         return box
+    }
+}
+
+extension ChangesPage {
+    /// What automation accounts approved or asked for, in one quiet line: no
+    /// person's review, so never "Approved". Empty when no bot said either.
+    static func botsLine(_ p: PullRequest) -> String {
+        let said = p.bots.filter { $0.verdict == "approved" || $0.verdict == "changes" }
+        if said.isEmpty { return "" }
+        return "Bots: " + said.map { $0.person + ($0.verdict == "approved" ? " approved" : " asked for changes") }.joined(separator: ", ") + " · not a person's review"
     }
 }

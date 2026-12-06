@@ -34,6 +34,7 @@ const teamQuery = `query($path: ID!, $since: Time) {
     open: mergeRequests(state: opened, first: 100, sort: UPDATED_DESC) {
       pageInfo { hasNextPage }
       nodes { iid title webUrl draft createdAt approved
+        approvedBy { nodes { username bot } }
         author { username }
         reviewers { nodes { username mergeRequestInteraction { reviewState } } }
         headPipeline { status } }
@@ -57,7 +58,10 @@ type gqlTeamMR struct {
 	Created  time.Time `json:"createdAt"`
 	Merged   time.Time `json:"mergedAt"`
 	Approved bool      `json:"approved"`
-	Author   *gqlUser  `json:"author"`
+	By       struct {
+		Nodes []user `json:"nodes"`
+	} `json:"approvedBy"`
+	Author   *gqlUser `json:"author"`
 	Reviewer struct {
 		Nodes []struct {
 			Username    string `json:"username"`
@@ -185,7 +189,7 @@ func (c Client) teamProject(ctx context.Context, token, project string, mergedSi
 			continue
 		}
 		pull.Open = true
-		pull.Approved = m.Approved
+		pull.Approved = m.Approved && !botsOnly(m.By.Nodes)
 		pull.ChecksFail = m.Pipeline != nil && m.Pipeline.Status == "FAILED"
 		for _, r := range m.Reviewer.Nodes {
 			if !ValidLogin(r.Username) || r.Interaction == nil {
@@ -223,4 +227,18 @@ func teamPull(project string, m gqlTeamMR) (team.Pull, bool) {
 	}
 	return team.Pull{Ref: project + "!" + m.IID, Title: host.Clip(m.Title, 200), Link: host.WebLink(m.WebURL),
 		Author: m.Author.Username, Draft: m.Draft, Created: m.Created}, true
+}
+
+// botsOnly says whether only automation accounts approved a merge request:
+// the rules may count them, but no person approved it.
+func botsOnly(by []user) bool {
+	if len(by) == 0 {
+		return false
+	}
+	for _, u := range by {
+		if !u.automation() {
+			return false
+		}
+	}
+	return true
 }

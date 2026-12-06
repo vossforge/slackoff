@@ -116,6 +116,7 @@ struct ChangesScreen: View {
             Text(page.name).font(Type.small).foregroundStyle(Palette.soft)
             if !page.baseWarning.isEmpty { Text(page.baseWarning).font(Type.small).foregroundStyle(Palette.warn) }
             if !page.reviewers.isEmpty { Text(page.reviewers).font(Type.small).foregroundStyle(Palette.soft) }
+            if !page.bots.isEmpty { Text(verbatim: page.bots).font(Type.small).foregroundStyle(Palette.soft) }
             // merge, fix, push and close in one row under the title; why it cannot be merged said calmly
             ForEach(page.actionNotes, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.soft) }
             if !page.actions.isEmpty {

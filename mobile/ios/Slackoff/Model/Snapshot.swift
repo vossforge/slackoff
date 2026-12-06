@@ -1127,6 +1127,8 @@ struct PullRequest: Decodable, Equatable, Sendable {
     /// What the checks say taken together: ok, fail, running, none, unknown.
     var checksState = ""
     var reviewers: [Reviewer] = []
+    /// What automation accounts approved or asked for: no person's review, shown apart and quietly.
+    var bots: [Reviewer] = []
     var kind = "" // code, docs, qa
     var head = ""
     var base = ""
@@ -1188,6 +1190,7 @@ struct PullRequest: Decodable, Equatable, Sendable {
         testing = c.read("testing", or: false)
         tested = c.read("tested", or: nil)
         reviewers = c.read("reviewers", or: [])
+        bots = c.read("bots", or: [])
         kind = c.read("kind", or: "")
         head = c.read("head", or: "")
         base = c.read("base", or: "")

@@ -414,6 +414,7 @@
         { "person": "tomas-lind", "verdict": "silent", "since": "@-2d" },
         { "person": "priya-raman", "verdict": "commented", "since": "@-6h" }
       ],
+      "bots": [ { "person": "lint-bot[bot]", "verdict": "changes", "since": "@-5h" } ],
       "conflict": false, "link": "https://code.example.test/lantern/web/pull/388",
       "head": "agent/LAN-198-address-autocomplete", "base": "main",
       "description": "Suggests addresses while the buyer is still thinking.",
@@ -460,6 +461,7 @@
         { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/api/runs/8789" }
       ], "again": true },
       "reviewers": [ { "person": "jonas-weber", "verdict": "silent", "since": "@-3d" } ],
+      "bots": [ { "person": "review-bot[bot]", "verdict": "approved", "since": "@-2d" } ],
       "conflict": false, "link": "https://code.example.test/lantern/api/pull/398",
       "head": "agent/LAN-176-order-summary", "base": "main",
       "description": "Thanks the buyer after a successful payment.",

@@ -114,3 +114,22 @@ func TestTeamPullsSaysWhenNoProjectCanBeSeen(t *testing.T) {
 		t.Errorf("no projects: %v %v", pulls, err)
 	}
 }
+
+// A merge request only automation accounts approved is not approved on the
+// team page: GitLab marks them as bots, or names a project's token so.
+func TestOnlyBotsApprovingIsNotApproved(t *testing.T) {
+	cases := []struct {
+		by   []user
+		want bool
+	}{
+		{nil, false},
+		{[]user{{Username: "review-bot", Bot: true}}, true},
+		{[]user{{Username: "project_44_bot_a1"}}, true},
+		{[]user{{Username: "review-bot", Bot: true}, {Username: "kim-park"}}, false},
+	}
+	for _, c := range cases {
+		if got := botsOnly(c.by); got != c.want {
+			t.Errorf("approved by %+v: bots only %v, want %v", c.by, got, c.want)
+		}
+	}
+}

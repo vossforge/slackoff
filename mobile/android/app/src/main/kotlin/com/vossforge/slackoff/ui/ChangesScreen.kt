@@ -180,6 +180,7 @@ private fun ColumnScope.Head(page: ChangesPage, switch: (String) -> Unit) {
         Text(page.name, style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft)
         if (page.baseWarning.isNotEmpty()) Text(page.baseWarning, style = Type.small, color = palette.warn)
         if (page.reviewers.isNotEmpty()) Text(page.reviewers, style = Type.small, color = palette.soft)
+        if (page.bots.isNotEmpty()) Text(page.bots, style = Type.small, color = palette.soft)
         // merge, fix, push and close in one row under the title; why it cannot be merged said calmly
         for (n in page.actionNotes) Text(n, style = Type.small, color = palette.soft)
         if (page.actions.isNotEmpty()) Offers(page.actions)
