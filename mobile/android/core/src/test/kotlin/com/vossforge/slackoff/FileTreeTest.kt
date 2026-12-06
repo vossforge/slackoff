@@ -137,7 +137,7 @@ class FileTreeTest {
 
     @Test
     fun openCommentsAreCountedOnFilesAndTheFoldersOverThem() {
-        val talk = FileTree.talk(listOf("src/app/ui/Card.tsx", "src/app/ui/Card.tsx", "src/server/main.go", "src/serverx/z.go"))
+        val talk = mapOf("src/app/ui/Card.tsx" to 2, "src/server/main.go" to 1, "src/serverx/z.go" to 1)
         val rows = FileTree.rows(files, { if (it == FileTree.key("src") || it == FileTree.key("src/app/ui")) true else null })
         val by = rows.associate { it.path to FileTree.talkUnder(it, talk) }
         assertEquals(4, by["src"])

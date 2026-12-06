@@ -148,13 +148,13 @@ struct TreeStat: View {
 /// (when there is one) said once and a quiet "All files" (`all`); then a few
 /// files flat, or more by folder, closed until opened, a closed folder with its
 /// +/−. What is opened stays so while the page is open (in `open`, under
-/// `FileTree.key`). A file goes to its diff and stays marked softly. `threads`
-/// are the files of the reviewers' open comments, one entry a comment: a file
-/// or folder says how many, and on a file the count opens the first (`onTalk`).
+/// `FileTree.key`). A file goes to its diff and stays marked softly. `comments`
+/// counts the reviewers' open comments by file (`ChangesPage.commentCounts`): a
+/// file or folder says how many, and on a file the count opens the first (`onTalk`).
 struct ChangedFiles: View {
     var files: [DiffFile]
     @Binding var open: [String: Bool]
-    var threads: [String] = []
+    var comments: [String: Int] = [:]
     var onTalk: ((String) -> Void)? = nil
     var all: (() -> Void)? = nil
     var go: (String) -> Void
@@ -179,7 +179,7 @@ struct ChangedFiles: View {
             }
             if !list.rows.isEmpty {
                 FileTreeRows(rows: list.rows, label: "Changed files", toggle: { open[FileTree.key($0.path)] = !$0.open },
-                             go: { at = $0; go($0) }, talk: FileTree.talk(threads), onTalk: onTalk, at: at) { row in
+                             go: { at = $0; go($0) }, talk: comments, onTalk: onTalk, at: at) { row in
                     // an open folder's counts are those of its rows
                     if !row.folder || !row.open { TreeStat(added: row.added, removed: row.removed) }
                 }

@@ -368,6 +368,9 @@ func (c Client) threads(ctx context.Context, token, path string, m mergeRequest)
 			t.Bot = t.Bot || n.Author.automation()
 			t.Last, t.Text, t.At = n.Author.Username, host.Clip(n.Body, host.MaxText), n.Created
 			t.Link = host.WebLink(m.WebURL + "#note_" + strconv.FormatInt(n.ID, 10))
+			if len(t.Said) < host.MaxComments {
+				t.Said = append(t.Said, host.Comment{Login: n.Author.Username, Bot: n.Author.automation(), Text: t.Text, At: n.Created, Link: t.Link})
+			}
 		}
 		t.Resolved = t.Resolved && resolvable
 		out = append(out, t)

@@ -172,7 +172,7 @@ final class CodePageTests: XCTestCase {
     }
 
     func testOpenCommentsAreCountedOnFilesAndTheFoldersOverThem() {
-        let talk = FileTree.talk(["src/app/ui/Card.tsx", "src/app/ui/Card.tsx", "src/server/main.go", "src/serverx/z.go"])
+        let talk = ["src/app/ui/Card.tsx": 2, "src/server/main.go": 1, "src/serverx/z.go": 1]
         let opened = Set(["src", "src/app/ui"].map(FileTree.key))
         let rows = FileTree.rows(changed) { opened.contains($0) ? true : nil }
         let by = Dictionary(uniqueKeysWithValues: rows.map { ($0.path, FileTree.talkUnder($0, talk)) })

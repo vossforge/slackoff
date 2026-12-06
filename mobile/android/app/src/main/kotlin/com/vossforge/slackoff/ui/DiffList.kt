@@ -69,16 +69,16 @@ data class Spot(val file: String, val line: Int, val side: String, val code: Str
  * (when there is one) and a quiet "All files" ([all]); then a few files flat,
  * or more by folder, closed until opened, a closed folder with its +/−. What
  * is opened stays so while the page is open ([open], under [FileTree.key]). A
- * file goes to its diff and stays marked softly. [threads] are the files of
- * the open comments of reviewers, one entry a comment: a file or folder says
- * how many, and on a file the count opens the first ([onTalk]).
+ * file goes to its diff and stays marked softly. [comments] counts the open
+ * comments of reviewers by file (`ChangesPage.commentCounts`): a file or folder
+ * says how many, and on a file the count opens the first ([onTalk]).
  */
 @Composable
 fun ChangedFiles(
     files: List<DiffFile>,
     open: SnapshotStateMap<String, Boolean>,
     go: (String) -> Unit,
-    threads: List<String> = emptyList(),
+    comments: Map<String, Int> = emptyMap(),
     onTalk: ((String) -> Unit)? = null,
     all: (() -> Unit)? = null,
 ) {
@@ -87,10 +87,9 @@ fun ChangedFiles(
     var at by rememberSaveable { mutableStateOf<String?>(null) }
     TreeHead(list.prefix, all)
     if (list.rows.isEmpty()) return
-    val talk = remember(threads) { FileTree.talk(threads) }
     FileTreeRows(
         list.rows, "Changed files", toggle = { open[FileTree.key(it.path)] = !it.open },
-        go = { at = it; go(it) }, talk = talk, onTalk = onTalk, at = at,
+        go = { at = it; go(it) }, talk = comments, onTalk = onTalk, at = at,
     ) { r ->
         // an open folder's counts are those of its rows
         if (!r.folder || !r.open) TreeStat(r.added, r.removed)

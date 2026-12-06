@@ -167,12 +167,9 @@ object FileTree {
         return if (parts.size > 3) "${parts[0]}/…/${parts[parts.size - 2]}/${parts.last()}" else name
     }
 
-    /** Open comments on a row: a file's own, a folder's all under it. [talk] counts them by file. */
+    /** Open comments on a row: a file's own, a folder's all under it. [talk] counts them by file (`ChangesPage.commentCounts`). */
     fun talkUnder(row: TreeRow, talk: Map<String, Int>): Int =
         if (!row.folder) talk[row.path] ?: 0 else talk.entries.sumOf { (file, n) -> if (file.startsWith(row.path + "/")) n else 0 }
-
-    /** Comments counted by the file they are on. */
-    fun talk(files: List<String>): Map<String, Int> = files.groupingBy { it }.eachCount()
 
     /**
      * The changed files above a diff: a few flat by their whole names, more as

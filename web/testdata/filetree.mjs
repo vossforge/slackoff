@@ -215,7 +215,8 @@ state.open["tree:pr2:client/shared/src/api"] = true;
 const deepFiles = ["a.kt", "b.kt", "api/c.kt", "model/d.kt", "model/e.kt", "ui/f.kt"].map((n) => f("client/shared/src/" + n));
 const threads = [{ id: "t1", file: "client/shared/src/model/d.kt" }, { id: "t2", file: "client/shared/src/model/d.kt" }, { id: "t3", file: "client/shared/src/api/c.kt" }];
 const talked = [];
-const pr2 = changedFiles("pr2", deepFiles, { all: h("button", { class: "quiet tree-all" }, "All files"), threads, onTalk: (x) => talked.push(x.id) });
+const { commentsUnder } = await import("../static/js/work.js");
+const pr2 = changedFiles("pr2", deepFiles, { all: h("button", { class: "quiet tree-all" }, "All files"), comments: commentsUnder(threads), onTalk: (path) => talked.push(path) });
 const head = all(pr2, (n) => n.className === "tree-head")[0];
 assert.equal(text(head), "client/shared/src/All files", "the one folder and All files share the line above");
 rows = rowsOf(pr2);
@@ -227,9 +228,9 @@ assert.equal(talkUnder({ kind: "dir", path: "client/shared/src/model" }, new Map
 const badge = all(rows[1], (n) => n.className === "tree-talk")[0];
 let stopped = false;
 for (const fn of badge.on.click) fn({ target: badge, stopPropagation: () => { stopped = true; } });
-assert.deepEqual(talked, ["t3"], "the count on a file opens its comment");
+assert.deepEqual(talked, ["client/shared/src/api/c.kt"], "the count on a file opens its comment");
 assert.ok(stopped, "and does not also open the file");
-const flatTalk = changedFiles("pr3", files.slice(0, 3), { threads: [{ id: "t9", file: "README.md" }] });
+const flatTalk = changedFiles("pr3", files.slice(0, 3), { comments: commentsUnder([{ id: "t9", file: "README.md" }]) });
 assert.deepEqual(rowsOf(flatTalk).map(badges), [["1"], [], []]);
 
 console.log("file tree: ok");

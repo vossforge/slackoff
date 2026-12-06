@@ -194,6 +194,20 @@ sealed interface CardSource {
     }
 }
 
+/** What a reviewer asked, on a card: the review's words and the first two conversations, each one short line, and how many more. */
+fun asksShort(a: ChangesAsk): List<CardPiece> {
+    val more = a.threads.size - 2
+    return listOfNotNull(a.summary.takeIf { it.isNotBlank() }?.let { CardPiece.Quote(oneLine(it)) }) +
+        a.threads.take(2).map { CardPiece.Said(it.place, oneLine(it.comments.first().text)) } +
+        if (more > 0) listOf(CardPiece.Muted("$more more")) else emptyList()
+}
+
+/** Words on one short line: spaces and line breaks become one space, and past 140 characters an ellipsis. */
+fun oneLine(text: String): String {
+    val t = text.trim().split(Regex("\\s+")).joinToString(" ")
+    return if (t.length > 140) t.take(139).trimEnd() + "…" else t
+}
+
 sealed interface CardPiece {
     data class Title(val text: String) : CardPiece
     data class Text(val text: String) : CardPiece
@@ -327,8 +341,11 @@ private class Builder(val s: Snapshot, val now: Instant) {
     /** A pull request no task holds that waits for the owner: what it needs, and the way to it. */
     fun pull(id: String): HomeCard? {
         val p = pullRequest(id) ?: return null
+        val a = p.changesAsked
         return HomeCard(
-            "pull:$id", CardSource.CodeHost(p.host), s.derived.prs[id]?.text ?: "", facts = listOf(name(p)), pieces = listOf(CardPiece.Title(p.title)),
+            "pull:$id", CardSource.CodeHost(p.host), s.derived.prs[id]?.text ?: "",
+            facts = listOfNotNull(name(p), a?.let { Words.ago(it.time, now) }?.takeIf { it.isNotEmpty() }),
+            pieces = listOf(CardPiece.Title(p.title)) + (a?.let { asksShort(it) } ?: emptyList()),
             // a task of the same tracker key is the same piece of work: its key leads there
             leads = toChanges(id), also = task(p.key, "Open ${p.key}"), out = codeHostLink(p.link),
         )

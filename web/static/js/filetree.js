@@ -128,8 +128,9 @@ export function shortName(name) {
   return parts.length > 3 ? `${parts[0]}/…/${parts.at(-2)}/${parts.at(-1)}` : name;
 }
 
-/** How many comments wait under a folder, from a count per file. */
+/** How many comments wait on a file or under a folder: talk is (path) → count, or a Map of a count per file. */
 export function talkUnder(row, talk) {
+  if (typeof talk === "function") return talk(row.path);
   if (row.kind !== "dir") return talk.get(row.path) || 0;
   let n = 0;
   for (const [file, k] of talk) if (file.startsWith(row.path + "/")) n += k;
@@ -155,7 +156,7 @@ export function folderCount(row, changesOnly = false) {
  *   go:     (path) → opens a file
  *   file:   (row) → what stands at the right of a file (its +/−, a dot when it is changed)
  *   folder: (row) → what stands at the right of a closed folder
- *   talk:   Map of file → open comments, drawn as a small count on files and folders
+ *   talk:   (path) → open comments on a file or under a folder, drawn as a small count
  *   onTalk: (path) → opens the first comment on a file
  *   at:     () → the file last opened, marked softly
  *   head:   what stands at the right of the line above the tree (a quiet "All files")
@@ -165,7 +166,7 @@ export function folderCount(row, changesOnly = false) {
  * Returns the element; el.draw(text) redraws for a search, el.first() steps
  * into the first row, el.firstFile() is the first file drawn.
  */
-export function treeView({ top, label, kept, go, file = () => null, folder = () => null, talk = new Map(), onTalk = null, at = () => null, head = null, most = Infinity, empty = "" }) {
+export function treeView({ top, label, kept, go, file = () => null, folder = () => null, talk = () => 0, onTalk = null, at = () => null, head = null, most = Infinity, empty = "" }) {
   let words = [], searchOpen = new Map(), focusPath = null;
   const lone = loneFolder(top), inner = lone || top;
   const el = h("div", { class: "file-tree" });

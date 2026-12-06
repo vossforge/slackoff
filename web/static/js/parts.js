@@ -158,6 +158,38 @@ export function source(kind, host) {
   return h("span", { class: "src src-" + kind, role: "img", "aria-label": from, title: from }, drawn ? mark(drawn) : icon(kind));
 }
 
+// --- what a reviewer asked to change, as the code host keeps it; shown as plain text ---
+
+const askPlace = (th) => (th.file || "") + (th.file && th.line ? ":" + th.line : "");
+
+/** On a card: the review's words and the first two conversations, each on one short line, and how many more. */
+export function asksShort(a) {
+  if (!a) return null;
+  const threads = a.threads || [], more = threads.length - 2;
+  return [
+    a.summary ? h("p", { class: "one-line" }, "“" + a.summary + "”") : null,
+    threads.slice(0, 2).map((th) => h("p", { class: "one-line" }, askPlace(th) ? h("span", { class: "muted" }, askPlace(th) + " ") : null, "“" + (th.comments?.[0]?.text || "") + "”")),
+    more > 0 ? h("p", { class: "muted small" }, more + " more") : null,
+  ];
+}
+
+/** On the pull request's page: the whole review, each open conversation with its code, every comment and its way to the code host. */
+export function asksFull(p) {
+  const a = p.changesAsked;
+  if (!a) return null;
+  const there = "Open on " + (p.host || "the code host");
+  return box("What was asked", [
+    h("p", { class: "muted small" }, h("strong", {}, person(a.person)), " · " + ago(a.time), a.link ? [" · ", link(a.link, there)] : null),
+    a.summary ? h("p", { class: "asked-text" }, a.summary) : null,
+    (a.threads || []).map((th) => h("div", { class: "ask-thread" },
+      h("p", { class: "muted small" }, askPlace(th) ? h("code", {}, askPlace(th)) : null, th.link ? [askPlace(th) ? " · " : null, link(th.link, there)] : null),
+      th.code ? h("pre", { class: "ask-code" }, th.code) : null,
+      (th.comments || []).map((c) => h("div", { class: "ask-said" },
+        h("p", { class: "small" }, h("strong", {}, person(c.person)), h("span", { class: "muted" }, " · " + ago(c.time))),
+        h("p", { class: "asked-text" }, c.text))))),
+  ], { key: "asked:" + p.id, count: (a.threads || []).length || null, pad: true });
+}
+
 /** A small "↗" to the same pull request on its code host, among a card's facts. */
 export function outLink(href, host) {
   if (typeof href !== "string" || !href.startsWith("https://")) return null;
@@ -741,15 +773,15 @@ export const allFiles = (id) => h("button", { class: "quiet tree-all", title: "E
 
 /**
  * The changes of a pull request, file by file. code, when given, opens the
- * code beyond the changes: a whole file or where a name is used. threads are
- * the open comments of reviewers ({id, file}), counted on the files above;
- * onTalk(thread) opens one.
+ * code beyond the changes: a whole file or where a name is used. comments(path)
+ * counts the open comments of reviewers on a file or under a folder, shown on
+ * the files above; onTalk(path) opens the first on a file.
  */
-export function diffView(id, files, { under, editor, marked, code, threads = [], onTalk = null }) {
+export function diffView(id, files, { under, editor, marked, code, comments = null, onTalk = null }) {
   if (files === "loading" || !files) return h("p", { class: "loading", role: "status" }, "Loading the changes…");
   if (files === "failed") return empty("The changes could not be loaded.");
   if (!files.length) return empty("Nothing to show yet.");
-  return h("div", { class: "diff" }, changedFiles(id, files, { all: code ? allFiles(id) : null, threads, onTalk }), files.map((f) => {
+  return h("div", { class: "diff" }, changedFiles(id, files, { all: code ? allFiles(id) : null, comments, onTalk }), files.map((f) => {
     const key = `file:${id}:${f.name}`;
     const openByDefault = !isTest(f.name) || marked(f.name);
     const total = f.added + f.removed, green = total ? Math.round((f.added / total) * 5) : 0;
@@ -808,10 +840,8 @@ export function jumpToFile(id, name) {
  * The tree is the one the code sheet uses too.
  */
 const trees = new WeakMap(); // the files of a diff → their folders, built once
-export function changedFiles(id, files, { all = null, threads = [], onTalk = null } = {}) {
-  const talk = new Map();
-  for (const x of threads) if (x.file) talk.set(x.file, (talk.get(x.file) || 0) + 1);
-  const talkOn = onTalk ? (path) => { const x = threads.find((t) => t.file === path); if (x) onTalk(x); } : null;
+export function changedFiles(id, files, { all = null, comments = null, onTalk = null } = {}) {
+  const talk = comments || (() => 0), talkOn = onTalk;
   if (files.length < 2) return all ? h("div", { class: "tree-head" }, h("span", {}), all) : null; // one file is its own list
   const stat = (r) => plusMinus(r.added, r.removed);
   if (!asTree(files)) {
@@ -819,7 +849,7 @@ export function changedFiles(id, files, { all = null, threads = [], onTalk = nul
     return h("nav", { class: "file-tree flat", "aria-label": "Changed files" },
       all ? h("div", { class: "tree-head" }, h("span", {}), all) : null,
       files.map((f) => {
-        const cut = f.name.lastIndexOf("/"), n = talk.get(f.name) || 0;
+        const cut = f.name.lastIndexOf("/"), n = talk(f.name);
         return h("button", { class: "tree-row tree-file" + (f.name === at ? " on" : ""), title: f.name, "aria-current": f.name === at ? "true" : null, onclick: () => jumpToFile(id, f.name) },
           h("span", { class: "tree-icon", "aria-hidden": "true" }, icon("file")),
           h("span", { class: "tree-name" }, cut > 0 ? h("span", { class: "tree-dirname" }, f.name.slice(0, cut + 1)) : null, f.name.slice(cut + 1)),

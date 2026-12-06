@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Asked
 import com.vossforge.slackoff.model.ChangesPage
 import com.vossforge.slackoff.model.CodeWords
 import com.vossforge.slackoff.model.ReviewAsk
@@ -254,6 +256,7 @@ private fun Code(
 ) {
     val ways = LocalWays.current
     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp), Arrangement.spacedBy(10.dp)) {
+        page.asked?.let { AskedBox(it) }
         if (page.description.isNotEmpty()) {
             Fold("Description") { Text(marked(page.description, palette.raised), style = Type.body) }
         }
@@ -296,6 +299,7 @@ private fun Code(
                 return@Column
             }
         }
+        if (page.openThreads.isNotEmpty()) CommentsLine(page, goThread)
         when {
             page.noCode != null -> Text(page.noCode!!, style = Type.body, color = palette.soft)
             page.files.isEmpty() -> Text("Loading the changes…", style = Type.body, color = palette.soft)
@@ -311,7 +315,7 @@ private fun Code(
             if (!tests) {
                 ChangedFiles(
                     page.files, open, goFile,
-                    threads = page.openThreads.map { it.file },
+                    comments = page.commentCounts,
                     onTalk = { file -> page.openThreads.firstOrNull { it.file == file }?.let(goThread) },
                     all = { ways.go(Place.Code(page.id)) },
                 )
@@ -426,6 +430,11 @@ private fun ThreadView(page: ChangesPage, box: ThreadBox) {
     var writing by remember(box.id) { mutableStateOf(false) }
     val text = rememberTextFieldState()
     val soft = palette.soft
+    // what was said before, from the start of the conversation, then the last word with its buttons
+    for (c in box.earlier) {
+        Text(c.person + " · " + c.time, style = Type.small, color = palette.soft)
+        Text(c.text, style = Type.body)
+    }
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(box.who) }
@@ -735,6 +744,61 @@ private fun ScenarioView(sc: ScenarioRow) {
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * One quiet line above the code in place of a list: how many comments wait, and "next ›" going through them in the order of the code.
+ * A comment on no line shown here is named under it, with the way to it on the code host.
+ */
+@Composable
+private fun CommentsLine(page: ChangesPage, goThread: (com.vossforge.slackoff.model.ThreadLine) -> Unit) {
+    val uri = LocalUriHandler.current
+    val placed = page.openThreads.filter { it.placed }
+    var last by rememberSaveable(page.id) { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(page.commentsLine, style = Type.small, color = palette.soft)
+            if (placed.isNotEmpty()) {
+                PlainButton("next ›") {
+                    val t = placed[(placed.indexOfFirst { it.id == last } + 1) % placed.size]
+                    last = t.id
+                    goThread(t)
+                }
+            }
+        }
+        for (t in page.openThreads.filter { !it.placed }) {
+            Text((if (t.file.isEmpty()) "" else t.file + " · ") + t.text, style = Type.small, color = palette.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            t.link?.let { link -> LeadLink(link.label, small = true) { runCatching { uri.openUri(link.url) } } }
+        }
+    }
+}
+
+/** What a reviewer asked: who and when, their words, and each open conversation with its code; all plain text. */
+@Composable
+private fun AskedBox(a: Asked) {
+    val uri = LocalUriHandler.current
+    Fold("What was asked" + if (a.threads.isEmpty()) "" else " · " + a.threads.size, open = true) {
+        Text(a.person + " · " + a.time, style = Type.small, color = palette.soft)
+        a.link?.let { link -> LeadLink(link.label) { runCatching { uri.openUri(link.url) } } }
+        if (a.summary.isNotEmpty()) Text(a.summary, style = Type.body)
+        for (t in a.threads) {
+            Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(4.dp)) {
+                if (t.place.isNotEmpty()) Text(t.place, style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft)
+                if (t.code.isNotEmpty()) {
+                    Text(
+                        t.code,
+                        Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(6.dp)).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft, softWrap = false,
+                    )
+                }
+                for (c in t.comments) {
+                    Text(c.person + " · " + c.time, style = Type.small, color = palette.soft)
+                    Text(c.text, style = Type.body)
+                }
+                t.link?.let { link -> LeadLink(link.label) { runCatching { uri.openUri(link.url) } } }
             }
         }
     }

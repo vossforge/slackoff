@@ -28,7 +28,7 @@ const (
 )
 
 // pullsQuery is the one question; the limits above are written into it.
-var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked)).Replace(pullsText)
+var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked), "MAX_SAID", strconv.Itoa(host.MaxComments)).Replace(pullsText)
 
 const pullsText = `query($mine: String!, $merged: String!, $asked: String!) {
   mine: search(query: $mine, type: ISSUE, first: MAX_MINE) { nodes { ...pull ...review } }
@@ -48,7 +48,7 @@ fragment review on PullRequest {
   reviewDecision
   ...asked
   reviewRequests(first: 30) { nodes { requestedReviewer { __typename ...on User { login } ...on Team { name } ...on Bot { login } ...on Mannequin { login } } } }
-  latestReviews(first: 30) { nodes { state submittedAt author { __typename login } } }
+  latestReviews(first: 30) { nodes { state submittedAt body url author { __typename login } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 60) { nodes {
     __typename
     ...on CheckRun { name status conclusion detailsUrl title }
@@ -58,6 +58,7 @@ fragment review on PullRequest {
     id isResolved isOutdated path line originalLine diffSide
     opener: comments(first: 1) { nodes { author { __typename login } } }
     latest: comments(last: 1) { nodes { author { __typename login } body createdAt url } }
+    said: comments(first: MAX_SAID) { nodes { author { __typename login } body createdAt url diffHunk } }
   } }
 }`
 
@@ -105,6 +106,8 @@ type gqlPull struct {
 		Nodes []struct {
 			State     string    `json:"state"`
 			Submitted time.Time `json:"submittedAt"`
+			Body      string    `json:"body"`
+			URL       string    `json:"url"`
 			Author    *gqlActor `json:"author"`
 		} `json:"nodes"`
 	} `json:"latestReviews"`
@@ -159,6 +162,15 @@ type gqlThread struct {
 			URL       string    `json:"url"`
 		} `json:"nodes"`
 	} `json:"latest"`
+	Said struct {
+		Nodes []struct {
+			Author    *gqlActor `json:"author"`
+			Body      string    `json:"body"`
+			CreatedAt time.Time `json:"createdAt"`
+			URL       string    `json:"url"`
+			Hunk      string    `json:"diffHunk"`
+		} `json:"nodes"`
+	} `json:"said"`
 }
 
 // Pulls reads the owner's open pull requests, the ones merged since a day,
@@ -297,7 +309,7 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 			state = ReviewCommented
 		}
 		if who := login(r.Author); who != "" && state != "" {
-			p.Reviews = append(p.Reviews, Review{Login: who, Bot: bot(r.Author), State: state, At: r.Submitted})
+			p.Reviews = append(p.Reviews, Review{Login: who, Bot: bot(r.Author), State: state, At: r.Submitted, Text: host.Clip(r.Body, MaxText), Link: host.WebLink(r.URL)})
 		}
 	}
 	if len(n.Commits.Nodes) > 0 && n.Commits.Nodes[0].Commit.Rollup != nil {
@@ -370,6 +382,14 @@ func thread(t gqlThread) (Thread, bool) {
 	if len(t.Opener.Nodes) > 0 {
 		out.Opener = login(t.Opener.Nodes[0].Author)
 		out.Bot = out.Bot || bot(t.Opener.Nodes[0].Author)
+	}
+	for i, c := range t.Said.Nodes {
+		if i == 0 {
+			out.Code = host.CodeAbove(c.Hunk)
+		}
+		if i < host.MaxComments {
+			out.Said = append(out.Said, host.Comment{Login: login(c.Author), Bot: bot(c.Author), Text: host.Clip(c.Body, MaxText), At: c.CreatedAt, Link: host.WebLink(c.URL)})
+		}
 	}
 	return out, true
 }

@@ -15,6 +15,8 @@ struct ChangesScreen: View {
     @State private var id: String
     /// A comment the page was opened for (a reviewer's, or a note of the owner's): it is shown whatever its state, and scrolled to once.
     @State private var thread: String?
+    /// The comment "next ›" went to last.
+    @State private var lastNext: String?
     @State private var showSettled = false
     /// The files the owner folded or unfolded; the rest follow the rule of the page.
     @State private var open: [String: Bool] = [:]
@@ -52,6 +54,7 @@ struct ChangesScreen: View {
                             if let tests = page.tests, tab == "tests" {
                                 TestsView(tests: tests).padding(.horizontal, 16)
                             } else {
+                                threads(page)
                                 code(page)
                             }
                         }
@@ -185,9 +188,44 @@ struct ChangesScreen: View {
         .padding(.horizontal, 16)
     }
 
+    /// What a reviewer asked: who and when, their words, and each open conversation with its code; all plain text.
+    @ViewBuilder
+    private func asked(_ a: ChangesAsked) -> some View {
+        Fold("What was asked" + (a.threads.isEmpty ? "" : " · \(a.threads.count)"), open: true) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(a.person + " · " + a.time).font(Type.small).foregroundStyle(Palette.soft)
+                if let out = a.link, let url = URL(string: out.link) {
+                    Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
+                }
+                if !a.summary.isEmpty { Text(verbatim: a.summary).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
+                ForEach(a.threads) { t in
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !t.place.isEmpty { Text(verbatim: t.place).font(.system(.footnote, design: .monospaced)).foregroundStyle(Palette.soft) }
+                        if !t.code.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                Text(verbatim: t.code).font(.system(.footnote, design: .monospaced)).foregroundStyle(Palette.soft).fixedSize()
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                            }
+                            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        ForEach(Array(t.comments.enumerated()), id: \.offset) { _, c in
+                            Text(c.person + " · " + c.time).font(Type.small).foregroundStyle(Palette.soft)
+                            Text(verbatim: c.text).font(Type.body).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if let out = t.link, let url = URL(string: out.link) {
+                            Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func about(_ page: ChangesPage) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let a = page.asked { asked(a) }
             if !page.description.isEmpty {
                 Fold("Description") { Text(page.description.marked).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
             }
@@ -213,6 +251,37 @@ struct ChangesScreen: View {
         Task { thread = line.id; open[line.file] = true }
     }
 
+    /// One quiet line above the code in place of a list: how many comments wait, and "next ›" going through them in the order of the code.
+    /// A comment on no line shown here is named under it, with the way to it on the code host.
+    @ViewBuilder
+    private func threads(_ page: ChangesPage) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !page.openThreads.isEmpty {
+                let placed = page.openThreads.filter(\.placed)
+                HStack(spacing: 10) {
+                    Text(page.commentsLine).font(Type.small).foregroundStyle(Palette.soft)
+                    if !placed.isEmpty {
+                        Button("next ›") {
+                            let at = placed.firstIndex { $0.id == lastNext } ?? -1
+                            let line = placed[(at + 1) % placed.count]
+                            lastNext = line.id
+                            show(line)
+                        }
+                        .font(Type.small.weight(.medium)).tint(Palette.accent)
+                        .accessibilityHint("Shows the next open comment in the code")
+                    }
+                }
+                ForEach(page.openThreads.filter { !$0.placed }) { line in
+                    Text(verbatim: (line.file.isEmpty ? "" : line.file + " · ") + line.text).font(Type.small).foregroundStyle(Palette.soft).lineLimit(2)
+                    if let out = line.link, let url = URL(string: out.link) {
+                        Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
     // MARK: the code
 
     @ViewBuilder
@@ -231,7 +300,7 @@ struct ChangesScreen: View {
                         Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44)
                     }
                 }
-                ChangedFiles(files: page.files, open: $open, threads: page.openThreads.map(\.file),
+                ChangedFiles(files: page.files, open: $open, comments: page.commentCounts,
                              onTalk: { file in if let line = page.openThreads.first(where: { $0.file == file }) { show(line) } },
                              all: { ways.go(.code(page.id, view: .allFiles)) }) { goingTo = $0 }
             }
@@ -335,6 +404,11 @@ private struct ThreadView: View {
     @State private var busy = false
 
     var body: some View {
+        // what was said before, from the start of the conversation, then the last word with its buttons
+        ForEach(Array(box.earlier.enumerated()), id: \.offset) { _, c in
+            Text(verbatim: c.person + " · " + c.time).font(Type.small).foregroundStyle(Palette.soft)
+            Text(verbatim: c.text).font(Type.body)
+        }
         (Text(box.who).fontWeight(.semibold) + Text(box.when.isEmpty ? "" : " · " + box.when).foregroundStyle(Palette.soft)).font(Type.small)
         Text(box.text).font(Type.body)
         if !box.open {

@@ -243,6 +243,12 @@ ul.plain { list-style: none; padding: 0; }
 .meta .what { color: var(--ink); flex-basis: 100%; font-size: 13.5px; }
 .meta .what::after { display: none; }
 .row-item.problem .what { color: var(--warn); }
+/* what a reviewer asked: their own words as they wrote them, and the code they are on */
+.asked-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-thread { padding: 10px 0; border-top: 1px solid var(--line); }
+.ask-code { margin: 4px 0 8px; padding: 6px 10px; background: var(--raised); border-radius: 6px; white-space: pre; overflow-x: auto; color: var(--soft); }
+.ask-said { margin: 0 0 6px; }
+.ask-said .asked-text { margin: 0 0 4px; }
 .one-line { margin: 4px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
 .row-item { display: flex; gap: 16px; align-items: flex-start; padding: 16px; margin: 0 0 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 /* The way into what a card is about: an arrow, since the card already says in words what it is. */
@@ -621,6 +627,7 @@ button.tree-row.on { background: var(--accent-soft); box-shadow: inset 2px 0 0 v
   white-space: normal; padding: 14px 16px 16px 112px; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); background: var(--surface); width: 100cqw; position: sticky; left: 0; }
 .under > * { max-width: 780px; } /* the lines of the box run the whole width, the words stay readable */
 .under.thread { border-left: 3px solid var(--clay); }
+.under.thread .said-earlier { padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
 .under.note { border-left: 3px solid var(--clay); }
 .test-report { border-left: 3px solid var(--clay); padding: 2px 0 2px 12px; margin-top: 10px; }
 .test-report.warn { border-left-color: var(--warn); }

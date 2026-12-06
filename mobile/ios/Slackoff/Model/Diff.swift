@@ -262,9 +262,6 @@ enum FileTree {
         return talk.reduce(0) { $0 + ($1.key.hasPrefix(row.path + "/") ? $1.value : 0) }
     }
 
-    /// Comments counted by the file they are on.
-    static func talk(_ files: [String]) -> [String: Int] { files.reduce(into: [:]) { $0[$1, default: 0] += 1 } }
-
     /// The changed files above a diff: a few flat by their whole names, more as
     /// the tree, from inside the one folder over all when there is one (said
     /// once, as `prefix`). `open` says whether the owner opened a folder (under
