@@ -11,6 +11,8 @@ import Foundation
 struct HomePage: Equatable, Sendable {
     /// An address the app opens outside itself: only a secure one.
     static func secure(_ link: String) -> String { link.hasPrefix("https://") ? link : "" }
+    /// The quiet mark on the one card to do first.
+    static let firstMark = "first"
 
     /// Every block named in one line; empty when nothing waits.
     var summary = ""
@@ -258,8 +260,6 @@ extension HomePage {
         for thread in lists.replies.compactMap({ id in s.reviewerThreads.first { $0.id == id } }) {
             if let i = waiting.firstIndex(where: { $0.pr == thread.pr }) { waiting[i].threads.append(thread) } else { waiting.append((thread.pr, [thread])) }
         }
-        // the comments waiting on each pull request, for the ranked list
-        let threads = Dictionary(waiting.map { ($0.pr, $0.threads) }, uniquingKeysWith: +)
         var mine: [HomeCard] = []
         for id in lists.problems {
             let threads = waiting.first { $0.pr == id }?.threads
@@ -295,35 +295,28 @@ extension HomePage {
             wrong: !chat.looking && warning != nil, looking: chat.looking,
             button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))))
 
-        // What to do first comes first: what blocks others, what is broken, what is close to done,
-        // then the rest, the longest waiting first. The server ranks it; one list without headings.
-        if !lists.order.isEmpty {
-            let inProblem = Set(lists.problems)
-            let ranked = lists.order.compactMap { r -> HomeCard? in
-                switch r.kind {
-                case "chat", "work": build.chat(r.id)
-                case "review": build.review(r.id)
-                case "question": build.question(r.id)
-                case "plan": build.plan(r.id)
-                case "approval": build.approval(r.id)
-                case "message": build.message(r.id)
-                case "problem": build.problem(r.id, threads[r.id])
-                case "replies": inProblem.contains(r.id) ? nil : threads[r.id].flatMap { build.replies(r.id, $0) }
-                case "merge": build.merge(r.id)
-                case "pull": build.pull(r.id)
-                default: nil
-                }
+        // What to do first comes first in each block: what blocks others, what is broken, what is close
+        // to done, then the rest, the longest waiting first. The server ranks it; what it does not
+        // name follows in its block's own order. One quiet "first" on the card to do first of all.
+        let rank = Dictionary(lists.order.map { ($0.kind == "work" ? "chat" : $0.kind) + ":" + $0.id }.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        func ranked(_ cards: [HomeCard]) -> [HomeCard] {
+            cards.enumerated().map { (at: rank[$1.id] ?? rank.count + $0, card: $1) }.sorted { $0.at < $1.at }.map(\.card)
+        }
+        let top = (assistant + mine + reviews + colleagues).filter { rank[$0.id] != nil }.min { rank[$0.id]! < rank[$1.id]! }?.id
+        func marked(_ cards: [HomeCard]) -> [HomeCard] {
+            ranked(cards).map { c in
+                var c = c
+                if c.id == top { c.facts.append(HomePage.firstMark) }
+                return c
             }
-            sections = ranked.isEmpty ? [] : [HomeSection(title: "", cards: ranked)]
-            return
         }
 
-        // By where it comes from: the assistant, the code host, the chat.
+        // By where it comes from: the assistant, the code host, the chat; a phone stacks them.
         sections = [
-            HomeSection(title: "The assistant asks", cards: assistant),
-            HomeSection(title: "My pull requests", cards: mine),
-            HomeSection(title: "Your review is asked", cards: reviews),
-            HomeSection(title: "Colleagues ask", cards: colleagues),
+            HomeSection(title: "The assistant asks", cards: marked(assistant)),
+            HomeSection(title: "My pull requests", cards: marked(mine)),
+            HomeSection(title: "Your review is asked", cards: marked(reviews)),
+            HomeSection(title: "Colleagues ask", cards: marked(colleagues)),
         ].filter { !$0.cards.isEmpty }
     }
 }

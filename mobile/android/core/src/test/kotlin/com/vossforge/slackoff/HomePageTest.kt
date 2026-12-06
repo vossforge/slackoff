@@ -23,6 +23,7 @@ import com.vossforge.slackoff.model.Deed
 import com.vossforge.slackoff.model.Deed.Send
 import com.vossforge.slackoff.model.Fix
 import com.vossforge.slackoff.model.HomeCard
+import com.vossforge.slackoff.model.HomePage
 import com.vossforge.slackoff.model.HomeSection
 import com.vossforge.slackoff.model.Lead
 import com.vossforge.slackoff.model.Own
@@ -47,40 +48,50 @@ class HomePageTest {
     private val nothing = emptyList<HomeSection>()
 
     @Test
-    fun `home is one list in the order the server ranked it`() {
+    fun `each block is in the order the server ranked it`() {
         // what blocks others, what is broken, what is close to done, then the rest (rules.rank), as pages.js shows it
         val ranked = homePage(Fixture.snapshot, Fixture.now)
-        assertEquals(listOf(""), ranked.sections.map { it.title })
+        assertEquals(listOf("The assistant asks", "My pull requests", "Your review is asked", "Colleagues ask"), ranked.sections.map { it.title })
         assertEquals(
             listOf(
-                "replies:lantern/web#388", "chat:c3", "chat:c4", "review:rr2", "problem:lantern/api#398",
-                "merge:lantern/api#405", "approval:LAN-204", "question:q1", "plan:LAN-232",
+                listOf("approval:LAN-204", "question:q1", "plan:LAN-232"),
+                listOf("replies:lantern/web#388", "problem:lantern/api#398", "merge:lantern/api#405"),
+                listOf("review:rr2"),
+                listOf("chat:c3", "chat:c4"),
             ),
-            ranked.sections[0].cards.map { it.id },
+            ranked.sections.map { section -> section.cards.map { it.id } },
         )
         assertEquals("the line under the heading still names every block", page.summary, ranked.summary)
-        assertEquals("each card says what it said in its block", page.sections.flatMap { it.cards }.toSet(), ranked.sections[0].cards.toSet())
+        // one quiet mark, on the one card to do first
+        val marked = ranked.sections.flatMap { it.cards }.filter { HomePage.FIRST in it.facts }
+        assertEquals(listOf("replies:lantern/web#388"), marked.map { it.id })
+        assertEquals(
+            "each card says what it said in its block",
+            page.sections.flatMap { it.cards }.toSet(),
+            ranked.sections.flatMap { it.cards }.map { it.copy(facts = it.facts - HomePage.FIRST) }.toSet(),
+        )
     }
 
     @Test
-    fun `the ranked list leaves out what it cannot show`() {
+    fun `the rank leaves out what it cannot show`() {
         fun ranked(order: String, change: (JsonObject) -> JsonObject = { it }) = homePage(
             Fixture.changed { tree -> change(tree).inside("derived") { d -> d.inside("home") { it.with("order", json(order)) } } },
             Fixture.now,
         )
-        // a kind the app does not know, and a thing the facts do not hold
-        assertEquals(
-            listOf("review:rr2"),
-            ranked("""[{"kind":"poll","id":"x"},{"kind":"question","id":"gone"},{"kind":"review","id":"rr2"}]""").sections.single().cards.map { it.id },
-        )
-        // what the order does not name is not shown, though its list names it
-        assertEquals(nothing, ranked("[]").sections)
+        // a kind the app does not know, and a thing the facts do not hold: the first shown is marked
+        val odd = ranked("""[{"kind":"poll","id":"x"},{"kind":"question","id":"gone"},{"kind":"review","id":"rr2"}]""")
+        assertEquals(listOf("review:rr2"), odd.sections.flatMap { it.cards }.filter { HomePage.FIRST in it.facts }.map { it.id })
+        // what the rank does not name still shows, after what it names, and nothing is marked
+        val none = ranked("[]")
+        assertEquals(page.sections.map { s -> s.cards.map { it.id } }, none.sections.map { s -> s.cards.map { it.id } })
+        assertTrue(none.sections.flatMap { it.cards }.none { HomePage.FIRST in it.facts })
         // comments on a pull request that also fails are on its problem card, once
         val both = ranked("""[{"kind":"problem","id":"lantern/web#388"},{"kind":"replies","id":"lantern/web#388"}]""") { tree ->
             tree.inside("derived") { d -> d.inside("home") { it.with("problems", json("""["lantern/web#388"]""")) } }
         }
-        val cards = both.sections.single().cards
-        assertEquals(listOf("problem:lantern/web#388"), cards.map { it.id })
+        val cards = both.sections.single { it.title == "My pull requests" }.cards
+        assertEquals("problem:lantern/web#388", cards[0].id)
+        assertEquals(1, cards.count { it.id.endsWith("lantern/web#388") })
         assertEquals(Muted("1 comment from a reviewer also waits for your reply."), cards[0].pieces.last())
         // an older server ranks nothing: the blocks stay
         assertNull(Snapshot.parse("""{"derived":{"home":{"chat":["c3"]}}}""")?.derived?.home?.order)

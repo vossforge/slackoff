@@ -240,6 +240,9 @@ function refresh(chat) {
   return h("div", { class: "head-side" }, h("span", { class: note && !chat.looking ? "small warn-text" : "small muted", title: note?.detail || null }, text, go), refreshButton());
 }
 
+// The line of a card that says what it is and where it comes from.
+const metaOf = (el) => { for (const c of el.children || []) { if (c.classList?.contains("meta")) return c; const m = c.nodeType === 1 && metaOf(c); if (m) return m; } return null; };
+
 export function home() {
   const s = state.snap, d = s.derived.home;
   const waiting = new Map(); // pull request -> its comments that wait for a reply
@@ -259,10 +262,21 @@ export function home() {
     merge: (id) => mergeCard(pr(id)),
     pull: (id) => pullCard(pr(id)),
   };
-  const colleagues = [...d.chat.map(make.chat), ...d.work.map(make.work)];
-  const reviews = d.reviews.map(make.review);
-  const assistant = [...d.questions.map(make.question), ...(d.plans || []).map(make.plan), ...d.approvals.map(make.approval), ...d.messages.map(make.message)];
-  const mine = [...(d.problems || []).map(make.problem), ...[...waiting.keys()].map(make.replies), ...d.merges.map(make.merge), ...(d.pulls || []).map(make.pull)].filter(Boolean);
+  // what to do first comes first in each column: what blocks others, what is
+  // broken, what is close to done, then the longest waiting (rules.rank)
+  const rank = new Map((d.order || []).map((r, i) => [r.kind + ":" + r.id, i]));
+  const column = (...lists) => lists.flatMap(([kind, ids]) => (ids || []).map((id, i) => ({ el: make[kind](id), at: rank.get(kind + ":" + id) ?? rank.size + i })))
+    .filter((c) => c.el).sort((a, b) => a.at - b.at);
+  const columns = [
+    column(["question", d.questions], ["plan", d.plans], ["approval", d.approvals], ["message", d.messages]),
+    column(["problem", d.problems], ["replies", [...waiting.keys()]], ["merge", d.merges], ["pull", d.pulls]),
+    column(["review", d.reviews]),
+    column(["chat", d.chat], ["work", d.work]),
+  ];
+  // one quiet mark on the card to do first of all: the first the rank names that is shown
+  const top = columns.flat().filter((c) => c.at < rank.size).sort((a, b) => a.at - b.at)[0];
+  if (top) metaOf(top.el)?.append(h("span", { class: "muted small first" }, "first"));
+  const [assistant, mine, reviews, colleagues] = columns.map((c) => c.map(({ el }) => el));
   // The line under the heading names every block, so nothing hides behind "more".
   const summary = [
     [assistant.length, "from the assistant"],
@@ -272,9 +286,6 @@ export function home() {
   ].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(" · ");
   const live = s.derived.live;
   const errors = (s.errors?.groups || []).filter((g) => !g.reacted && !g.mark).length; // only what nobody took
-  // what to do first comes first: what blocks others, what is broken, what is
-  // close to done, then the rest, the longest waiting first (rules.rank)
-  const ranked = d.order ? d.order.map((r) => make[r.kind]?.(r.id)).filter(Boolean) : null;
 
   return h("div", {},
     h("header", { class: "page-head" },
@@ -283,8 +294,7 @@ export function home() {
       summary ? h("p", { class: "muted" }, summary) : null),
     errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} ${errors === 1 ? "error" : "errors"} nobody took`)) : null,
     summary ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
-    ranked ? (ranked.length ? section("", ranked) : null)
-      : h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
+    h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
         assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
         mine.length || reviews.length ? h("div", {},
           mine.length ? section("My pull requests", mine) : null,

@@ -127,6 +127,21 @@ check(shown.includes("Hide this message"), "chat, cannot: no × to hide: " + sho
 check(!shown.includes("Create a task") && !shown.includes("Reply") && !shown.includes("React to the message") && !shown.includes("Reply with the assistant's help"), "chat, cannot: a button that cannot work is shown: " + shown);
 check(!said.includes("not possible"), "chat, cannot: Home says what is not possible: " + said);
 
+// Home keeps its columns by where things come from; inside each, the rules' order, and one quiet "first" on the top one
+state.snap = snap(ready, { pulls: ["pr-1"], merges: ["pr-2"], chat: [asks.id], count: 3, order: [{ kind: "chat", id: asks.id }, { kind: "merge", id: "pr-2" }, { kind: "pull", id: "pr-1" }] }, {
+  chat: { items: [asks], lookedAt: now },
+  pullRequests: [{ id: "pr-1", host: "GitHub", repo: "example-org/shop", number: 7, title: "Fix the cart total", task: "" },
+    { id: "pr-2", host: "GitHub", repo: "example-org/shop", number: 8, title: "Add the coupon field", task: "" }],
+});
+state.snap.derived.prs["pr-2"] = { text: "Ready to merge", turn: "mine" };
+page = draw(); said = text(page);
+check(all(page).some((e) => e.classList.contains("columns")), "home: the columns are gone: " + said);
+check(said.includes("My pull requests") && said.includes("Colleagues ask"), "home: a column has no heading: " + said);
+check(said.indexOf("Add the coupon field") < said.indexOf("Fix the cart total"), "home: a column does not follow the rules' order: " + said);
+const firsts = all(page).filter((e) => e.classList.contains("first"));
+check(firsts.length === 1, "home: not one first mark: " + firsts.length);
+check(text(all(page).filter((e) => e.tag === "article" && all(e).includes(firsts[0])).at(-1) || "").includes("Can you fix the cart total"), "home: the first mark is not on the top one");
+
 // a reaction takes seconds: the button shows the emoji dimmed and waits; the current one, pressed again, comes off
 {
   const posted = [];

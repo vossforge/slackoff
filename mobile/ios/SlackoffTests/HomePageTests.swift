@@ -17,17 +17,31 @@ func blocks(_ s: Snapshot, now: Date) -> HomePage {
 final class HomePageTests: XCTestCase {
     private let page = blocks(Fixture.snapshot, now: Fixture.now)
 
-    func testWhatToDoFirstComesFirstInOneList() {
+    func testEachBlockIsInTheServersOrder() {
         let ranked = HomePage(Fixture.snapshot, now: Fixture.now)
-        XCTAssertEqual(ranked.sections.map(\.title), [""], "one list, without headings")
-        XCTAssertEqual(ranked.sections.first?.cards.map(\.id), [
-            "replies:lantern/web#388", "chat:c3", "chat:c4", "review:rr2", // what blocks others
-            "problem:lantern/api#398", // what is broken
-            "merge:lantern/api#405", "approval:LAN-204", // what is close to done
-            "question:q1", "plan:LAN-232", // the rest
-        ], "in the server's order")
+        XCTAssertEqual(ranked.sections.map(\.title), ["The assistant asks", "My pull requests", "Your review is asked", "Colleagues ask"])
+        XCTAssertEqual(ranked.sections.map { $0.cards.map(\.id) }, [
+            ["approval:LAN-204", "question:q1", "plan:LAN-232"],
+            ["replies:lantern/web#388", "problem:lantern/api#398", "merge:lantern/api#405"],
+            ["review:rr2"],
+            ["chat:c3", "chat:c4"],
+        ], "each block in the server's order")
         XCTAssertEqual(ranked.summary, page.summary, "the line under the heading still names every block")
-        XCTAssertEqual(ranked.sections.flatMap(\.cards).sorted { $0.id < $1.id }, page.sections.flatMap(\.cards).sorted { $0.id < $1.id }, "the same cards")
+        let all = ranked.sections.flatMap(\.cards)
+        XCTAssertEqual(all.filter { $0.facts.contains(HomePage.firstMark) }.map(\.id), ["replies:lantern/web#388"], "one quiet mark, on the card to do first")
+        let unmarked = all.map { c in var c = c; c.facts.removeAll { $0 == HomePage.firstMark }; return c }
+        XCTAssertEqual(unmarked.sorted { $0.id < $1.id }, page.sections.flatMap(\.cards).sorted { $0.id < $1.id }, "the same cards")
+
+        // what the rank does not name still shows, in its block's order, and nothing is marked
+        let none = Fixture.changed { tree in
+            var d = tree["derived"] as! [String: Any], home = d["home"] as! [String: Any]
+            home["order"] = [[String: Any]]()
+            d["home"] = home
+            tree["derived"] = d
+        }
+        let plain = HomePage(none, now: Fixture.now)
+        XCTAssertEqual(plain.sections.map { $0.cards.map(\.id) }, page.sections.map { $0.cards.map(\.id) })
+        XCTAssertFalse(plain.sections.flatMap(\.cards).contains { $0.facts.contains(HomePage.firstMark) })
 
         // the comments on a pull request that is broken belong to its card
         let broken = Fixture.changed { tree in
@@ -37,8 +51,9 @@ final class HomePageTests: XCTestCase {
             d["home"] = home
             tree["derived"] = d
         }
-        let cards = HomePage(broken, now: Fixture.now).sections.flatMap(\.cards)
-        XCTAssertEqual(cards.map(\.id), ["problem:lantern/web#388"], "no card of its own for the comments, none for a kind not known")
+        let cards = HomePage(broken, now: Fixture.now).sections.flatMap(\.cards).filter { $0.id.hasSuffix("lantern/web#388") }
+        XCTAssertEqual(cards.map(\.id), ["problem:lantern/web#388"], "no card of its own for the comments")
+        XCTAssertTrue(cards[0].facts.contains(HomePage.firstMark), "the first the rank names that is shown")
         XCTAssertTrue(cards[0].pieces.contains(.muted("1 comment from a reviewer also waits for your reply.")))
     }
 

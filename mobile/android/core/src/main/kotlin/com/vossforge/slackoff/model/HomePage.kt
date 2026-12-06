@@ -29,7 +29,12 @@ data class HomePage(
     val act: ActLine? = null,
     /** One's own data and nothing read yet: only [act] and the way to the test data are shown. */
     val setup: Boolean = false,
-)
+) {
+    companion object {
+        /** The quiet mark on the one card to do first. */
+        const val FIRST = "first"
+    }
+}
 
 /**
  * @property text empty while the chat was never read; [warn] when the last look failed.
@@ -234,17 +239,24 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
         "merge" to build::merge,
         "pull" to build::pull,
     )
-    fun cards(kind: String, ids: Collection<String>) = ids.mapNotNull { make.getValue(kind)(it) }
+    // what to do first comes first in each section: what blocks others, what is broken, what is
+    // close to done, then the longest waiting (the server's rank); one quiet "first" on the top one
+    val rank = lists.order.orEmpty().withIndex().associate { (i, r) -> "${r.kind}:${r.id}" to i }
+    fun cards(kind: String, ids: Collection<String>) = ids.mapIndexedNotNull { i, id ->
+        make.getValue(kind)(id)?.let { c -> (rank["$kind:$id"] ?: (rank.size + i)) to c }
+    }
+    fun ranked(vararg parts: List<Pair<Int, HomeCard>>) = parts.flatMap { it }.sortedBy { it.first }
 
-    val assistant = cards("question", lists.questions) + cards("plan", lists.plans) + cards("approval", lists.approvals) + cards("message", lists.messages)
-    val mine = cards("problem", lists.problems) + cards("replies", waiting.keys) + cards("merge", lists.merges) + cards("pull", lists.pulls)
-    val reviews = cards("review", lists.reviews)
-    // in the order the server ranked them: a question first, the longest-waiting first
+    val assistant = ranked(cards("question", lists.questions), cards("plan", lists.plans), cards("approval", lists.approvals), cards("message", lists.messages))
+    val mine = ranked(cards("problem", lists.problems), cards("replies", waiting.keys), cards("merge", lists.merges), cards("pull", lists.pulls))
+    val reviews = ranked(cards("review", lists.reviews))
+    // without a rank, in the order the chat has them
+    val work = lists.work.toSet()
     val asking = (lists.chat + lists.work).toSet()
-    val colleagues = s.chat.items.filter { it.id in asking }.mapNotNull { build.chat(it.id) }
-    // what to do first comes first: what blocks others, what is broken, what is close to done,
-    // then the rest, the longest waiting first (the server's rank); one list, as in the browser
-    val ranked = lists.order?.mapNotNull { r -> make[r.kind]?.invoke(r.id) }
+    val colleagues = ranked(s.chat.items.filter { it.id in asking }.mapIndexedNotNull { i, item ->
+        val kind = if (item.id in work) "work" else "chat"
+        make.getValue(kind)(item.id)?.let { c -> (rank["$kind:${item.id}"] ?: (rank.size + i)) to c }
+    })
 
     // The line under the heading names every block, so nothing hides behind "more".
     val summary = listOf(
@@ -275,16 +287,17 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
         errors = s.errorsLead,
         // something is read: the same Home as the test data's, and one line when the owner must act
         act = if (s.isOwn) Own.line(s, fresh = false) else null,
-        sections = when {
-            ranked == null -> listOf( // by where it comes from: the assistant, the code host, the chat
-                HomeSection("The assistant asks", assistant),
-                HomeSection("My pull requests", mine),
-                HomeSection("Your review is asked", reviews),
-                HomeSection("Colleagues ask", colleagues),
-            ).filter { it.cards.isNotEmpty() }
-            ranked.isEmpty() -> emptyList()
-            else -> listOf(HomeSection("", ranked))
-        },
+        // by where it comes from: the assistant, the code host, the chat; a phone stacks them
+        sections = listOf(
+            "The assistant asks" to assistant,
+            "My pull requests" to mine,
+            "Your review is asked" to reviews,
+            "Colleagues ask" to colleagues,
+        ).let { all ->
+            // the one ranked card shown first of all
+            val top = all.flatMap { it.second }.filter { it.first < rank.size }.minByOrNull { it.first }?.second
+            all.map { (title, cards) -> HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }) }
+        }.filter { it.cards.isNotEmpty() },
     )
 }
 
