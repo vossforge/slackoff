@@ -91,11 +91,12 @@ struct HomeScreen: View {
             .frame(maxWidth: .infinity)
         }
         .refreshable { await store.refresh() }
-        // a card can be named at the start (-card chat:c4): the page opens at it, which is how the pictures of the cards are taken
+        // a card can be named at the start (-card chat:c4, or work:c3 as the server's order names it): the page opens at it,
+        // which is how the pictures of the cards are taken
         .task(id: page.sections.isEmpty) {
             guard !page.sections.isEmpty, let card = UserDefaults.standard.string(forKey: "card") else { return }
             try? await Task.sleep(for: .milliseconds(300))
-            proxy.scrollTo(card, anchor: .top)
+            proxy.scrollTo(card.hasPrefix("work:") ? "chat:" + card.dropFirst(5) : card, anchor: .top)
         }
         }
     }

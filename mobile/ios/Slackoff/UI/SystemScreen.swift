@@ -104,13 +104,12 @@ struct SystemScreen: View {
             }
         }
 
-        parts(page)
-
         SectionTitle("Schedule").id("Schedule")
         ForEach(page.schedule) { SwitchRow(row: $0) }
 
         SectionTitle("Settings").id("Answers")
         if let answers = page.answers { AnswersView(box: answers, saved: page.answerStyle ?? "") }
+        parts(page) // as on the web: what the assistant knows comes after how it answers
 
         SectionTitle("Your own data").id("Your own data")
         OwnDataRow(data: page.ownData)
@@ -156,8 +155,6 @@ struct SystemScreen: View {
         SectionTitle(page.insideTitle).id("connectors")
         Text(page.inside).font(Type.body)
 
-        parts(page)
-
         if let answers = page.answers {
             SectionTitle("The assistant").id("Answers")
             AnswersView(box: answers, saved: page.answerStyle ?? "")
@@ -171,6 +168,8 @@ struct SystemScreen: View {
             }
             if let shorter = page.shorter { SwitchRow(row: shorter) }
         }
+
+        parts(page)
 
         if let lead = page.readsLead {
             SectionTitle(SystemPage.readsTitle)

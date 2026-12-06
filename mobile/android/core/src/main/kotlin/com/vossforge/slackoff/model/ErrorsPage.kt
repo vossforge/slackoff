@@ -90,7 +90,8 @@ fun errorDetails(g: Errors.Group): ErrorDetails {
     return ErrorDetails(
         text = g.text,
         days = g.days.takeIf { it.size > 1 }?.joinToString(" · ") { "${it.day} ×${it.count}" },
-        message = d?.message?.takeIf { it.isNotEmpty() },
+        // the message is shown once: not again in a box when it is the line itself
+        message = d?.message?.takeIf { it.isNotBlank() && it.trim() != g.text.trim() },
         stack = d?.stack?.takeIf { it.isNotEmpty() },
         lines = if (d == null) {
             emptyList()

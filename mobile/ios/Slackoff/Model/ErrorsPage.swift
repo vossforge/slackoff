@@ -72,7 +72,9 @@ struct ErrorsPage: Equatable, Sendable {
         var more = ErrorRow.Details()
         if g.days.count > 1 { more.days = g.days.map { "\($0.day) ×\($0.count)" }.joined(separator: " · ") }
         if let d = g.detail {
-            more.message = d.message
+            // the message is shown once: not again in a box when it is the line itself
+            let line = { (t: String) in t.trimmingCharacters(in: .whitespacesAndNewlines) }
+            more.message = line(d.message) == line(g.text) ? "" : d.message
             more.stack = d.stack
             more.facts = [("Where", d.place), ("Service", d.service), ("Environment", d.environment),
                           ("First seen", utc(d.firstSeen)), ("Last seen", utc(d.lastSeen)), ("Count", d.count > 0 ? String(d.count) : "")]

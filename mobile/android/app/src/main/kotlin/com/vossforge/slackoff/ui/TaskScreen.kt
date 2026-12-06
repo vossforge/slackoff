@@ -199,9 +199,11 @@ private fun TicketView(ticket: TicketCard, commentsOpen: Boolean) {
             }
             // the link stands on the same line as who reported it
             Row {
-                Text(ticket.byline.trimEnd(' ', '·'), Modifier.weight(1f, fill = false).alignByBaseline(), style = Type.small, color = palette.soft)
-                if (ticket.bylineLink.startsWith("https://")) {
-                    LeadLink(TicketCard.BYLINE_LINK, underline = true, small = true, modifier = Modifier.padding(start = 8.dp).alignByBaseline()) { uri.openUri(ticket.bylineLink) }
+                val link = ticket.bylineLink.startsWith("https://")
+                // as on the web: "Reported by … · 28 Nov · open in the tracker"
+                Text(if (link) ticket.byline.trimEnd() else ticket.byline.trimEnd(' ', '·'), Modifier.weight(1f, fill = false).alignByBaseline(), style = Type.small, color = palette.soft)
+                if (link) {
+                    LeadLink(TicketCard.BYLINE_LINK, underline = true, small = true, modifier = Modifier.padding(start = 4.dp).alignByBaseline()) { uri.openUri(ticket.bylineLink) }
                 }
             }
             if (ticket.comments.isNotEmpty()) {

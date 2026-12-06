@@ -75,8 +75,11 @@ fun SystemScreen(part: String? = null) {
     fun send(action: Action, done: String? = null) = phone.launch { act(action, done) }
     fun Modifier.part(name: String) = onGloballyPositioned { parts[name] = it.positionInParent().y }
 
-    LaunchedEffect(part, parts[part ?: ""] != null) {
-        val y = parts[part ?: return@LaunchedEffect] ?: return@LaunchedEffect
+    // the name is matched loosely: "Your own data", "Your_own_data" and "your" (a shell splits at spaces) all lead there
+    val key = { n: String -> n.lowercase().filter { it.isLetter() } }
+    val named = part?.let(key)?.takeIf { it.isNotEmpty() }?.let { p -> parts.keys.firstOrNull { key(it) == p } ?: parts.keys.firstOrNull { key(it).startsWith(p) } }
+    LaunchedEffect(named) {
+        val y = parts[named ?: return@LaunchedEffect] ?: return@LaunchedEffect
         delay(300)
         scroll.scrollTo(y.toInt())
     }

@@ -26,7 +26,9 @@ struct ErrorsScreen: View {
                     .padding(.horizontal, 12).frame(minHeight: 44)
                     .fieldFrame()
                 if let none = page.noFit { EmptyLine(none) }
-                ForEach(page.rows) { ErrorRowView(row: $0) }
+                // an error can be named at the start (-errors yes -errorOpen <id>, or -errorOpen first): its card opens, which is how its picture is taken
+                let named = UserDefaults.standard.string(forKey: "errorOpen")
+                ForEach(page.rows) { row in ErrorRowView(row: row, open: named == row.id || (named == "first" && row.id == page.rows.first?.id)) }
             }
         }
         .refreshable { await store.refresh() }
@@ -36,10 +38,11 @@ struct ErrorsScreen: View {
 private struct ErrorRowView: View {
     @Environment(Store.self) private var store
     var row: ErrorRow
+    var open = false
 
     var body: some View {
         RowCard {
-            Fold(row.title) { ErrorDetailsView(row: row) }
+            Fold(row.title, open: open) { ErrorDetailsView(row: row) }
             HStack(spacing: 8) {
                 Text(row.state).font(.system(.caption, weight: .semibold))
                     .padding(.horizontal, 8).padding(.vertical, 2)

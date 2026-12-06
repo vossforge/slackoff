@@ -25,10 +25,10 @@ extension EnvironmentValues {
 struct MainScreen: View {
     @Environment(Store.self) private var store
     // A page can be named at the start (-page projects, -task LAN-232, -chat LAN-204, -changes <id> -thread <id>, -review <id>,
-    // -project <id>, -note <id> with it, -errors yes, -page settings, -ask yes, -wholeFile <path>, -allFiles yes, -changesTab tests or -askReview yes with -changes <id>,
+    // -project <id>, -note <id> with it, -errors yes (-errorOpen <id> or first), -page settings, -ask yes, -wholeFile <path>, -allFiles yes, -changesTab tests or -askReview yes with -changes <id>,
     // -writeDocument yes with -project <id>, -taskPart ticket|plan|close with -task <key>),
     // which is how the pictures of the pages are taken.
-    @State private var page = UserDefaults.standard.string(forKey: "page").map { $0 == "settings" ? "system" : $0 == "errors" ? "home" : $0 } ?? "home"
+    @State private var page = UserDefaults.standard.string(forKey: "page").map { $0 == "settings" ? "system" : $0 == "errors" ? "home" : $0 } ?? (Self.asked("project") != nil ? "projects" : "home")
     @State private var opened: [Place] = Self.asked("task").map { [.task($0)] } ?? Self.asked("chat").map { [.chat(task: $0)] } ?? (Self.asked("errors") == nil && Self.asked("page") != "errors" ? [] : [.errors])
     @State private var openedFromProjects: [Place] = Self.asked("project").map { p in [.project(p)] + (Self.asked("note").map { [.note(project: p, note: $0)] } ?? []) } ?? []
     @State private var openedFromPulls: [Place] = Self.asked("changes").map { id in

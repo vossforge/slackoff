@@ -42,27 +42,13 @@ struct CardView: View {
                 }
                 if answering, let question = card.buttons.compactMap(\.question).first { ownAnswer(question) }
                 if !card.link.isEmpty, let url = URL(string: card.link) {
-                    Link(destination: url) {
-                        HStack(spacing: 6) {
-                            Text(ChatLook.openInChat)
-                            Image(systemName: "arrow.up.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
-                        }
-                        .font(Type.small).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .foregroundStyle(Palette.accent)
+                    Link(destination: url) { LeadLabel(text: ChatLook.openInChat) }
+                        .foregroundStyle(Palette.accent)
                 }
                 if let talk = card.talk { TalkView(talk: talk) }
                 if let lead = card.leads {
-                    NavigationLink(value: lead.to) {
-                        HStack(spacing: 6) {
-                            Text(lead.label)
-                            Image(systemName: "arrow.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
-                        }
-                        .font(.system(.subheadline, weight: .medium))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .foregroundStyle(Palette.accent)
+                    NavigationLink(value: lead.to) { LeadLabel(text: lead.label) }
+                        .foregroundStyle(Palette.accent)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -288,5 +274,21 @@ private struct SourceMark: View {
         case .codeHost: "arrow.triangle.branch"
         case .chat: "bubble.left"
         }
+    }
+}
+
+/// The words of a link to go on with, and an arrow: the same on every card and page.
+struct LeadLabel: View {
+    var text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+            Image(systemName: "arrow.right").font(.caption.weight(.semibold)).accessibilityHidden(true)
+        }
+        .font(.system(.subheadline, weight: .medium))
+        .foregroundStyle(Palette.accent)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
     }
 }

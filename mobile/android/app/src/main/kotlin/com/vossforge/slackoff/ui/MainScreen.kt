@@ -116,7 +116,7 @@ val LocalLaunch = staticCompositionLocalOf { Launch() }
 @Composable
 fun MainScreen(phone: Phone, shown: Shown, launch: Launch) {
     // the page stays when the phone turns or changes between light and dark
-    var page by rememberSaveable { mutableStateOf(if (launch.page == "settings") "system" else launch.page ?: "home") }
+    var page by rememberSaveable { mutableStateOf(if (launch.page == "settings") "system" else launch.page ?: if (launch.project != null) "projects" else "home") }
     val stacks = remember {
         mapOf(
             "home" to places(
