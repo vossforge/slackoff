@@ -364,17 +364,19 @@ struct ChangesScreen: View {
 
     /// Does what an offer names: at once, or after the owner's yes to its question.
     private func take(_ offer: Offer, picker: Picker = Picker()) {
-        let run = {
-            let done = await store.act(picker.on(offer.action), done: offer.done)
+        let go = { (why: String) in
+            var action = picker.on(offer.action)
+            if !why.isEmpty { action.text = why }
+            let done = await store.act(action, done: offer.done)
             if done, let then = offer.then { ways.go(then) }
             return done
         }
         if let confirm = offer.confirm {
-            asked = Asked(confirm: confirm, run: run)
+            asked = Asked(confirm: confirm, run: { await go("") }, runWhy: go)
         } else {
             busy = true
             Task {
-                _ = await run()
+                _ = await go("")
                 busy = false
             }
         }

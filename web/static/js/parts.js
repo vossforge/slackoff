@@ -448,6 +448,7 @@ export function taskPulls(key) {
     repo ? h("span", { class: "muted" }, p.repo + " · ") : null,
     prById(p.id) ? h("a", { href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", {}, p.title),
     h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "") + (toPushLine(prById(p.id)) ? " · " + toPushLine(prById(p.id)) : "")), " ", outLink(p.link, p.host),
+    p.reason ? h("span", { class: "muted close-reason" }, " · Closed: " + p.reason) : null,
     p.also?.length ? [" ", alsoFor(p.id, key, p.also)] : null,
     prById(p.id) ? mergeControl(prById(p.id)) : null);
   const repos = [...new Set(pulls.map((p) => p.repo))];
@@ -487,17 +488,62 @@ export function prRow(p, { ticket = "" } = {}) {
     h("div", { class: "actions" }, mergeControl(p), conflictControl(p), prMenu(p)));
 }
 
+/** One pull request the owner closed from the app lately, with why. */
+export function closedRow(p) {
+  return h("article", { class: "pr-row closed" }, source("pr", p.host),
+    h("div", { class: "grow" },
+      h("div", { class: "title-line" }, h("span", { class: "title" }, p.title), stateBadge(p)),
+      h("div", { class: "meta" }, keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.closedAt ? h("span", {}, "closed " + ago(p.closedAt)) : null, outLink(p.link, p.host)),
+      p.closeReason ? h("p", { class: "next close-reason" }, "Closed: " + p.closeReason) : null));
+}
+
 /** Whether the owner may close it from here: one of their own pull requests, published and still open. */
 export const canClose = (p) => !!p.number && p.state !== "merged" && p.state !== "closed";
 
-/** Asks first, then closes the pull request on its code host under the owner's name. The branch stays. */
+/** The usual reasons a pull request is closed, picked with one press. */
+export const CLOSE_PICKS = ["Replaced by another PR", "No longer needed", "Done another way", "Duplicate"];
+const REPLACED = CLOSE_PICKS[0];
+
+/** The reason as it is sent: a pick, the other pull request it was replaced by, and the owner's own words. */
+export function closeReason(pick, other, words) {
+  other = (other || "").trim(); words = (words || "").trim();
+  const head = pick === REPLACED ? (other ? "Replaced by " + (/^\d+$/.test(other) ? "#" + other : other) : "") : pick || "";
+  return head && words ? head + ". " + words : head || words;
+}
+
+/** Asks why first, then posts the reason as the owner's comment and closes the pull request on its code host. The branch stays. */
 export function closePull(p) {
-  dialog("Close this pull request?",
-    h("div", {},
+  let pick = "", other = "", words = "";
+  const picks = h("div", { class: "row wrap close-picks", role: "group", "aria-label": "Quick reasons" });
+  const otherField = h("input", { type: "text", class: "close-other", placeholder: "Link or number of the other pull request", "aria-label": "The other pull request",
+    oninput: (e) => { other = e.target.value; update(); } });
+  const otherRow = h("label", { class: "close-other-row" }, otherField);
+  const wordsField = h("textarea", { rows: 2, maxlength: 2000, placeholder: "A few words", "aria-label": "Why is it closed?",
+    oninput: (e) => { words = e.target.value; update(); } });
+  const drawPicks = () => {
+    picks.replaceChildren();
+    for (const c of CLOSE_PICKS) picks.append(h("button", { type: "button", class: pick === c ? "chip on" : "chip", "aria-pressed": pick === c ? "true" : "false",
+      onclick: () => { pick = pick === c ? "" : c; drawPicks(); update(); } }, c));
+  };
+  const update = () => {
+    otherRow.hidden = pick !== REPLACED;
+    if (d) d.confirm.disabled = !closeReason(pick, other, words);
+  };
+  drawPicks();
+  const d = dialog("Close this pull request?",
+    h("div", { class: "close-form" },
       h("p", {}, h("strong", {}, p.title), " — ", prName(p)),
-      h("p", { class: "muted" }, `It stays on ${p.host || "the code host"} and can be reopened there. The branch `, h("code", {}, p.head), " is kept.")),
+      h("p", { class: "muted" }, `It stays on ${p.host || "the code host"} and can be reopened there. The branch `, h("code", {}, p.head), " is kept."),
+      h("p", { class: "close-why" }, h("strong", {}, "Why is it closed?")),
+      picks, otherRow, wordsField,
+      h("p", { class: "muted small" }, "The reason goes to the pull request as your comment.")),
     "Close it",
-    () => act({ type: "pr.close", pr: p.id }, "Closed " + prName(p)));
+    () => {
+      const reason = closeReason(pick, other, words);
+      if (!reason) return false;
+      return act({ type: "pr.close", pr: p.id, text: reason }, "Closed " + prName(p));
+    });
+  update();
 }
 
 /** A quiet Close, the way the pull request page shows it. */

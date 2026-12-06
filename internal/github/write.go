@@ -273,12 +273,19 @@ func (c Client) AskReviewers(ctx context.Context, token string, p host.Pull, log
 	return c.change(ctx, http.MethodPost, path+"/requested_reviewers", token, map[string]any{"reviewers": logins}, nil)
 }
 
-// Close closes a pull request. Its branch stays: nothing is deleted, and the
-// pull request can be reopened on GitHub.
-func (c Client) Close(ctx context.Context, token string, p host.Pull) error {
+// Close says why in a comment on the pull request's conversation, then
+// closes it. Its branch stays: nothing is deleted, and the pull request can
+// be reopened on GitHub. When the comment does not go through, nothing is
+// closed.
+func (c Client) Close(ctx context.Context, token string, p host.Pull, reason string) error {
 	path, ok := pullPath(p)
-	if !ok {
+	if !ok || strings.TrimSpace(reason) == "" {
 		return ErrUnreachable
+	}
+	// a pull request is an issue too: its conversation is the issue's
+	said := "/repos/" + p.Repo + "/issues/" + strconv.Itoa(p.Number) + "/comments"
+	if err := c.change(ctx, http.MethodPost, said, token, map[string]any{"body": host.Clip(reason, host.MaxText)}, nil); err != nil {
+		return err
 	}
 	return c.change(ctx, http.MethodPatch, path, token, map[string]any{"state": "closed"}, nil)
 }

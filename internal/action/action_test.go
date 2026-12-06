@@ -44,6 +44,7 @@ func TestShapeErrors(t *testing.T) {
 		"skill as a path":    {`{"type":"ask","scope":"general","skill":"../rules/always","text":"hi"}`, "unknown skill"},
 		"snooze zero":        {`{"type":"question.snooze","id":"q","days":0}`, "more than 0"},
 		"snooze negative":    {`{"type":"question.snooze","id":"q","days":-1}`, "more than 0"},
+		"close without why":  {`{"type":"pr.close","pr":"lantern/api#405","text":"  "}`, `"text" is missing`},
 		"snooze over a year": {`{"type":"question.snooze","id":"q","days":366}`, "at most 365"},
 	}
 	for name, c := range cases {
@@ -105,6 +106,8 @@ func TestTextLimits(t *testing.T) {
 		{name: "a reviewer reply is cut to 20,000", action: map[string]any{"type": "thread.publish", "id": "t", "text": long(20_500)}, wantLen: 20_000},
 		{name: "reviewer names up to 300", action: map[string]any{"type": "pr.addReviewers", "pr": "p", "text": long(300)}, wantLen: 300},
 		{name: "reviewer names over 300 are refused", action: map[string]any{"type": "pr.addReviewers", "pr": "p", "text": long(301)}, refused: true},
+		{name: "a close reason over 2,000 is refused", action: map[string]any{"type": "pr.close", "pr": "p", "text": long(2_001)}, refused: true},
+		{name: "a close reason of 2,000 passes", action: map[string]any{"type": "pr.close", "pr": "p", "text": long(2_000)}, wantLen: 2_000},
 		{name: "any other text over 10,000 is refused", action: map[string]any{"type": "review.submit", "id": "r", "verdict": "changes", "text": long(10_001)}, refused: true},
 		{name: "other text of exactly 10,000 passes", action: map[string]any{"type": "review.submit", "id": "r", "verdict": "changes", "text": long(10_000)}, wantLen: 10_000},
 		{name: "an identifier over 10,000 is refused", action: map[string]any{"type": "task.start", "task": long(10_001)}, refused: true},

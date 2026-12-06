@@ -24,6 +24,8 @@ data class Snapshot(
     val people: List<Person> = emptyList(),
     val tasks: List<WorkTask> = emptyList(),
     val pullRequests: List<PullRequest> = emptyList(),
+    /** The owner's pull requests closed from the app lately, newest first, each with why. */
+    val closedPulls: List<PullRequest> = emptyList(),
     val reviewerThreads: List<ReviewerThread> = emptyList(),
     val questions: List<Question> = emptyList(),
     val outgoingMessages: List<OutgoingMessage> = emptyList(),
@@ -102,28 +104,8 @@ data class Snapshot(
                     closing = (t["closing"] as? JsonObject)?.let { Closing(it.flag("safe"), it.text("text")) },
                 )
             },
-            pullRequests = o.list("pullRequests") { p ->
-                PullRequest(
-                    id = p.text("id"), task = p.text("task"), number = p.number("number"), title = p.text("title"), repo = p.text("repo"),
-                    state = p.text("state"), host = p.text("host"),
-                    checks = p.part("ci").list("checks") { Check(it.text("name"), it.text("state"), it.text("detail")) },
-                    reviewers = p.list("reviewers") { Reviewer(it.text("person"), it.text("verdict")) },
-                    checksState = p.part("ci").text("state"), kind = p.text("kind"), head = p.text("head"), base = p.text("base"),
-                    description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
-                    approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),
-                    link = p.text("link"), key = p.text("key"), review = p.text("review"),
-                    fix = (p["fix"] as? JsonObject)?.let {
-                        ConflictFix(
-                            it.text("asked"), it.flag("running"), it.text("step"), it.texts("files"), it.text("tests"), it.text("diff"),
-                            it.text("problem"), it.flag("ready"), it.text("pushNote"),
-                        )
-                    },
-                    checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),
-                    testing = p.flag("testing"), tested = testReport(p["tested"]),
-                    commits = p.list("commits") { Commit(it.text("hash"), it.text("title"), it.text("time"), it.flag("unpushed")) }, toPush = p.number("toPush"),
-                    changesAsked = changesAsk(p["changesAsked"]),
-                )
-            },
+            pullRequests = o.list("pullRequests", ::pullRequest),
+            closedPulls = o.list("closedPulls", ::pullRequest),
             reviewerThreads = o.list("reviewerThreads") {
                 ReviewerThread(
                     it.text("id"), it.text("pr"), it.text("person"), it.text("text"), file = it.text("file"), line = it.number("line"),
@@ -788,6 +770,10 @@ data class PullRequest(
     val testing: Boolean = false,
     /** The assistant's last report on its tests; null when there is none. */
     val tested: TestReport? = null,
+    /** Why the owner closed it, for a closed one. */
+    val closeReason: String = "",
+    /** When the owner closed it; empty when open. */
+    val closedAt: String = "",
     /** The branch's commits as the local folder holds them, the ones not pushed yet first; empty without a local branch. */
     val commits: List<Commit> = emptyList(),
     /** How many of [commits] the code host does not have yet. */
@@ -1191,7 +1177,7 @@ private fun JsonObject.view() = TurnView(
     text("turn"), text("text"), text("since"), list("actions") { it.text("text") }, text("problem"), flag("running"),
     text("group"), flag("mergeable"), text("mergeBlock"), number("unfixedNotes"), number("column"),
     list("pulls") {
-        TaskPull(it.text("id"), it.text("repo"), it.number("number"), it.text("title"), it.text("state"), it.text("review"), it.text("link"), it.text("host"), it.texts("also"))
+        TaskPull(it.text("id"), it.text("repo"), it.number("number"), it.text("title"), it.text("state"), it.text("review"), it.text("link"), it.text("host"), it.text("reason"), it.texts("also"))
     },
     number("repos"), text("pullsOff"), texts("tickets"), latest = text("latest"),
 )
@@ -1224,3 +1210,25 @@ private fun JsonObject.dated(name: String) = (this[name] as? JsonObject)?.dated(
 internal fun JsonObject.agent() = Agent(text("id"), text("task"), text("text"), text("since"), text("about"))
 
 private fun JsonObject.document() = Document(text("kind"), text("name"), text("link"), text("date"), text("task"))
+
+private fun pullRequest(p: JsonObject) = PullRequest(
+    id = p.text("id"), task = p.text("task"), number = p.number("number"), title = p.text("title"), repo = p.text("repo"),
+    state = p.text("state"), host = p.text("host"),
+    checks = p.part("ci").list("checks") { Check(it.text("name"), it.text("state"), it.text("detail")) },
+    reviewers = p.list("reviewers") { Reviewer(it.text("person"), it.text("verdict")) },
+    checksState = p.part("ci").text("state"), kind = p.text("kind"), head = p.text("head"), base = p.text("base"),
+    description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
+    approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),
+    link = p.text("link"), key = p.text("key"), review = p.text("review"),
+    fix = (p["fix"] as? JsonObject)?.let {
+        ConflictFix(
+            it.text("asked"), it.flag("running"), it.text("step"), it.texts("files"), it.text("tests"), it.text("diff"),
+            it.text("problem"), it.flag("ready"), it.text("pushNote"),
+        )
+    },
+    checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),
+    testing = p.flag("testing"), tested = testReport(p["tested"]),
+    commits = p.list("commits") { Commit(it.text("hash"), it.text("title"), it.text("time"), it.flag("unpushed")) }, toPush = p.number("toPush"),
+    changesAsked = changesAsk(p["changesAsked"]),
+    closeReason = p.text("closeReason"), closedAt = p.text("closedAt"),
+)

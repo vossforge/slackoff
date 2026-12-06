@@ -30,6 +30,7 @@ const (
 	CutLineNote       = 5_000
 	CutThreadReply    = 20_000
 	MaxTitle          = 200   // the title of a new task
+	MaxCloseReason    = 2_000 // why the owner closes a pull request: a few words, a link
 	MaxAnswerStyle    = 2_000 // the owner's words on how to talk to them
 	MaxReviewers      = 300
 	MaxScenario       = 1_000
@@ -255,8 +256,9 @@ var specs = map[string]spec{
 	// the merge conflict of a pull request no task holds: the assistant fixes it in a folder of its own, the owner pushes the fix
 	"pr.fixConflicts": {need: []string{"pr"}, picker: true},
 	"pr.pushFix":      {need: []string{"pr"}},
-	// the owner closes one of the owner's own pull requests on the code host; the branch stays
-	"pr.close": {need: []string{"pr"}},
+	// the owner closes one of the owner's own pull requests on the code host, saying why: the reason goes to
+	// the pull request as the owner's comment first, and the app keeps it; the branch stays
+	"pr.close": {need: []string{"pr", "text"}, max: MaxCloseReason},
 	// a question about one of the owner's own published pull requests, a line of it most often; read-only, with or without a task
 	"pr.ask": {need: []string{"pr", "text"}, cut: CutMessage, max: MaxBody, picker: true},
 	// the owner asks the code host to run the failed, cancelled or stale checks of the owner's own pull request again

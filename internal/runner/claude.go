@@ -17,7 +17,7 @@ type claudeCode struct{}
 // refused is never allowed, whatever the run: these are the ways work
 // leaves the machine. A container without credentials is the real wall;
 // this is the sign on it.
-var refused = []string{"Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh release:*)", "Bash(gh api:*)"}
+var refused = []string{"Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh pr close:*)", "Bash(glab mr close:*)", "Bash(gh release:*)", "Bash(gh api:*)"}
 
 // pushRefused is what a run may not push. One that names no branch of its
 // own pushes nothing; one that does may push that branch, and still never

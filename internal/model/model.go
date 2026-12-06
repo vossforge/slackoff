@@ -389,6 +389,10 @@ type PullRequest struct {
 	// Tested is the assistant's last report on its tests, since the app
 	// started; it is in its conversation too.
 	Tested *TestReport `json:"tested,omitempty"`
+	// CloseReason is why the owner closed it from the app, in the owner's
+	// words; ClosedAt is when. Only a closed one has them.
+	CloseReason string     `json:"closeReason,omitempty"`
+	ClosedAt    *time.Time `json:"closedAt,omitempty"`
 	// Changes is what the latest reviewer who asked for changes asked,
 	// while the pull request waits for them; nil otherwise.
 	Changes *ChangesAsk `json:"changesAsked,omitempty"`
@@ -435,6 +439,9 @@ type Commit struct {
 	Time     time.Time `json:"time"`
 	Unpushed bool      `json:"unpushed,omitempty"` // only in the local folder yet
 }
+
+// PRClosed is the state of a pull request the owner closed from the app.
+const PRClosed = "closed"
 
 // TestReport is what the assistant found when it ran a pull request's
 // tests and lint: its short report, or why there is none.
@@ -1319,7 +1326,10 @@ type Facts struct {
 	PullRequests   []PullRequest   `json:"pullRequests"`
 	// OtherPulls are the owner's pull requests in repositories not worked
 	// on: they are shown nowhere but on the task they name.
-	OtherPulls       []PullRequest         `json:"-"`
+	OtherPulls []PullRequest `json:"-"`
+	// ClosedPulls are the pull requests the owner closed from the app
+	// lately, newest first, each with the reason the owner gave.
+	ClosedPulls      []PullRequest         `json:"closedPulls,omitempty"`
 	LineNotes        []LineNote            `json:"lineNotes"`
 	ReviewerThreads  []ReviewerThread      `json:"reviewerThreads"`
 	Questions        []Question            `json:"questions"`

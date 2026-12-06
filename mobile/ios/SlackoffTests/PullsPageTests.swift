@@ -319,6 +319,36 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertEqual(Array(failed.actions.dropLast(2)).map(\.label), ["Try again"])
     }
 
+    func testTheReasonForClosingIsAPickTheOtherPullRequestAndOnesOwnWords() {
+        let why = Why.close
+        XCTAssertEqual(why.reason(pick: "", other: "", words: "  "), "", "no reason, no yes")
+        XCTAssertEqual(why.reason(pick: "No longer needed", other: "", words: ""), "No longer needed")
+        XCTAssertEqual(why.reason(pick: "Duplicate", other: "", words: " of the old one "), "Duplicate. of the old one")
+        XCTAssertEqual(why.reason(pick: "Replaced by another PR", other: " 57 ", words: ""), "Replaced by #57")
+        XCTAssertEqual(why.reason(pick: "Replaced by another PR", other: "https://code.example.test/lantern/api/pull/57", words: ""),
+                       "Replaced by https://code.example.test/lantern/api/pull/57")
+        XCTAssertEqual(why.reason(pick: "Replaced by another PR", other: "", words: ""), "", "replaced by what is asked first")
+        XCTAssertEqual(why.reason(pick: "", other: "", words: "Wrong base"), "Wrong base")
+    }
+
+    func testThePullRequestsClosedLatelyFoldAwayWithWhy() throws {
+        let closed = Fixture.changed { tree in
+            tree["closedPulls"] = [["id": "lantern/api#401", "task": "LAN-176", "number": 401, "title": "Send the confirmation twice", "repo": "lantern/api",
+                                    "state": "closed", "host": "GitHub", "reviewers": [[String: Any]](), "link": "https://code.example.test/lantern/api/pull/401",
+                                    "closeReason": "Replaced by #398", "closedAt": tree["fetchedAt"] as! String]]
+        }
+        let last = try XCTUnwrap(PullsPage(closed, now: Fixture.now).groups.last)
+        XCTAssertEqual(last.title, "Closed lately")
+        XCTAssertFalse(last.open, "closed ones wait for nobody")
+        let row = try XCTUnwrap(last.rows.first)
+        XCTAssertEqual(row.id, "closed:lantern/api#401")
+        XCTAssertEqual(row.badge, "Closed")
+        XCTAssertEqual(row.next, "Closed: Replaced by #398")
+        XCTAssertNil(row.to, "it opens on its code host only")
+        XCTAssertEqual(row.out, "https://code.example.test/lantern/api/pull/401")
+        XCTAssertFalse(PullsPage(Fixture.snapshot, now: Fixture.now).groups.contains { $0.title == "Closed lately" })
+    }
+
     func testAnOpenPullRequestHasAQuietCloseAtTheEndOfTheRowUnderItsTitleAskedFirst() throws {
         let p = try XCTUnwrap(page("lantern/api#405"))
         XCTAssertEqual(p.actions.map(\.label), ["Merge into main", "Test it", "Close"])
@@ -330,6 +360,10 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertEqual(asks.lines.first, "Fix the one-cent bug accounting found — lantern/api #405")
         XCTAssertTrue(asks.lines[1].contains("can be reopened there") && asks.lines[1].contains("is kept"), asks.lines[1])
         XCTAssertEqual(asks.yes, "Close it")
+        XCTAssertEqual(asks.why, .close, "Close asks why")
+        XCTAssertEqual(asks.why?.question, "Why is it closed?")
+        XCTAssertEqual(asks.why?.picks, ["Replaced by another PR", "No longer needed", "Done another way", "Duplicate"])
+        XCTAssertEqual(asks.why?.note, "The reason goes to the pull request as your comment.")
         XCTAssertEqual(p.offers, [], "the bottom holds no pull request action")
 
         let merged = try XCTUnwrap(page("lantern/api#405", Fixture.changed { tree in

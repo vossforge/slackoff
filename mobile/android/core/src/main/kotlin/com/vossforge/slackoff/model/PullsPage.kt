@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // "My pull requests" as words: the open ones by what happens to them next,
-// then the reviews colleagues ask for. The same blocks, in the same order,
+// then the reviews colleagues ask for, then the ones closed lately with why. The same blocks, in the same order,
 // as the browser client.
 
 package com.vossforge.slackoff.model
@@ -74,15 +74,25 @@ fun pullsPage(s: Snapshot, now: Instant): PullsPage {
     }
     val requests = s.reviewRequests
     val asked = PullsGroup("Asked for your review", if (requests.any { !it.judged }) "waits for you" else "", open = true, rows = requests.map { row(it, s, now) })
+    val closed = PullsGroup("Closed lately", rows = s.closedPulls.map { closedRow(it, s, now) })
     // what was read before is shown at once; a new read under way says so quietly
     val reading = s.reading.code
     val said = if (open.isEmpty()) "" else (if (mine > 0) "$mine of ${open.size} wait for you." else "None of them waits for you.") + " The rest is with reviewers or the assistant."
     return PullsPage(
         summary = if (!reading) said else if (said.isEmpty()) "" else said + Reading.MARK,
         nothing = (if (reading) "Reading your pull requests…" else "No open pull requests and nobody is asking for your review.").takeIf { open.isEmpty() && requests.isEmpty() },
-        groups = if (requests.isEmpty()) blocks else blocks + asked,
+        groups = blocks + listOfNotNull(asked.takeIf { requests.isNotEmpty() }, closed.takeIf { s.closedPulls.isNotEmpty() }),
     )
 }
+
+/** One the owner closed from the app lately: why, and when; it opens on its code host only. */
+private fun closedRow(p: PullRequest, s: Snapshot, now: Instant) = PullRow(
+    id = "closed:" + p.id, title = p.title, badge = Names.badge(p),
+    facts = listOf(Names.pullRequest(p), if (p.closedAt.isEmpty()) "" else "closed " + Words.ago(p.closedAt, now)).filter { it.isNotEmpty() },
+    keys = listOfNotNull(keyLink(s, p.task.ifEmpty { p.key }, known = true)),
+    next = if (p.closeReason.isEmpty()) "" else "Closed: " + p.closeReason,
+    out = codeHostLink(p.link),
+)
 
 private fun row(p: PullRequest, s: Snapshot, now: Instant): PullRow {
     val v = s.derived.prs[p.id] ?: TurnView()

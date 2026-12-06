@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -89,6 +90,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vossforge.slackoff.Phone
@@ -96,6 +98,8 @@ import com.vossforge.slackoff.Shown
 import com.vossforge.slackoff.Store
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Confirm
+import com.vossforge.slackoff.model.Why
+import com.vossforge.slackoff.model.reason
 import com.vossforge.slackoff.model.MarkdownBlock
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.Testing
@@ -217,8 +221,11 @@ fun Quote(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** A question that waits for the owner's yes, with what happens on it: [run] says whether it worked. */
-class Asked(val confirm: Confirm, val run: suspend Store.() -> Boolean)
+/**
+ * A question that waits for the owner's yes, with what happens on it: [run] says whether it worked.
+ * It is given the reason the owner gave when the question asks why ([Confirm.why]), and an empty one otherwise.
+ */
+class Asked(val confirm: Confirm, val run: suspend Store.(why: String) -> Boolean)
 
 /** Holds the question a page has asked, and shows it while it is asked. */
 @Stable
@@ -226,6 +233,11 @@ class Asking {
     var asked by mutableStateOf<Asked?>(null)
 
     fun ask(confirm: Confirm, run: suspend Store.() -> Boolean) {
+        asked = Asked(confirm) { run() }
+    }
+
+    /** Asks a question that wants a reason before its yes; [run] is given it. */
+    fun askWhy(confirm: Confirm, run: suspend Store.(why: String) -> Boolean) {
         asked = Asked(confirm, run)
     }
 }
@@ -249,14 +261,47 @@ fun ConfirmSheet(asked: Asked, close: () -> Unit) {
             for (line in asked.confirm.lines) Text(line, style = Type.body)
             if (asked.confirm.quote.isNotEmpty()) Quote(asked.confirm.quote)
             if (asked.confirm.warning.isNotEmpty()) Text(asked.confirm.warning, style = Type.body, color = palette.warn)
+            val why = asked.confirm.why
+            var pick by remember { mutableStateOf("") }
+            val other = rememberTextFieldState()
+            val words = rememberTextFieldState()
+            val reason = why?.reason(pick, other.text.toString(), words.text.toString()).orEmpty()
+            if (why != null) WhyAsked(why, pick, { pick = if (pick == it) "" else it }, other, words)
             Flow(Modifier.padding(top = 4.dp)) {
-                PrimaryButton(if (busy.on) "One moment…" else asked.confirm.yes, enabled = !busy.on) {
-                    phone.run(busy, asked.run) { if (it) close() }
+                PrimaryButton(if (busy.on) "One moment…" else asked.confirm.yes, enabled = !busy.on && (why == null || reason.isNotEmpty())) {
+                    phone.run(busy, { asked.run(this, reason) }) { if (it) close() }
                 }
                 PlainButton("Cancel", enabled = !busy.on, onClick = close)
             }
         }
     }
+}
+
+/** The reason a question asks for: quick picks, the other pull request when it was replaced, a few words, and where the reason goes. */
+@Composable
+private fun WhyAsked(why: Why, pick: String, choose: (String) -> Unit, other: TextFieldState, words: TextFieldState) {
+    Text(why.question, Modifier.semantics { heading() }, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+    Flow(Modifier.semantics { contentDescription = "Quick reasons" }, spacing = 6) {
+        for (p in why.picks) {
+            val on = pick == p
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (on) palette.accentSoft else palette.raised)
+                    .border(1.dp, if (on) palette.accent else palette.line, RoundedCornerShape(999.dp))
+                    .clickable(role = Role.Checkbox) { choose(p) }
+                    .semantics { stateDescription = if (on) "selected" else "" }
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(p, style = Type.small.copy(fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal), color = if (on) palette.accent else palette.ink)
+            }
+        }
+    }
+    if (pick == why.replaced) Field(other, why.otherHint, "The other pull request", KeyboardType.Uri) {}
+    InputBox(words, why.wordsHint, label = why.question)
+    Text(why.note, style = Type.small, color = palette.soft)
 }
 
 /** A row of a list that leads somewhere: a quiet card. */

@@ -257,3 +257,32 @@ func TestTheCommitAPullRequestStandsOnNow(t *testing.T) {
 		t.Error("a repository with an impossible name was asked about")
 	}
 }
+
+func TestClosingSaysWhyFirst(t *testing.T) {
+	comments := "POST /repos/example-org/shop/issues/12/comments"
+	answers := map[string]func(http.ResponseWriter){comments: says(201, `{}`), "PATCH /repos/example-org/shop/pulls/12": says(200, `{"state":"closed"}`)}
+	c, seen := answering(t, answers)
+	if err := c.Close(context.Background(), testToken, prices(), "  "); err == nil {
+		t.Error("closed with no reason")
+	}
+	if len(*seen) != 0 {
+		t.Fatalf("a close with no reason asked GitHub: %v", *seen)
+	}
+	if err := c.Close(context.Background(), testToken, prices(), "Closing: Replaced by #57"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*seen) != 2 || (*seen)[0].method+" "+(*seen)[0].path != comments || (*seen)[0].body["body"] != "Closing: Replaced by #57" {
+		t.Fatalf("the comment first: %v", *seen)
+	}
+	if (*seen)[1].method != "PATCH" || (*seen)[1].body["state"] != "closed" {
+		t.Errorf("then the close: %v", (*seen)[1])
+	}
+	answers[comments] = says(403, `{"message":"Resource not accessible by integration"}`)
+	*seen = nil
+	if err := c.Close(context.Background(), testToken, prices(), "Closing: Duplicate"); err == nil {
+		t.Error("a comment that did not go through was taken for one")
+	}
+	if len(*seen) != 1 {
+		t.Errorf("it closed although the reason was not posted: %v", *seen)
+	}
+}

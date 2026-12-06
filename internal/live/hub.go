@@ -512,6 +512,7 @@ func (l *Live) codeHost(f *model.Facts, in *Inputs) {
 	if f.CodeHost != nil {
 		f.CodeHost.Names = strings.Join(in.Hosts, " and ")
 	}
+	f.ClosedPulls = l.closedPulls(f)
 
 	// A pull request comes after the open one of the same repository whose branch it merges into.
 	heads := map[string]string{}

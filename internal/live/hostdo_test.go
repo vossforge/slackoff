@@ -107,15 +107,21 @@ func TestMergingNeedsTheRulesAndThenTheCodeHost(t *testing.T) {
 }
 
 // Closing asks the code host under the owner's name and nothing else: the
-// branch is not touched. Until the next reading the pull request is no
-// longer among the owner's open ones; a refusal is one line.
+// branch is not touched. It takes a reason, which goes to the pull request
+// as the owner's comment and stays with the closed one in the app. Until
+// the next reading the pull request is no longer among the owner's open
+// ones; a refusal is one line.
 func TestClosingAPullRequestAsksTheCodeHostAndKeepsTheBranch(t *testing.T) {
 	f := newLive(t)
 	reading(t, f, github.Pulls{Mine: []github.Pull{rounding()}})
-	refused(t, f.do(t, action.Action{Type: "pr.close", PR: "example-org/shop#99"}), "no longer among")
+	refused(t, f.do(t, action.Action{Type: "pr.close", PR: "example-org/shop#99", Text: "No longer needed"}), "no longer among")
+	refused(t, f.do(t, action.Action{Type: "pr.close", PR: prices, Text: "  "}), "Say why")
+	if len(f.gh.changes) != 0 {
+		t.Errorf("closed without a reason: %v", f.gh.changes)
+	}
 
 	f.gh.changeErr = host.Refused{Reason: "Resource not accessible by integration"}
-	err := f.do(t, action.Action{Type: "pr.close", PR: prices})
+	err := f.do(t, action.Action{Type: "pr.close", PR: prices, Text: "No longer needed"})
 	refused(t, err, "Resource not accessible by integration")
 	if err != nil && strings.Contains(err.Error(), "\n") {
 		t.Errorf("a refusal is not one line: %q", err)
@@ -125,20 +131,31 @@ func TestClosingAPullRequestAsksTheCodeHostAndKeepsTheBranch(t *testing.T) {
 	}
 
 	f.gh.changeErr = nil
-	if err := f.do(t, action.Action{Type: "pr.close", PR: prices}); err != nil {
+	if len(f.Facts().ClosedPulls) != 0 {
+		t.Errorf("a refused close is kept as closed: %+v", f.Facts().ClosedPulls)
+	}
+	if err := f.do(t, action.Action{Type: "pr.close", PR: prices, Text: "Replaced by #57"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.gh.changes) != 1 || f.gh.changes[0] != "close "+prices {
+	if len(f.gh.changes) != 1 || f.gh.changes[0] != "close "+prices+": Closing: Replaced by #57" {
 		t.Errorf("what was asked of GitHub: %v", f.gh.changes)
 	}
-	if pr := hosted(f.Facts(), prices); pr != nil {
-		t.Errorf("a closed pull request is still shown: %+v", pr)
+	facts := f.Facts()
+	if pr := hosted(facts, prices); pr != nil {
+		t.Errorf("a closed pull request is still shown as open: %+v", pr)
+	}
+	if c := facts.ClosedPulls; len(c) != 1 || c[0].ID != prices || c[0].State != model.PRClosed || c[0].CloseReason != "Replaced by #57" || c[0].ClosedAt == nil {
+		t.Errorf("the closed one and its reason are not kept: %+v", c)
+	}
+	reading(t, f, github.Pulls{Mine: []github.Pull{rounding()}})
+	if c := f.Facts().ClosedPulls; len(c) != 0 {
+		t.Errorf("one reopened on the code host is open, not closed: %+v", c)
 	}
 
 	someone := rounding()
 	someone.Author = "sam-okoro"
 	reading(t, f, github.Pulls{Mine: []github.Pull{someone}})
-	refused(t, f.do(t, action.Action{Type: "pr.close", PR: prices}), "Only its author")
+	refused(t, f.do(t, action.Action{Type: "pr.close", PR: prices, Text: "Duplicate"}), "Only its author")
 	if len(f.gh.changes) != 1 {
 		t.Errorf("closed what she did not open: %v", f.gh.changes)
 	}

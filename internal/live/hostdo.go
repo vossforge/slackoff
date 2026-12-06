@@ -348,10 +348,15 @@ func (l *Live) mergePull(a action.Action) error {
 	return nil
 }
 
-// closePull closes one of the owner's pull requests on its code host. The
-// branch stays, and the pull request can be reopened there; until the next
-// reading it is simply no longer among the owner's open ones.
+// closePull closes one of the owner's pull requests on its code host, with
+// the reason the owner gave: it goes to the pull request as the owner's
+// comment first, and the app keeps it to show on the closed one. The branch
+// stays, and the pull request can be reopened there.
 func (l *Live) closePull(a action.Action) error {
+	reason := strings.TrimSpace(a.Text)
+	if reason == "" {
+		return refuse("Say why it is closed")
+	}
 	l.wmu.Lock()
 	defer l.wmu.Unlock()
 	at, err := l.ownPull(a.PR)
@@ -362,10 +367,16 @@ func (l *Live) closePull(a action.Action) error {
 		return refuse("Only its author can close it from here; it was opened by %s", at.pull.Author)
 	}
 	if err := l.change(at, hostTimeout, func(ctx context.Context, c host.Client, token string) error {
-		return c.Close(ctx, token, at.pull)
+		return c.Close(ctx, token, at.pull, closeComment(reason))
 	}); err != nil {
 		return err
 	}
+	pr := hostedPull(at.site, at.pull, at.owner)
+	pr.ID = a.PR
+	if t, mine := l.taskPulls(at.site)[pullKey(at.pull)]; mine {
+		pr.ID, pr.Task, pr.Repo = prID(t), t.Key, t.Repo
+	}
+	l.keepClosed(pr, reason, time.Now())
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	h := l.hubs[at.site.id]

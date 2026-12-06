@@ -15,6 +15,8 @@ data class TaskPull(
     val review: String = "",
     val link: String = "",
     val host: String = "",
+    /** Why a closed one was closed, when the app closed it. */
+    val reason: String = "",
     /** The other tickets it is for, besides this task's. */
     val also: List<String> = emptyList(),
 )
@@ -40,7 +42,7 @@ fun taskPulls(s: Snapshot, key: String): TaskPullList? {
     val several = v.repos > 1
     fun row(p: TaskPull) = TaskPullList.Row(
         p.title,
-        listOf(if (several) "" else p.repo, p.state, p.review, toPushLine(s.pullRequests.firstOrNull { it.id == p.id }?.toPush ?: 0), alsoLine(p.also)).filter { it.isNotEmpty() }.joinToString(" · "),
+        listOf(if (several) "" else p.repo, p.state, p.review, toPushLine(s.pullRequests.firstOrNull { it.id == p.id }?.toPush ?: 0), alsoLine(p.also), if (p.reason.isEmpty()) "" else "Closed: " + p.reason).filter { it.isNotEmpty() }.joinToString(" · "),
         to = if (s.pullRequests.any { it.id == p.id }) Place.Changes(p.id) else null,
         out = codeHostLink(p.link),
         merge = s.pullRequests.firstOrNull { it.id == p.id }?.let { s.mergeOffer(it) },

@@ -361,13 +361,13 @@ private fun Bottom(page: ChangesPage) {
     val busy = rememberBusy()
     val asking = rememberAsking()
     fun take(offer: Offer, action: Action = offer.action) {
-        val run: suspend com.vossforge.slackoff.Store.() -> Boolean = {
-            val done = act(action, offer.done)
+        val go: suspend com.vossforge.slackoff.Store.(String) -> Boolean = { why ->
+            val done = act(if (why.isEmpty()) action else action.copy(text = why), offer.done)
             if (done) offer.then?.let { ways.go(it) }
             done
         }
         val confirm = offer.confirm
-        if (confirm != null) asking.ask(confirm, run) else phone.run(busy, run)
+        if (confirm != null) asking.askWhy(confirm, go) else phone.run(busy, { go("") })
     }
     BottomBar {
         for (n in page.bottomNotes) Text(n, style = Type.small, color = palette.soft)
@@ -398,13 +398,13 @@ internal fun Offers(offers: List<Offer>) {
     Flow {
         for (offer in offers) {
             val take = { action: Action ->
-                val run: suspend com.vossforge.slackoff.Store.() -> Boolean = {
-                    val done = act(action, offer.done)
+                val go: suspend com.vossforge.slackoff.Store.(String) -> Boolean = { why ->
+                    val done = act(if (why.isEmpty()) action else action.copy(text = why), offer.done)
                     if (done) offer.then?.let { ways.go(it) }
                     done
                 }
                 val confirm = offer.confirm
-                if (confirm != null) asking.ask(confirm, run) else phone.run(busy, run)
+                if (confirm != null) asking.askWhy(confirm, go) else phone.run(busy, { go("") })
             }
             if (offer.picks) {
                 // the assistant does it: who does it is joined to the button, in the button's look

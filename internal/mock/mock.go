@@ -1308,7 +1308,14 @@ func (m *Mock) do(a action.Action) error {
 		case pr.State == model.PRMerged:
 			return refuse("It is already merged")
 		}
+		reason := strings.TrimSpace(a.Text)
+		if reason == "" {
+			return refuse("Say why it is closed")
+		}
+		gone, now := *pr, m.now().UTC()
+		gone.State, gone.CloseReason, gone.ClosedAt, gone.Updated, gone.Reviewers = model.PRClosed, reason, &now, now, nil
 		m.st.PullRequests = slices.DeleteFunc(m.st.PullRequests, func(p model.PullRequest) bool { return p.ID == a.PR })
+		m.st.ClosedPulls = append([]model.PullRequest{gone}, slices.DeleteFunc(m.st.ClosedPulls, func(p model.PullRequest) bool { return p.ID == a.PR })...)
 
 	case "pr.rerunChecks":
 		pr := m.pr(a.PR)

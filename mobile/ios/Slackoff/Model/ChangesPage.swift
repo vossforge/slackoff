@@ -17,6 +17,42 @@ struct Confirm: Equatable, Sendable {
     var warning = ""
     /// The button that says yes, in words that name the deed.
     var yes: String
+    /// The reason it asks for before its yes; nil when it asks for none.
+    var why: Why?
+}
+
+/// The reason a question asks for before its yes: quick picks, the other pull request for `replaced`, and the owner's own words.
+/// The yes stays off until `reason` gives something; it is sent as the action's text.
+struct Why: Equatable, Sendable {
+    var question: String
+    var picks: [String]
+    var replaced: String
+    var otherHint: String
+    var wordsHint: String
+    var note: String
+
+    /// The usual reasons a pull request is closed; the first asks for the pull request that replaced it.
+    static let close = Why(
+        question: "Why is it closed?",
+        picks: ["Replaced by another PR", "No longer needed", "Done another way", "Duplicate"],
+        replaced: "Replaced by another PR",
+        otherHint: "Link or number of the other pull request",
+        wordsHint: "A few words",
+        note: "The reason goes to the pull request as your comment.")
+
+    /// The reason as it is sent: a pick, the other pull request it was replaced by, and the owner's own words; empty when there is none.
+    func reason(pick: String, other: String, words: String) -> String {
+        let o = other.trimmingCharacters(in: .whitespacesAndNewlines)
+        let w = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let head: String
+        if pick == replaced {
+            head = o.isEmpty ? "" : "Replaced by " + (o.allSatisfy { $0.isASCII && $0.isNumber } ? "#" + o : o)
+        } else {
+            head = pick
+        }
+        if !head.isEmpty, !w.isEmpty { return head + ". " + w }
+        return head.isEmpty ? w : head
+    }
 }
 
 /// A way on for a pull request: a button, or the sentence that says why there is none.
@@ -123,7 +159,7 @@ extension Snapshot {
         return Offer(label: "Close", primary: false, confirm: Confirm(
             title: "Close this pull request?",
             lines: ["\(p.title) — \(Names.pullRequest(p))", "It stays on \(there) and can be reopened there. The branch \(p.head) is kept."],
-            yes: "Close it"), action: Action(type: "pr.close", pr: p.id), done: "Closed " + Names.pullRequest(p))
+            yes: "Close it", why: .close), action: Action(type: "pr.close", pr: p.id), done: "Closed " + Names.pullRequest(p))
     }
 
     /// "Fixed: 1 file resolved, the tests passed"
