@@ -127,7 +127,7 @@ data class PlanEdit(val task: String, val plan: String) {
 }
 
 /**
- * A document or a thread about the task: "document · ", then the label, then " · 29 Nov · discussed in Sync".
+ * A document about the task: "Drive · ", then the label, which opens it, then " · 29 Nov".
  *
  * @property to a page of the app; null for a link that opens outside it.
  */
@@ -221,11 +221,8 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
         testsFailed = t.tests == "failed",
         notes = t.notes,
         planEdit = if (asks && t.plan.isNotEmpty()) PlanEdit(key, t.plan) else null,
-        documents = t.artefacts.map { a ->
-            DocumentRow(
-                a.kind, a.label, a.link, placeOf(a.link),
-                (if (a.date.isEmpty()) "" else " · " + Words.day(a.date, zone)) + if (a.mentionedIn.isEmpty()) "" else " · discussed in " + a.mentionedIn,
-            )
+        documents = t.documents.map { d ->
+            DocumentRow(Document.kindWord(d.kind), d.name, d.link, placeOf(d.link), if (d.date.isEmpty()) "" else " · " + Words.day(d.date, zone))
         },
         // with the test data and one's own alike; not while one is written
         writeDocument = if (writing != null) null else DocumentAsk(t.project, key),

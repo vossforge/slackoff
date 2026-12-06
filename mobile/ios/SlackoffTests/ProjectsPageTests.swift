@@ -163,42 +163,28 @@ final class ProjectsPageTests: XCTestCase {
         XCTAssertEqual(o.written, "Written 5 hours ago")
     }
 
-    func testDocumentsAreTheOnesTheOverviewNamesAndTheNotes() throws {
-        let page = try XCTUnwrap(project("checkout"))
-        XCTAssertEqual(page.documents, [
-            ProjectPage.DocRow(id: "doc:0", title: "Checkout: what is in scope, and what marketing thinks is", link: "https://docs.example.test/d/checkout-scope"),
-            ProjectPage.DocRow(id: "note:payment-provider-limits", title: "Payment provider limits", note: "updated 28 Nov", to: .note(project: "checkout", note: "payment-provider-limits")),
-            ProjectPage.DocRow(id: "note:guest-checkout-rules", title: "Guest checkout rules", note: "updated 1 Dec", to: .note(project: "checkout", note: "guest-checkout-rules")),
-        ])
+    func testDocumentsAreOneListWithKindTaskAndDateNewestFirst() throws {
+        let docs = try XCTUnwrap(project("checkout")).documents
+        XCTAssertEqual(docs[0], ProjectPage.DocRow(id: "doc:https://docs.example.test/s/checkout-funnel", title: "Checkout funnel numbers", note: "Drive · 3 Dec",
+                                                   link: "https://docs.example.test/s/checkout-funnel"))
+        XCTAssertEqual(docs[1].note, "File · LAN-204 · 3 Dec")
+        let note = try XCTUnwrap(docs.first { $0.title == "Guest checkout rules" })
+        XCTAssertEqual(note.note, "Note · 1 Dec")
+        XCTAssertEqual(note.to, .note(project: "checkout", note: "guest-checkout-rules"))
+        XCTAssertNil(note.link, "a note opens in the app")
+        XCTAssertEqual(docs.first { $0.title == "address-errors.csv" }?.note, "Attachment · LAN-198 · 30 Nov")
+        XCTAssertEqual(docs.last?.title, "Checkout: what is in scope, and what marketing thinks is", "undated last")
+        XCTAssertEqual(docs.last?.note, "Link")
 
         let changed = Fixture.changed { tree in
             var projects = tree["projects"] as! [[String: Any]]
-            var brief = projects[0]["brief"] as! [String: Any]
-            brief["documents"] = [["label": "Not a secure address", "link": "http://docs.example.test/d/plain"]]
-            projects[0]["brief"] = brief
-            projects[0]["notes"] = [["id": "n1", "title": "Being written", "writing": true], ["id": "n2", "title": "For a task", "task": "LAN-204", "updated": "2026-12-03T10:00:00Z"]]
+            projects[0]["documents"] = [["kind": "file", "name": "Not a secure address", "link": "http://code.example.test/a"]]
+            projects[0]["notes"] = [["id": "n1", "title": "Being written", "writing": true]]
             tree["projects"] = projects
         }
-        let docs = try XCTUnwrap(project("checkout", in: changed)).documents
-        XCTAssertNil(docs[0].link, "only a secure address is ever opened")
-        XCTAssertEqual(docs[1], ProjectPage.DocRow(id: "note:n1", title: "Being written", note: "the assistant is writing it…", writing: true))
-        XCTAssertEqual(docs[2].note, "LAN-204 · updated 3 Dec")
-    }
-
-    func testADocumentThatIsAlsoANoteIsShownOnceAsTheNote() throws {
-        let changed = Fixture.changed { tree in
-            var projects = tree["projects"] as! [[String: Any]]
-            var brief = projects[0]["brief"] as! [String: Any]
-            brief["documents"] = [["label": "Scope", "link": "https://docs.example.test/d/scope"],
-                                  ["label": "Limits", "link": "#/note/checkout/n1"],
-                                  ["label": " guest rules ", "link": "https://docs.example.test/d/rules"]]
-            projects[0]["brief"] = brief
-            projects[0]["notes"] = [["id": "n1", "title": "Payment limits", "updated": "2026-12-03T10:00:00Z"],
-                                    ["id": "n2", "title": "Guest rules", "updated": "2026-12-03T10:00:00Z"]]
-            tree["projects"] = projects
-        }
-        let docs = try XCTUnwrap(project("checkout", in: changed)).documents
-        XCTAssertEqual(docs.map(\.id), ["doc:0", "note:n1", "note:n2"])
+        let two = try XCTUnwrap(project("checkout", in: changed)).documents
+        XCTAssertNil(two[0].link, "only a secure address is ever opened")
+        XCTAssertEqual(two[1], ProjectPage.DocRow(id: "note:n1", title: "Being written", note: "the assistant is writing it…", writing: true))
     }
 
     func testAProjectWithoutAnOverviewSaysSo() throws {

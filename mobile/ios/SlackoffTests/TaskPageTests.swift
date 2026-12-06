@@ -88,9 +88,11 @@ final class TaskPageTests: XCTestCase {
         XCTAssertNil(page("LAN-204")?.planEdit, "past the plan it is not edited")
 
         let docs = try XCTUnwrap(page("LAN-204")).documents
-        XCTAssertEqual(docs, [TaskDocument(id: 0, label: "Saved cards: the API on a napkin", note: "document · 29 Nov · discussed in Sync that could be an e-mail",
-                                           to: nil, link: "https://docs.example.test/d/saved-cards-api")])
-        XCTAssertEqual(TaskPage.documentsTitle, "Documents and threads")
+        XCTAssertEqual(docs.map(\.label), ["internal/pay/token.go", "Saved cards: copy for the buttons", "Saved cards: the API on a napkin", "saved-card-flow.png"])
+        XCTAssertEqual(docs[0], TaskDocument(id: 0, label: "internal/pay/token.go", note: "File · 3 Dec", to: nil,
+                                             link: "https://code.example.test/shop/blob/main/internal/pay/token.go"))
+        XCTAssertEqual(docs[3].note, "Attachment · 28 Nov")
+        XCTAssertEqual(TaskPage.documentsTitle, "Documents")
         XCTAssertNotNil(page("LAN-204")?.writeDocument, "a document can be asked for in the demo")
         XCTAssertNotNil(page("LAN-204", Fixture.changed { $0["app"] = ["name": "Slackoff", "mode": "real"] })?.writeDocument, "and with one's own data")
     }

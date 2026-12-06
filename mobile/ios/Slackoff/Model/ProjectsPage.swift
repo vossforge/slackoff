@@ -258,17 +258,12 @@ struct ProjectPage: Equatable, Sendable {
         } else {
             noOverview = p.notes.isEmpty ? "No overview yet. With your agents connected, one can be written from this project's tasks." : "No overview has been written yet."
         }
-        // a document of the overview that is also a note is shown once, as the note
-        let same = { (a: String, b: String) in a.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(b.trimmingCharacters(in: .whitespaces)) == .orderedSame }
-        documents = (p.brief?.documents ?? []).enumerated().filter { _, d in
-            !p.notes.contains { n in d.link.hasSuffix("/" + n.id) || same(d.label, n.title) }
-        }.map { i, d in
-            DocRow(id: "doc:\(i)", title: d.label, link: d.link.hasPrefix("https://") ? d.link : nil)
-        } + p.notes.map { n in
-            n.writing ? DocRow(id: "note:" + n.id, title: n.title, note: DocumentAsk.writing, writing: true)
-                : DocRow(id: "note:" + n.id, title: n.title, note: (n.task.isEmpty ? "" : n.task + " · ") + "updated " + Words.day(n.updated, zone: zone),
-                         to: .note(project: id, note: n.id))
-        }
+        // one list of what there is to read, whatever the source, as the server gathers it; a note being written says so
+        documents = p.documents.map { d in
+            DocRow(id: "doc:" + d.link, title: d.name,
+                   note: [Document.kindWord(d.kind), d.task, d.date.isEmpty ? "" : Words.day(d.date, zone: zone)].filter { !$0.isEmpty }.joined(separator: " · "),
+                   to: ProjectPage.place(d.link), link: d.link.hasPrefix("https://") ? d.link : nil)
+        } + p.notes.filter(\.writing).map { n in DocRow(id: "note:" + n.id, title: n.title, note: DocumentAsk.writing, writing: true) }
     }
 
     /// The order of the tasks with one moved up (by -1) or down (by 1): the whole new order, as the settings keep it.
@@ -289,6 +284,7 @@ struct ProjectPage: Equatable, Sendable {
         case "changes": return .changes(parts[2].removingPercentEncoding ?? parts[2])
         case "review": return .review(parts[2])
         case "project": return .project(parts[2])
+        case "note": return parts.count > 3 ? .note(project: parts[2], note: parts[3]) : nil
         default: return nil
         }
     }

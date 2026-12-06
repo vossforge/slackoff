@@ -236,9 +236,7 @@ func (s *Server) Watch(stop <-chan struct{}) {
 
 func (s *Server) snapshot() Snapshot {
 	f := s.src.Facts()
-	for i := range f.Projects {
-		f.Projects[i].DropNotedDocuments() // each document once, whatever the source
-	}
+	model.GatherDocuments(&f) // one list to read per project and task, whatever the source
 	info := appInfo{Name: app.Name, Version: app.Version, Mode: s.mode()}
 	if s.applier != nil && info.Mode == modeReal {
 		info.Apply = s.applier.Status()

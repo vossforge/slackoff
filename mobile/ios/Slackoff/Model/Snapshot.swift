@@ -610,6 +610,8 @@ struct Project: Decodable, Equatable, Sendable {
     var notes: [Note] = []
     /// The overview the assistant wrote from the project's tasks; nil until there is one.
     var brief: Brief?
+    /// What there is to read about the project and its open tasks, newest first, as the server gathers it.
+    var documents: [Document] = []
 
     /// Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why).
     struct Dated: Decodable, Equatable, Sendable {
@@ -744,6 +746,7 @@ struct Project: Decodable, Equatable, Sendable {
         decisionsThisWeek = c.read("decisionsThisWeek", or: [])
         notes = c.read("notes", or: [])
         brief = c.read("brief", or: nil)
+        documents = c.read("documents", or: [])
     }
 }
 
@@ -815,6 +818,8 @@ struct WorkTask: Decodable, Equatable, Sendable {
     var conflictAskedAt = ""
     /// Documents and threads the task goes back to.
     var artefacts: [Artefact] = []
+    /// What there is to read about the task, newest first, as the server gathers it.
+    var documents: [Document] = []
     /// What closing the task would remove from the computer; nil where a task cannot be closed from the app.
     var closing: Closing?
 
@@ -869,6 +874,7 @@ struct WorkTask: Decodable, Equatable, Sendable {
         link = c.read("link", or: "")
         conflictAskedAt = c.read("conflictAskedAt", or: "")
         artefacts = c.read("artefacts", or: [])
+        documents = c.read("documents", or: [])
         closing = c.read("closing", or: nil)
     }
 
@@ -1564,5 +1570,37 @@ extension KeyedDecodingContainer where K == Field {
     /// The value under a name, or the fallback when it is missing, null or of another shape.
     func read<T: Decodable>(_ name: String, or fallback: T) -> T {
         (try? decodeIfPresent(T.self, forKey: Field(name))) ?? fallback
+    }
+}
+
+/// Something to read about a project or a task: a Drive file, a ticket's attachment, a file of the code, a note, a page.
+struct Document: Decodable, Equatable, Sendable {
+    /// drive, attachment, file, note or link.
+    var kind = ""
+    var name = ""
+    /// A page of the app (#/...) or the address where it lives.
+    var link = ""
+    var date = ""
+    /// The task it belongs to, on a project's list.
+    var task = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        kind = c.read("kind", or: "")
+        name = c.read("name", or: "")
+        link = c.read("link", or: "")
+        date = c.read("date", or: "")
+        task = c.read("task", or: "")
+    }
+
+    /// The word for a kind, as the page says it.
+    static func kindWord(_ kind: String) -> String {
+        switch kind {
+        case "drive": return "Drive"
+        case "attachment": return "Attachment"
+        case "file": return "File"
+        case "note": return "Note"
+        default: return "Link"
+        }
     }
 }

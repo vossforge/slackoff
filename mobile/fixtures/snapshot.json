@@ -215,7 +215,79 @@
       "link": "https://docs.example.test/d/checkout-scope"
      }
     ]
-   }
+   },
+   "documents": [
+    {
+     "kind": "drive",
+     "name": "Checkout funnel numbers",
+     "link": "https://docs.example.test/s/checkout-funnel",
+     "date": "2026-12-03T18:57:46Z"
+    },
+    {
+     "kind": "file",
+     "name": "internal/pay/token.go",
+     "link": "https://code.example.test/shop/blob/main/internal/pay/token.go",
+     "date": "2026-12-03T18:57:46Z",
+     "task": "LAN-204"
+    },
+    {
+     "kind": "drive",
+     "name": "Saved cards: copy for the buttons",
+     "link": "https://docs.example.test/d/saved-cards-copy",
+     "date": "2026-12-02T18:57:46Z",
+     "task": "LAN-204"
+    },
+    {
+     "kind": "file",
+     "name": "docs/checkout/states.md",
+     "link": "https://code.example.test/shop/blob/main/docs/checkout/states.md",
+     "date": "2026-12-01T18:57:46Z"
+    },
+    {
+     "kind": "note",
+     "name": "Guest checkout rules",
+     "link": "#/note/checkout/guest-checkout-rules",
+     "date": "2026-12-01T18:57:46Z"
+    },
+    {
+     "kind": "attachment",
+     "name": "address-errors.csv",
+     "link": "https://tracker.example.test/attachments/lan-198/address-errors.csv",
+     "date": "2026-11-30T18:57:46Z",
+     "task": "LAN-198"
+    },
+    {
+     "kind": "link",
+     "name": "Saved cards: the API on a napkin",
+     "link": "https://docs.example.test/d/saved-cards-api",
+     "date": "2026-11-29T18:57:46Z",
+     "task": "LAN-204"
+    },
+    {
+     "kind": "note",
+     "name": "Payment provider limits",
+     "link": "#/note/checkout/payment-provider-limits",
+     "date": "2026-11-28T18:57:46Z"
+    },
+    {
+     "kind": "attachment",
+     "name": "saved-card-flow.png",
+     "link": "https://tracker.example.test/attachments/lan-204/saved-card-flow.png",
+     "date": "2026-11-28T18:57:46Z",
+     "task": "LAN-204"
+    },
+    {
+     "kind": "drive",
+     "name": "Guest checkout: the spec",
+     "link": "https://docs.example.test/d/guest-checkout-spec",
+     "date": "2026-11-26T18:57:46Z"
+    },
+    {
+     "kind": "link",
+     "name": "Checkout: what is in scope, and what marketing thinks is",
+     "link": "https://docs.example.test/d/checkout-scope"
+    }
+   ]
   },
   {
    "id": "search",
@@ -329,7 +401,34 @@
      }
     ],
     "documents": []
-   }
+   },
+   "documents": [
+    {
+     "kind": "drive",
+     "name": "Search terms people actually type",
+     "link": "https://docs.example.test/s/search-terms",
+     "date": "2026-12-02T18:57:46Z"
+    },
+    {
+     "kind": "attachment",
+     "name": "zero-results-search-terms.xlsx",
+     "link": "https://tracker.example.test/attachments/lan-221/zero-results.xlsx",
+     "date": "2026-12-01T18:57:46Z",
+     "task": "LAN-221"
+    },
+    {
+     "kind": "file",
+     "name": "search/synonyms.txt",
+     "link": "https://code.example.test/shop/blob/main/search/synonyms.txt",
+     "date": "2026-11-28T18:57:46Z"
+    },
+    {
+     "kind": "note",
+     "name": "How we know search is not lying",
+     "link": "#/note/search/relevance-metrics",
+     "date": "2026-11-25T18:57:46Z"
+    }
+   ]
   },
   {
    "id": "other",
@@ -338,7 +437,8 @@
    "nextMeeting": null,
    "decisionsThisWeek": [],
    "notes": [],
-   "brief": null
+   "brief": null,
+   "documents": []
   }
  ],
  "tasks": [
@@ -426,7 +526,33 @@
     "asks": false
    },
    "updated": "2026-12-04T15:57:46Z",
-   "link": "https://tracker.example.test/LAN-204"
+   "link": "https://tracker.example.test/LAN-204",
+   "documents": [
+    {
+     "kind": "file",
+     "name": "internal/pay/token.go",
+     "link": "https://code.example.test/shop/blob/main/internal/pay/token.go",
+     "date": "2026-12-03T18:57:46Z"
+    },
+    {
+     "kind": "drive",
+     "name": "Saved cards: copy for the buttons",
+     "link": "https://docs.example.test/d/saved-cards-copy",
+     "date": "2026-12-02T18:57:46Z"
+    },
+    {
+     "kind": "link",
+     "name": "Saved cards: the API on a napkin",
+     "link": "https://docs.example.test/d/saved-cards-api",
+     "date": "2026-11-29T18:57:46Z"
+    },
+    {
+     "kind": "attachment",
+     "name": "saved-card-flow.png",
+     "link": "https://tracker.example.test/attachments/lan-204/saved-card-flow.png",
+     "date": "2026-11-28T18:57:46Z"
+    }
+   ]
   },
   {
    "key": "LAN-198",
@@ -466,7 +592,15 @@
     ]
    },
    "updated": "2026-12-04T13:57:46Z",
-   "link": "https://tracker.example.test/LAN-198"
+   "link": "https://tracker.example.test/LAN-198",
+   "documents": [
+    {
+     "kind": "attachment",
+     "name": "address-errors.csv",
+     "link": "https://tracker.example.test/attachments/lan-198/address-errors.csv",
+     "date": "2026-11-30T18:57:46Z"
+    }
+   ]
   },
   {
    "key": "LAN-187",
@@ -776,7 +910,15 @@
     "asks": true
    },
    "updated": "2026-12-03T18:57:46Z",
-   "link": "https://tracker.example.test/LAN-221"
+   "link": "https://tracker.example.test/LAN-221",
+   "documents": [
+    {
+     "kind": "attachment",
+     "name": "zero-results-search-terms.xlsx",
+     "link": "https://tracker.example.test/attachments/lan-221/zero-results.xlsx",
+     "date": "2026-12-01T18:57:46Z"
+    }
+   ]
   },
   {
    "key": "LAN-223",

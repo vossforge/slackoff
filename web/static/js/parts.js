@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // Pieces shared by several pages.
-import { h, ago, span, clock, dayName, link, firstParagraph, md, icon, mark, MAC, flash } from "./dom.js";
+import { h, ago, span, clock, day, dayName, link, firstParagraph, md, icon, mark, MAC, flash } from "./dom.js";
 import { state, act, send, changed, prefs, person, pr as prById, prView, task, taskView, dialog, notice, pendingFor, conversationOf, isOwn, applyCode } from "./store.js";
 import { attachTools, attachedRow, takeAttached, giveBack, takeFiles, sentFiles } from "./attach.js";
 import { selectedName, openCode } from "./code.js";
@@ -595,3 +595,13 @@ export function diffView(id, files, { under, editor, marked, code }) {
 }
 
 export { link, taskView, prById };
+
+// One document to read, on a project's or a task's list: its kind, its name
+// (which opens it: a page of this app, or the file where it lives) and its
+// date; on a project's list, the task it belongs to.
+export const DOC_KIND = { drive: "Drive", attachment: "Attachment", file: "File", note: "Note", link: "Link" };
+export function docRow(d, withTask = false) {
+  return h("p", { class: "line-item doc" }, h("span", { class: "muted" }, (DOC_KIND[d.kind] || DOC_KIND.link) + " · "),
+    d.link?.startsWith("#/") ? h("a", { href: d.link }, d.name) : link(d.link, d.name),
+    h("span", { class: "muted" }, (withTask && d.task ? " · " + d.task : "") + (d.date ? " · " + day(d.date) : "")));
+}

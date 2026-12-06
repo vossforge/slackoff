@@ -164,7 +164,7 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
         Fold("Decisions (${page.decisions.size})") { for (d in page.decisions) Text("• $d", style = Type.body) }
     }
     if (page.documents.isNotEmpty()) {
-        Fold("Documents and threads (${page.documents.size})") { for (d in page.documents) DocumentLine(d) }
+        Fold("Documents (${page.documents.size})") { for (d in page.documents) DocumentLine(d) }
     }
     if (page.code != null) {
         Fold("What the assistant did") {
@@ -296,7 +296,7 @@ private fun PlanView(edit: PlanEdit, startOpen: Boolean) {
     }
 }
 
-/** "document · " the label " · 29 Nov · discussed in Sync": a page of the app, or an https link that opens outside it. */
+/** "Drive · " the label " · 29 Nov": a page of the app, or an https link that opens outside it. */
 @Composable
 private fun DocumentLine(d: DocumentRow) {
     val ways = LocalWays.current

@@ -141,4 +141,15 @@ class TaskPageTest {
         assertEquals("5 Dec", Words.day("2026-12-04T23:30:00Z", ZoneOffset.ofHours(2)))
         assertEquals("", Words.day("soon", ZoneOffset.UTC))
     }
+
+    @Test
+    fun `a task lists its documents with kind and date, newest first`() {
+        val docs = checkNotNull(page("LAN-204")).documents
+        assertEquals(
+            listOf("File internal/pay/token.go", "Drive Saved cards: copy for the buttons", "Link Saved cards: the API on a napkin", "Attachment saved-card-flow.png"),
+            docs.map { it.kind + " " + it.label },
+        )
+        assertEquals(" · 3 Dec", docs[0].rest)
+        assertNull("a file elsewhere opens outside the app", docs[0].to)
+    }
 }

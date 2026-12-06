@@ -200,39 +200,30 @@ class ProjectsPageTest {
     }
 
     @Test
-    fun `documents are the ones the overview names and the notes`() {
-        val page = checkNotNull(project("checkout"))
+    fun `documents are one list with kind, task and date, newest first`() {
+        val docs = checkNotNull(project("checkout")).documents
         assertEquals(
-            listOf(
-                ProjectPage.DocRow("doc:0", "Checkout: what is in scope, and what marketing thinks is", link = "https://docs.example.test/d/checkout-scope"),
-                ProjectPage.DocRow("note:payment-provider-limits", "Payment provider limits", note = "updated 28 Nov", to = Place.Note("checkout", "payment-provider-limits")),
-                ProjectPage.DocRow("note:guest-checkout-rules", "Guest checkout rules", note = "updated 1 Dec", to = Place.Note("checkout", "guest-checkout-rules")),
-            ),
-            page.documents,
+            ProjectPage.DocRow("doc:https://docs.example.test/s/checkout-funnel", "Checkout funnel numbers", note = "Drive · 3 Dec", link = "https://docs.example.test/s/checkout-funnel"),
+            docs[0],
         )
+        assertEquals("File · LAN-204 · 3 Dec", docs[1].note)
+        val note = docs.first { it.title == "Guest checkout rules" }
+        assertEquals("Note · 1 Dec", note.note)
+        assertEquals(Place.Note("checkout", "guest-checkout-rules"), note.to)
+        assertNull("a note opens in the app", note.link)
+        assertEquals("Attachment · LAN-198 · 30 Nov", docs.first { it.title == "address-errors.csv" }.note)
+        assertEquals("undated last", "Checkout: what is in scope, and what marketing thinks is", docs.last().title)
+        assertEquals("Link", docs.last().note)
 
         val changed = Fixture.changed { tree ->
             tree.at("projects", 0) { p ->
-                p.inside("brief") { it.with("documents", json("""[{"label":"Not a secure address","link":"http://docs.example.test/d/plain"}]""")) }
-                    .with("notes", json("""[{"id":"n1","title":"Being written","writing":true},{"id":"n2","title":"For a task","task":"LAN-204","updated":"2026-12-03T10:00:00Z"}]"""))
+                p.with("documents", json("""[{"kind":"file","name":"Not a secure address","link":"http://code.example.test/a"}]"""))
+                    .with("notes", json("""[{"id":"n1","title":"Being written","writing":true}]"""))
             }
         }
-        val docs = checkNotNull(project("checkout", changed)).documents
-        assertNull("only a secure address is ever opened", docs[0].link)
-        assertEquals(ProjectPage.DocRow("note:n1", "Being written", note = "the assistant is writing it…", writing = true), docs[1])
-        assertEquals("LAN-204 · updated 3 Dec", docs[2].note)
-    }
-
-    @Test
-    fun `a document that is also a note is shown once, as the note`() {
-        val changed = Fixture.changed { tree ->
-            tree.at("projects", 0) { p ->
-                p.inside("brief") {
-                    it.with("documents", json("""[{"label":"Scope","link":"https://docs.example.test/d/scope"},{"label":"Limits","link":"#/note/checkout/n1"},{"label":" guest rules ","link":"https://docs.example.test/d/rules"}]"""))
-                }.with("notes", json("""[{"id":"n1","title":"Payment limits","updated":"2026-12-03T10:00:00Z"},{"id":"n2","title":"Guest rules","updated":"2026-12-03T10:00:00Z"}]"""))
-            }
-        }
-        assertEquals(listOf("doc:0", "note:n1", "note:n2"), checkNotNull(project("checkout", changed)).documents.map { it.id })
+        val two = checkNotNull(project("checkout", changed)).documents
+        assertNull("only a secure address is ever opened", two[0].link)
+        assertEquals(ProjectPage.DocRow("note:n1", "Being written", note = "the assistant is writing it…", writing = true), two[1])
     }
 
     @Test

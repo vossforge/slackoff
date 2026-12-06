@@ -295,22 +295,11 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
             )
         },
         decisions = p.decisionsThisWeek.take(3).map { it.text + if (it.source.isEmpty()) "" else " · " + it.source },
-        // one list of what there is to read, with the test data and one's own alike:
-        // the documents the overview names, then the notes written here
-        documents = run {
-            // a document of the overview that is also a note is shown once, as the note
-            val isNote = { d: Brief.Document -> p.notes.any { n -> d.link.endsWith("/" + n.id) || d.label.trim().equals(n.title.trim(), ignoreCase = true) } }
-            p.brief?.documents.orEmpty().mapIndexed { i, d -> i to d }.filterNot { isNote(it.second) }
-                .map { (i, d) -> ProjectPage.DocRow("doc:$i", d.label, link = d.link.takeIf { it.startsWith("https://") }) } +
-                p.notes.map { n ->
-                    if (n.writing) {
-                        ProjectPage.DocRow("note:" + n.id, n.title, note = "the assistant is writing it…", writing = true)
-                    } else {
-                        val about = (if (n.task.isEmpty()) "" else n.task + " · ") + "updated " + Words.day(n.updated, zone)
-                        ProjectPage.DocRow("note:" + n.id, n.title, note = about, to = Place.Note(id, n.id))
-                    }
-                }
-        },
+        // one list of what there is to read, whatever the source, as the server gathers it; a note being written says so
+        documents = p.documents.map { d ->
+            val about = listOf(Document.kindWord(d.kind), d.task, if (d.date.isEmpty()) "" else Words.day(d.date, zone)).filter { it.isNotEmpty() }.joinToString(" · ")
+            ProjectPage.DocRow("doc:" + d.link, d.name, note = about, to = placeOf(d.link), link = d.link.takeIf { it.startsWith("https://") })
+        } + p.notes.filter { it.writing }.map { n -> ProjectPage.DocRow("note:" + n.id, n.title, note = "the assistant is writing it…", writing = true) },
         add = Action("task.add", scope = id),
         writeDocument = DocumentAsk(id), // a document can be asked for with one's own data too
         order = allOrder,

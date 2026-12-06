@@ -90,6 +90,7 @@ data class Snapshot(
                     now = (t["assistantNow"] as? JsonObject)?.let { Activity(it.text("text"), it.text("since")) },
                     link = t.text("link"), conflictAskedAt = t.text("conflictAskedAt"),
                     artefacts = t.list("artefacts") { Artefact(it.text("kind"), it.text("label"), it.text("link"), it.text("date"), it.text("mentionedIn")) },
+                    documents = t.list("documents") { it.document() },
                     closing = (t["closing"] as? JsonObject)?.let { Closing(it.flag("safe"), it.text("text")) },
                 )
             },
@@ -552,7 +553,29 @@ data class Project(
     val decisionsThisWeek: List<Dated> = emptyList(),
     val notes: List<ProjectNote> = emptyList(),
     val brief: Brief? = null,
+    /** What there is to read about the project and its open tasks, newest first, as the server gathers it. */
+    val documents: List<Document> = emptyList(),
 )
+
+/**
+ * Something to read about a project or a task: a Drive file, a ticket's attachment, a file of the code, a note, a page.
+ *
+ * @property kind drive, attachment, file, note or link.
+ * @property link a page of the app (#/...) or the address where it lives.
+ * @property task the task it belongs to, on a project's list.
+ */
+data class Document(val kind: String, val name: String, val link: String, val date: String = "", val task: String = "") {
+    companion object {
+        /** The word for a kind, as the page says it. */
+        fun kindWord(kind: String): String = when (kind) {
+            "drive" -> "Drive"
+            "attachment" -> "Attachment"
+            "file" -> "File"
+            "note" -> "Note"
+            else -> "Link"
+        }
+    }
+}
 
 /** Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why). */
 data class Dated(val text: String = "", val time: String = "", val source: String = "", val reason: String = "")
@@ -628,6 +651,8 @@ data class WorkTask(
     val conflictAskedAt: String = "",
     /** Documents and threads about the task, found where it was discussed. */
     val artefacts: List<Artefact> = emptyList(),
+    /** What there is to read about the task, newest first, as the server gathers it. */
+    val documents: List<Document> = emptyList(),
     /** What closing it now would mean; null when the server says nothing. */
     val closing: Closing? = null,
 )
@@ -966,6 +991,7 @@ private fun JsonObject.project() = Project(
     nextMeeting = dated("nextMeeting"),
     decisionsThisWeek = list("decisionsThisWeek") { it.dated() },
     notes = list("notes") { ProjectNote(it.text("id"), it.text("title"), it.text("updated"), it.text("task"), it.flag("writing")) },
+    documents = list("documents") { it.document() },
     brief = (this["brief"] as? JsonObject)?.let { b ->
         Brief(
             generatedAt = b.text("generatedAt"), about = b.text("about"), ownerPart = b.text("ownerPart"), deadline = b.dated("deadline"),
@@ -985,3 +1011,5 @@ private fun JsonObject.dated(name: String) = (this[name] as? JsonObject)?.dated(
 
 /** A run of the assistant, as the snapshot and a conversation both name it. */
 internal fun JsonObject.agent() = Agent(text("id"), text("task"), text("text"), text("since"), text("about"))
+
+private fun JsonObject.document() = Document(text("kind"), text("name"), text("link"), text("date"), text("task"))

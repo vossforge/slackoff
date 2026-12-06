@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, docRow } from "./parts.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
 const STEP = { working: "working", done: "done", waiting: "waiting", failed: "failed" };
@@ -169,8 +169,7 @@ export function taskPage(key) {
       { key: "open:" + key, open: t.openItems.some((o) => o.kind === "blocker"), count: t.openItems.length, tone: t.openItems.some((o) => o.kind === "blocker") ? "warn" : "", pad: true }) : null,
     t.plan ? box("Plan", planBody(t, running), { key: "plan:" + key, open: t.stage === 0, pad: true }) : null,
     t.decisions?.length ? box("Decisions", h("ul", {}, t.decisions.map((d) => h("li", {}, d))), { key: "decisions:" + key, open: false, count: t.decisions.length, pad: true }) : null,
-    t.artefacts?.length ? box("Documents and threads", t.artefacts.map((a) => h("p", { class: "line-item" }, h("span", { class: "muted" }, a.kind + " · "), a.link?.startsWith("#/") ? h("a", { href: a.link }, a.label) : link(a.link, a.label),
-      h("span", { class: "muted" }, a.date ? " · " + day(a.date) : "", a.mentionedIn ? " · discussed in " + a.mentionedIn : ""))), { key: "docs:" + key, open: false, count: t.artefacts.length, pad: true }) : null,
+    t.documents?.length ? box("Documents", t.documents.map((d) => docRow(d)), { key: "docs:" + key, open: false, count: t.documents.length, pad: true }) : null,
     box("What the assistant did", [
       t.assistantNow && running ? h("p", { class: "line-item" }, "Now: " + t.assistantNow.text, h("span", { class: "muted" }, " · " + span(t.assistantNow.since))) : null,
       checksLine(t), t.checks?.notes?.length ? h("ul", {}, t.checks.notes.map((n) => h("li", { class: "muted" }, n))) : null,

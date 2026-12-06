@@ -23,6 +23,11 @@
     {
       "id": "checkout",
       "name": "Checkout rewrite, take 3",
+      "documents": [
+        { "kind": "drive", "name": "Checkout funnel numbers", "link": "https://docs.example.test/s/checkout-funnel", "date": "@-1d" },
+        { "kind": "drive", "name": "Guest checkout: the spec", "link": "https://docs.example.test/d/guest-checkout-spec", "date": "@-8d" },
+        { "kind": "file", "name": "docs/checkout/states.md", "link": "https://code.example.test/shop/blob/main/docs/checkout/states.md", "date": "@-3d" }
+      ],
       "focus": "Saved cards and guest checkout, by a date the CEO announced on stage",
       "nextMeeting": { "title": "Sync that could be an e-mail", "time": "@+1d" },
       "decisionsThisWeek": [
@@ -70,6 +75,10 @@
     {
       "id": "search",
       "name": "Search that finds things",
+      "documents": [
+        { "kind": "drive", "name": "Search terms people actually type", "link": "https://docs.example.test/s/search-terms", "date": "@-2d" },
+        { "kind": "file", "name": "search/synonyms.txt", "link": "https://code.example.test/shop/blob/main/search/synonyms.txt", "date": "@-6d" }
+      ],
       "focus": "Fewer “nothing found” for people who type like cats",
       "nextMeeting": { "title": "Search review", "time": "@+3d" },
       "decisionsThisWeek": [],
@@ -114,6 +123,11 @@
       "key": "LAN-204", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
       "title": "Pay without finding the wallet",
       "summary": "A returning buyer pays with a saved card and never leaves the sofa.",
+      "documents": [
+        { "kind": "attachment", "name": "saved-card-flow.png", "link": "https://tracker.example.test/attachments/lan-204/saved-card-flow.png", "date": "@-6d" },
+        { "kind": "drive", "name": "Saved cards: copy for the buttons", "link": "https://docs.example.test/d/saved-cards-copy", "date": "@-2d" },
+        { "kind": "file", "name": "internal/pay/token.go", "link": "https://code.example.test/shop/blob/main/internal/pay/token.go", "date": "@-1d" }
+      ],
       "trackerState": "In progress", "started": true, "closed": false,
       "stage": 2, "stageDates": ["@-3d", "@-2d", "@-3h", null, null, null],
       "steps": [
@@ -141,6 +155,9 @@
       "title": "Autocomplete that knows where you live",
       "summary": "Guess the address before the buyer finishes typing it.",
       "trackerState": "In review", "started": true, "closed": false,
+      "documents": [
+        { "kind": "attachment", "name": "address-errors.csv", "link": "https://tracker.example.test/attachments/lan-198/address-errors.csv", "date": "@-4d" }
+      ],
       "stage": 3, "stageDates": ["@-8d", "@-7d", "@-4d", "@-3d", null, null],
       "steps": [
         { "text": "Taught the address form to finish your sentences", "state": "done", "time": "@-6d" },
@@ -243,6 +260,9 @@
       "title": "Synonyms: laptop = notebook",
       "summary": "Laptop, notebook, “the thing with a keyboard”: same results.",
       "trackerState": "In progress", "started": true, "closed": false,
+      "documents": [
+        { "kind": "attachment", "name": "zero-results-search-terms.xlsx", "link": "https://tracker.example.test/attachments/lan-221/zero-results.xlsx", "date": "@-3d" }
+      ],
       "stage": 1, "stageDates": ["@-2d", "@-1d", null, null, null, null],
       "steps": [
         { "text": "Wrote the plan", "state": "done", "time": "@-2d" },

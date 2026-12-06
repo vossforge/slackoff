@@ -74,7 +74,7 @@ struct TaskPage: Equatable, Sendable {
     static let cancel = "Cancel"
     static let planChanged = "The plan is changed"
     static let planLabel = "The plan"
-    static let documentsTitle = "Documents and threads"
+    static let documentsTitle = "Documents"
     static let shortVersion = "Short version"
     static let ticketFailed = "Could not read the ticket"
     static let tryAgain = "Try again"
@@ -119,7 +119,7 @@ struct TicketText: Equatable, Sendable {
 struct TaskDocument: Equatable, Identifiable, Sendable {
     var id: Int
     var label: String
-    /// "document · 29 Nov · discussed in the weekly sync"
+    /// "Drive · 29 Nov"
     var note: String
     var to: Place?
     var link: String?
@@ -240,10 +240,10 @@ extension TaskPage {
         planOpen = t.stage == 0
         if t.stage == 0, !view.running, !t.plan.isEmpty { planEdit = Action(type: "task.plan", task: key) }
         decisions = t.decisions
-        documents = t.artefacts.enumerated().map { i, a in
-            TaskDocument(id: i, label: a.label,
-                         note: [a.kind, a.date.isEmpty ? "" : Words.day(a.date, zone: zone), a.mentionedIn.isEmpty ? "" : "discussed in " + a.mentionedIn].filter { !$0.isEmpty }.joined(separator: " · "),
-                         to: ProjectPage.place(a.link), link: a.link.hasPrefix("https://") ? a.link : nil)
+        documents = t.documents.enumerated().map { i, d in
+            TaskDocument(id: i, label: d.name,
+                         note: [Document.kindWord(d.kind), d.date.isEmpty ? "" : Words.day(d.date, zone: zone)].filter { !$0.isEmpty }.joined(separator: " · "),
+                         to: ProjectPage.place(d.link), link: d.link.hasPrefix("https://") ? d.link : nil)
         }
 
         if let activity = t.now, view.running { doing = "Now: \(activity.text) · \(Words.span(activity.since, now: now))" }

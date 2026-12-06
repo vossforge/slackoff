@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows, docRow } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -450,11 +450,10 @@ export function project(id) {
       who: w.person, name: person(w.person), about: w.about, reminded: w.reminded, href: w.task ? "#/task/" + w.task : null,
       meta: `${w.task ? w.task + " · " : ""}${span(w.since)} · ${w.sent ? "asked" : "not asked yet"}` }))) : null,
     view !== "overview" && p.decisionsThisWeek.length ? section("Decisions this week", p.decisionsThisWeek.slice(0, 3).map((x) => h("p", { class: "line-item" }, x.text, h("span", { class: "muted" }, x.source ? " · " + x.source : "")))) : null,
-    // one list of what there is to read: the documents the overview names, then the notes written here
-    !(p.brief?.documents?.length || p.notes.length) ? null : section("Documents",
-      (p.brief?.documents || []).map((x) => h("p", { class: "line-item" }, link(x.link, x.label))),
-      p.notes.map((n) => n.writing ? h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…"))
-        : h("p", { class: "line-item" }, h("a", { href: `#/note/${id}/${n.id}` }, n.title), h("span", { class: "muted" }, (n.task ? " · " + n.task : "") + " · updated " + day(n.updated))))));
+    // one list of what there is to read, whatever the source, newest first; a note being written says so
+    !((p.documents || []).length || p.notes.some((n) => n.writing)) ? null : section("Documents",
+      (p.documents || []).map((d) => docRow(d, true)),
+      p.notes.filter((n) => n.writing).map((n) => h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…")))));
 }
 
 export function note(projectId, noteId) {

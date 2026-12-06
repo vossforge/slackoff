@@ -122,8 +122,11 @@ type Project struct {
 	DecisionsThisWeek []Decision      `json:"decisionsThisWeek"`
 	Notes             []KnowledgeNote `json:"notes"`
 	Brief             *Brief          `json:"brief"`
-	BriefWriting      bool            `json:"briefWriting,omitempty"`
-	BriefError        string          `json:"briefError,omitempty"`
+	// Documents is what there is to read about the project and its open
+	// tasks, newest first; the server gathers it (GatherDocuments).
+	Documents    []Document `json:"documents"`
+	BriefWriting bool       `json:"briefWriting,omitempty"`
+	BriefError   string     `json:"briefError,omitempty"`
 }
 
 type Brief struct {
@@ -190,6 +193,26 @@ type Artefact struct {
 	MentionedIn string     `json:"mentionedIn,omitempty"`
 }
 
+// Document is something to read about a project or a task, opened by its
+// link: a page of this app (#/...) or a secure web address.
+type Document struct {
+	Kind string     `json:"kind"` // one of the Doc... kinds
+	Name string     `json:"name"`
+	Link string     `json:"link"`
+	Date *time.Time `json:"date,omitempty"`
+	// Task is the task it belongs to, on a project's list.
+	Task string `json:"task,omitempty"`
+}
+
+// The kinds of documents.
+const (
+	DocDrive      = "drive"      // a file in Google Drive: a doc, a sheet, a spec
+	DocAttachment = "attachment" // a file attached to the ticket in the tracker
+	DocFile       = "file"       // a file in the repository or on this machine
+	DocNote       = "note"       // a note written in this app
+	DocLink       = "link"       // any other page
+)
+
 type OpenItem struct {
 	Kind  string `json:"kind"` // question or blocker
 	Text  string `json:"text"`
@@ -225,31 +248,33 @@ type Awaiting struct {
 }
 
 type Task struct {
-	Key             string        `json:"key"`
-	Project         string        `json:"project"`
-	Parent          string        `json:"parent"`
-	ParentTitle     string        `json:"parentTitle"`
-	Title           string        `json:"title"`
-	Summary         string        `json:"summary"`
-	TrackerState    string        `json:"trackerState"`
-	Started         bool          `json:"started"`
-	Closed          bool          `json:"closed"`
-	Stage           int           `json:"stage"`
-	StageDates      [6]*time.Time `json:"stageDates"`
-	AssistantNow    *Activity     `json:"assistantNow,omitempty"`
-	Steps           []Step        `json:"steps"`
-	Checks          Checks        `json:"checks"`
-	Plan            string        `json:"plan,omitempty"`
-	Decisions       []string      `json:"decisions,omitempty"`
-	OpenItems       []OpenItem    `json:"openItems,omitempty"`
-	Artefacts       []Artefact    `json:"artefacts,omitempty"`
-	Problem         string        `json:"problem,omitempty"`
-	Awaiting        *Awaiting     `json:"awaiting,omitempty"`
-	LastAnswer      *LastAnswer   `json:"lastAnswer,omitempty"`
-	ReleaseAskedAt  *time.Time    `json:"releaseAskedAt,omitempty"`
-	ConflictAskedAt *time.Time    `json:"conflictAskedAt,omitempty"`
-	Updated         time.Time     `json:"updated"`
-	Link            string        `json:"link"`
+	Key          string        `json:"key"`
+	Project      string        `json:"project"`
+	Parent       string        `json:"parent"`
+	ParentTitle  string        `json:"parentTitle"`
+	Title        string        `json:"title"`
+	Summary      string        `json:"summary"`
+	TrackerState string        `json:"trackerState"`
+	Started      bool          `json:"started"`
+	Closed       bool          `json:"closed"`
+	Stage        int           `json:"stage"`
+	StageDates   [6]*time.Time `json:"stageDates"`
+	AssistantNow *Activity     `json:"assistantNow,omitempty"`
+	Steps        []Step        `json:"steps"`
+	Checks       Checks        `json:"checks"`
+	Plan         string        `json:"plan,omitempty"`
+	Decisions    []string      `json:"decisions,omitempty"`
+	OpenItems    []OpenItem    `json:"openItems,omitempty"`
+	Artefacts    []Artefact    `json:"artefacts,omitempty"`
+	// Documents is what there is to read about the task, newest first.
+	Documents       []Document  `json:"documents,omitempty"`
+	Problem         string      `json:"problem,omitempty"`
+	Awaiting        *Awaiting   `json:"awaiting,omitempty"`
+	LastAnswer      *LastAnswer `json:"lastAnswer,omitempty"`
+	ReleaseAskedAt  *time.Time  `json:"releaseAskedAt,omitempty"`
+	ConflictAskedAt *time.Time  `json:"conflictAskedAt,omitempty"`
+	Updated         time.Time   `json:"updated"`
+	Link            string      `json:"link"`
 	// Closing says what closing the task would remove from this machine;
 	// absent where a task cannot be closed from the app.
 	Closing *Closing `json:"closing,omitempty"`
