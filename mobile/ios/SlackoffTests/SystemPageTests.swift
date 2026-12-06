@@ -76,7 +76,8 @@ final class ErrorsPageTests: XCTestCase {
     func testBehindTheFoldIsWhatTheSourceGave() throws {
         let rows = page().rows
         let full = rows[0].more
-        XCTAssertEqual(full.message, "ERROR payment: provider call timed out after 10s (route /pay)")
+        XCTAssertEqual(rows[0].text, "ERROR payment: provider call timed out after 10s (route /pay)")
+        XCTAssertEqual(full.message, "", "the message is the line itself: it is shown once")
         XCTAssertEqual(full.stack, "payments/client.go:88 in Charge\npayments/handler.go:41 in Pay")
         XCTAssertEqual(full.facts.map { "\($0.label): \($0.value)" }, ["Where: payments/client.go:88", "Service: payments", "Environment: production", "Count: 3"])
         XCTAssertNil(full.none)

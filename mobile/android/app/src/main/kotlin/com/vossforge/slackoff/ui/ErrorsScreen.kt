@@ -113,13 +113,18 @@ private fun ErrorRowView(row: ErrorRow) {
                 }
             }
         }
-        // where to read more: a link is a word, a button does something; the alert itself is opened from the details
-        row.logs?.let { link ->
-            Text(
-                "Logs ↗",
-                Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
-                style = Type.body, color = palette.accent,
-            )
+        // where to read more, as on the web: a link is a word, a button does something
+        if (row.logs != null || row.alert != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                for ((label, link) in listOf("Logs" to row.logs, "Alert" to row.alert)) {
+                    if (link == null) continue
+                    Text(
+                        "$label ↗",
+                        Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
+                        style = Type.body, color = palette.accent,
+                    )
+                }
+            }
         }
     }
 }

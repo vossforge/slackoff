@@ -154,7 +154,7 @@ struct TeamSettingsPart: View {
                 }
                 .padding(.top, 4)
             }
-            Button(TeamPage.open) { ways.team() }.font(Type.body).tint(Palette.accent).frame(minHeight: 44)
+            Button { ways.team() } label: { LeadLabel(text: TeamPage.open) }.buttonStyle(.plain)
         }
     }
 }

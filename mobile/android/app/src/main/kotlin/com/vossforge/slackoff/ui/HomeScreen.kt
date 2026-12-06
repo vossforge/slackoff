@@ -152,11 +152,12 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
             }
         }
     }
-    // a card can be named at the start (--es card chat:c4): the page opens at it, which is how the pictures of the cards are taken
+    // a card can be named at the start (--es card chat:c4, or work:c3 as the server's order names it): the page opens at it,
+    // which is how the pictures of the cards are taken
     LaunchedEffect(card, page.sections.isNotEmpty()) {
         if (card == null || page.sections.isEmpty()) return@LaunchedEffect
         delay(400)
-        places[card]?.let { scroll.scrollTo(it.toInt()) }
+        (places[card] ?: places[card.replaceFirst("work:", "chat:")])?.let { scroll.scrollTo(it.toInt()) }
     }
 }
 

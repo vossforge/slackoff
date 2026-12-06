@@ -89,6 +89,7 @@ class ChatAlertsTest {
         val demo = Fixture.snapshot.errors.groups
         assertEquals("payments", demo[0].detail?.service)
         assertNull(errorDetails(demo[0]).none)
+        assertNull("the message is the line itself: it is shown once", errorDetails(demo[0]).message)
         assertEquals("No details from #alerts", errorDetails(demo[1]).none)
     }
 
