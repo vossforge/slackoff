@@ -40,6 +40,8 @@ struct FileTreeRows<After: View>: View {
     @ViewBuilder var after: (TreeRow) -> After
 
     var body: some View {
+        // a flat list has no folder, so no room is kept for a chevron
+        let folders = rows.contains { $0.folder }
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
                 let here = !row.folder && row.path == at
@@ -48,9 +50,11 @@ struct FileTreeRows<After: View>: View {
                         if row.folder { toggle(row) } else { go(row.path) }
                     } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.soft)
-                                .rotationEffect(.degrees(row.open ? 90 : 0)).opacity(row.folder ? 1 : 0).frame(width: 10)
-                                .accessibilityHidden(true)
+                            if folders {
+                                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.soft)
+                                    .rotationEffect(.degrees(row.open ? 90 : 0)).opacity(row.folder ? 1 : 0).frame(width: 10)
+                                    .accessibilityHidden(true)
+                            }
                             Image(systemName: row.folder ? "folder" : "doc").font(.system(size: 12)).foregroundStyle(Palette.soft)
                                 .frame(width: 16).accessibilityHidden(true)
                             name(row)

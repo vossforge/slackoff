@@ -813,7 +813,7 @@ private fun AskedBox(a: Asked) {
                 if (t.place.isNotEmpty()) Text(t.place, style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft)
                 if (t.code.isNotEmpty()) {
                     Text(
-                        t.code,
+                        t.code.lines().joinToString("\n") { CodeWords.untab(it) },
                         Modifier.fillMaxWidth().background(palette.raised, RoundedCornerShape(6.dp)).horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
                         style = Type.small.copy(fontFamily = FontFamily.Monospace), color = palette.soft, softWrap = false,
                     )

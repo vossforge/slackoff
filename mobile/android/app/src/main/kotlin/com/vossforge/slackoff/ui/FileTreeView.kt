@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -29,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -68,14 +69,17 @@ fun FileTreeRows(
     at: String? = null,
     after: @Composable RowScope.(TreeRow) -> Unit,
 ) {
+    // a flat list has no folder, so no room is kept for a chevron
+    val folders = rows.any { it.folder }
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
+        val mark = palette.accent
         for (r in rows) {
             val here = !r.folder && r.path == at
             Row(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(6.dp))
-                    .then(if (here) Modifier.background(palette.accentSoft) else Modifier)
+                    .then(if (here) Modifier.background(palette.accentSoft).drawBehind { drawRect(mark, size = Size(2.dp.toPx(), size.height)) } else Modifier)
                     .onKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown || !r.folder) return@onKeyEvent false
                         val wants = when (e.key) {
@@ -93,8 +97,7 @@ fun FileTreeRows(
                 Arrangement.spacedBy(6.dp),
                 Alignment.CenterVertically,
             ) {
-                if (here) Box(Modifier.width(2.dp).heightIn(min = 20.dp).fillMaxHeight().background(palette.accent))
-                Box(Modifier.width(12.dp), contentAlignment = Alignment.Center) { if (r.folder) Chevron(r.open, palette.soft) }
+                if (folders) Box(Modifier.width(12.dp), contentAlignment = Alignment.Center) { if (r.folder) Chevron(r.open, palette.soft) }
                 LineIcon(if (r.folder) LineIcons.folder else LineIcons.file, 15, palette.soft)
                 // the name and its comments take what is left; the counts stand in a column at the right
                 Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
