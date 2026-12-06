@@ -194,7 +194,7 @@
       "key": "LAN-176", "project": "checkout", "parent": "LAN-160", "parentTitle": "Checkout rewrite, take 3",
       "title": "Order confirmation, sent only once",
       "summary": "Send a summary after a payment. Once. Not twice.",
-      "trackerState": "In review", "started": true, "closed": false,
+      "trackerState": "In review", "assignee": "Demo Owner", "started": true, "closed": false,
       "stage": 3, "stageDates": ["@-12d", "@-11d", "@-7d", "@-6d", null, null],
       "steps": [
         { "text": "Added the summary template and something to send it", "state": "done", "time": "@-9d" }
@@ -349,6 +349,20 @@
     }
   },
 
+  "otherPulls": [
+    {
+      "id": "lantern/web#379",
+      "number": 379,
+      "kind": "code",
+      "title": "Order confirmation page reads the sent flag",
+      "repo": "lantern/web",
+      "state": "merged",
+      "link": "https://code.example.test/lantern/web/pull/379",
+      "head": "LAN-176-confirmation-page",
+      "base": "main",
+      "updated": "@-2d"
+    }
+  ],
   "pullRequests": [
     {
       "id": "lantern/api@agent/LAN-204-saved-cards", "task": "LAN-204", "number": 0, "kind": "code",

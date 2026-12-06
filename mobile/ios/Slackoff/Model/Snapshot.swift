@@ -822,6 +822,9 @@ struct WorkTask: Decodable, Equatable, Sendable {
     var parentTitle = ""
     var title = ""
     var summary = ""
+    /// The task's state as the tracker names it, and whom the tracker says it is assigned to.
+    var trackerState = ""
+    var assignee = ""
     var started = false
     var closed = false
     /// Which of the snapshot's stages the task has reached, and when it reached each; empty for a stage not reached.
@@ -878,6 +881,8 @@ struct WorkTask: Decodable, Equatable, Sendable {
         key = c.read("key", or: "")
         project = c.read("project", or: "")
         parentTitle = c.read("parentTitle", or: "")
+        trackerState = c.read("trackerState", or: "")
+        assignee = c.read("assignee", or: "")
         title = c.read("title", or: "")
         summary = c.read("summary", or: "")
         started = c.read("started", or: false)
@@ -1556,6 +1561,32 @@ struct Live: Decodable, Equatable, Sendable {
 }
 
 /// What the rules say about a task or a pull request: whose turn it is, and why.
+/// One pull request of a task, as the server lists it: from any code host and repository.
+struct TaskPull: Decodable, Equatable, Sendable {
+    var id = ""
+    var repo = ""
+    var number = 0
+    var title = ""
+    /// open, draft, merged or closed.
+    var state = ""
+    /// "approved", "changes asked", "review needed", or empty.
+    var review = ""
+    var link = ""
+    var host = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        repo = c.read("repo", or: "")
+        number = c.read("number", or: 0)
+        title = c.read("title", or: "")
+        state = c.read("state", or: "")
+        review = c.read("review", or: "")
+        link = c.read("link", or: "")
+        host = c.read("host", or: "")
+    }
+}
+
 struct TurnView: Decodable, Equatable, Sendable {
     var turn = ""
     var text = ""
@@ -1576,6 +1607,10 @@ struct TurnView: Decodable, Equatable, Sendable {
     var unfixedNotes = 0
     /// For a task: the column of the board it stands in, "Not started" first.
     var column = 0
+    /// For a task: its pull requests from every code host and repository, how many repositories, and when they disagree with it.
+    var pulls: [TaskPull] = []
+    var repos = 0
+    var pullsOff = ""
 
     init() {}
 
@@ -1593,6 +1628,9 @@ struct TurnView: Decodable, Equatable, Sendable {
         mergeBlock = c.read("mergeBlock", or: "")
         unfixedNotes = c.read("unfixedNotes", or: 0)
         column = c.read("column", or: 0)
+        pulls = c.read("pulls", or: [])
+        repos = c.read("repos", or: 0)
+        pullsOff = c.read("pullsOff", or: "")
     }
 
     struct Todo: Decodable, Equatable, Sendable {

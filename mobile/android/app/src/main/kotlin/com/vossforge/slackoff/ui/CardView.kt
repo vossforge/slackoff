@@ -59,6 +59,8 @@ import androidx.compose.ui.text.AnnotatedString
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.CardPiece
 import com.vossforge.slackoff.model.Deed
+import com.vossforge.slackoff.model.KeyLink
+import com.vossforge.slackoff.model.TaskPullList
 import com.vossforge.slackoff.model.Talk
 import com.vossforge.slackoff.model.CardSource
 import com.vossforge.slackoff.model.HomeCard
@@ -332,8 +334,46 @@ private fun DrawScope.bubble(colour: Color) {
 
 /** A small "↗" to a pull request on its code host, among the facts; nothing without an address. */
 @Composable
-fun OutMark(link: String) {
+fun OutMark(link: String, label: String = "Open on the code host") {
     if (link.isEmpty()) return
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    LeadLink("↗", small = true, modifier = Modifier.padding(start = 6.dp).semantics { contentDescription = "Open on the code host" }) { runCatching { uri.openUri(link) } }
+    LeadLink("↗", small = true, modifier = Modifier.padding(start = 6.dp).semantics { contentDescription = label }) { runCatching { uri.openUri(link) } }
+}
+
+/** Tracker keys: each leads to its task in the app, and a small "↗" opens it in the tracker. */
+@Composable
+fun KeyLinks(keys: List<KeyLink>) {
+    val ways = LocalWays.current
+    for (k in keys) {
+        val to = k.to
+        if (to == null) {
+            Text(k.key, style = Type.small, color = palette.soft)
+        } else {
+            LeadLink(k.key, underline = true, small = true) { ways.go(to) }
+        }
+        OutMark(k.tracker, "Open ${k.key} in the tracker")
+        Text("  ", style = Type.small)
+    }
+}
+
+/** A task's pull requests, from every repository: "2 pull requests · 2 repos", grouped by repository when there are several. */
+@Composable
+fun TaskPullsView(list: TaskPullList) {
+    val ways = LocalWays.current
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Text(list.count + if (list.off.isEmpty()) "" else " · " + list.off, style = Type.small, color = palette.soft)
+        for (g in list.groups) {
+            if (g.repo.isNotEmpty()) Text(g.repo, Modifier.padding(top = 4.dp), style = Type.small, color = palette.soft)
+            for (r in g.rows) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val to = r.to
+                    Column(Modifier.weight(1f, fill = false)) {
+                        if (to == null) Text(r.title, style = Type.body) else LeadLink(r.title, underline = true) { ways.go(to) }
+                        Text(r.facts, style = Type.small, color = palette.soft)
+                    }
+                    OutMark(r.out)
+                }
+            }
+        }
+    }
 }

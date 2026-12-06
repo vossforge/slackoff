@@ -136,6 +136,7 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
     page.draftsNote?.let { Text(it, style = Type.body, color = palette.soft) }
 
     Block(page.ticket.title) { TicketView(page.ticket, part == "ticket") }
+    page.pulls?.let { TaskPullsView(it) }
 
     page.code?.let { code ->
         Block("Code") {

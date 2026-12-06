@@ -243,6 +243,7 @@ struct ProjectScreen: View {
                             }
                             Text(card.title).font(Type.title).multilineTextAlignment(.leading)
                             if card.wrong { Text(card.says).font(Type.small).foregroundStyle(Palette.warn).multilineTextAlignment(.leading) }
+                            if let pulls = card.pulls { TaskPullsView(list: pulls) }
                         }
                     }
                     .buttonStyle(.plain)

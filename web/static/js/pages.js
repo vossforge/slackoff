@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, keyLink, taskPulls, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -186,7 +186,7 @@ function messageCard(m) {
 
 function reviewCard(r) {
   const to = reviewHref(r);
-  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [h("span", {}, prName(r)), h("span", {}, ago(r.time)), outLink(r.link, r.host)],
+  return leading(card(source("pr", r.host), person(r.author) + " asks for your review", [(r.tickets || []).map((k) => keyLink(k)), h("span", {}, prName(r)), h("span", {}, ago(r.time)), outLink(r.link, r.host)],
     h("a", { class: "title", href: to }, r.title), h("p", { class: "muted" }, r.explanation)),
   to, "Open the review");
 }
@@ -221,12 +221,12 @@ function mergeCard(p) {
 }
 
 // The task a pull request belongs to; one opened on the code host by hand has none.
-const taskLink = (p) => (p.task ? h("a", { href: "#/task/" + p.task }, p.task) : null);
+const taskLink = (p) => keyLink(p.task, true);
 
 // A pull request no task holds that waits for the owner: what it needs, and the way to it.
 function pullCard(p) {
   // a task of the same tracker key is the same piece of work: its key leads there
-  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), p.key ? h("a", { href: "#/task/" + p.key }, p.key) : null, outLink(p.link, p.host)],
+  return leading(card(source("pr", p.host), prView(p.id).text, [h("span", {}, prName(p)), keyLink(p.key, true), outLink(p.link, p.host)],
     h("a", { class: "title", href: changesOf(p.id) }, p.title)), changesOf(p.id), "Open the pull request");
 }
 
@@ -433,10 +433,12 @@ function tip(cls, glyph, text) {
 // On the board a task is its key and its name; a red mark only where something is wrong.
 function taskCard(t) {
   const v = taskView(t.key), wrong = v.turn === "problem" ? v.text : v.problem;
-  return h("a", { class: "card small-card", href: "#/task/" + t.key },
-    h("div", { class: "card-top" }, h("span", { class: "key" }, t.key),
+  const to = "#/task/" + t.key;
+  return h("div", { class: "card small-card" },
+    h("div", { class: "card-top" }, h("a", { class: "key", href: to }, t.key),
       wrong ? tip("wrong", "▲", wrong) : v.turn === "mine" ? tip("mine", "●", "Your turn: " + v.text) : null),
-    h("p", { class: "title" }, t.title));
+    h("a", { class: "title", href: to }, t.title),
+    taskPulls(t.key)); // its pull requests, from every repository
 }
 
 const LIST_ORDER = ["mine", "problem", "assistant", "decision", "colleagues", "idle", "not_started"];

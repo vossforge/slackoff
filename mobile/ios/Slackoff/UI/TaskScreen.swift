@@ -103,6 +103,7 @@ struct TaskScreen: View {
         if let drafts = page.draftsNote { Text(drafts).font(Type.body).foregroundStyle(Palette.soft) }
 
         block(page.ticketTitle) { ticket(page) }
+        if let pulls = page.pulls { TaskPullsView(list: pulls) }
 
         if let code = page.code {
             block("Code") {

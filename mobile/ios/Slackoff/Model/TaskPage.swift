@@ -6,7 +6,80 @@
 
 import Foundation
 
+/// The pull requests of a task, on its page and on its card: "2 pull requests · 2 repos", grouped by repository when there are several.
+struct TaskPullList: Equatable, Sendable {
+    var count = ""
+    /// One quiet line when the task and its pull requests disagree; empty otherwise.
+    var off = ""
+    var groups: [Group] = []
+
+    /// `repo` is empty when every pull request is in one repository: then each row names it.
+    struct Group: Equatable, Identifiable, Sendable {
+        var repo: String
+        var rows: [Row]
+        var id: String { repo }
+    }
+
+    /// `to` opens the changes in the app when the pull request is there; `out` opens it on its code host.
+    struct Row: Equatable, Identifiable, Sendable {
+        var id: String
+        var title: String
+        var facts: String
+        var to: Place?
+        var out = ""
+    }
+
+    init(count: String, off: String = "", groups: [Group]) {
+        self.count = count
+        self.off = off
+        self.groups = groups
+    }
+
+    /// Nil when the task has none.
+    init?(_ s: Snapshot, key: String) {
+        guard let v = s.derived.tasks[key], !v.pulls.isEmpty else { return nil }
+        let several = v.repos > 1
+        let row = { (p: TaskPull) in
+            Row(id: p.id, title: p.title, facts: [several ? "" : p.repo, p.state, p.review].filter { !$0.isEmpty }.joined(separator: " · "),
+                to: s.pullRequests.contains { $0.id == p.id } ? .changes(p.id) : nil, out: HomePage.secure(p.link))
+        }
+        let n = v.pulls.count
+        count = (n == 1 ? "1 pull request" : "\(n) pull requests") + (several ? " · \(v.repos) repos" : "")
+        off = v.pullsOff
+        if several {
+            var repos: [String] = []
+            for p in v.pulls where !repos.contains(p.repo) { repos.append(p.repo) }
+            groups = repos.map { r in Group(repo: r, rows: v.pulls.filter { $0.repo == r }.map(row)) }
+        } else {
+            groups = [Group(repo: "", rows: v.pulls.map(row))]
+        }
+    }
+}
+
+/// A tracker key on a pull request: `to` the task in the app when there is one, `tracker` to open it in the tracker.
+struct KeyLink: Equatable, Identifiable, Sendable {
+    var key: String
+    var to: Place?
+    var tracker = ""
+    var id: String { key }
+
+    init(key: String, to: Place? = nil, tracker: String = "") {
+        self.key = key
+        self.to = to
+        self.tracker = tracker
+    }
+
+    /// Nil for no key; `known` when the server matched it to a task.
+    init?(_ s: Snapshot, key: String, known: Bool = false) {
+        guard !key.isEmpty else { return nil }
+        let t = s.tasks.first { $0.key == key }
+        self.init(key: key, to: t != nil || known ? .task(key) : nil, tracker: HomePage.secure(t?.link ?? ""))
+    }
+}
+
 struct TaskPage: Equatable, Sendable {
+    /// The task's pull requests, from every repository; nil for none.
+    var pulls: TaskPullList?
     var key = ""
     /// "Checkout rewrite, take 3 › LAN-232"
     var crumb = ""
@@ -142,6 +215,8 @@ extension TaskPage {
         let project = s.projects.first { $0.id == t.project }?.name ?? "Project"
         self.key = key
         crumb = "\(project) › \(key)" + (t.parentTitle.isEmpty || t.parentTitle == project ? "" : " · " + t.parentTitle)
+            + [t.trackerState, t.assignee.isEmpty ? "" : s.person(t.assignee)].filter { !$0.isEmpty }.map { " · " + $0 }.joined()
+        pulls = TaskPullList(s, key: key)
         title = t.title
         ticketTitle = t.link.isEmpty ? "The task" : "Ticket" // written in the app: there is no tracker to open
         summary = t.summary

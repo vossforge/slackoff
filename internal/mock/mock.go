@@ -57,6 +57,9 @@ type state struct {
 	// again as they were.
 	Stowed      []model.Project `json:"stowed,omitempty"`
 	StowedTasks []model.Task    `json:"stowedTasks,omitempty"`
+	// OtherPulls are the owner's pull requests in repositories not worked
+	// on: the demo shows them only on the task they name.
+	OtherPulls []model.PullRequest `json:"otherPulls,omitempty"`
 }
 
 // Mock implements source.Source.
@@ -196,6 +199,7 @@ func (m *Mock) Facts() model.Facts {
 	data, _ = json.Marshal(m.picks())
 	_ = json.Unmarshal(data, &picks)
 	f.Setup = &model.Setup{Picks: &picks}
+	f.OtherPulls = slices.Clone(m.st.OtherPulls)
 	f.FetchedAt = m.now().UTC()
 	f.Server.Source = m.Name()
 	return f

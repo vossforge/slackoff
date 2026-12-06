@@ -90,6 +90,7 @@ private fun PullRowView(row: PullRow, open: (() -> Unit)?) {
             }
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            KeyLinks(row.keys)
             Text(row.facts.joinToString(" · "), Modifier.weight(1f, fill = false), style = Type.small, color = palette.soft)
             OutMark(row.out)
         }

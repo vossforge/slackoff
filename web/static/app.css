@@ -547,6 +547,12 @@ a.go-row:hover { background: var(--raised); }
 /* a mark on a board card that says more when pointed at */
 .card-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
 .small-card { position: relative; }
+.small-card .title { display: block; color: inherit; text-decoration: none; }
+.task-pulls { margin: 8px 0; }
+.task-pulls .line-item { padding: 5px 0; font-size: 13.5px; }
+.small-card .task-pulls .line-item { font-size: 12.5px; padding: 3px 0; }
+.pull-repo > .small { margin: 6px 0 0; }
+.key-link .out, .key-link a:not(.key) { text-decoration: none; }
 .tip { font-size: 13px; line-height: 1; cursor: default; }
 .tip.wrong { color: var(--warn); }
 .tip.mine { color: #d9a400; }

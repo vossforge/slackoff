@@ -5,6 +5,7 @@
 
 package com.vossforge.slackoff
 
+import com.vossforge.slackoff.model.KeyLink
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.PullRow
 import com.vossforge.slackoff.model.PullsPage
@@ -52,8 +53,9 @@ class PullsPageTest {
         assertEquals(
             PullRow(
                 "lantern/api#405", "Fix the one-cent bug accounting found", badge = "Approved", checks = "✓ checks passed",
-                facts = listOf("LAN-187", "lantern/api #405", "code", "updated 1 day ago"), next = "Approved; ready to merge · Mira Okafor approved",
+                facts = listOf("lantern/api #405", "code", "updated 1 day ago"), next = "Approved; ready to merge · Mira Okafor approved",
                 to = Place.Changes("lantern/api#405"), out = "https://code.example.test/lantern/api/pull/405",
+                keys = listOf(KeyLink("LAN-187", Place.Task("LAN-187"), "https://tracker.example.test/LAN-187")),
             ),
             page.groups[2].rows[0],
         )
@@ -65,7 +67,8 @@ class PullsPageTest {
         val branch = page.groups[1].rows[0]
         assertEquals("Local", branch.badge)
         assertEquals("a local branch has no checks to speak of", "", branch.checks)
-        assertEquals(listOf("LAN-204", "lantern/api · local branch", "code", "updated 3 hours ago"), branch.facts)
+        assertEquals(listOf("lantern/api · local branch", "code", "updated 3 hours ago"), branch.facts)
+        assertEquals("the key leads to its task", Place.Task("LAN-204"), branch.keys.single().to)
         assertEquals("Reply to Priya Raman · 6 hours · Tomas Lind has not answered, Priya Raman commented", page.groups[1].rows[2].next)
         assertEquals(
             PullRow(

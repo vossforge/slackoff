@@ -90,7 +90,7 @@ final class TaskPageTests: XCTestCase {
 
     func testAPlanWaitsForTheOwnersYes() throws {
         let p = try XCTUnwrap(page("LAN-232"))
-        XCTAssertEqual(p.crumb, "Checkout rewrite, take 3 › LAN-232", "the parent ticket is named only when it says more than the project")
+        XCTAssertEqual(p.crumb, "Checkout rewrite, take 3 › LAN-232 · In progress", "the parent ticket is named only when it says more than the project")
         XCTAssertEqual(p.title, "Remember the delivery address")
         XCTAssertEqual(p.turn, Turn("mine"))
         XCTAssertEqual(p.turn.word, "Your turn")
@@ -178,5 +178,41 @@ final class TaskPageTests: XCTestCase {
         XCTAssertNil(p.chat, "there is nothing to talk about before the task is started")
         XCTAssertEqual(p.stages, [])
         XCTAssertNil(page("LAN-999"), "a task that is not there has no page")
+    }
+
+    // A task's pull requests from every repository, as the browser client lists them.
+
+    func testPullRequestsInTwoRepositoriesAreListedByRepositoryUnderOneTask() throws {
+        let s = Fixture.snapshot
+        XCTAssertEqual(TaskPullList(s, key: "LAN-176"), TaskPullList(count: "2 pull requests · 2 repos", groups: [
+            .init(repo: "lantern/api", rows: [.init(id: "lantern/api#398", title: "Order confirmation, sent only once", facts: "open",
+                                                    to: .changes("lantern/api#398"), out: "https://code.example.test/lantern/api/pull/398")]),
+            // read from a repository not worked on: there is no page for it in the app, only the code host
+            .init(repo: "lantern/web", rows: [.init(id: "lantern/web#379", title: "Order confirmation page reads the sent flag", facts: "merged",
+                                                    to: nil, out: "https://code.example.test/lantern/web/pull/379")]),
+        ]))
+        let one = try XCTUnwrap(TaskPullList(s, key: "LAN-198"))
+        XCTAssertEqual(one.count, "1 pull request")
+        XCTAssertEqual(one.groups.first?.repo, "")
+        XCTAssertEqual(one.groups.first?.rows.first?.facts, "lantern/web · open", "one repository is named on each row")
+        XCTAssertNil(TaskPullList(s, key: "LAN-215"), "a task with no pull request lists none")
+    }
+
+    func testTheMarkComesOnlyWhereTheTaskAndItsPullRequestsDisagree() {
+        XCTAssertEqual(TaskPullList(Fixture.snapshot, key: "LAN-169")?.off, "All merged, the task is not done")
+        XCTAssertEqual(TaskPullList(Fixture.snapshot, key: "LAN-176")?.off, "")
+    }
+
+    func testTheTaskPageSaysTheTrackerStateAndTheAssigneeAndItsPullRequests() throws {
+        let p = try XCTUnwrap(page("LAN-176"))
+        XCTAssertEqual(p.crumb, "Checkout rewrite, take 3 › LAN-176 · In review · Demo Owner")
+        XCTAssertEqual(p.pulls, TaskPullList(Fixture.snapshot, key: "LAN-176"))
+        let card = ProjectPage(Fixture.snapshot, id: "checkout", now: Fixture.now, zone: utc)?.board.flatMap(\.cards).first { $0.key == "LAN-176" }
+        XCTAssertEqual(card?.pulls, p.pulls, "its card on the project page lists them too")
+    }
+
+    func testAKeyLeadsToItsTaskAndToTheTracker() {
+        XCTAssertEqual(KeyLink(Fixture.snapshot, key: "LAN-176"), KeyLink(key: "LAN-176", to: .task("LAN-176"), tracker: "https://tracker.example.test/LAN-176"))
+        XCTAssertEqual(KeyLink(Fixture.snapshot, key: "OPS-9"), KeyLink(key: "OPS-9"), "a key no task of the app has is only named")
     }
 }

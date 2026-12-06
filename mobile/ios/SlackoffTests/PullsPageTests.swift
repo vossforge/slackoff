@@ -33,7 +33,8 @@ final class PullsPageTests: XCTestCase {
     func testARowSaysWhatItIsWhereItLivesAndWhatHappensNext() {
         XCTAssertEqual(page.groups[2].rows[0], PullRow(
             id: "lantern/api#405", title: "Fix the one-cent bug accounting found", badge: "Approved", checks: "✓ checks passed",
-            facts: ["LAN-187", "lantern/api #405", "code", "updated 1 day ago"], next: "Approved; ready to merge · Mira Okafor approved", to: .changes("lantern/api#405"), out: "https://code.example.test/lantern/api/pull/405"))
+            facts: ["lantern/api #405", "code", "updated 1 day ago"], next: "Approved; ready to merge · Mira Okafor approved", to: .changes("lantern/api#405"), out: "https://code.example.test/lantern/api/pull/405",
+            keys: [KeyLink(key: "LAN-187", to: .task("LAN-187"), tracker: "https://tracker.example.test/LAN-187")]))
         let failing = page.groups[0].rows[0]
         XCTAssertEqual(failing.checks, "✕ checks failing")
         XCTAssertTrue(failing.checksFail)
@@ -42,7 +43,8 @@ final class PullsPageTests: XCTestCase {
         let local = page.groups[1].rows[0]
         XCTAssertEqual(local.badge, "Local")
         XCTAssertEqual(local.checks, "", "a local branch has no checks to speak of")
-        XCTAssertEqual(local.facts, ["LAN-204", "lantern/api · local branch", "code", "updated 3 hours ago"])
+        XCTAssertEqual(local.facts, ["lantern/api · local branch", "code", "updated 3 hours ago"])
+        XCTAssertEqual(local.keys.first?.to, .task("LAN-204"), "the key leads to its task")
         XCTAssertEqual(page.groups[1].rows[2].next, "Reply to Priya Raman · 6 hours · Tomas Lind has not answered, Priya Raman commented")
         XCTAssertEqual(page.groups[6].rows[0], PullRow(
             id: "review:rr2", title: "Skeleton loaders instead of the eternal spinner",

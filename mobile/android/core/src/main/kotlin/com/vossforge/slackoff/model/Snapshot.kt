@@ -82,6 +82,7 @@ data class Snapshot(
             tasks = o.list("tasks") { t ->
                 WorkTask(
                     key = t.text("key"), project = t.text("project"), parentTitle = t.text("parentTitle"), title = t.text("title"), summary = t.text("summary"),
+                    trackerState = t.text("trackerState"), assignee = t.text("assignee"),
                     started = t.flag("started"), closed = t.flag("closed"), stage = t.number("stage"),
                     // a stage not reached has no date, and still its place in the row
                     stageDates = (t["stageDates"] as? JsonArray)?.map { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content.orEmpty() } ?: emptyList(),
@@ -626,6 +627,9 @@ data class WorkTask(
     val parentTitle: String = "",
     val title: String = "",
     val summary: String = "",
+    /** The task's state as the tracker names it, and whom the tracker says it is assigned to. */
+    val trackerState: String = "",
+    val assignee: String = "",
     val started: Boolean = false,
     val closed: Boolean = false,
     val stage: Int = 0,
@@ -947,6 +951,10 @@ data class TurnView(
     val mergeBlock: String = "",
     val unfixedNotes: Int = 0,
     val column: Int = 0,
+    /** A task's pull requests from every code host and repository, how many repositories, and when they disagree with the task. */
+    val pulls: List<TaskPull> = emptyList(),
+    val repos: Int = 0,
+    val pullsOff: String = "",
 )
 
 /** What a text holds when it is one JSON object, and null when it is anything else. */
@@ -996,6 +1004,10 @@ private fun JsonObject.views(): Map<String, TurnView> =
 private fun JsonObject.view() = TurnView(
     text("turn"), text("text"), text("since"), list("actions") { it.text("text") }, text("problem"), flag("running"),
     text("group"), flag("mergeable"), text("mergeBlock"), number("unfixedNotes"), number("column"),
+    list("pulls") {
+        TaskPull(it.text("id"), it.text("repo"), it.number("number"), it.text("title"), it.text("state"), it.text("review"), it.text("link"), it.text("host"))
+    },
+    number("repos"), text("pullsOff"),
 )
 
 private fun JsonObject.project() = Project(

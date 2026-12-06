@@ -66,6 +66,11 @@ type TaskView struct {
 	Problem string     `json:"problem,omitempty"`
 	Column  int        `json:"column"` // -1 not on the board, 0 not started, 1 to 5 the stage
 	Running bool       `json:"running"`
+	// Pulls are its pull requests in every repository; Repos counts those
+	// repositories, and PullsOff says when the task and they disagree.
+	Pulls    []TaskPull `json:"pulls,omitempty"`
+	Repos    int        `json:"repos,omitempty"`
+	PullsOff string     `json:"pullsOff,omitempty"`
 }
 
 // Progress counts the tasks of one project.
@@ -557,6 +562,8 @@ func Derive(f *model.Facts, now time.Time) Derived {
 	for i := range f.Tasks {
 		t := &f.Tasks[i]
 		tv := ix.Task(t)
+		tv.Pulls = TaskPulls(f, t)
+		tv.Repos, tv.PullsOff = PullRepos(tv.Pulls), PullsOff(t, tv.Pulls)
 		d.Tasks[t.Key] = tv
 
 		p := d.Projects[t.Project]

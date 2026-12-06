@@ -171,6 +171,8 @@ struct ProjectPage: Equatable, Sendable {
         /// What the mark says, for those who cannot see it.
         var says = ""
         var wrong = false
+        /// Its pull requests, from every repository; nil for none.
+        var pulls: TaskPullList?
         var id: String { key }
     }
 
@@ -264,8 +266,9 @@ struct ProjectPage: Equatable, Sendable {
         board = columns.enumerated().compactMap { i, name in
             let cards = tasks.filter { view($0).column == i }.map { t -> BoardCard in
                 let v = view(t), wrong = v.turn == "problem" ? v.text : v.problem
-                if !wrong.isEmpty { return BoardCard(key: t.key, title: t.title, mark: "▲", says: wrong, wrong: true) }
-                return v.turn == "mine" ? BoardCard(key: t.key, title: t.title, mark: "●", says: "Your turn: " + v.text) : BoardCard(key: t.key, title: t.title)
+                let pulls = TaskPullList(s, key: t.key)
+                if !wrong.isEmpty { return BoardCard(key: t.key, title: t.title, mark: "▲", says: wrong, wrong: true, pulls: pulls) }
+                return v.turn == "mine" ? BoardCard(key: t.key, title: t.title, mark: "●", says: "Your turn: " + v.text, pulls: pulls) : BoardCard(key: t.key, title: t.title, pulls: pulls)
             }
             return cards.isEmpty ? nil : Column(name: name, cards: cards)
         }

@@ -43,6 +43,8 @@ struct PullRow: Equatable, Identifiable, Sendable {
     var to: Place?
     /// The pull request on its code host, a small "↗" after the facts; empty when there is none.
     var out = ""
+    /// The tracker keys it names: each leads to its task, and to the tracker.
+    var keys: [KeyLink] = []
 }
 
 extension Names {
@@ -103,7 +105,8 @@ extension PullsPage {
             row.checks = (Names.checkGlyphs[checks] ?? "") + " " + (Names.checkStates[checks] ?? "")
             row.checksFail = checks == "fail"
         }
-        row.facts = [p.task, Names.pullRequest(p), p.yours ? "" : p.kind, "updated " + Words.ago(p.updated, now: now)].filter { !$0.isEmpty }
+        row.facts = [Names.pullRequest(p), p.yours ? "" : p.kind, "updated " + Words.ago(p.updated, now: now)].filter { !$0.isEmpty }
+        row.keys = [KeyLink(s, key: p.task.isEmpty ? p.key : p.task, known: true)].compactMap { $0 }
         if !p.base.isEmpty, p.base != s.defaultBranch(p.repo) { row.warnings.append("merges into " + p.base) }
         if !p.baseWarning.isEmpty { row.warnings.append(p.baseWarning) }
         let who = s.reviewers(p)
@@ -115,6 +118,7 @@ extension PullsPage {
     private static func row(_ r: ReviewRequest, _ s: Snapshot, _ now: Date) -> PullRow {
         var row = PullRow(id: "review:" + r.id, title: r.title, to: .review(r.id))
         row.out = HomePage.secure(r.link)
+        row.keys = r.tickets.compactMap { KeyLink(s, key: $0) }
         row.facts = [s.person(r.author), Names.pullRequest(repo: r.repo, number: r.number, host: r.host), Names.branches(base: r.base, head: r.head),
                      "asked " + Words.ago(r.time, now: now)]
         row.next = r.judged ? (r.verdict == "approve" ? "You approved it " : "You asked for changes ") + Words.ago(r.verdictTime, now: now)
