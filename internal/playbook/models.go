@@ -3,6 +3,8 @@
 
 package playbook
 
+import "strings"
+
 // Which model does which job. The names change every few months; the three
 // columns stay: the strongest model for hard thinking, the balanced one for
 // everyday coding, the small one for simple, repeated work. A second opinion
@@ -54,25 +56,35 @@ func Writer(usual string, hasGemini bool) string {
 	return usual
 }
 
-var choices = map[string]map[Job]Choice{
+// Way is how one engine does one job: the usual choice, and the other one
+// for the jobs that are not usual (see Choose), said in a few words.
+type Way struct {
+	Usual Choice
+	Other Choice
+	When  string // when Other is used, as the owner reads it: "for large changes"
+}
+
+var ways = map[string]map[Job]Way{
 	claudeCode: {
-		Plan:   {Model: "fable", Effort: "high"},
-		Build:  {Model: "sonnet"},
-		Review: {Model: "fable", Effort: "high"},
-		Bulk:   {Model: "haiku", Effort: "low"},
+		Plan:     {Usual: Choice{"fable", "high"}, Other: Choice{"sonnet", "high"}, When: "for small fixes"},
+		Build:    {Usual: Choice{"sonnet", "medium"}, Other: Choice{"fable", "high"}, When: "for large changes"},
+		Review:   {Usual: Choice{"fable", "high"}},
+		Bulk:     {Usual: Choice{"haiku", "low"}, Other: Choice{"sonnet", ""}, When: "for long ones"},
+		Question: {Other: Choice{"fable", ""}, When: "for harder ones"},
 	},
 	// Codex is asked by effort only: its model names are its own to choose.
 	codex: {
-		Plan:   {Effort: "high"},
-		Build:  {Effort: "medium"},
-		Review: {Effort: "high"},
-		Bulk:   {Effort: "low"},
+		Plan:     {Usual: Choice{Effort: "high"}},
+		Build:    {Usual: Choice{Effort: "medium"}, Other: Choice{Effort: "high"}, When: "for large changes"},
+		Review:   {Usual: Choice{Effort: "high"}},
+		Bulk:     {Usual: Choice{Effort: "low"}, Other: Choice{Effort: "medium"}, When: "for long ones"},
+		Question: {Other: Choice{Effort: "high"}, When: "for harder ones"},
 	},
 }
 
-// For returns the model and effort an engine uses for a job.
+// For returns the model and effort an engine usually uses for a job.
 func For(engine string, job Job) Choice {
-	return choices[engine][job]
+	return ways[engine][job].Usual
 }
 
 // Pick is For with the owner's own choice for this request on top: what
@@ -107,11 +119,22 @@ type Use struct {
 // Uses lists what an engine uses for each job, in the order work goes.
 // hasGemini says whether Gemini is there to write the words for people.
 func Uses(engine string, hasGemini bool) []Use {
-	name := func(job Job, tier string) string {
-		if m := For(engine, job).Model; m != "" {
-			return m
+	line := func(job Job, tier string) string {
+		w := ways[engine][job]
+		said := func(c Choice) string {
+			if c.Model != "" {
+				return Name(c.Model)
+			}
+			if c.Effort != "" {
+				return c.Effort + " effort"
+			}
+			return tier
 		}
-		return tier
+		out := said(w.Usual)
+		if w.When != "" {
+			out += ", " + said(w.Other) + " " + w.When
+		}
+		return out
 	}
 	other := "Codex"
 	if engine == codex {
@@ -122,11 +145,20 @@ func Uses(engine string, hasGemini bool) []Use {
 		writer = "Gemini"
 	}
 	return []Use{
-		{Plan, "A plan before any code", name(Plan, "the agent's default, high effort")},
-		{Build, "Writing the code", name(Build, "the agent's default, medium effort")},
+		{Plan, "A plan before any code", line(Plan, "the agent's default")},
+		{Build, "Writing the code", line(Build, "the agent's default")},
 		{Review, "The second review", other + ", which did not write the change"},
-		{Bulk, "Summaries and notes", name(Bulk, "the agent's default, low effort")},
+		{Bulk, "Summaries and notes", line(Bulk, "the agent's default")},
 		{Words, "Messages and letters for people", writer},
-		{Question, "A question in a chat", "the agent's default"},
+		{Question, "A question in a chat", line(Question, "the agent's default")},
 	}
+}
+
+// Name is a model's name as the owner reads it: "Fable", not "fable".
+func Name(model string) string {
+	switch model {
+	case "fable", "opus", "sonnet", "haiku":
+		return strings.ToUpper(model[:1]) + model[1:]
+	}
+	return model
 }

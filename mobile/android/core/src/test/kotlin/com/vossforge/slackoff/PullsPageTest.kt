@@ -53,7 +53,7 @@ class PullsPageTest {
             PullRow(
                 "lantern/api#405", "Fix the one-cent bug accounting found", badge = "Approved", checks = "✓ checks passed",
                 facts = listOf("LAN-187", "lantern/api #405", "code", "updated 1 day ago"), next = "Approved; ready to merge · Mira Okafor approved",
-                to = Place.Changes("lantern/api#405"),
+                to = Place.Changes("lantern/api#405"), out = "https://code.example.test/lantern/api/pull/405",
             ),
             page.groups[2].rows[0],
         )
@@ -70,7 +70,7 @@ class PullsPageTest {
         assertEquals(
             PullRow(
                 "review:rr2", "Skeleton loaders instead of the eternal spinner",
-                facts = listOf("Elif Kaya", "lantern/web #392", "main ← grid-skeletons", "asked 3 hours ago"), next = "Waits for your review", to = Place.Review("rr2"),
+                facts = listOf("Elif Kaya", "lantern/web #392", "main ← grid-skeletons", "asked 3 hours ago"), next = "not started", to = Place.Review("rr2"), out = "https://code.example.test/lantern/web/pull/392",
             ),
             page.groups[6].rows[0],
         )

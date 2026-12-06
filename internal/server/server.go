@@ -513,7 +513,7 @@ func (s *Server) task(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) conversation(w http.ResponseWriter, r *http.Request) {
 	scope := r.URL.Query().Get("scope")
-	okScope := scope == "general" || scope == "app" || strings.HasPrefix(scope, "project:") || strings.HasPrefix(scope, "review:")
+	okScope := scope == "general" || scope == "app" || strings.HasPrefix(scope, "project:") || strings.HasPrefix(scope, "review:") || strings.HasPrefix(scope, "pr:")
 	if !okScope || len(scope) > action.MaxName {
 		fail(w, http.StatusBadRequest, "invalid", "Unknown conversation")
 		return

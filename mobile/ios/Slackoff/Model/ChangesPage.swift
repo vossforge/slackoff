@@ -39,14 +39,83 @@ extension Snapshot {
             yes: "Merge into " + p.base), action: Action(type: "pr.merge", pr: p.id), done: "Merged into " + p.base))
     }
 
-    /// The way to have a conflict fixed by the assistant of the pull request's task, or when it was asked; nil when there is nothing to fix.
-    func fixingConflict(_ p: PullRequest, now: Date) -> WayOn? {
-        // with one's own data nothing fixes a conflict by itself yet
-        guard p.conflict, !isOwn, let t = tasks.first(where: { $0.key == p.task }) else { return nil }
-        if let asked = Words.date(t.conflictAskedAt), now.timeIntervalSince(asked) < 6 * 3600 {
-            return .note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now: now))
+    /// The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
+    /// a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
+    func fixingConflict(_ p: PullRequest, now: Date) -> [WayOn] {
+        guard p.conflict else { return [] }
+        if !p.task.isEmpty {
+            guard let t = tasks.first(where: { $0.key == p.task }) else { return [] }
+            if let asked = Words.date(t.conflictAskedAt), now.timeIntervalSince(asked) < 6 * 3600 {
+                return [.note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now: now))]
+            }
+            return [.offer(Offer(label: "Fix the conflict", primary: false, action: Action(type: "task.fixConflicts", task: t.key)))]
         }
-        return .offer(Offer(label: "Fix the conflict", primary: false, action: Action(type: "task.fixConflicts", task: t.key)))
+        let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: false, action: Action(type: "pr.fixConflicts", pr: p.id))) }
+        guard let fix = p.fix else { return [ask("Fix the conflict")] }
+        if fix.running {
+            return [.note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now: now) + (fix.step.isEmpty ? "" : " · " + fix.step))]
+        }
+        guard fix.ready else { return (fix.problem.isEmpty ? [] : [.note(fix.problem)]) + [ask(fix.problem.isEmpty ? "Fix the conflict" : "Try again")] }
+        let said = Self.fixed(fix)
+        var ways: [WayOn] = [.note(said)]
+        if !fix.pushNote.isEmpty { ways.append(.note(fix.pushNote)) }
+        ways.append(.offer(Offer(label: "Push the fix", confirm: Confirm(
+            title: "Push the fix?",
+            lines: ["\(p.title) — \(Names.pullRequest(p))", said + "."] + fix.files.map { "• " + $0 }
+                + ["It pushes the merge of \(p.base) into \(p.head) to \(p.head) only" + (p.host.isEmpty ? ", under your name." : " on \(p.host), under your name.") + " Never forced, and never to \(p.base)."],
+            warning: fix.tests == "failed" ? "The tests failed." : "",
+            yes: "Push the fix"), action: Action(type: "pr.pushFix", pr: p.id), done: "Pushed the fix to " + p.head)))
+        return ways
+    }
+
+    /// Why it cannot be merged yet, in one calm line; nil when it can, or is merged.
+    func mergeReason(_ p: PullRequest) -> String? {
+        guard p.number > 0, p.state != "merged", p.state != "closed" else { return nil }
+        let view = derived.prs[p.id] ?? TurnView()
+        if p.state == "approved", view.mergeable { return nil }
+        let why: String
+        if p.conflict { why = "It conflicts with \(p.base)" }
+        else if p.checksState == "fail" { why = "Checks are failing" }
+        else if !view.mergeBlock.isEmpty { why = view.mergeBlock }
+        else if p.state == "draft" { why = "It is a draft" }
+        else if p.state == "changes" { why = "Changes were asked for" }
+        else { why = "It is not approved yet" }
+        return "Not ready to merge: " + why.prefix(1).lowercased() + why.dropFirst()
+    }
+
+    /// Everything done to a published pull request, in one row under its title: merge, fix and push, close.
+    func pullActions(_ p: PullRequest, now: Date, more: [Offer] = []) -> (notes: [String], offers: [Offer]) {
+        guard p.number > 0 else { return ([], []) }
+        let mergeable = p.state == "approved" && (derived.prs[p.id] ?? TurnView()).mergeable
+        var notes = mergeReason(p).map { [$0] } ?? []
+        var offers: [Offer] = []
+        for way in (mergeable ? [merging(p)].compactMap { $0 } : []) + fixingConflict(p, now: now) {
+            switch way {
+            case .offer(let offer): offers.append(offer)
+            case .note(let note): notes.append(note)
+            }
+        }
+        return (notes, offers + more + (Self.closing(p).map { [$0] } ?? []))
+    }
+
+    /// Whether she may close it from here: one of her own pull requests, published and still open.
+    static func canClose(_ p: PullRequest) -> Bool { p.number > 0 && p.state != "merged" && p.state != "closed" }
+
+    /// A quiet Close, asked first: it stays on the code host and can be reopened there; the branch is kept.
+    static func closing(_ p: PullRequest) -> Offer? {
+        guard canClose(p) else { return nil }
+        let there = p.host.isEmpty ? "the code host" : p.host
+        return Offer(label: "Close", primary: false, confirm: Confirm(
+            title: "Close this pull request?",
+            lines: ["\(p.title) — \(Names.pullRequest(p))", "It stays on \(there) and can be reopened there. The branch \(p.head) is kept."],
+            yes: "Close it"), action: Action(type: "pr.close", pr: p.id), done: "Closed " + Names.pullRequest(p))
+    }
+
+    /// "Fixed: 1 file resolved, the tests passed"
+    static func fixed(_ fix: ConflictFix) -> String {
+        let files = fix.files.isEmpty ? "merged without conflicts" : fix.files.count == 1 ? "1 file resolved" : "\(fix.files.count) files resolved"
+        let tests = ["passed": "the tests passed", "failed": "the tests failed", "none": "no tests were run"][fix.tests] ?? "the tests were not mentioned"
+        return "Fixed: \(files), \(tests)"
     }
 }
 
@@ -73,6 +142,10 @@ struct ChangesPage: Equatable, Sendable {
     var baseWarning = ""
     /// "Reviewers: Priya Raman commented"
     var reviewers = ""
+    /// Under the title: why it cannot be merged yet, and what the fix of a conflict is doing, said calmly.
+    var actionNotes: [String] = []
+    /// Under the title, in one row: merge, fix the conflict, push the fix, close.
+    var actions: [Offer] = []
     /// The other pull requests of the same task; empty when this is the only one.
     var siblings: [Sibling] = []
 
@@ -330,14 +403,16 @@ struct NoteBox: Equatable, Identifiable, Sendable {
 struct Editor: Equatable, Sendable {
     var placeholder = ""
     var hint = ""
-    /// A comment for the assistant, answered under the line (a local branch) or in the task's chat.
+    /// A question for the assistant, answered under the line: a note on a local branch, pr.ask once published.
     var discuss = ""
     var discussDone: String?
-    /// A comment for colleagues on the code host.
+    /// A comment for colleagues on the code host, the button saying which.
     var comment = ""
     var commentDone: String?
     /// Where a posted comment goes, for the question before posting; empty when nothing is posted yet.
     var there = ""
+    /// Why the comment cannot be posted yet, said instead of posting; empty when it can.
+    var notYet = ""
     var onlyLocal = false
     var task = ""
     /// The button the page expects.
@@ -443,19 +518,23 @@ extension ChangesPage {
             }
         }
 
-        editor = Editor(onlyLocal: local, task: p.task)
-        if local { // only the assistant can answer on a local branch, so a comment is for it
-            editor.placeholder = "Your comment: the assistant answers here, under the line"
-            editor.hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted."
-            editor.discuss = "Comment"
-            // a note for colleagues would go with the branch, and the app publishes nothing
+        // Both, always, the button saying where the words go: a comment posted on the code host, or a question the assistant answers under
+        // the line, task or not. On a local branch only the assistant can answer yet, so asking it comes first.
+        editor = Editor(placeholder: "Your comment, or a question for the assistant", discuss: "Ask the assistant", onlyLocal: local, task: p.task)
+        if local {
+            // with one's own data the owner publishes the branch, so nothing can wait to be posted with it
+            if own {
+                editor.comment = "Post on \(there)"
+                editor.notYet = "This branch is not published yet. Publish it first, then post your comment on \(there)."
+            } else {
+                editor.comment = "Post on \(there) with the branch"
+                editor.commentDone = "Kept. It is posted when you publish this branch"
+            }
             editor.first = editor.discuss
-        } else { // once published, a comment is for the people there
-            editor.placeholder = p.task.isEmpty ? "Your comment on this line" : "Your comment, or what to discuss about this line"
-            editor.comment = "Leave a comment"
+        } else {
+            editor.comment = "Post on \(there)"
             editor.commentDone = own ? "Your comment is posted" : nil
             editor.there = there
-            if !p.task.isEmpty { editor.discuss = "Discuss with the assistant"; editor.discussDone = "Sent. The assistant answers in the task's chat" }
             editor.first = editor.comment
         }
 
@@ -475,7 +554,14 @@ extension ChangesPage {
                     + ready.map { "• \($0.title) — \($0.repo), \(Names.branches(base: $0.base, head: $0.head))" },
                 yes: "Approve"), action: approve, then: .task(p.task)))
         }
-        for way in [s.merging(p), s.fixingConflict(p, now: now)] {
+        // a published pull request has its actions in one row under the title; a local branch keeps its ways at the bottom
+        if p.number > 0 {
+            let top = s.pullActions(p, now: now)
+            actionNotes = top.notes
+            actions = top.offers
+            return
+        }
+        for way in [s.merging(p)] + s.fixingConflict(p, now: now).map(Optional.some) {
             switch way {
             case .offer(let offer): offers.append(offer)
             case .note(let note): bottomNotes.append(note)

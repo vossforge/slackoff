@@ -4,8 +4,9 @@
 // The pages where work is read and steered: a task, its changes, a colleague's review.
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
-import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, docRow } from "./parts.js";
+import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow } from "./parts.js";
+import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
 const STEP = { working: "working", done: "done", waiting: "waiting", failed: "failed" };
@@ -332,9 +333,12 @@ export function changesPage(id, query) {
   const settled = settledNotes.length + settledThreads.length, showSettled = prefs.get("showSettled", false);
   const shownNotes = showSettled ? notes : notes.filter((n) => !settledNotes.includes(n));
   const shownThreads = showSettled || query.thread ? threads : threads.filter((x) => !settledThreads.includes(x)); // a link to one comment shows it whatever its state
+  const prConv = "pr:" + id; // questions about a published pull request's lines, task or not
+  if (!local) followConversation(prConv);
   const under = (file, line, side) => [
     shownThreads.filter((x) => x.file === file && x.line === line && side === "new").map(threadBox),
     shownNotes.filter((n) => n.file === file && n.line === line && n.side === side).map(noteBox),
+    local ? null : askedUnder(prConv, file, line, side),
   ];
   const aboveCode = h("p", { class: "muted small row" }, allFiles(id), !settled ? null : [
     h("span", {}, [settledNotes.length ? settledNotes.length + " resolved" : "", settledThreads.length ? settledThreads.length + " answered" : ""].filter(Boolean).join(" and "),
@@ -343,7 +347,8 @@ export function changesPage(id, query) {
   const editor = (file, line, side, code) => {
     const key = `note:${id}:${file}:${line}`;
     const close = () => { delete state.drafts[key]; state.open.editor = null; changed(); };
-    // With the assistant: on a local branch the dialogue lives under the line; once published, it is a question in the task's chat.
+    // With the assistant, task or not: on a local branch the dialogue is a note under the line; once published, a question in the pull request's
+    // own conversation, shown under the line it quotes. The assistant only reads.
     const discuss = async () => {
       const text = (state.drafts[key] || "").trim();
       if (!text) return;
@@ -351,15 +356,17 @@ export function changesPage(id, query) {
         if (await act({ type: "note.add", pr: id, file, line, side, text })) { close(); prefs.set("noteHintSeen", true); }
         return;
       }
-      if (await act({ type: "task.message", task: p.task, text: `> ${file}, line ${line}: ${(code || "").trim().slice(0, 160)}\n${text}` })) {
-        close();
-        notice("Sent. The assistant answers in the task's chat", "info", { label: "Open the chat", run: () => { location.hash = "#/task/" + p.task + "/chat"; } });
-      }
+      close();
+      send(prConv, { type: "pr.ask", pr: id, text: lineQuote(file, line, side, code, text) });
     };
     // For people: it goes to the code host, so it needs a published pull request and one confirmation.
     const comment = async () => {
       const text = (state.drafts[key] || "").trim();
       if (!text) return;
+      if (local && isOwn()) { // with one's own data the owner publishes the branch, so nothing can wait to be posted with it
+        notice(`This branch is not published yet. Publish it first, then post your comment on ${there}.`, "warn");
+        return;
+      }
       if (local) { // nothing leaves the machine yet: it is posted with the branch, on the owner's Approve
         if (await act({ type: "line.comment", pr: id, file, line, side, text }, "Kept. It is posted when you publish this branch")) close();
         return;
@@ -370,17 +377,15 @@ export function changesPage(id, query) {
         return ok;
       });
     };
-    // On a local branch only the assistant can answer, so a comment is for it; once published, a comment is for the people there.
+    // Both, always: the button says where the words go. On a local branch only the assistant can answer yet, so asking it comes first.
     const first = local ? discuss : comment;
+    const askButton = h("button", { class: local ? "primary with-icon button" : "with-icon button", onclick: discuss }, icon("spark"), "Ask the assistant", local ? [" ", sendKeys()] : null);
+    const postButton = h("button", { class: local ? "" : "primary", onclick: comment }, local && !isOwn() ? `Post on ${there} with the branch` : `Post on ${there}`, local ? null : [" ", sendKeys()]);
     return h("div", { class: "under editor" },
-      input(key, { rows: 3, placeholder: local ? "Your comment: the assistant answers here, under the line" : p.task ? "Your comment, or what to discuss about this line" : "Your comment on this line", "aria-label": `Comment on line ${line}`, autofocus: true,
+      input(key, { rows: 3, placeholder: "Your comment, or a question for the assistant", "aria-label": `Comment on line ${line}`, autofocus: true,
         onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); first(); } } }),
-      h("div", { class: "row" },
-        local ? h("button", { class: "primary", onclick: discuss }, "Comment ", sendKeys()) // a note for colleagues would go with the branch, and the app publishes nothing
-          : [h("button", { class: "primary", onclick: comment }, "Leave a comment ", sendKeys()),
-              p.task ? h("button", { class: "with-icon button", onclick: discuss }, icon("spark"), "Discuss with the assistant") : null],
-        h("button", { class: "quiet", onclick: close }, "Close"),
-        local ? h("span", { class: "muted small" }, "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.") : null));
+      h("div", { class: "row" }, local ? [askButton, postButton] : [postButton, askButton],
+        h("button", { class: "quiet", onclick: close }, "Close")));
   };
 
   const toApprove = (x) => x.state === "ready" || x.unpublished === "ready"; // a local branch, or new commits of a published one
@@ -405,6 +410,7 @@ export function changesPage(id, query) {
       p.task ? h("p", { class: "muted" }, h("a", { href: "#/task/" + p.task }, p.task), t ? " · " + t.title : "") : null,
       h("div", { class: "title-row" }, h("h1", {}, p.title), stateBadge(p), hostLink(p.link, p.host)),
       h("p", { class: "muted" }, prName(p), " · " + branches(p), p.baseWarning ? h("span", { class: "warn" }, " · " + p.baseWarning) : null),
+      prActions(p),
       p.reviewers?.length || canAsk(p) ? h("p", { class: "muted small row" }, p.reviewers?.length ? h("span", {}, "Reviewers: ", reviewersLine(p)) : null, canAsk(p) ? askReview(p) : null) : null),
     siblings.length > 1 ? h("nav", { class: "pr-tabs", "aria-label": "Pull requests of this task" }, siblings.map(other)) : null,
     v.turn === "assistant" ? workingPlaque(p, t) : h("div", { class: "banner with-action turn-" + v.turn },
@@ -429,7 +435,7 @@ export function changesPage(id, query) {
       unfixed ? h("span", { class: "muted" }, unfixed === 1 ? "The assistant is still fixing one note." : `The assistant is still fixing ${unfixed} notes.`) : null,
       toApprove(p) && p.approved ? h("span", { class: "muted" }, "You approved this; the command to publish it is above.") : null,
       toApprove(p) && !p.approved ? h("button", { class: "primary", disabled: unfixed > 0, onclick: approve }, "Approve") : null,
-      mergeControl(p), conflictControl(p))]);
+      local ? conflictControl(p) : null)]);
 }
 
 // --- the tests of a pull request: on the code host, the assistant's own, and clicked through ---
@@ -475,7 +481,10 @@ function scrollToThread(id, thread) {
 
 export function reviewPage(id) {
   const s = state.snap, r = byId(s.reviewRequests, id);
-  if (!r) return empty("This review request no longer exists.");
+  if (!r) { // answered or closed since the link was made: no dead end, the way to the code host stays
+    const seen = reviewSeen(id);
+    return h("div", {}, empty("It no longer waits for your review."), seen ? h("p", { class: "muted" }, link(seen.link, (seen.name || "The pull request") + " on " + (seen.host || "the code host") + " ↗")) : null);
+  }
   const conv = "review:" + id, own = isOwn(), there = r.host || "the code host";
   if (state.watching !== conv) { state.watching = conv; watchConversation(conv, 4000, 30000); }
   if (state.diffs[id] === undefined) loadDiff(id);
@@ -500,19 +509,19 @@ export function reviewPage(id) {
       const text = (state.drafts[key] || "").trim();
       if (text && await act({ type: "review.comment", id, file, line, side, text })) close();
     };
+    // whether or not the assistant reviewed it: it reads the code and answers under the line
     const ask = () => {
       const text = (state.drafts[key] || "").trim();
       if (!text) return;
-      send(conv, { type: "review.ask", id, text: `> ${file}, line ${line}: ${(code || "").trim().slice(0, 160)}\n${text}` });
+      send(conv, { type: "review.ask", id, text: lineQuote(file, line, side, code, text) });
       close();
     };
     return h("div", { class: "under editor" },
-      input(key, { rows: 3, placeholder: "Your comment on this line", "aria-label": `Comment on line ${line}`, autofocus: true, onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); add(); } } }),
+      input(key, { rows: 3, placeholder: "Your comment, or a question for the assistant", "aria-label": `Comment on line ${line}`, autofocus: true, onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); add(); } } }),
       h("div", { class: "row" },
-        h("button", { class: "primary", onclick: add }, "Add to my review ", sendKeys()),
-        r.status === "ready" ? h("button", { onclick: ask }, "Ask the assistant instead") : null,
-        h("button", { class: "quiet", onclick: close }, "Close"),
-        h("span", { class: "muted small" }, "Nothing is posted until you send the review.")));
+        h("button", { class: "primary", onclick: add, title: `Posted on ${there} under your name when you send the review` }, "Add to my review ", sendKeys()),
+        h("button", { class: "with-icon button", onclick: ask }, icon("spark"), "Ask the assistant"),
+        h("button", { class: "quiet", onclick: close }, "Close")));
   };
 
   const verdict = (kind) => {
@@ -552,7 +561,7 @@ export function reviewPage(id) {
                 start("Review again", false)) : null])],
     whole.length ? section("Comments on the whole pull request", whole.map(draftBox)) : null,
     section("Changes", [Array.isArray(state.diffs[id]) && state.diffs[id].length ? h("p", { class: "muted small row" }, allFiles(id)) : null, diffView(id, state.diffs[id], {
-      under: (file, line, side) => r.drafts.filter((d) => d.file === file && d.line === line && (d.side || "new") === side).map(draftBox),
+      under: (file, line, side) => [r.drafts.filter((d) => d.file === file && d.line === line && (d.side || "new") === side).map(draftBox), askedUnder(conv, file, line, side)],
       editor, code: (ask) => openCode(id, ask), marked: (file) => r.drafts.some((d) => d.file === file),
     })]),
     !r.verdict && Array.isArray(state.diffs[id]) ? h("footer", { class: "bottom-bar" },

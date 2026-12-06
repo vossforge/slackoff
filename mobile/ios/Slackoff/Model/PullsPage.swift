@@ -41,12 +41,14 @@ struct PullRow: Equatable, Identifiable, Sendable {
     var next = ""
     var wrong = false
     var to: Place?
+    /// The pull request on its code host, a small "↗" after the facts; empty when there is none.
+    var out = ""
 }
 
 extension Names {
     static let checkStates = ["ok": "checks passed", "fail": "checks failing", "running": "checks running", "none": "no checks", "unknown": "checks not readable"]
     static let checkGlyphs = ["ok": "✓", "fail": "✕", "running": "●", "none": "○", "unknown": "?"]
-    static let reviewStates = ["new": "Waits for your review", "starting": "the assistant is starting", "working": "the assistant is working",
+    static let reviewStates = ["new": "not started", "starting": "the assistant is starting", "working": "the assistant is working",
                                "ready": "the assistant's review is ready", "error": "stopped with an error"]
 
     /// "main ← feature": the branch it merges into first, as the code host shows it.
@@ -96,6 +98,7 @@ extension PullsPage {
         let v = s.derived.prs[p.id] ?? TurnView()
         let checks = Names.checkStates[p.checksState] != nil ? p.checksState : "none"
         var row = PullRow(id: p.id, title: p.title, badge: p.number == 0 ? "Local" : Names.states[p.state] ?? "", to: .changes(p.id))
+        row.out = HomePage.secure(p.link)
         if p.number != 0 {
             row.checks = (Names.checkGlyphs[checks] ?? "") + " " + (Names.checkStates[checks] ?? "")
             row.checksFail = checks == "fail"
@@ -111,11 +114,12 @@ extension PullsPage {
 
     private static func row(_ r: ReviewRequest, _ s: Snapshot, _ now: Date) -> PullRow {
         var row = PullRow(id: "review:" + r.id, title: r.title, to: .review(r.id))
+        row.out = HomePage.secure(r.link)
         row.facts = [s.person(r.author), Names.pullRequest(repo: r.repo, number: r.number, host: r.host), Names.branches(base: r.base, head: r.head),
                      "asked " + Words.ago(r.time, now: now)]
         row.next = r.judged ? (r.verdict == "approve" ? "You approved it " : "You asked for changes ") + Words.ago(r.verdictTime, now: now)
             : !r.drafts.isEmpty ? (r.drafts.count == 1 ? "One comment is not posted yet" : "\(r.drafts.count) comments are not posted yet")
-            : Names.reviewStates[r.status] ?? r.status
+            : s.isOwn ? "Waits for your review" : Names.reviewStates[r.status] ?? r.status
         return row
     }
 }

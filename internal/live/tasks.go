@@ -399,9 +399,14 @@ func (l *Live) taskJob(t store.Task, engine agents.Engine, kind playbook.Kind, w
 		return job{}, err
 	}
 	rules += l.learnedRules(kind, t.Repo, false)
-	use := playbook.Pick(engine.ID, work, c.model, effortFor(engine.ID, c.effort))
+	// the model by the size of the task: its words, and for building its plan
+	signs := playbook.Signs{Text: t.Title + "\n" + t.Text, Failed: failedLast(t)}
+	if work == playbook.Build {
+		signs.Plan = t.Plan
+	}
+	use, note := l.choose(engine.ID, work, signs, playbook.Choice{Model: c.model, Effort: effortFor(engine.ID, c.effort)})
 	j := job{scope: taskScope(t.Key), engine: engine, program: program, kind: kind, dir: l.folder(t.Key), access: access, work: work,
-		rules: rules, also: l.withAttached(taskScope(t.Key), also, nil), model: use.Model, effort: use.Effort, shorten: !set.Schedule.NoCleanup}
+		rules: rules, also: l.withAttached(taskScope(t.Key), also, nil), model: use.Model, effort: use.Effort, note: note, shorten: !set.Schedule.NoCleanup}
 	if access == runner.Write && kind == playbook.Task {
 		j.push, j.protected, j.env = l.pushFor(t)
 	}

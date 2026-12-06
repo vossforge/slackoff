@@ -15,6 +15,8 @@ import Observation
 final class Store {
     private(set) var address: ServerAddress?
     private(set) var snapshot: Snapshot?
+    /// The review requests seen, with the way to each on its code host: one answered or closed meanwhile still has its way there.
+    private(set) var reviewsSeen: [String: OutLink] = [:]
     private(set) var session: SessionInfo?
     /// The server did not answer the last time it was asked.
     private(set) var offline = false
@@ -46,7 +48,7 @@ final class Store {
     private(set) var codes: [String: CodeRead] = [:]
     /// Assistant answers shown whole, or only their first paragraph. Kept on this phone.
     var fullAnswers: Bool {
-        didSet { remembered.set(fullAnswers, forKey: AnswersBox.key) }
+        didSet { remembered.set(!fullAnswers, forKey: AnswersBox.key) }
     }
     /// How a kept passphrase is unlocked ("Face ID"); nil while none is kept or the phone cannot check the owner.
     private(set) var unlockWith: String?
@@ -119,7 +121,7 @@ final class Store {
         self.bell = bell
         self.connectTo = connectTo
         now = clock()
-        fullAnswers = remembered.object(forKey: AnswersBox.key) as? Bool ?? true
+        fullAnswers = !remembered.bool(forKey: AnswersBox.key)
         keepPassphrase = remembered.object(forKey: Self.keepKey) as? Bool ?? true
         notify = remembered.bool(forKey: Self.notifyKey)
         checkVault()
@@ -132,7 +134,20 @@ final class Store {
     var needsLogin: Bool { session?.needsLogin ?? false }
 
     /// Home in words, as of now.
-    var home: HomePage? { snapshot.map { HomePage($0, now: now) } }
+    var home: HomePage? { snapshot.map { HomePage($0, now: now, refreshing: refreshing) } }
+
+    /// Reading everything again was pressed and has not finished: when, and whether the server has said it reads since.
+    private(set) var refreshPressed: (at: Date, seen: Bool)?
+
+    /// A press that never hears back stops turning after this long.
+    static let pressLimit: TimeInterval = 3 * 60
+
+    /// Reading the chat, the code host and the tracker again is under way: the server says so, or it was just pressed (three minutes at most).
+    var refreshing: Bool {
+        if snapshot?.chat.looking == true { return true }
+        guard let p = refreshPressed else { return false }
+        return now.timeIntervalSince(p.at) < Self.pressLimit
+    }
 
     /// The owner's projects in words; with `all`, every project in short.
     func projects(all: Bool = false) -> ProjectsPage { snapshot.map { ProjectsPage($0, all: all, now: now) } ?? ProjectsPage() }
@@ -479,10 +494,35 @@ final class Store {
     // MARK: acting
 
     /// Sends one thing the owner did. Says whether the server took it; a refusal is always put into words.
+    /// A mark on an error shows at once, before the server answers, and a refusal takes it back.
     @discardableResult
     func act(_ action: Action, done: String? = nil, undo: Action? = nil) async -> Bool {
         guard let backend else { return false }
-        return await sent({ try await backend.act(action) }, done: done, undo: undo)
+        let id = action.type == "error.mark" ? action.id : nil
+        let before = id.flatMap { id in snapshot?.errors.groups.first { $0.id == id }?.mark }
+        if let id, before != nil { markError(id, action.mark ?? "") }
+        let taken = await sent({ try await backend.act(action) }, done: done, undo: undo)
+        if !taken, let id, let before, snapshot?.errors.groups.first(where: { $0.id == id })?.mark == (action.mark ?? "") {
+            markError(id, before)
+        }
+        return taken
+    }
+
+    private func markError(_ id: String, _ mark: String) {
+        guard let i = snapshot?.errors.groups.firstIndex(where: { $0.id == id }) else { return }
+        snapshot?.errors.groups[i].mark = mark
+    }
+
+    /// Reads the chat, the code host and the tracker again. The button turns at once; it stops when the
+    /// server has read them, when it refuses (said as any refusal), or after three minutes at most.
+    @discardableResult
+    func refreshContext() async -> Bool {
+        let at = clock()
+        now = at
+        refreshPressed = (at, false)
+        let ok = await act(Action(type: "context.refresh"))
+        if refreshPressed?.at == at && (!ok || snapshot?.chat.looking != true) { refreshPressed = nil }
+        return ok
     }
 
     /// Applies the app's own code after a change, or puts the line about it away: "apply" or "dismiss".
@@ -513,7 +553,7 @@ final class Store {
     }
 
     /// Says one sentence to the owner.
-    func say(_ text: String) { notice = Notice(text: text) }
+    func say(_ text: String, wrong: Bool = false) { notice = Notice(text: text, wrong: wrong) }
 
     func dismissNotice() { notice = nil }
 
@@ -814,7 +854,12 @@ final class Store {
 
     private func take(_ snap: Snapshot) {
         if Self.isLate(snap, after: snapshot) { return }
+        // a press of the refresh button lasts until the server has been seen reading and then stops
+        if let p = refreshPressed { refreshPressed = snap.chat.looking ? (p.at, true) : p.seen ? nil : p }
         snapshot = snap
+        for r in snap.reviewRequests where r.link.hasPrefix("https://") {
+            reviewsSeen[r.id] = OutLink(label: "The pull request on " + (r.host.isEmpty ? "the code host" : r.host), link: r.link)
+        }
         if session != nil { session?.mode = snap.app.mode }
         offline = false
         loaded = true

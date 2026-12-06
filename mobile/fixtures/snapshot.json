@@ -1581,6 +1581,20 @@
   "items": [
    {
     "id": "c3",
+    "count": 3,
+    "merged": [
+     "dm-viktor/p3001",
+     "dm-viktor/p3002"
+    ],
+    "before": {
+     "you": "Dark mode is planned for next quarter, after the checkout work.",
+     "thread": [
+      {
+       "mine": true,
+       "text": "Dark mode is planned for next quarter, after the checkout work."
+      }
+     ]
+    },
     "kind": "wants_work",
     "task": "",
     "who": "Viktor Brandt",
@@ -1782,7 +1796,13 @@
      }
     ],
     "days": null,
-    "source": "#alerts"
+    "source": "#alerts",
+    "reaction": {
+     "by": "Dana",
+     "kind": "emoji",
+     "emoji": ":eyes:",
+     "text": "Dana · :eyes:"
+    }
    }
   ]
  },

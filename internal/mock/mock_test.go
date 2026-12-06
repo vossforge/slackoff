@@ -6,6 +6,7 @@ package mock
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +114,7 @@ func TestSeedShowsEveryKindOfTurn(t *testing.T) {
 		"LAN-176": rules.Problem, "LAN-223": rules.Decision,
 		"LAN-169": rules.Idle,
 		"LAN-215": rules.NotStarted, "LAN-230": rules.NotStarted, "LAN-150": rules.Done,
+		"LAN-250": rules.NotStarted, "LAN-251": rules.NotStarted,
 	}
 	seen := map[rules.Turn]bool{}
 	for key, turn := range want {
@@ -559,8 +561,18 @@ func TestAReplyDraftedByTheAssistantAndAReaction(t *testing.T) {
 			t.Fatal("a message the owner reacted to still waits on Home")
 		}
 	}
+	// another emoji takes the place of the first; taken off, nothing is left
+	h.mustDo(action.Action{Type: "chat.react", ID: second.ID, Text: action.Reactions[2]})
+	if c := item(second.ID); c.Reaction != action.Reactions[2] {
+		t.Fatalf("after changing the reaction: %+v", c)
+	}
+	h.mustDo(action.Action{Type: "chat.unreact", ID: second.ID})
+	if c := item(second.ID); c.Reaction != "" || c.ReactedAt != nil {
+		t.Fatalf("after removing the reaction: %+v", c)
+	}
 	h.refused(action.Action{Type: "chat.draft", ID: "nope"}, "no longer exists")
 	h.refused(action.Action{Type: "chat.react", ID: "nope", Text: action.Reactions[0]}, "no longer exists")
+	h.refused(action.Action{Type: "chat.unreact", ID: "nope"}, "no longer exists")
 }
 
 func TestHidingAChatMessageAndBringingItBack(t *testing.T) {
@@ -1034,4 +1046,66 @@ func TestQueueingATaskForTheNight(t *testing.T) {
 	}
 	h.mustDo(action.Action{Type: "task.start", Task: "LAN-215"})
 	h.refused(action.Action{Type: "task.night", Task: "LAN-215"}, "already started")
+}
+
+// The test data has a colleague asking the owner to look at a pull request
+// whose ticket is someone else's: it is on Home with the link and the key.
+func TestSeedHasAnAskToReviewAPullRequestWhoseTicketIsNotTheOwners(t *testing.T) {
+	h := newHarness(t, "")
+	f, d := h.derived()
+	var ask *model.ChatItem
+	for i, c := range f.Chat.Items {
+		if c.PRLink != "" {
+			ask = &f.Chat.Items[i]
+		}
+	}
+	if ask == nil || ask.Ticket == "" || ask.TicketLink == "" || ask.TicketMine {
+		t.Fatalf("the ask to review = %+v", ask)
+	}
+	if !slices.Contains(d.Home.Chat, ask.ID) {
+		t.Errorf("home chat = %v: the ask to review is not on Home", d.Home.Chat)
+	}
+	for _, x := range f.Tasks {
+		if x.Key == ask.Ticket {
+			t.Errorf("%s is one of the owner's tasks: the ticket should be someone else's", x.Key)
+		}
+	}
+}
+
+// Every review Home leads to is an open request of the test data, and one
+// the owner gave a verdict on is no longer listed, nor counted.
+func TestEveryReviewOnHomeIsOneThatWaits(t *testing.T) {
+	h := newHarness(t, "")
+	waits := func() []string {
+		f, d := h.derived()
+		open := map[string]bool{}
+		for _, r := range f.ReviewRequests {
+			open[r.ID] = r.Verdict == nil
+		}
+		ids := slices.Clone(d.Home.Reviews)
+		for _, r := range d.Home.Order {
+			if r.Kind == "review" {
+				ids = append(ids, r.ID)
+			}
+		}
+		for _, id := range ids {
+			if !open[id] {
+				t.Errorf("Home leads to the review %q, which no open request has", id)
+			}
+		}
+		return d.Home.Reviews
+	}
+	before := waits()
+	if !slices.Contains(before, "rr2") {
+		t.Fatalf("reviews = %v, want rr2 among them", before)
+	}
+	_, d := h.derived()
+	count := d.Home.Count
+	h.mustDo(action.Action{Type: "review.submit", ID: "rr2", Verdict: "approve"})
+	if after := waits(); slices.Contains(after, "rr2") {
+		t.Errorf("a review given is still listed: %v", after)
+	}
+	if _, d := h.derived(); d.Home.Count != count-1 {
+		t.Errorf("count = %d, want %d", d.Home.Count, count-1)
+	}
 }

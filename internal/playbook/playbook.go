@@ -28,7 +28,7 @@ const (
 	ColleagueReview Kind = "colleague-review" // drafts for a colleague's pull request
 	Handover        Kind = "handover"         // the note a long conversation continues from
 	Connector       Kind = "connector"        // a read of the tracker or the chat, answered as data for the app
-	ChatSend        Kind = "chat-send"        // one reply or reaction in the team chat, asked by the owner's button
+	ChatSend        Kind = "chat-send"        // one reply, reaction or removed reaction in the team chat, asked by the owner's button
 )
 
 // always goes with every kind; the rest is what that kind adds.

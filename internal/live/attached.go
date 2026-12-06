@@ -35,6 +35,9 @@ func (l *Live) talksHere(scope string) bool {
 	case strings.HasPrefix(scope, reviewPrefix):
 		_, asked := l.pulled(strings.TrimPrefix(scope, reviewPrefix), true)
 		return asked
+	case strings.HasPrefix(scope, pullPrefix):
+		_, mine := l.pulled(strings.TrimPrefix(scope, pullPrefix), false)
+		return mine
 	}
 	return false
 }

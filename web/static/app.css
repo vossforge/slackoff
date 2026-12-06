@@ -218,6 +218,9 @@ ul.plain { list-style: none; padding: 0; }
 .reactions { display: flex; gap: 2px; padding: 2px; }
 .reaction { width: 36px; height: 36px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: none; font-size: 19px; }
 .reaction:hover { background: var(--raised); }
+.reaction.chosen { background: var(--raised); }
+.icon-button.pending { opacity: 0.45; cursor: progress; animation: breathe 1.2s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity: 0.8; } }
 .hide-card:hover { background: var(--raised); color: var(--ink); }
 .row-item:has(.hide-card) .meta { padding-right: 28px; }
 .notice.error { background: var(--warn); color: #fff; }
@@ -328,7 +331,8 @@ strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amb
 .filters input { width: 200px; margin-left: auto; padding: 4px 10px; min-height: 32px; font-size: 13.5px; border-radius: 9px; }
 .err-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px 110px 160px 110px 190px; gap: 12px; align-items: start; padding: 9px 14px; font-size: 14px; }
 .err-row + .err-row { border-top: 1px solid var(--line); }
-.err-head { font-size: 12px; font-weight: 600; color: var(--soft); background: var(--rail); }
+/* the column names: plain words, not a control, so no rail, button look or pointer */
+.err-head { padding-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--soft); background: none; cursor: default; user-select: none; }
 .err-main { margin: 0; min-width: 0; }
 .err-main summary { padding: 0; font-weight: 500; }
 .err-main pre { margin: 6px 0 2px; white-space: pre-wrap; font-size: 12.5px; }
@@ -340,6 +344,8 @@ strong.state-ok { color: var(--good); } strong.state-expiring { color: var(--amb
 .back { margin: 0 0 6px -12px; }
 .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .title-row h1, .title-row .title { margin: 0; }
+.pr-actions { margin: 10px 0 4px; gap: 8px 10px; align-items: center; }
+.pr-actions .merge-reason { font-size: 14px; }
 .star { border: 0; background: none; padding: 0 2px; min-height: 0; font-size: 16px; line-height: 1; color: var(--line-strong); }
 /* beside a card's name the star is a small mark close to the name; beside a page's heading it is as tall as the heading */
 .title-row .title + .star { margin-left: -4px; }
@@ -558,6 +564,19 @@ a.go-row:hover { background: var(--raised); }
 .diff details { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); overflow: hidden; }
 .diff summary { padding: 8px 12px; background: var(--rail); font-weight: 400; }
 .diff details[open] summary { border-bottom: 1px solid var(--line-strong); }
+/* the changed files above the diff, by folder */
+.file-tree { margin: 0 0 12px; font-size: 13px; }
+.file-tree ul { list-style: none; margin: 0; padding: 0 0 0 16px; }
+.file-tree > ul { padding-left: 0; }
+.file-tree li { margin: 2px 0; }
+.diff .file-tree details { border: 0; border-radius: 0; background: none; overflow: visible; }
+.diff .file-tree summary { padding: 2px 0; background: none; }
+.diff .file-tree details[open] summary { border-bottom: 0; }
+.tree-head { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.tree-name, .tree-link { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.tree-name { font-weight: 600; }
+.tree-link { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent); cursor: pointer; text-align: left; }
+.tree-link:hover { text-decoration: underline; }
 .file-head { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .file-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 600; }
 .diffstat { font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
@@ -597,6 +616,7 @@ a.go-row:hover { background: var(--raised); }
 dialog.sheet { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); padding: 24px; width: min(520px, calc(100vw - 32px)); box-shadow: 0 24px 60px rgb(0 0 0 / 0.25); }
 dialog.sheet::backdrop { background: rgb(20 20 19 / 0.45); }
 dialog.sheet h2 { font-family: var(--serif); font-size: 21px; font-weight: 500; color: var(--ink); }
+dialog.sheet .fix-diff { max-height: 40vh; overflow: auto; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 dialog.sheet .record > * + * { margin-top: 12px; }
 /* The code beyond the changes: a whole file, the list of files, or where a name is used. */
 dialog.sheet.code-sheet { width: min(1120px, calc(100vw - 32px)); max-width: none; height: min(88vh, 940px); max-height: none; padding: 14px 18px 12px; }
@@ -1016,11 +1036,30 @@ details.why > p { margin: 4px 0 0; }
   .board { animation: none; mask-image: none; }
 }
 
-/* The team lead's view: one row per person, facts only. */
-.team-rows { margin: 12px 0; }
-.team-row { display: grid; grid-template-columns: minmax(10em, 1fr) auto; gap: 2px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.team-row .team-facts { text-align: right; }
-.team-row .team-fold { grid-column: 1 / -1; }
-.team-row .team-fold.stuck > summary { color: var(--warn); }
-.team-items li { margin: 4px 0; }
-@media (max-width: 760px) { .team-row { grid-template-columns: 1fr; } .team-row .team-facts { text-align: left; } }
+/* The team lead's view: one card per person, its state in a tag or two. */
+.team-group { font-size: 15px; font-weight: 600; color: var(--soft); margin: 20px 0 10px; }
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; margin-bottom: 8px; }
+.team-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.team-card:hover { border-color: var(--line-strong); }
+.team-face { padding: 14px 16px 6px; }
+.team-name { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.team-load { margin-left: auto; }
+.team-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.team-tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; line-height: 1.5; }
+.team-tag.tag-red { background: var(--warn-soft); color: var(--warn); }
+.team-tag.tag-orange { background: var(--accent-soft); color: var(--accent); }
+.team-tag.tag-gray { background: var(--raised); color: var(--soft); }
+.team-card .team-more { margin: 0 8px 6px; font-size: 13px; color: var(--soft); }
+.team-details { border-top: 1px solid var(--line); padding: 12px 16px; }
+.team-items li { margin: 0 0 10px; padding-left: 10px; border-left: 2px solid transparent; }
+.team-items li.bar-red { border-left-color: var(--warn); }
+.team-items li.bar-orange { border-left-color: var(--accent); }
+.team-items li.bar-gray { border-left-color: var(--line-strong); }
+.team-merged { margin: 4px 0 0; }
+.team-who-list li { margin: 6px 0; }
+@media (max-width: 760px) { .team-grid { grid-template-columns: 1fr; } .team-face { cursor: pointer; min-height: 48px; } }
+
+/* what was said with the person just before a message: one quiet line, the thread behind it */
+.before { margin: 2px 0 0; }
+.before summary { cursor: pointer; }
+.before-thread p { margin: 2px 0 0 12px; }

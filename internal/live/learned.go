@@ -248,7 +248,7 @@ func (l *Live) study(id string) error {
 		return err
 	}
 	// The strongest model reads the code: a wrong rule here is repeated in every task.
-	use := playbook.For(engine.ID, playbook.Review)
+	use, _ := l.choose(engine.ID, playbook.Review, playbook.Signs{}, playbook.Choice{})
 	reader := job{scope: scopeLearning, engine: engine, program: program, kind: playbook.General, access: runner.ReadOnly,
 		work: playbook.Review, rules: rules, model: use.Model, effort: use.Effort}
 	writer := reader

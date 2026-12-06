@@ -29,6 +29,12 @@ import com.vossforge.slackoff.net.Backend
 import com.vossforge.slackoff.net.ServerProblem
 import com.vossforge.slackoff.net.SessionInfo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.vossforge.slackoff.model.ChatLook
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -77,8 +83,15 @@ class PretendServer : Backend {
     val acted = mutableListOf<Action>()
     var actAnswer: Result<Snapshot> = Result.success(Fixture.snapshot)
 
+    /** While set, the server takes its time to answer what the owner did. */
+    var actWaits: CompletableDeferred<Unit>? = null
+    /** Runs while the server has the action and has not answered yet. */
+    var whileActing: () -> Unit = {}
+
     override suspend fun act(action: Action): Snapshot {
         acted += action
+        whileActing()
+        actWaits?.await()
         return actAnswer.getOrThrow()
     }
 
@@ -237,7 +250,7 @@ class StoreTest {
         assertEquals("100.64.0.5:7878", store.shown.address?.shown)
         assertTrue(store.shown.loaded)
         assertFalse(store.shown.offline)
-        assertEquals("replies:lantern/web#388", store.shown.home?.sections?.first()?.cards?.first()?.id) // Home in the server's order
+        assertEquals("replies:lantern/web#388", store.shown.home?.sections?.get(1)?.cards?.first()?.id) // each block in the server's order
         store.pause()
 
         val again = store()
@@ -427,6 +440,74 @@ class StoreTest {
 
         assertTrue(store.act(Action("message.sent", id = "m1"), done = "Noted"))
         assertEquals(Notice("Noted"), store.shown.notice)
+        store.pause()
+    }
+
+    @Test
+    fun `the refresh button turns from the press on, until the reading is over`() = runTest {
+        var now = Fixture.now
+        val store = store { now }
+        store.connect("127.0.0.1")
+        assertFalse(store.shown.refreshing)
+        fun at(time: String, looking: Boolean) = Fixture.changed { tree ->
+            tree.with("fetchedAt", time).with("chat", JsonObject(tree["chat"]!!.jsonObject + ("looking" to JsonPrimitive(looking))))
+        }
+
+        // pressed: it turns before the server has answered, and Home says it is looking
+        val slow = CompletableDeferred<Unit>()
+        server.actWaits = slow
+        server.actAnswer = Result.success(at("2026-12-04T18:58:10Z", true))
+        val pressed = async { store.refreshContext() }
+        runCurrent()
+        assertTrue("it turns at once", store.shown.refreshing)
+        assertEquals("Looking, about a minute…", store.shown.home?.chatLook?.text)
+        assertEquals(true, store.shown.home?.chatLook?.looking)
+        // the server says it reads: it goes on turning until the reading is over
+        slow.complete(Unit)
+        assertTrue(pressed.await())
+        assertEquals(listOf(ChatLook.refresh), server.acted)
+        assertTrue(store.shown.refreshing)
+        server.push(at("2026-12-04T18:58:40Z", false))
+        runCurrent()
+        assertFalse("it stops once the reading is over", store.shown.refreshing)
+
+        // the reading was over by the time the server answered: it stops
+        server.actWaits = null
+        server.actAnswer = Result.success(at("2026-12-04T18:59:00Z", false))
+        assertTrue(store.refreshContext())
+        assertFalse(store.shown.refreshing)
+
+        // the server refuses: it stops, and the refusal is said
+        server.actAnswer = Result.failure(ServerProblem.Refused("Not now"))
+        assertFalse(store.refreshContext())
+        assertFalse(store.shown.refreshing)
+        assertEquals(Notice("Not now", wrong = true), store.shown.notice)
+
+        // no answer for three minutes: it stops turning all the same
+        server.actWaits = CompletableDeferred()
+        val stuck = async { store.refreshContext() }
+        runCurrent()
+        assertTrue(store.shown.refreshing)
+        now = now.plusSeconds(181)
+        advanceTimeBy(31.seconds) // the clock on the screen moves on
+        assertFalse("three minutes at most", store.shown.refreshing)
+        stuck.cancel()
+        store.pause()
+    }
+
+    @Test
+    fun `a mark on an error shows at once and a refusal takes it back`() = runTest {
+        val store = store()
+        store.connect("127.0.0.1")
+        fun mark() = store.shown.snapshot?.errors?.groups?.first { it.id == "payment-timeout" }?.mark
+        var meanwhile: String? = null
+        server.whileActing = { meanwhile = mark() }
+
+        server.actAnswer = Result.failure(ServerProblem.Refused("This error is not there anymore"))
+        assertFalse(store.act(Action("error.mark", id = "payment-timeout", mark = "on_it")))
+        assertEquals("pressed before the server answered", "on_it", meanwhile)
+        assertEquals("the refusal took it back", "", mark())
+        assertEquals(Notice("This error is not there anymore", wrong = true), store.shown.notice)
         store.pause()
     }
 
@@ -714,5 +795,8 @@ class StoreTest {
         assertFalse(kept.fullAnswers)
         assertFalse(store.shown.fullAnswers)
         assertFalse("a new start remembers it", store().shown.fullAnswers)
+        store.showFullAnswers(true)
+        assertTrue(store().shown.fullAnswers)
+        assertTrue("whole answers until the owner chooses", Kept().fullAnswers)
     }
 }

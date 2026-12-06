@@ -53,6 +53,10 @@ type state struct {
 	// demo shows it; turned off later, it stays off. A state saved before
 	// the demo showed it has none and is turned on once.
 	TeamShown bool `json:"teamShown,omitempty"`
+	// Stowed are the projects the owner hid, with their tasks, to be shown
+	// again as they were.
+	Stowed      []model.Project `json:"stowed,omitempty"`
+	StowedTasks []model.Task    `json:"stowedTasks,omitempty"`
 }
 
 // Mock implements source.Source.
@@ -368,6 +372,10 @@ func draftReply(c model.ChatItem, hint string) string {
 	first, _, _ := strings.Cut(c.Who, " ")
 	if hint != "" {
 		return fmt.Sprintf("Hi %s, %s. Tell me if you need anything else from me.", first, strings.TrimRight(hint, ". "))
+	}
+	if c.Before != nil && c.Kind == "wants_reply" {
+		// it goes on from what was said before
+		return fmt.Sprintf("Hi %s, thanks for waiting on the tests. Yes, I will look at it before standup.", first)
 	}
 	switch c.Kind {
 	case "answered_me":
@@ -950,6 +958,28 @@ func (m *Mock) do(a action.Action) error {
 			}
 		})
 
+	case "project.overview":
+		var p *model.Project
+		for i := range m.st.Projects {
+			if m.st.Projects[i].ID == a.Scope {
+				p = &m.st.Projects[i]
+			}
+		}
+		if p == nil {
+			return errNotFound
+		}
+		p.BriefWriting, p.BriefError = true, ""
+		agent, project := "overview:"+p.ID, p.ID
+		m.startAgent(agent, "", "Writing the overview of "+p.Name)
+		m.soon(ReviewDelay, func() {
+			m.stopAgent(agent)
+			for i := range m.st.Projects {
+				if p := &m.st.Projects[i]; p.ID == project {
+					p.BriefWriting, p.Brief = false, m.overviewOf(p)
+				}
+			}
+		})
+
 	case "chat.draft":
 		c := m.chatItem(a.ID)
 		if c == nil {
@@ -969,6 +999,13 @@ func (m *Mock) do(a action.Action) error {
 			return errNotFound
 		}
 		c.Reaction, c.ReactedAt = a.Text, &now
+
+	case "chat.unreact":
+		c := m.chatItem(a.ID)
+		if c == nil {
+			return errNotFound
+		}
+		c.Reaction, c.ReactedAt = "", nil
 
 	case "chat.hide", "chat.unhide":
 		for i := range m.st.Chat.Items {
@@ -1219,6 +1256,71 @@ func (m *Mock) do(a action.Action) error {
 		}
 		t.Closed, t.Awaiting, t.Problem = true, nil, ""
 		m.say("task:"+t.Key, "event", "You closed the task.")
+	case "pr.fixConflicts":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		if pr.Task != "" {
+			return m.do(action.Action{Type: "task.fixConflicts", Task: pr.Task})
+		}
+		if !pr.Conflict {
+			return refuse("It no longer conflicts with %s", pr.Base)
+		}
+		if pr.Fix != nil && pr.Fix.Running {
+			return refuse("The assistant is fixing it already")
+		}
+		id, head, base := pr.ID, pr.Head, pr.Base
+		pr.Fix = &model.ConflictFix{Asked: now, Running: true, Step: "Merging " + base + " into " + head}
+		conv := "conflict:" + id
+		m.startAgent(conv, "", "Resolving the merge conflict of "+head)
+		m.soon(NoteFixDelay, func() {
+			m.stopAgent(conv)
+			if pr := m.pr(id); pr != nil && pr.Fix != nil && pr.Fix.Asked.Equal(now) {
+				pr.Fix.Running, pr.Fix.Step, pr.Fix.Ready = false, "", true
+				pr.Fix.Files, pr.Fix.Tests = []string{"src/footer.tsx"}, "passed"
+				pr.Fix.Diff = demoFixDiff
+			}
+		})
+
+	case "pr.pushFix":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		if pr.Fix == nil || pr.Fix.Running || !pr.Fix.Ready {
+			return refuse("There is no fix to push; ask the assistant for one first")
+		}
+		pr.Conflict, pr.Fix, pr.Updated = false, nil, now
+
+	case "pr.close":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		switch {
+		case pr.Number == 0:
+			return refuse("This branch is not published yet")
+		case pr.State == model.PRMerged:
+			return refuse("It is already merged")
+		}
+		m.st.PullRequests = slices.DeleteFunc(m.st.PullRequests, func(p model.PullRequest) bool { return p.ID == a.PR })
+
+	case "pr.ask":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		if pr.Number == 0 {
+			return refuse("This branch is not published yet")
+		}
+		conv := "pr:" + pr.ID
+		m.say(conv, "owner", a.Text)
+		m.conversation(conv).State = model.ConvWorking
+		m.soon(ReplyDelay, func() {
+			m.say(conv, "assistant", "In the demo there is no real assistant, just a note pretending to be one. With your agents connected the answer about this line would appear here, under it.")
+			m.conversation(conv).State = model.ConvDone
+		})
 
 	case "task.release":
 		t := m.task(a.Task)
@@ -1383,10 +1485,7 @@ func (m *Mock) do(a action.Action) error {
 	case "error.mark":
 		for i := range m.st.Errors.Groups {
 			if g := &m.st.Errors.Groups[i]; g.ID == a.ID {
-				g.Mark = a.Mark
-				if a.Mark == "on_it" || a.Mark == "checked" {
-					g.Reacted = true
-				}
+				g.Mark = a.Mark // the owner's own mark, not a reaction in the channel: the row keeps its place
 				return nil
 			}
 		}
@@ -1511,3 +1610,15 @@ func closing(t model.Task, prs []model.PullRequest) *model.Closing {
 	}
 	return &model.Closing{Safe: true, Text: "Its commits are published and stay on the code host."}
 }
+
+// demoFixDiff is what the assistant's merge of a conflicted branch changed, in the demo.
+const demoFixDiff = `diff --cc src/footer.tsx
+--- a/src/footer.tsx
++++ b/src/footer.tsx
+@@@ -1,3 -1,3 +1,3 @@@
+  export const links = [
+- 	"home", "about",
+ -	"home", "help",
+++	"home", "about", "help",
+  ];
+`

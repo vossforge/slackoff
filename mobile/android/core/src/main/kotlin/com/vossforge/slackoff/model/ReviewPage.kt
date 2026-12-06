@@ -35,6 +35,8 @@ data class ReviewPage(
     val noCode: String? = null,
     val writing: Writing? = null,
     val verdicts: List<Verdict> = emptyList(),
+    /** The pull request on its code host. */
+    val hostLink: HostLink? = null,
 ) {
     data class Asks(val who: String, val note: String)
 
@@ -59,12 +61,12 @@ data class ReviewPage(
      */
     data class DraftBox(val id: String, val file: String = "", val line: Int = 0, val side: String = "new", val by: String, val text: String, val open: Boolean = true)
 
-    /** `ask` is "Ask the assistant instead"; empty while the assistant has not read the changes. */
+    /** Both, whenever the review can still be written: a comment kept for the review, or the same words as a question for the assistant. */
     data class Writing(
-        val placeholder: String = "Your comment on this line",
+        val placeholder: String = "Your comment, or a question for the assistant",
         val add: String = "Add to my review",
-        val ask: String = "",
-        val hint: String = "Nothing is posted until you send the review.",
+        val ask: String = "Ask the assistant",
+        val hint: String = "",
     )
 
     /**
@@ -88,6 +90,7 @@ data class ReviewPage(
     )
 
     companion object {
+        const val GONE = "It no longer waits for your review."
         const val START = "Ask the assistant for a review"
         const val START_NOTE = "The assistant only prepares drafts. Nothing is published without you."
         const val READING = "The assistant is reading the changes…"
@@ -96,7 +99,7 @@ data class ReviewPage(
         const val AGAIN = "Review again"
 
         /** What the owner wrote about a line, as a question for the assistant: the line is quoted above the words. */
-        fun question(file: String, line: Int, code: String, text: String) = "> $file, line $line: ${code.trim().firstSigns(160)}\n$text"
+        fun question(file: String, line: Int, code: String, text: String, side: String = "new") = LineAsk.quote(file, line, side, code, text)
     }
 }
 
@@ -116,6 +119,7 @@ fun reviewPage(s: Snapshot, id: String, changes: Changes?, now: Instant): Review
         name = (listOf(pr, "by " + s.person(r.author), Names.branches(r.base, r.head)) + if (r.tickets.isEmpty()) emptyList() else listOf(r.tickets.joinToString(", "))).joinToString(" · "),
         title = r.title,
         explanation = r.explanation,
+        hostLink = HostLink.of(r.link, there),
         description = if (s.isOwn) r.description else "",
         verdict = if (r.judged) (if (r.verdict == "approve") "You approved this pull request " else "You asked for changes ") + Words.ago(r.verdictTime, now) + "." else null,
         asks = if (r.judged || !s.isOwn) {
@@ -133,7 +137,7 @@ fun reviewPage(s: Snapshot, id: String, changes: Changes?, now: Instant): Review
             files?.isEmpty() == true -> "Nothing to show yet."
             else -> null
         },
-        writing = if (r.judged) null else ReviewPage.Writing(ask = if (r.status == "ready") "Ask the assistant instead" else ""),
+        writing = if (r.judged) null else ReviewPage.Writing(),
         verdicts = if (r.judged || files == null) emptyList() else verdicts(r, pr, there, own = s.isOwn),
     )
 }

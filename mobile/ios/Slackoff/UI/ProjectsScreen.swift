@@ -15,20 +15,20 @@ struct ProjectsScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 PageHeading(page.title, ask: "projects")
                 if let nothing = page.nothing { Text(nothing).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 18) }
-                ForEach(page.cards) { card in
-                    NavigationLink(value: Place.project(card.id)) {
-                        RowCard {
-                            Text(card.name).font(.system(.title3, design: .serif, weight: .medium)).multilineTextAlignment(.leading)
-                            if !card.focus.isEmpty { Text(card.focus).font(Type.body).multilineTextAlignment(.leading) }
-                            (Text(card.waits ? "● " : "").foregroundStyle(Palette.waiting)
-                                + Text(card.waiting).fontWeight(card.waits ? .semibold : .regular).foregroundStyle(card.waits ? Palette.ink : Palette.soft))
-                                .font(Type.body).padding(.top, 2)
-                            ProgressBar(parts: card.parts).accessibilityLabel(card.progress.replacingOccurrences(of: " · ", with: ", "))
-                            Text(card.progress).font(Type.small).foregroundStyle(Palette.soft).accessibilityHidden(true)
-                            if !card.meeting.isEmpty { Text(card.meeting).font(Type.small).foregroundStyle(Palette.soft).padding(.top, 2) }
+                ForEach(page.cards) { ProjectCardView(card: $0) }
+                if !page.quiet.isEmpty {
+                    Fold(page.quietFold) { ForEach(page.quiet) { ProjectCardView(card: $0) } }
+                }
+                if !page.hidden.isEmpty {
+                    Fold(page.hiddenFold) {
+                        ForEach(page.hidden) { row in
+                            HStack {
+                                Text(row.name).font(Type.body).foregroundStyle(Palette.soft)
+                                Spacer()
+                                Button(ProjectsPage.show) { Task { await store.act(row.show, done: row.done) } }.buttonStyle(PlainButton())
+                            }
                         }
                     }
-                    .buttonStyle(.plain)
                 }
                 if page.others {
                     NavigationLink(value: Place.allProjects) {
@@ -48,6 +48,27 @@ struct ProjectsScreen: View {
             .frame(maxWidth: .infinity)
         }
         .refreshable { await store.refresh() }
+    }
+}
+
+/// A project as a card: its name, what waits, how far it is.
+private struct ProjectCardView: View {
+    var card: ProjectCard
+
+    var body: some View {
+        NavigationLink(value: Place.project(card.id)) {
+            RowCard {
+                Text(card.name).font(.system(.title3, design: .serif, weight: .medium)).multilineTextAlignment(.leading)
+                if !card.focus.isEmpty { Text(card.focus).font(Type.body).multilineTextAlignment(.leading) }
+                (Text(card.waits ? "● " : "").foregroundStyle(Palette.waiting)
+                    + Text(card.waiting).fontWeight(card.waits ? .semibold : .regular).foregroundStyle(card.waits ? Palette.ink : Palette.soft))
+                    .font(Type.body).padding(.top, 2)
+                ProgressBar(parts: card.parts).accessibilityLabel(card.progress.replacingOccurrences(of: " · ", with: ", "))
+                Text(card.progress).font(Type.small).foregroundStyle(Palette.soft).accessibilityHidden(true)
+                if !card.meeting.isEmpty { Text(card.meeting).font(Type.small).foregroundStyle(Palette.soft).padding(.top, 2) }
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -127,6 +148,9 @@ struct ProjectScreen: View {
     @AppStorage("projectView") private var chosen = "board"
     // the document dialog can be open at the start (-writeDocument yes with -project <id>)
     @State private var writing = UserDefaults.standard.string(forKey: "writeDocument") == "yes"
+    @State private var picker = Picker()
+    @State private var pickerOpen = false
+    @State private var asking = false
 
     var body: some View {
         let page = store.project(id)
@@ -134,6 +158,10 @@ struct ProjectScreen: View {
         SubPage(title: "Project") {
             if let page {
                 head(page)
+                if !page.hasOverview {
+                    if !page.overviewError.isEmpty { Text(page.overviewError).font(Type.small).foregroundStyle(Palette.soft) }
+                    overviewButton(page)
+                }
                 switch view {
                 case "overview": overview(page)
                 case "list": list(page)
@@ -141,6 +169,10 @@ struct ProjectScreen: View {
                 }
                 if view != "overview" { below(page) }
                 documents(page)
+                if let hide = page.hide {
+                    Button(ProjectPage.hideLabel) { Task { await store.act(hide, done: page.name + ProjectPage.hidden) } }
+                        .buttonStyle(PlainButton()).padding(.top, 12)
+                }
             } else {
                 Text("This project no longer exists.").font(Type.body).foregroundStyle(Palette.soft)
             }
@@ -244,8 +276,35 @@ struct ProjectScreen: View {
         }
     }
 
+    /// "Write overview", or "Refresh" once one is written, with who writes it; the assistant only reads.
+    @ViewBuilder
+    private func overviewButton(_ page: ProjectPage) -> some View {
+        if !page.overviewButton.isEmpty {
+            let go = {
+                asking = true
+                Task {
+                    await store.act(page.writeOverview(picker), done: ProjectPage.overviewDone)
+                    picker = Picker()
+                    asking = false
+                }
+            }
+            if page.overviewButton == ProjectPage.refresh {
+                HStack(spacing: 8) {
+                    Button(page.overviewButton) { go() }.buttonStyle(PlainButton())
+                    PickerButton(picker: $picker, open: $pickerOpen)
+                }
+                .disabled(asking)
+            } else {
+                WithPicker(label: page.overviewButton, picker: $picker, open: $pickerOpen) { go() }.disabled(asking)
+            }
+        }
+    }
+
     @ViewBuilder
     private func overview(_ page: ProjectPage) -> some View {
+        if page.overviewWriting { Text(ProjectPage.writingOverview).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 4) }
+        if !page.overviewError.isEmpty { Text(page.overviewError).font(Type.small).foregroundStyle(Palette.soft) }
+        overviewButton(page)
         if let o = page.overview {
             SectionTitle("What it is")
             Text(o.about).font(Type.body)
@@ -281,7 +340,7 @@ struct ProjectScreen: View {
                 ForEach(o.decisions, id: \.self) { Text($0).font(Type.body) }
             }
             Text(o.written).font(Type.small).foregroundStyle(Palette.soft).padding(.top, 6)
-        } else {
+        } else if !page.noOverview.isEmpty {
             Text(page.noOverview).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
         }
     }

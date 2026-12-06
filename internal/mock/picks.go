@@ -4,6 +4,7 @@
 package mock
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,9 @@ func (m *Mock) picks() *model.Picks {
 }
 
 func (m *Mock) doPick(a action.Action) error {
+	if a.Type == "pick.set" && a.Scope == "shown" {
+		return m.showProject(a.ID, a.Mode != model.PickHidden)
+	}
 	p := m.picks()
 	list := p.Repos
 	if a.Scope == "project" {
@@ -79,4 +83,73 @@ func (m *Mock) doPick(a action.Action) error {
 		}
 	}
 	return errNotFound
+}
+
+// showProject hides a project of the pages with its tasks, or shows it
+// again as it was; one hidden in the test data from the start comes back
+// empty.
+func (m *Mock) showProject(id string, show bool) error {
+	if !show {
+		i := slices.IndexFunc(m.st.Projects, func(p model.Project) bool { return p.ID == id })
+		if i < 0 {
+			return errNotFound
+		}
+		p := m.st.Projects[i]
+		m.st.Projects = slices.Delete(m.st.Projects, i, i+1)
+		m.st.Stowed = append(m.st.Stowed, p)
+		m.st.HiddenProjects = append(m.st.HiddenProjects, model.HiddenProject{ID: p.ID, Name: p.Name})
+		kept := m.st.Tasks[:0]
+		for _, t := range m.st.Tasks {
+			if t.Project == id && !t.Started {
+				m.st.StowedTasks = append(m.st.StowedTasks, t)
+			} else {
+				kept = append(kept, t)
+			}
+		}
+		m.st.Tasks = kept
+		return nil
+	}
+	h := slices.IndexFunc(m.st.HiddenProjects, func(p model.HiddenProject) bool { return p.ID == id })
+	if h < 0 {
+		return errNotFound
+	}
+	p := model.Project{ID: id, Name: m.st.HiddenProjects[h].Name, DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}}
+	m.st.HiddenProjects = slices.Delete(m.st.HiddenProjects, h, h+1)
+	if i := slices.IndexFunc(m.st.Stowed, func(p model.Project) bool { return p.ID == id }); i >= 0 {
+		p = m.st.Stowed[i]
+		m.st.Stowed = slices.Delete(m.st.Stowed, i, i+1)
+	}
+	m.st.Projects = append(m.st.Projects, p)
+	kept := m.st.StowedTasks[:0]
+	for _, t := range m.st.StowedTasks {
+		if t.Project == id {
+			m.st.Tasks = append(m.st.Tasks, t)
+		} else {
+			kept = append(kept, t)
+		}
+	}
+	m.st.StowedTasks = kept
+	return nil
+}
+
+// overviewOf is the test data's overview of a project, made of its tasks.
+func (m *Mock) overviewOf(p *model.Project) *model.Brief {
+	b := &model.Brief{GeneratedAt: m.now().UTC(), About: p.Name + " as its tasks tell it.", OwnerPart: "You hold its open tasks.",
+		Needs: []model.BriefNeed{}, Blockers: []model.BriefBlocker{}, Decisions: []model.Decision{}, Threads: []model.BriefThread{}, Documents: []model.Artefact{}}
+	area := model.BriefArea{Name: "Tasks", Parts: []model.BriefPart{}}
+	for _, t := range m.st.Tasks {
+		if t.Project != p.ID || len(area.Parts) == 6 {
+			continue
+		}
+		state := "not_started"
+		switch {
+		case t.Closed:
+			state = "done"
+		case t.Started:
+			state = "in_progress"
+		}
+		area.Parts = append(area.Parts, model.BriefPart{Name: t.Title, What: t.Summary, State: state, Tasks: []string{t.Key}})
+	}
+	b.Areas = []model.BriefArea{area}
+	return b
 }

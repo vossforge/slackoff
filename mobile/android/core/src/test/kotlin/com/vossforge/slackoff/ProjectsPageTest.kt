@@ -8,6 +8,9 @@ package com.vossforge.slackoff
 
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.DocumentAsk
+import com.vossforge.slackoff.model.HiddenProject
+import com.vossforge.slackoff.model.Project
+import com.vossforge.slackoff.model.isQuiet
 import com.vossforge.slackoff.model.Picker
 import com.vossforge.slackoff.model.MarkdownBlock
 import com.vossforge.slackoff.model.Place
@@ -320,5 +323,48 @@ class ProjectsPageTest {
         assertEquals("the named come first, the rest keep their places", listOf("LAN-169", "LAN-228", "LAN-204"), again.keys.take(3))
         val up = checkNotNull(again.moved("LAN-228", -1)).settings?.taskOrder.orEmpty()
         assertEquals("another project's task between them stays where it was", listOf("LAN-228", "LAN-169", "LAN-221"), up.take(3))
+    }
+
+    @Test
+    fun `a quiet project waits behind a fold and a hidden one can be shown again`() {
+        val s = Fixture.snapshot.copy(
+            settings = Fixture.snapshot.settings.copy(favourites = emptyList()),
+            projects = Fixture.snapshot.projects + Project("docs", "docs"),
+            hiddenProjects = listOf(HiddenProject("design-tokens", "Design tokens")),
+        )
+        val page = projectsPage(s, zone = utc)
+        assertEquals(listOf("checkout", "search", "other"), page.cards.map { it.id })
+        assertEquals(listOf("docs"), page.quiet.map { it.id })
+        assertEquals("+1 quiet", page.quietFold)
+        assertEquals("Hidden (1)", page.hiddenFold)
+        val row = page.hidden.single()
+        assertEquals("Show", row.button)
+        assertEquals(Action("pick.set", scope = "shown", id = "design-tokens", mode = "other"), row.show)
+        val all = projectsPage(s, all = true, zone = utc)
+        assertTrue("the full list has every project, the quiet too", "docs" in all.cards.map { it.id })
+        assertTrue(all.quiet.isEmpty() && all.hidden.isEmpty())
+        val read = checkNotNull(Snapshot.parse("""{"hiddenProjects":[{"id":"a","name":"A"}],"projects":[{"id":"b","name":"B","briefWriting":true,"briefError":"it broke"}]}"""))
+        assertEquals(listOf(HiddenProject("a", "A")), read.hiddenProjects)
+        assertTrue(read.projects[0].briefWriting)
+        assertEquals("it broke", read.projects[0].briefError)
+        assertFalse("a project whose overview is being written is not quiet", read.isQuiet(read.projects[0]))
+    }
+
+    @Test
+    fun `the overview is written on asking and a project can be hidden`() {
+        val own = checkNotNull(project("other", Fixture.own))
+        assertEquals(ProjectPage.WRITE_OVERVIEW, own.overviewButton)
+        assertFalse(own.overviewWriting)
+        assertEquals(Action("project.overview", scope = "other", model = "", effort = ""), own.writeOverview())
+        assertEquals("the model picked travels", "opus", own.writeOverview(Picker(model = "opus")).model)
+        assertEquals(Action("pick.set", scope = "shown", id = "other", mode = "hidden"), own.hide)
+        assertEquals(ProjectPage.REFRESH, checkNotNull(project("checkout", Fixture.own)).overviewButton)
+
+        val writing = Fixture.own.copy(projects = Fixture.own.projects.map { if (it.id == "other") it.copy(briefWriting = true) else it })
+        val page = checkNotNull(project("other", writing))
+        assertTrue("the overview tab shows while it is written", page.hasOverview)
+        assertTrue(page.overviewWriting)
+        assertEquals("no button while it is written", "", page.overviewButton)
+        assertEquals("", page.noOverview)
     }
 }

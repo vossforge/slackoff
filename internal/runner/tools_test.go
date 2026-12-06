@@ -211,8 +211,17 @@ func TestARefusedReadIsAskedAgain(t *testing.T) {
 	if strings.Contains(allowed, "send_mail") || !strings.Contains(between(second, "--disallowedTools\n", "\n"), "send_mail") || strings.Contains(second, "WebFetch") {
 		t.Errorf("more than reading was allowed:\n%s", second)
 	}
-	if in := readFile(t, path+".in2"); !strings.Contains(in, "mcp__claude_ai_Microsoft_365__read_resource") || strings.Contains(in, "WebFetch") {
+	if in := readFile(t, path+".in2"); !strings.Contains(in, "mcp__claude_ai_Microsoft_365__read_resource") || strings.Contains(in, "WebFetch") || strings.Contains(in, "Answer the owner in") {
 		t.Errorf("asked: %q", in)
+	}
+
+	// The re-ask is the app's own words: it says which language the owner writes in.
+	path = twice(t, claudeUnknownTool, claudeReadsNow)
+	if _, err := Run(context.Background(), Request{Engine: "claude-code", Program: path, Dir: t.TempDir(), Prompt: "Почему бюджет не сходится?", Language: "Russian"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if in := readFile(t, path+".in2"); !strings.HasSuffix(strings.TrimSpace(in), "Answer the owner in Russian.)") {
+		t.Errorf("the re-ask in Russian: %q", in)
 	}
 	// The web stays closed and is named; the tool allowed since is not.
 	if !slices.Equal(res.Blocked, []string{"WebFetch"}) || BlockedLine(res.Blocked) != "Not allowed in this read-only chat: WebFetch." {

@@ -16,8 +16,35 @@ import java.time.ZoneId
 /**
  * @property title "My projects" when some are starred, "Projects" when all are shown, "All projects" for the full list.
  * @property others the starred ones are shown: the way to the others is offered.
+ * @property quiet the projects with no task and no overview, behind a "+N quiet" fold.
+ * @property hidden the projects the owner put away, behind a "Hidden (N)" fold, each with its way back.
  */
-data class ProjectsPage(val title: String = "Projects", val others: Boolean = false, val nothing: String? = null, val cards: List<ProjectCard> = emptyList())
+data class ProjectsPage(
+    val title: String = "Projects",
+    val others: Boolean = false,
+    val nothing: String? = null,
+    val cards: List<ProjectCard> = emptyList(),
+    val quiet: List<ProjectCard> = emptyList(),
+    val hidden: List<HiddenRow> = emptyList(),
+) {
+    val quietFold get() = "+${quiet.size} quiet"
+    val hiddenFold get() = "Hidden (${hidden.size})"
+
+    /** A project put away, and what brings it back. */
+    data class HiddenRow(val id: String, val name: String, val show: Action, val done: String) {
+        val button get() = SHOW
+    }
+
+    companion object {
+        const val SHOW = "Show"
+    }
+}
+
+/** A project with no task and no overview is quiet: it waits behind a fold, out of the way. */
+fun Snapshot.isQuiet(p: Project): Boolean {
+    val g = derived.projects[p.id] ?: Progress()
+    return p.brief == null && !p.briefWriting && g.done + g.inReview + g.inProgress + g.notStarted == 0
+}
 
 /**
  * @property waiting "4 waiting for you", or that nothing does.
@@ -41,26 +68,29 @@ data class ProjectCard(
 fun projectsPage(s: Snapshot, all: Boolean = false, zone: ZoneId = ZoneId.systemDefault()): ProjectsPage {
     val starred = s.projects.filter { it.id in s.settings.favourites }
     val shown = if (all || starred.isEmpty()) s.projects else starred // nothing starred yet: show them all rather than an empty page
+    val card = { p: Project ->
+        val g = s.derived.projects[p.id] ?: Progress()
+        val card = ProjectCard(p.id, p.name, starred = p.id in s.settings.favourites, star = s.starring(p.id))
+        if (all) {
+            card.copy(waiting = "${g.done + g.inReview + g.inProgress + g.notStarted} tasks · ${g.mine} waiting for you")
+        } else {
+            card.copy(
+                focus = p.focus,
+                waits = g.mine > 0,
+                waiting = if (g.mine > 0) "${g.mine} waiting for you" else "Nothing waits for you",
+                parts = listOf(g.done, g.inReview, g.inProgress, g.notStarted),
+                progress = "${g.done} done · ${g.inReview} in review · ${g.inProgress} in progress · ${g.notStarted} not started",
+                meeting = p.nextMeeting?.let { "${it.text} · ${Words.day(it.time, zone)}" }.orEmpty(),
+            )
+        }
+    }
     return ProjectsPage(
         title = if (all) "All projects" else if (starred.isEmpty()) "Projects" else "My projects",
         others = !all && starred.isNotEmpty(),
         nothing = "No projects yet.".takeIf { shown.isEmpty() },
-        cards = shown.map { p ->
-            val g = s.derived.projects[p.id] ?: Progress()
-            val card = ProjectCard(p.id, p.name, starred = p.id in s.settings.favourites, star = s.starring(p.id))
-            if (all) {
-                card.copy(waiting = "${g.done + g.inReview + g.inProgress + g.notStarted} tasks · ${g.mine} waiting for you")
-            } else {
-                card.copy(
-                    focus = p.focus,
-                    waits = g.mine > 0,
-                    waiting = if (g.mine > 0) "${g.mine} waiting for you" else "Nothing waits for you",
-                    parts = listOf(g.done, g.inReview, g.inProgress, g.notStarted),
-                    progress = "${g.done} done · ${g.inReview} in review · ${g.inProgress} in progress · ${g.notStarted} not started",
-                    meeting = p.nextMeeting?.let { "${it.text} · ${Words.day(it.time, zone)}" }.orEmpty(),
-                )
-            }
-        },
+        cards = (if (all) shown else shown.filterNot { s.isQuiet(it) }).map(card),
+        quiet = if (all) emptyList() else shown.filter { s.isQuiet(it) }.map(card),
+        hidden = if (all) emptyList() else s.hiddenProjects.map { ProjectsPage.HiddenRow(it.id, it.name, Action("pick.set", scope = "shown", id = it.id, mode = "other"), it.name + " is shown again") },
     )
 }
 
@@ -99,6 +129,14 @@ data class ProjectPage(
     val writeDocument: DocumentAsk? = null,
     /** The order the owner gave to every task, with the tasks no one placed after it. */
     val order: List<String> = emptyList(),
+    /** "Write overview", or "Refresh" once one is written; empty while it is being written. */
+    val overviewButton: String = "",
+    /** The assistant is reading the project to write its overview. */
+    val overviewWriting: Boolean = false,
+    /** Why the last overview could not be written, in one quiet line. */
+    val overviewError: String = "",
+    /** Puts the project away: it leaves every page and is not proposed again. */
+    val hide: Action? = null,
     /** This project's tasks in that order. */
     val keys: List<String> = emptyList(),
 ) {
@@ -120,6 +158,9 @@ data class ProjectPage(
         all.add(if (by > 0) all.indexOf(other) + 1 else all.indexOf(other), key)
         return Action("settings.update", settings = Action.Change(taskOrder = all))
     }
+
+    /** Asks the assistant to read the project and write its overview, with the model picked; it only reads. */
+    fun writeOverview(picker: Picker = Picker()) = picker.apply(Action("project.overview", scope = id))
 
     /** `soon`: two weeks away or closer. */
     data class Deadline(val date: String, val what: String, val left: String, val soon: Boolean)
@@ -168,6 +209,12 @@ data class ProjectPage(
         const val NEW_TASK = "New task"
         const val NEW_TASK_PLACEHOLDER = "What should be done? The first line becomes the title."
         const val NEW_TASK_NOTE = "Nothing starts yet: you start it from the task, and the assistant begins with a plan."
+        const val WRITE_OVERVIEW = "Write overview"
+        const val REFRESH = "Refresh"
+        const val WRITING_OVERVIEW = "Writing the overview…"
+        const val OVERVIEW_DONE = "The assistant is reading the project. Nothing is changed"
+        const val HIDE = "Hide"
+        const val HIDDEN = " is hidden. Projects shows it again"
 
         /** The page of the app an address of the browser client names, as far as the app has it. */
         fun place(address: String): Place? {
@@ -176,7 +223,7 @@ data class ProjectPage(
             return when (parts[1]) {
                 "task" -> if (parts.getOrNull(3) == "chat") Place.Chat(parts[2]) else Place.Task(parts[2])
                 "changes" -> Place.Changes(unescaped(parts[2]))
-                "review" -> Place.Review(parts[2])
+                "review" -> Place.Review(unescaped(parts[2]))
                 "project" -> Place.Project(parts[2])
                 else -> null
             }
@@ -236,7 +283,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
         )
     }
 
-    val hasOverview = !s.isOwn || p.brief != null // one's own projects have no overview until something writes one; documents can be asked for in both
+    val hasOverview = !s.isOwn || p.brief != null || p.briefWriting // one's own projects have no overview until one is asked for; documents can be asked for in both
     val allOrder = order + s.tasks.map { it.key }.filter { it !in order }
     return ProjectPage(
         id = id,
@@ -283,7 +330,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
             )
         },
         noOverview = when {
-            p.brief != null -> ""
+            p.brief != null || p.briefWriting -> ""
             p.notes.isEmpty() -> "No overview yet. With your agents connected, one can be written from this project's tasks."
             else -> "No overview has been written yet."
         },
@@ -304,6 +351,14 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
         writeDocument = DocumentAsk(id), // a document can be asked for with one's own data too
         order = allOrder,
         keys = tasks.map { it.key },
+        overviewButton = when {
+            p.briefWriting -> ""
+            p.brief != null -> ProjectPage.REFRESH
+            else -> ProjectPage.WRITE_OVERVIEW
+        },
+        overviewWriting = p.briefWriting,
+        overviewError = p.briefError,
+        hide = Action("pick.set", scope = "shown", id = id, mode = "hidden"),
     )
 }
 

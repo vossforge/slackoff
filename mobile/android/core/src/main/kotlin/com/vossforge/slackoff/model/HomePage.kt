@@ -29,7 +29,12 @@ data class HomePage(
     val act: ActLine? = null,
     /** One's own data and nothing read yet: only [act] and the way to the test data are shown. */
     val setup: Boolean = false,
-)
+) {
+    companion object {
+        /** The quiet mark on the one card to do first. */
+        const val FIRST = "first"
+    }
+}
 
 /**
  * @property text empty while the chat was never read; [warn] when the last look failed.
@@ -63,6 +68,8 @@ data class HomeCard(
     val also: Lead? = null,
     /** The message's original in the chat, opened outside the app; empty for none. */
     val link: String = "",
+    /** The pull request on its code host, a small "↗" among the facts; empty for none. */
+    val out: String = "",
 ) {
     /** The accessible label of [link]. */
     val linkLabel get() = LINK
@@ -77,6 +84,27 @@ data class HomeCard(
         is WayOn.Note -> copy(pieces = pieces + CardPiece.Muted(way.text))
         null -> this
     }
+
+    fun add(ways: List<WayOn>): HomeCard = ways.fold(this) { card, way -> card.add(way) }
+}
+
+/**
+ * A pull request someone in the chat asks the owner to look at: one short line with its link and the ticket it is for.
+ * A ticket that is someone else's is shown as it is; one of the owner's says so in one word.
+ *
+ * @property name the pull request's short name (lantern/web#392), opened at [link]; empty when it is the owner's own, which opens in the app.
+ * @property ticket the tracker's key, opened at [ticketLink] when that is known.
+ */
+data class Look(val name: String, val link: String, val ticket: String = "", val ticketLink: String = "", val mine: Boolean = false) {
+    /** "LAN-240", or "LAN-240, yours". */
+    val ticketLabel get() = if (mine) "$ticket, yours" else ticket
+
+    companion object {
+        private val address = Regex("""^https://[^/]+/(.+?)/(?:pull|-/merge_requests)/(\d+)""")
+
+        /** lantern/web#392 from the pull request's address. */
+        fun nameOf(link: String) = address.find(link)?.let { "${it.groupValues[1]}#${it.groupValues[2]}" } ?: "Pull request"
+    }
 }
 
 /**
@@ -87,9 +115,10 @@ data class HomeCard(
  * @property task the title the box for a new task starts with; null when the message asks for no work.
  * @property draft a reply the assistant wrote, to be changed and sent; [drafting] while it writes.
  * @property reaction the reaction that is on the message already, or empty.
- * @property first "👍 is on Jonas's message": the name the reactions are reported with.
+ * @property first the person's first name, as the card says it.
  * @property hidden said after the card was put away, with the way to bring it back.
  * @property pull the owner's pull request the message is about, at the comment it belongs to when that is known.
+ * @property look the pull request someone asks the owner to look at, on the code host, and the ticket it is for.
  * @property canReply the app can send a reply (and draft one) with the agent's connector; [canReact], a reaction. Without, the button is not shown.
  * @property canReact see [canReply].
  */
@@ -107,6 +136,7 @@ data class Talk(
     val first: String,
     val hidden: String,
     val pull: Place? = null,
+    val look: Look? = null,
     val canReply: Boolean = true,
     val canReact: Boolean = true,
     /** Said under the box for a new task's title. */
@@ -122,8 +152,17 @@ data class Talk(
 
     fun reacting(reaction: String) = Action("chat.react", id = id, text = reaction)
 
-    /** "👍 is on Jonas's message" */
-    fun reacted(reaction: String) = "$reaction is on $first's message"
+    /** Takes the owner's reaction off the message. */
+    val unreacting get() = Action("chat.unreact", id = id)
+
+    /** What a press on [pressed] in the reactions sends: the current one comes off, another takes its place. */
+    fun choosing(pressed: String) = if (pressed == reaction) unreacting else reacting(pressed)
+
+    /**
+     * The reaction button's face. While [sending] is on its way (an empty one: the current one coming off)
+     * it shows that emoji; the button is dimmed meanwhile.
+     */
+    fun face(sending: String? = null) = (sending?.ifEmpty { reaction } ?: reaction).ifEmpty { "React" }
 
     fun making(title: String) = Action("chat.task", id = id, text = title)
 
@@ -169,7 +208,7 @@ sealed interface CardPiece {
     data class More(val summary: String, val detail: String) : CardPiece
 }
 
-fun homePage(s: Snapshot, now: Instant): HomePage {
+fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val lists = s.derived.home
     val build = Builder(s, now)
     val live = s.derived.live
@@ -202,17 +241,24 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
         "merge" to build::merge,
         "pull" to build::pull,
     )
-    fun cards(kind: String, ids: Collection<String>) = ids.mapNotNull { make.getValue(kind)(it) }
+    // what to do first comes first in each section: what blocks others, what is broken, what is
+    // close to done, then the longest waiting (the server's rank); one quiet "first" on the top one
+    val rank = lists.order.orEmpty().withIndex().associate { (i, r) -> "${r.kind}:${r.id}" to i }
+    fun cards(kind: String, ids: Collection<String>) = ids.mapIndexedNotNull { i, id ->
+        make.getValue(kind)(id)?.let { c -> (rank["$kind:$id"] ?: (rank.size + i)) to c }
+    }
+    fun ranked(vararg parts: List<Pair<Int, HomeCard>>) = parts.flatMap { it }.sortedBy { it.first }
 
-    val assistant = cards("question", lists.questions) + cards("plan", lists.plans) + cards("approval", lists.approvals) + cards("message", lists.messages)
-    val mine = cards("problem", lists.problems) + cards("replies", waiting.keys) + cards("merge", lists.merges) + cards("pull", lists.pulls)
-    val reviews = cards("review", lists.reviews)
-    // in the order the server ranked them: a question first, the longest-waiting first
+    val assistant = ranked(cards("question", lists.questions), cards("plan", lists.plans), cards("approval", lists.approvals), cards("message", lists.messages))
+    val mine = ranked(cards("problem", lists.problems), cards("replies", waiting.keys), cards("merge", lists.merges), cards("pull", lists.pulls))
+    val reviews = ranked(cards("review", lists.reviews))
+    // without a rank, in the order the chat has them
+    val work = lists.work.toSet()
     val asking = (lists.chat + lists.work).toSet()
-    val colleagues = s.chat.items.filter { it.id in asking }.mapNotNull { build.chat(it.id) }
-    // what to do first comes first: what blocks others, what is broken, what is close to done,
-    // then the rest, the longest waiting first (the server's rank); one list, as in the browser
-    val ranked = lists.order?.mapNotNull { r -> make[r.kind]?.invoke(r.id) }
+    val colleagues = ranked(s.chat.items.filter { it.id in asking }.mapIndexedNotNull { i, item ->
+        val kind = if (item.id in work) "work" else "chat"
+        make.getValue(kind)(item.id)?.let { c -> (rank["$kind:${item.id}"] ?: (rank.size + i)) to c }
+    })
 
     // The line under the heading names every block, so nothing hides behind "more".
     val summary = listOf(
@@ -225,33 +271,36 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
     val chat = s.chat
     // a failed read warns only when the server's note does: one it tries again by itself is not news
     val warning = chat.warning
+    val looking = chat.looking || refreshing // pressed here: it turns at once, before the server says so
     val looked = when {
-        chat.looking -> "Looking, about a minute…"
+        looking -> "Looking, about a minute…"
         warning != null -> warning
         chat.lookedAt.isEmpty() -> ""
-        else -> "Last checked " + Words.ago(chat.lookedAt, now)
+        // past the cap, how many more wait, quietly: they come on a later look
+        else -> "Last checked " + Words.ago(chat.lookedAt, now) + (if (chat.more > 0) " · +${chat.more} more" else "")
     }
-    val warns = !chat.looking && warning != null
+    val warns = !looking && warning != null
     return HomePage(
         summary = summary,
         nothing = idle.takeIf { summary.isEmpty() },
         looked = looked,
         lookFailed = warns,
-        chatLook = ChatLook(looked, warns, chat.looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh))),
+        chatLook = ChatLook(looked, warns, looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh))),
         live = liveLine,
         errors = s.errorsLead,
         // something is read: the same Home as the test data's, and one line when the owner must act
         act = if (s.isOwn) Own.line(s, fresh = false) else null,
-        sections = when {
-            ranked == null -> listOf( // by where it comes from: the assistant, the code host, the chat
-                HomeSection("The assistant asks", assistant),
-                HomeSection("My pull requests", mine),
-                HomeSection("Your review is asked", reviews),
-                HomeSection("Colleagues ask", colleagues),
-            ).filter { it.cards.isNotEmpty() }
-            ranked.isEmpty() -> emptyList()
-            else -> listOf(HomeSection("", ranked))
-        },
+        // by where it comes from: the assistant, the code host, the chat; a phone stacks them
+        sections = listOf(
+            "The assistant asks" to assistant,
+            "My pull requests" to mine,
+            "Your review is asked" to reviews,
+            "Colleagues ask" to colleagues,
+        ).let { all ->
+            // the one ranked card shown first of all
+            val top = all.flatMap { it.second }.filter { it.first < rank.size }.minByOrNull { it.first }?.second
+            all.map { (title, cards) -> HomeSection(title, cards.map { (_, c) -> if (c === top) c.copy(facts = c.facts + HomePage.FIRST) else c }) }
+        }.filter { it.cards.isNotEmpty() },
     )
 }
 
@@ -281,7 +330,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
         return HomeCard(
             "pull:$id", CardSource.CodeHost(p.host), s.derived.prs[id]?.text ?: "", facts = listOf(name(p)), pieces = listOf(CardPiece.Title(p.title)),
             // a task of the same tracker key is the same piece of work: its key leads there
-            leads = toChanges(id), also = task(p.key, "Open ${p.key}"),
+            leads = toChanges(id), also = task(p.key, "Open ${p.key}"), out = codeHostLink(p.link),
         )
     }
 
@@ -345,7 +394,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 if (failed.isEmpty()) null else CardPiece.Muted("Failed: " + failed.joinToString(", ")),
                 threads?.let { CardPiece.Muted(if (it.size == 1) "1 comment from a reviewer also waits for your reply." else "${it.size} comments from reviewers also wait for your reply.") },
             ),
-            leads = toChanges(id),
+            leads = toChanges(id), out = codeHostLink(p.link),
         ).add(s.fixingConflict(p, now))
     }
 
@@ -357,7 +406,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
             facts = listOf(if (n == 1) "1 comment from a reviewer" else "$n comments from reviewers", if (n == 1) "a reply is drafted" else "replies are drafted"),
             pieces = listOf(CardPiece.Title(p.title)) + threads.take(2).map { CardPiece.Said(person(it.person), it.text) } +
                 if (n > 2) listOf(CardPiece.Muted("and ${n - 2} more ${Words.plural(n - 2, "comment", "comments")}")) else emptyList(),
-            leads = Lead(if (n == 1) "Open the reply" else "Open the replies", Place.Changes(id, thread = threads.firstOrNull()?.id)),
+            leads = Lead(if (n == 1) "Open the reply" else "Open the replies", Place.Changes(id, thread = threads.firstOrNull()?.id)), out = codeHostLink(p.link),
         )
     }
 
@@ -367,7 +416,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
         return HomeCard(
             "merge:$id", CardSource.CodeHost(p.host), "Ready to merge",
             facts = listOf(p.task, name(p)).filter { it.isNotEmpty() }, pieces = listOfNotNull(CardPiece.Title(p.title), reviewers),
-            leads = toChanges(id),
+            leads = toChanges(id), out = codeHostLink(p.link),
         ).add(s.merging(p)).add(s.fixingConflict(p, now)) // merging is asked once more, with what merges into what
     }
 
@@ -377,7 +426,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
             "review:$id", CardSource.CodeHost(r.host), person(r.author) + " asks for your review",
             facts = listOf(name(r.repo, r.number, r.host), Words.ago(r.time, now)).filter { it.isNotEmpty() },
             pieces = listOfNotNull(CardPiece.Title(r.title), r.explanation.takeIf { it.isNotEmpty() }?.let(CardPiece::Muted)),
-            leads = toReview(id),
+            leads = toReview(id), out = codeHostLink(r.link),
         )
     }
 
@@ -386,12 +435,16 @@ private class Builder(val s: Snapshot, val now: Instant) {
         val first = c.who.split(" ").firstOrNull { it.isNotEmpty() } ?: c.who
         val demo = s.isDemo
         val cannot = s.chat.cannot // what the app cannot do with these messages: its button is not shown
+        val pull = pullRequest(c.pr)?.let { p -> Place.Changes(p.id, thread = s.reviewerThreads.firstOrNull { it.id == c.prThread }?.id) }
+        val task = c.task.ifEmpty { c.ticket.takeIf { c.ticketMine }.orEmpty() }
         // the person's own words say what there is to answer; the summary stands in when they are not known
         return HomeCard(
             "chat:$id", CardSource.Chat, c.who + (chatKinds[c.kind] ?: " wrote to you"),
-            facts = listOf(c.place, Words.ago(c.time, now)).filter { it.isNotEmpty() },
+            facts = listOf(c.place, Words.ago(c.time, now), if (c.count > 1) "${c.count} messages" else "").filter { it.isNotEmpty() },
             pieces = listOfNotNull(
                 if (c.quote.isEmpty()) CardPiece.Text(c.text) else CardPiece.Quote(c.quote),
+                // what was said with them just before: one quiet line, the thread behind it
+                c.before.takeIf { it.isNotEmpty() }?.let { if (c.beforeThread.isEmpty()) CardPiece.Muted(it) else CardPiece.More(it, c.beforeThread) },
                 c.reply.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You replied: $it") },
                 c.reaction.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You reacted $it") },
             ),
@@ -401,12 +454,23 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 task = c.taskTitle.takeIf { c.kind == "wants_work" && c.task.isEmpty() && "task" !in cannot }, taskDone = if (demo) "The task is created in the test data" else "The task is created",
                 draft = c.draft, drafting = c.drafting, reaction = c.reaction, first = first,
                 hidden = "Hidden. It comes back if $first writes again",
-                pull = pullRequest(c.pr)?.let { p -> Place.Changes(p.id, thread = s.reviewerThreads.firstOrNull { it.id == c.prThread }?.id) },
+                pull = pull,
+                look = look(c, own = pull != null),
                 canReply = "reply" !in cannot, canReact = "react" !in cannot,
                 taskNote = if (demo) "A new task in your tracker, with this message as its description." else "A new task, with this message as its description.",
             ),
-            leads = task(c.task, "Open ${c.task}"),
+            leads = task(task, "Open $task"),
             link = c.link,
         )
     }
+
+    /** The pull request a message asks the owner to look at, and its ticket; the owner's own pull request opens in the app instead. */
+    private fun look(c: ChatItem, own: Boolean): Look? {
+        val link = c.prLink.takeIf { !own && it.startsWith("https://") }.orEmpty()
+        if (link.isEmpty() && c.ticket.isEmpty()) return null
+        return Look(if (link.isEmpty()) "" else Look.nameOf(link), link, c.ticket, c.ticketLink.takeIf { it.startsWith("https://") }.orEmpty(), c.ticketMine)
+    }
 }
+
+/** An address the app opens outside itself: only a secure one. */
+fun codeHostLink(link: String) = if (link.startsWith("https://")) link else ""

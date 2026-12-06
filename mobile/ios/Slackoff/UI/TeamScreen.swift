@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Adrian Voss
 // SPDX-License-Identifier: MIT
 
-// The team lead's view: one row per person, facts only. The words come from
+// The team lead's view: one card per person, its state in a tag or two. The words come from
 // TeamPage; this draws them. It sends nothing but its settings.
 
 import SwiftUI
@@ -21,13 +21,18 @@ struct TeamScreen: View {
                 } else if let failed = page.failed {
                     EmptyLine(failed)
                 } else {
+                    if let filter = page.filter { TeamFilterButton(label: filter, page: page) }
                     Text(page.top).font(Type.small).foregroundStyle(Palette.soft)
                     if let notRead = page.notRead {
                         Fold(notRead) { ForEach(page.problems, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.soft) } }
                     }
                     if let empty = page.empty { EmptyLine(empty) }
-                    ForEach(page.rows) { TeamRowView(row: $0) }
-                    if let shown = page.shown { WhoIsShown(title: shown, page: page).padding(.top, 8) }
+                    if !page.attention.isEmpty {
+                        SectionTitle(TeamPage.attentionTitle)
+                        ForEach(page.attention) { TeamCardView(card: $0) }
+                        if !page.rest.isEmpty { SectionTitle(TeamPage.restTitle) }
+                    }
+                    ForEach(page.rest) { TeamCardView(card: $0) }
                 }
             }
             .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 32)
@@ -42,43 +47,95 @@ struct TeamScreen: View {
     }
 }
 
-/// One person: who, what they finished, and what they work on and what is stuck behind a count.
-private struct TeamRowView: View {
-    var row: TeamPage.Row
+/// One person: the name, the load in quiet words and the tags; a tap opens what they work on.
+private struct TeamCardView: View {
+    var card: TeamPage.Card
+    @SceneStorage("team.open") private var opened = ""
+
+    private var open: Bool { opened.split(separator: " ").contains(Substring(card.id)) }
 
     var body: some View {
         RowCard {
-            (Text(row.name).fontWeight(.semibold) + Text(row.login.map { " " + $0 } ?? "").font(Type.small).foregroundStyle(Palette.soft))
-                .font(Type.body)
-            Text(row.facts).font(Type.small).foregroundStyle(Palette.soft)
-            if row.now.isEmpty {
-                Text(row.work).font(Type.small).foregroundStyle(Palette.soft).frame(minHeight: 44)
-            } else {
-                Fold(row.work) { TeamLines(lines: row.now) }
+            Button(action: toggle) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline) {
+                        (Text(card.name).fontWeight(.semibold) + Text(card.login.map { " " + $0 } ?? "").font(Type.small).foregroundStyle(Palette.soft))
+                            .font(Type.body)
+                        Spacer(minLength: 8)
+                        Text(card.load).font(Type.small).foregroundStyle(Palette.soft)
+                    }
+                    if !card.tags.isEmpty {
+                        HStack(spacing: 6) { ForEach(card.tags, id: \.self) { TagPill(tag: $0) } }
+                    }
+                    Text(open ? TeamPage.hide : TeamPage.show).font(Type.small).foregroundStyle(Palette.soft).frame(minHeight: 28)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            if let stuck = row.stuckTitle {
-                Fold(stuck, wrong: true) { TeamLines(lines: row.stuck) }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(open ? .isSelected : [])
+            if open {
+                TeamLines(lines: card.lines).padding(.top, 4)
+                Text(card.merged).font(Type.small).foregroundStyle(Palette.soft).padding(.top, 8)
             }
         }
     }
+
+    private func toggle() {
+        var ids = opened.split(separator: " ").map(String.init)
+        if open { ids.removeAll { $0 == card.id } } else { ids.append(card.id) }
+        opened = ids.joined(separator: " ")
+    }
 }
 
-/// Pull requests, tasks and review requests: what kind, the reference to open, the title, and why it is stuck.
+/// A state in a few words: red when to act, orange to nudge, gray to know.
+private struct TagPill: View {
+    var tag: Team.Tag
+
+    var body: some View {
+        let (ink, fill): (Color, Color) = switch tag.tone {
+        case "act": (Palette.warn, Palette.warnSoft)
+        case "nudge": (Palette.accent, Palette.accentSoft)
+        default: (Palette.soft, Palette.raised)
+        }
+        Text(tag.text).font(Type.small).foregroundStyle(ink)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(fill, in: Capsule())
+    }
+}
+
+/// Pull requests, tasks and review requests: the kind, the reference to open, the title; a stuck one says why and has a thin bar.
 private struct TeamLines: View {
     var lines: [TeamPage.Line]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(lines) { line in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(line.kind).font(Type.small).foregroundStyle(Palette.soft)
-                    (ref(line) + Text(line.title.isEmpty ? "" : " " + line.title)
-                        + Text(line.why.isEmpty ? "" : " · " + line.why).foregroundStyle(Palette.soft))
-                        .font(Type.body)
-                        .tint(Palette.accent)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(line.kind).font(Type.small).foregroundStyle(Palette.soft)
+                        (ref(line) + Text(line.title.isEmpty ? "" : " " + line.title)
+                            + Text(line.flag.isEmpty ? "" : " · " + line.flag).foregroundStyle(Palette.soft))
+                            .font(Type.body)
+                            .tint(Palette.accent)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if !line.why.isEmpty { Text(line.why).font(Type.small).foregroundStyle(Palette.soft) }
+                }
+                .padding(.leading, line.tone.isEmpty ? 0 : 10)
+                .overlay(alignment: .leading) {
+                    if let bar = bar(line.tone) { Rectangle().fill(bar).frame(width: 2) }
                 }
             }
+        }
+    }
+
+    private func bar(_ tone: String) -> Color? {
+        switch tone {
+        case "act": Palette.warn
+        case "nudge": Palette.accent
+        case "info": Palette.lineStrong
+        default: nil
         }
     }
 
@@ -90,26 +147,34 @@ private struct TeamLines: View {
     }
 }
 
-/// Whom the view shows: everyone, or the logins chosen. Each change is saved and the view read again.
-private struct WhoIsShown: View {
+/// "Filter team (4/5)": a sheet with a box per login. Each change is saved and the view read again.
+private struct TeamFilterButton: View {
     @Environment(Store.self) private var store
-    var title: String
+    var label: String
     var page: TeamPage
+    @State private var picking = false
 
     var body: some View {
-        Fold(title) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(page.picks) { pick in
-                    Toggle(isOn: Binding(get: { pick.on }, set: { _ in Task { await store.changeTeam(pick.action) } })) {
-                        Text(pick.login).font(Type.body)
+        Button(label) { picking = true }.buttonStyle(PlainButton())
+            .sheet(isPresented: $picking) {
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(store.teamPage.picks) { pick in
+                                Toggle(isOn: Binding(get: { pick.on }, set: { _ in Task { await store.changeTeam(pick.action) } })) {
+                                    Text(pick.login).font(Type.body)
+                                }
+                                .toggleStyle(CheckBox())
+                            }
+                            Button(TeamPage.done) { picking = false }.buttonStyle(PrimaryButton()).padding(.top, 16)
+                        }
+                        .padding(16)
                     }
-                    .toggleStyle(CheckBox())
+                    .navigationTitle(TeamPage.filterTitle)
+                    .navigationBarTitleDisplayMode(.inline)
                 }
-                if let everyone = page.everyone {
-                    Button(TeamPage.showEveryone) { Task { await store.changeTeam(everyone) } }.buttonStyle(PlainButton()).padding(.top, 4)
-                }
+                .presentationDetents([.medium, .large])
             }
-        }
     }
 }
 

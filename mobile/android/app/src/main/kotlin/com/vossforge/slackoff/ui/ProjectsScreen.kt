@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.NoteRead
 import com.vossforge.slackoff.model.Place
+import com.vossforge.slackoff.model.Picker
+import com.vossforge.slackoff.model.ProjectCard
 import com.vossforge.slackoff.model.ProjectPage
 import com.vossforge.slackoff.model.WaitRow
 import com.vossforge.slackoff.model.Words
@@ -62,6 +64,7 @@ import com.vossforge.slackoff.model.Words
 @Composable
 fun ProjectsScreen() {
     val ways = LocalWays.current
+    val phone = LocalPhone.current
     val page = LocalShown.current.projects()
     TopPage {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -69,23 +72,16 @@ fun ProjectsScreen() {
             AskButton("projects")
         }
         page.nothing?.let { Text(it, Modifier.padding(vertical = 18.dp), style = Type.body, color = palette.soft) }
-        for (card in page.cards) {
-            RowCard({ ways.go(Place.Project(card.id)) }) {
-                Text(card.name, style = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 25.sp))
-                if (card.focus.isNotEmpty()) Text(card.focus, style = Type.body)
-                val waiting = palette.waiting
-                Text(
-                    buildAnnotatedString {
-                        if (card.waits) withStyle(SpanStyle(color = waiting)) { append("● ") }
-                        append(card.waiting)
-                    },
-                    Modifier.padding(top = 2.dp),
-                    style = Type.body.copy(fontWeight = if (card.waits) FontWeight.SemiBold else FontWeight.Normal),
-                    color = if (card.waits) palette.ink else palette.soft,
-                )
-                ProgressBar(card.parts, card.progress.replace(" · ", ", "))
-                Text(card.progress, Modifier.clearAndSetSemantics {}, style = Type.small, color = palette.soft)
-                if (card.meeting.isNotEmpty()) Text(card.meeting, Modifier.padding(top = 2.dp), style = Type.small, color = palette.soft)
+        for (card in page.cards) ProjectCardView(card)
+        if (page.quiet.isNotEmpty()) Fold(page.quietFold) { for (card in page.quiet) ProjectCardView(card) }
+        if (page.hidden.isNotEmpty()) {
+            Fold(page.hiddenFold) {
+                for (row in page.hidden) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.name, Modifier.weight(1f), style = Type.body, color = palette.soft)
+                        PlainButton(row.button) { phone.launch { act(row.show, row.done) } }
+                    }
+                }
             }
         }
         if (page.others) {
@@ -96,6 +92,29 @@ fun ProjectsScreen() {
                 }
             }
         }
+    }
+}
+
+/** A project as a card: its name, what waits, how far it is. */
+@Composable
+private fun ProjectCardView(card: ProjectCard) {
+    val ways = LocalWays.current
+    RowCard({ ways.go(Place.Project(card.id)) }) {
+        Text(card.name, style = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 25.sp))
+        if (card.focus.isNotEmpty()) Text(card.focus, style = Type.body)
+        val waiting = palette.waiting
+        Text(
+            buildAnnotatedString {
+                if (card.waits) withStyle(SpanStyle(color = waiting)) { append("● ") }
+                append(card.waiting)
+            },
+            Modifier.padding(top = 2.dp),
+            style = Type.body.copy(fontWeight = if (card.waits) FontWeight.SemiBold else FontWeight.Normal),
+            color = if (card.waits) palette.ink else palette.soft,
+        )
+        ProgressBar(card.parts, card.progress.replace(" · ", ", "))
+        Text(card.progress, Modifier.clearAndSetSemantics {}, style = Type.small, color = palette.soft)
+        if (card.meeting.isNotEmpty()) Text(card.meeting, Modifier.padding(top = 2.dp), style = Type.small, color = palette.soft)
     }
 }
 
@@ -177,6 +196,10 @@ fun ProjectScreen(id: String) {
                 chosen = it
                 prefs.edit().putString("projectView", it).apply()
             }
+            if (!page.hasOverview) {
+                if (page.overviewError.isNotEmpty()) Text(page.overviewError, style = Type.small, color = palette.soft)
+                OverviewButton(page)
+            }
             page.writeDocument?.let { DocumentForm(it, LocalLaunch.current.writeDocument == "yes") }
             when (view) {
                 "overview" -> Overview(page)
@@ -185,6 +208,10 @@ fun ProjectScreen(id: String) {
             }
             if (view != "overview") Below(page)
             Documents(page)
+            page.hide?.let { hide ->
+                val phone = LocalPhone.current
+                Box(Modifier.padding(top = 12.dp)) { PlainButton(ProjectPage.HIDE) { phone.launch { act(hide, page.name + ProjectPage.HIDDEN) } } }
+            }
         }
     }
 }
@@ -303,10 +330,14 @@ private fun TaskList(page: ProjectPage) {
 private fun Overview(page: ProjectPage) {
     val ways = LocalWays.current
     val o = page.overview
+    if (page.overviewWriting) Text(ProjectPage.WRITING_OVERVIEW, Modifier.padding(vertical = 4.dp), style = Type.body, color = palette.soft)
+    if (page.overviewError.isNotEmpty()) Text(page.overviewError, style = Type.small, color = palette.soft)
     if (o == null) {
-        Text(page.noOverview, Modifier.padding(vertical = 12.dp), style = Type.body, color = palette.soft)
+        if (page.noOverview.isNotEmpty()) Text(page.noOverview, Modifier.padding(vertical = 12.dp), style = Type.body, color = palette.soft)
+        OverviewButton(page)
         return
     }
+    OverviewButton(page)
     SectionTitle("What it is")
     Text(o.about, style = Type.body)
     Text(o.ownerPart, style = Type.body)
@@ -483,5 +514,20 @@ fun NoteScreen(project: String, note: String) {
                 MarkdownText(read.note.markdown)
             }
         }
+    }
+}
+
+/** "Write overview", or "Refresh" once one is written, with who writes it; the assistant only reads. */
+@Composable
+private fun OverviewButton(page: ProjectPage) {
+    if (page.overviewButton.isEmpty()) return
+    val phone = LocalPhone.current
+    val busy = rememberBusy()
+    var picker by remember { mutableStateOf(Picker()) }
+    val go = { phone.send(busy, page.writeOverview(picker), ProjectPage.OVERVIEW_DONE) { if (it) picker = Picker() } }
+    if (page.overviewButton == ProjectPage.REFRESH) {
+        Flow { PlainButton(page.overviewButton, enabled = !busy.on) { go() }; PickerButton(picker) { picker = it } }
+    } else {
+        StartButton(page.overviewButton, picker, enabled = !busy.on, choose = { picker = it }) { go() }
     }
 }

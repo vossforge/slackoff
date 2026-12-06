@@ -115,8 +115,12 @@
         "documents": [ { "kind": "document", "label": "How we know search is not lying", "link": "https://docs.example.test/d/search-relevance" } ]
       }
     },
-    { "id": "other", "name": "Other", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null }
+    { "id": "other", "name": "Other", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
+    { "id": "cycle-14", "name": "Cycle 14", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
+    { "id": "docs", "name": "docs", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null }
   ],
+
+  "hiddenProjects": [{ "id": "design-tokens", "name": "design-tokens" }],
 
   "tasks": [
     {
@@ -315,6 +319,22 @@
       "trackerState": "To do", "started": false, "closed": false,
       "stage": 0, "stageDates": [null, null, null, null, null, null],
       "updated": "@-6d", "link": "https://tracker.example.test/LAN-230"
+    },
+    {
+      "key": "LAN-250", "project": "cycle-14", "parent": null, "parentTitle": null,
+      "title": "Make the receipts printable",
+      "summary": "Receipts print as one long line.",
+      "trackerState": "To do", "started": false, "closed": false,
+      "stage": 0, "stageDates": [null, null, null, null, null, null],
+      "updated": "@-2d", "link": "https://tracker.example.test/LAN-250"
+    },
+    {
+      "key": "LAN-251", "project": "cycle-14", "parent": null, "parentTitle": null,
+      "title": "Dark mode for receipts",
+      "summary": "Someone asked; nobody planned it yet.",
+      "trackerState": "Backlog", "started": false, "closed": false,
+      "stage": 0, "stageDates": [null, null, null, null, null, null],
+      "updated": "@-9d", "link": "https://tracker.example.test/LAN-251"
     }
   ],
 
@@ -468,6 +488,17 @@
       "conflict": false, "link": "https://code.example.test/lantern/api/pull/412",
       "head": "agent/LAN-228-receipt-pdf", "base": "main",
       "description": "The receipt page can be downloaded as a PDF named after the order.", "diff": "receipt-pdf.diff", "updated": "@-2d"
+    },
+    {
+      "id": "lantern/web#391", "task": "", "yours": true, "number": 391, "kind": "code",
+      "title": "Footer links for help and about", "repo": "lantern/web",
+      "state": "published",
+      "ci": { "state": "ok", "checks": [
+        { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/web/runs/9150" } ] },
+      "reviewers": [ { "person": "tomas-lind", "verdict": "silent", "since": "@-1d" } ],
+      "conflict": true, "link": "https://code.example.test/lantern/web/pull/391",
+      "head": "mia/footer-links", "base": "main",
+      "description": "The footer gets the help and about links.", "diff": null, "updated": "@-1d"
     }
   ],
 
@@ -540,7 +571,7 @@
       "status": "new", "time": "@-3h", "reviewStarted": null,
       "summaryForAuthor": null, "drafts": [], "stale": false, "verdict": null,
       "link": "https://code.example.test/lantern/web/pull/392",
-      "diff": "grid-skeletons.diff", "tickets": []
+      "diff": "grid-skeletons.diff", "tickets": ["LAN-240"]
     }
   ],
 
@@ -558,12 +589,24 @@
       {
         "id": "c3", "kind": "wants_work", "task": null, "who": "Viktor Brandt", "where": "direct message", "time": "@-1h",
         "text": "Viktor wants dark mode by tomorrow.", "quote": "We need dark mode TOMORROW!!!! A client saw it at a competitor. It is just colours, how hard can it be?", "taskTitle": "Dark mode by tomorrow (how hard can it be)",
-        "link": "https://chat.example.test/archives/dm-viktor/p3003", "pr": null, "prThread": null
+        "link": "https://chat.example.test/archives/dm-viktor/p3003", "pr": null, "prThread": null,
+        "count": 3, "merged": ["dm-viktor/p3001", "dm-viktor/p3002"],
+        "before": { "you": "Dark mode is planned for next quarter, after the checkout work.",
+          "thread": [{ "mine": true, "text": "Dark mode is planned for next quarter, after the checkout work." }] }
       },
       {
         "id": "c4", "kind": "wants_reply", "task": null, "who": "Jonas Weber", "where": "#platform", "time": "@-3h",
         "text": "Jonas asks who committed his GitHub token, and finds out himself.", "quote": "Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?",
         "link": "https://chat.example.test/archives/platform/p3004", "pr": null, "prThread": null
+      },
+      {
+        "id": "c5", "kind": "wants_reply", "task": null, "who": "Elif Kaya", "where": "#web", "time": "@-2h",
+        "text": "Elif asks you to review her skeleton loaders before standup.", "quote": "Could you look at my PR before standup? https://code.example.test/lantern/web/pull/392 It's LAN-240, the eternal spinner one 🙏",
+        "link": "https://chat.example.test/archives/web/p3005", "pr": null, "prThread": null,
+        "prLink": "https://code.example.test/lantern/web/pull/392", "ticket": "LAN-240", "ticketLink": "https://tracker.example.test/browse/LAN-240", "ticketMine": false,
+        "before": { "you": "Is the skeleton PR ready for review?", "asked": true, "them": "Almost, the tests are still running.",
+          "thread": [{ "who": "Elif Kaya", "text": "Pushed the skeleton loaders." }, { "mine": true, "text": "Is the skeleton PR ready for review?" },
+            { "who": "Elif Kaya", "text": "Almost, the tests are still running." }] }
       }
     ],
     "discussions": [
@@ -645,6 +688,7 @@
         "source": "#alerts",
         "detail": {"message": "ERROR resizer: out of memory while resizing a 60 MP image", "stack": "ERROR resizer: out of memory while resizing a 60 MP image\n    at scale (resizer/scale.js:58:11)\n    at resize (resizer/index.js:24:5)\n    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)", "where": "resizer/scale.js:58", "service": "image-resizer", "environment": "production", "firstSeen": "@-3d", "lastSeen": "@-3d", "count": 1},
         "reacted": true, "mark": null,
+        "reaction": {"by": "Dana", "kind": "emoji", "emoji": ":eyes:", "text": "Dana · :eyes:"},
         "alerts": [ { "time": "@-3d", "link": "https://chat.example.test/archives/alerts/p4801" } ]
       }
     ]

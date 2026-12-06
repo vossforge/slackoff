@@ -129,6 +129,12 @@ type Project struct {
 	BriefError   string     `json:"briefError,omitempty"`
 }
 
+// HiddenProject is a project the owner put away, by its id and name.
+type HiddenProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Brief struct {
 	GeneratedAt time.Time      `json:"generatedAt"`
 	About       string         `json:"about"`
@@ -350,6 +356,28 @@ type PullRequest struct {
 	Tip     string    `json:"tip,omitempty"`
 	Diff    string    `json:"diff,omitempty"` // demo source: name of the diff file
 	Updated time.Time `json:"updated"`
+	// Fix is the assistant's fix of its merge conflict, on a pull request
+	// of the owner's own that no task holds.
+	Fix *ConflictFix `json:"fix,omitempty"`
+}
+
+// ConflictFix is the assistant's fix of a merge conflict: the fresh base
+// merged into the pull request's head in a folder of its own. Nothing is
+// pushed until the owner presses for it.
+type ConflictFix struct {
+	Asked   time.Time `json:"asked"`
+	Running bool      `json:"running,omitempty"`
+	Step    string    `json:"step,omitempty"` // what the assistant is doing while it runs
+	// Files are the files that were in conflict; Tests says how the tests
+	// of the code it touched went: passed, failed or none.
+	Files []string `json:"files,omitempty"`
+	Tests string   `json:"tests,omitempty"`
+	Diff  string   `json:"diff,omitempty"` // how the conflicts were resolved
+	// Problem says why there is no fix; Ready says that one waits for the push.
+	Problem string `json:"problem,omitempty"`
+	Ready   bool   `json:"ready,omitempty"`
+	// PushNote is the one line the code host refused the last push with.
+	PushNote string `json:"pushNote,omitempty"`
 }
 
 type LineNote struct {
@@ -729,6 +757,15 @@ type ChatItem struct {
 	Link      string `json:"link"`
 	PR        string `json:"pr"`
 	PRThread  string `json:"prThread"`
+	// PRLink is the code host's address of the pull request the message
+	// links or names, whoever wrote it: someone asks the owner to look at it.
+	PRLink string `json:"prLink,omitempty"`
+	// Ticket is the tracker's key of the work that pull request is for, with
+	// its address where it is known; TicketMine when it is assigned to the
+	// owner. One that is someone else's is shown all the same.
+	Ticket     string `json:"ticket,omitempty"`
+	TicketLink string `json:"ticketLink,omitempty"`
+	TicketMine bool   `json:"ticketMine,omitempty"`
 	// Reply is the owner's own answer, sent from the app.
 	Reply     string     `json:"reply"`
 	RepliedAt *time.Time `json:"repliedAt"`
@@ -740,6 +777,34 @@ type ChatItem struct {
 	ReactedAt *time.Time `json:"reactedAt"`
 	// HiddenAt is when the owner put the message away on Home; a newer message from the person brings it back.
 	HiddenAt *time.Time `json:"hiddenAt"`
+	// Before is the exchange with the person just before this message, in
+	// the same thread or conversation; nil when there was none.
+	Before *ChatBefore `json:"before,omitempty"`
+	// Count is how many messages in a row from the person this one stands
+	// for, when more than one: the ID, link, reply and reaction are the
+	// newest's, the summary covers them all. Merged names the older ones it
+	// took in, so putting it away puts them all away.
+	Count  int      `json:"count,omitempty"`
+	Merged []string `json:"merged,omitempty"`
+}
+
+// ChatBefore is what the owner last wrote to the person before their
+// message, and what the person answered then, each in a short summary;
+// Thread is that exchange line by line, oldest first, for a look behind a
+// toggle.
+type ChatBefore struct {
+	You    string     `json:"you"`
+	Asked  bool       `json:"asked,omitempty"` // the owner's words were a question
+	Them   string     `json:"them,omitempty"`
+	Thread []ChatLine `json:"thread,omitempty"`
+}
+
+// ChatLine is one message of an earlier exchange: the owner's own, or the
+// person's (Who), in a short summary.
+type ChatLine struct {
+	Mine bool   `json:"mine,omitempty"`
+	Who  string `json:"who,omitempty"`
+	Text string `json:"text"`
 }
 
 type Discussion struct {
@@ -775,6 +840,8 @@ type Chat struct {
 	// Cannot names what the app cannot do with these messages, so its
 	// button is not shown: "reply", "react", "task".
 	Cannot []string `json:"cannot,omitempty"`
+	// More is how many more messages wait than are shown, past the cap.
+	More int `json:"more,omitempty"`
 }
 
 type Agent struct {
@@ -832,6 +899,20 @@ type ErrorGroup struct {
 	// the error, nil when it said nothing more than the title.
 	Source string       `json:"source"`
 	Detail *ErrorDetail `json:"detail,omitempty"`
+	// Reaction is who took the error where it was raised, and how; nil
+	// when the source did not say (Reacted may still be true).
+	Reaction *ErrorReaction `json:"reaction,omitempty"`
+}
+
+// ErrorReaction is the last reaction to an error where it was raised.
+type ErrorReaction struct {
+	By    string `json:"by,omitempty"`    // the person's name as the source shows it
+	Kind  string `json:"kind"`            // emoji, reply, acknowledged, assigned, resolved, commented
+	Emoji string `json:"emoji,omitempty"` // as :eyes:, for an emoji
+	Mine  bool   `json:"mine,omitempty"`  // the owner's own
+	// Text says it in a few words for the pages: "Anna replied",
+	// "Ivan · :eyes:", "You reacted".
+	Text string `json:"text"`
 }
 
 // ErrorDay is how many alerts of one error came on one day.
@@ -997,6 +1078,27 @@ type TeamPerson struct {
 	Closed30 int `json:"closed30"`
 	// Stuck is what waits longer than it should, each with the reason.
 	Stuck []TeamItem `json:"stuck"`
+	// Tags are the person's state in a word or two each, the most urgent
+	// first; at most two.
+	Tags []TeamTag `json:"tags"`
+	// Load says in a word how much they have open: Overloaded, In work or
+	// Clear.
+	Load string `json:"load"`
+	// Attention: a tag asks the lead to act or to nudge.
+	Attention bool `json:"attention"`
+}
+
+// Tones of a TeamTag and of a stuck TeamItem.
+const (
+	TeamAct   = "act"   // the lead should step in: blocked, checks fail
+	TeamNudge = "nudge" // the person holds up others: reviews owed
+	TeamInfo  = "info"  // only to know: waits on a review, takes long
+)
+
+// TeamTag is one word or two about a person's state.
+type TeamTag struct {
+	Tone string `json:"tone"`
+	Text string `json:"text"`
 }
 
 // Kinds of a TeamItem.
@@ -1015,6 +1117,14 @@ type TeamItem struct {
 	Since time.Time `json:"since"`
 	// Why says why it is stuck, in a few words; empty in Now.
 	Why string `json:"why,omitempty"`
+	// Tone is how much a stuck item asks of the lead; empty in Now.
+	Tone string `json:"tone,omitempty"`
+	// What the source says of it: a draft or approved pull request, one
+	// whose checks fail, a task the tracker marks blocked.
+	Draft      bool `json:"draft,omitempty"`
+	Approved   bool `json:"approved,omitempty"`
+	ChecksFail bool `json:"checksFail,omitempty"`
+	Blocked    bool `json:"blocked,omitempty"`
 }
 
 // StageRule says which stage of a task a state of the tracker is.
@@ -1051,11 +1161,14 @@ type Facts struct {
 	Learned   *Learned   `json:"learned,omitempty"`
 	// CodeHost says how fresh the pull requests read from the code host
 	// are; missing where none is connected.
-	CodeHost         *CodeHost             `json:"codeHost,omitempty"`
-	Owner            Owner                 `json:"owner"`
-	People           []Person              `json:"people"`
-	Repositories     []Repository          `json:"repositories"`
-	Projects         []Project             `json:"projects"`
+	CodeHost     *CodeHost    `json:"codeHost,omitempty"`
+	Owner        Owner        `json:"owner"`
+	People       []Person     `json:"people"`
+	Repositories []Repository `json:"repositories"`
+	Projects     []Project    `json:"projects"`
+	// HiddenProjects are the projects the owner put away: shown nowhere
+	// but in the list they are brought back from.
+	HiddenProjects   []HiddenProject       `json:"hiddenProjects,omitempty"`
 	Tasks            []Task                `json:"tasks"`
 	PullRequests     []PullRequest         `json:"pullRequests"`
 	LineNotes        []LineNote            `json:"lineNotes"`

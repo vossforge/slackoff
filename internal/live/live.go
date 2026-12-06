@@ -120,6 +120,7 @@ type Live struct {
 	repos    []repo.Repo      // the owner's repositories, as last found
 	reposAt  time.Time
 	looks    map[string]looked   // what was last seen in each task's folder
+	lacking  map[string]bool     // engine/model: the models the agent's account turned down
 	hubs     map[string]hub      // what was last read from each code host
 	feeds    map[string]bool     // the reads through a connector that run right now
 	plugs    map[string]plugged  // the last list of each agent's connectors
@@ -358,12 +359,17 @@ func (l *Live) Facts() model.Facts {
 	l.alertsFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
+	l.fixFacts(&f)
 	linkByKey(&f, in.ChatKeys)
+	system, ticket := l.ticketWhere(&f)
+	linkPulls(&f, in.ChatPulls, in.ChatKeys, system, ticket)
 	l.pickFacts(&f, setup, &in)
 	l.copyFacts(&in)
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
 	l.documentFacts(&f)
+	l.overviewFacts(&f)
+	l.hideProjects(&f)
 	setupKinds(setup, chosen)
 	setupNotes(setup, in)
 	if in.TrackerDirect {
@@ -476,6 +482,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.closeTask(a)
 	case "document.write":
 		err = l.writeDocument(a)
+	case "project.overview":
+		err = l.writeOverview(a)
 	case "note.add":
 		err = l.addNote(a, model.NoteNew)
 	case "line.comment":
@@ -492,6 +500,14 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.workOnThread(a)
 	case "pr.merge":
 		err = l.mergePull(a)
+	case "pr.fixConflicts":
+		err = l.fixPull(a)
+	case "pr.pushFix":
+		err = l.pushFix(a)
+	case "pr.close":
+		err = l.closePull(a)
+	case "pr.ask":
+		err = l.askPull(a)
 	case "pr.addReviewers":
 		err = l.askReviewers(a)
 	case "review.comment", "review.editDraft", "review.dropDraft":
@@ -525,6 +541,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.replyChat(a)
 	case "chat.react":
 		err = l.reactChat(a)
+	case "chat.unreact":
+		err = l.unreactChat(a)
 	case "chat.draft":
 		err = l.draftChat(a)
 	case "chat.task":

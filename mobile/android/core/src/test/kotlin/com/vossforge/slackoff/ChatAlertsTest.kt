@@ -94,6 +94,13 @@ class ChatAlertsTest {
     }
 
     @Test
+    fun `who took an error is said in its row, and plainly Taken when the source did not say`() {
+        assertEquals("Taken", errorsPage(alerts, now = Fixture.now).rows.first { it.id == "a2" }.state)
+        val said = Fixture.changed { tree -> tree.inside("errors") { it.at("groups", 2) { g -> g.with("reaction", json("""{"by":"Anna","kind":"reply","text":"Anna replied"}""")) } } }
+        assertEquals("Anna replied", errorsPage(said, now = Fixture.now).rows.first { it.id == "image-resize-oom" }.state)
+    }
+
+    @Test
     fun `home counts only the errors nobody took`() {
         assertEquals(listOf(true, false, false, true), alerts.errors.groups.map { it.open })
         assertEquals(Lead("2 errors nobody took", Place.Errors), alerts.errorsLead)
@@ -151,7 +158,16 @@ class ChatAlertsTest {
         assertEquals(Action("chat.reply", id = "c3", text = "On it."), ask.replying("On it."))
         assertEquals(Action("chat.draft", id = "c3", text = ""), ask.askingDraft(""))
         assertEquals(Action("chat.react", id = "c3", text = "👍"), ask.reacting("👍"))
-        assertEquals("👍 is on Viktor's message", ask.reacted("👍"))
+        assertEquals(Action("chat.react", id = "c3", text = "👍"), ask.choosing("👍"))
+        assertEquals("React", ask.face())
+        assertEquals("👀", ask.face(sending = "👀"))
+        // the current reaction, pressed again, comes off; another takes its place
+        val reacted = ask.copy(reaction = "👍")
+        assertEquals(Action("chat.unreact", id = "c3"), reacted.choosing("👍"))
+        assertEquals(Action("chat.unreact", id = "c3"), reacted.unreacting)
+        assertEquals(Action("chat.react", id = "c3", text = "👀"), reacted.choosing("👀"))
+        assertEquals("👍", reacted.face())
+        assertEquals("👍", reacted.face(sending = ""))
         assertEquals(Action("chat.task", id = "c3", text = "Dark mode"), ask.making("Dark mode"))
         assertEquals(Action("chat.hide", id = "c3"), ask.hiding)
         assertEquals(Action("chat.unhide", id = "c3"), ask.unhiding)

@@ -64,7 +64,10 @@ type Request struct {
 	Rules   string // what the agent must follow, see package playbook
 	Model   string // empty: the agent's own default
 	Effort  string // empty: the agent's own default
-	Access  Access
+	// Language is the one the owner writes in, when it is known: the
+	// app's own follow-up prompts ask the agent to answer in it.
+	Language string
+	Access   Access
 	// Connectors names the agent's own connections (MCP servers, by the
 	// names the agent lists them under) a read-only run may use, such as the
 	// team chat. Other runs use none of them.
@@ -75,8 +78,9 @@ type Request struct {
 	// say they only read; the rest are refused.
 	Tools []string
 	// Commands are the commands a read-only run may also run, by how they
-	// begin, such as "gcloud logging read". Only Claude Code can be held to
-	// them; other agents' read-only runs get none.
+	// begin, such as "gcloud logging read", or GitReads. Only Claude Code
+	// is held to them: Codex runs commands in its read-only sandbox anyway,
+	// and Gemini's read-only runs get none.
 	Commands []string
 	// Send are connector tools that change something which this read-only
 	// run may use all the same: the one tool for the one thing the owner
@@ -254,7 +258,7 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 				again.Tools = append(again.Tools, t)
 			}
 		}
-		again.Prompt = "The app now allows " + strings.Join(late, ", ") + " and the other tools of the same connectors that only read: they were refused before only because the app did not know them yet. Carry on with the last request."
+		again.Prompt = "The app now allows " + strings.Join(late, ", ") + " and the other tools of the same connectors that only read: they were refused before only because the app did not know them yet. Carry on with the last request." + AnswerIn(req.Language)
 		if more, err := runOnce(ctx, d, again, timeout, onStep); err == nil {
 			return merged(res, more, late), nil
 		}
@@ -372,6 +376,8 @@ func runOnce(ctx context.Context, d dialect, req Request, timeout time.Duration,
 		return r.Result, fmt.Errorf("the agent did not finish in %s and was stopped", timeout.Round(time.Minute))
 	case r.signIn || signInTrouble(r.failed) || signInTrouble(lastErr.text):
 		return r.Result, ErrSignIn
+	case req.Model != "" && (modelTrouble(r.failed) || modelTrouble(lastErr.text)):
+		return r.Result, fmt.Errorf("%w: %s", ErrNoModel, req.Model)
 	case r.failed != "":
 		return r.Result, errors.New(oneLine(r.failed, 300))
 	case waitErr != nil:
@@ -389,6 +395,24 @@ func runOnce(ctx context.Context, d dialect, req Request, timeout time.Duration,
 	}
 	r.Answer = strings.TrimSpace(r.Answer)
 	return r.Result, nil
+}
+
+// ErrNoModel means the account cannot use the model the run asked for.
+var ErrNoModel = errors.New("the agent's account cannot use this model")
+
+// modelTrouble recognises the ways the agents say a model is not there for
+// the account.
+func modelTrouble(text string) bool {
+	t := strings.ToLower(text)
+	if !strings.Contains(t, "model") {
+		return false
+	}
+	for _, mark := range []string{"may not exist", "not have access", "no access", "not_found_error", "not found", "not available", "does not exist", "not supported", "unsupported model", "invalid model"} {
+		if strings.Contains(t, mark) {
+			return true
+		}
+	}
+	return false
 }
 
 // signInTrouble recognises the ways the agents say they are not signed in.

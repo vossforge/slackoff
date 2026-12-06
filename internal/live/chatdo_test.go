@@ -21,10 +21,11 @@ const (
 	samsMessage = "D0456EFGH/1772361000.000300"
 	sendTool    = "mcp__claude_ai_Slack__slack_send_message"
 	reactTool   = "mcp__claude_ai_Slack__slack_add_reaction"
+	unreactTool = "mcp__claude_ai_Slack__slack_remove_reaction"
 )
 
 // slackTools are the tools a run of Claude Code lists for the chat's connector.
-var slackTools = []string{"mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Slack__slack_read_thread", sendTool, reactTool,
+var slackTools = []string{"mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Slack__slack_read_thread", sendTool, reactTool, unreactTool,
 	"mcp__claude_ai_Slack__slack_delete_message", "mcp__claude_ai_Slack__slack_send_message_draft"}
 
 // readChatOnce is a source whose chat was read once with chatAnswer, by an
@@ -79,7 +80,8 @@ func TestAHiddenMessageStaysHiddenAfterANewRead(t *testing.T) {
 
 func TestAMessageTheOwnerAnsweredIsLeftOut(t *testing.T) {
 	item := func(ts, more string) string {
-		return `{"kind": "wants_reply", "who": "Mia Example", "channel_id": "C0123ABCD", "ts": "` + ts + `", "thread_ts": "1772350000.000200", "summary": "Asks about the fix"` + more + `}`
+		// each from another person: messages in a row from one person are taken into one
+		return `{"kind": "wants_reply", "who": "Person ` + ts[6:10] + `", "channel_id": "C0123ABCD", "ts": "` + ts + `", "thread_ts": "1772350000.000200", "summary": "Asks about the fix"` + more + `}`
 	}
 	answered := `{"connected": true, "team_domain": "acme", "items": [` +
 		item("1772358000.000100", `, "owner_last_ts": "1772358100.000100"`) + `,` + // the owner wrote after it
@@ -159,6 +161,67 @@ func TestAReactionIsAddedWithTheOneToolThatReacts(t *testing.T) {
 	if err := f.do(t, action.Action{Type: "chat.react", ID: samsMessage, Text: "💣"}); err == nil || len(agent.requests()) != before {
 		t.Errorf("an unknown reaction was sent: %v", err)
 	}
+	// another emoji: the first is removed with the tool that removes, then the new one added
+	agent.answers = append(agent.answers, said(`{"done": true}`), said(`{"done": true}`))
+	if err := f.do(t, action.Action{Type: "chat.react", ID: samsMessage, Text: "👀"}); err != nil {
+		t.Fatal(err)
+	}
+	asked = agent.requests()
+	if gone, put := asked[len(asked)-2], asked[len(asked)-1]; !slices.Equal(gone.Send, []string{unreactTool}) || !strings.Contains(gone.Prompt, "thumbsup") ||
+		!slices.Equal(put.Send, []string{reactTool}) || !strings.Contains(put.Prompt, "eyes") {
+		t.Errorf("asked %+v then %+v", gone, put)
+	}
+	if m := chatItem(f.Facts(), samsMessage); m.Reaction != "👀" {
+		t.Errorf("after the change: %+v", m)
+	}
+
+	// taken off: the mark goes, and the same emoji again asks nothing
+	agent.answers = append(agent.answers, said(`{"done": true}`))
+	if err := f.do(t, action.Action{Type: "chat.unreact", ID: samsMessage}); err != nil {
+		t.Fatal(err)
+	}
+	if r := agent.requests()[len(agent.requests())-1]; !slices.Equal(r.Send, []string{unreactTool}) || !strings.Contains(r.Prompt, "eyes") {
+		t.Errorf("asked %+v", r)
+	}
+	if m := chatItem(f.Facts(), samsMessage); m.Reaction != "" || m.ReactedAt != nil {
+		t.Errorf("after removing: %+v", m)
+	}
+	before = len(agent.requests())
+	if err := f.do(t, action.Action{Type: "chat.unreact", ID: samsMessage}); err != nil || len(agent.requests()) != before {
+		t.Errorf("removing nothing asked the agent: %v", err)
+	}
+}
+
+func TestChatToolsFindTheToolThatRemovesAReaction(t *testing.T) {
+	send, react, unreact := chatTools(slackTools)
+	if send != sendTool || react != reactTool || unreact != unreactTool {
+		t.Errorf("send %q, react %q, unreact %q", send, react, unreact)
+	}
+	// in any order, and named the other way round
+	_, react, unreact = chatTools([]string{"mcp__chat__reactions_remove", "mcp__chat__reactions_add"})
+	if react != "mcp__chat__reactions_add" || unreact != "mcp__chat__reactions_remove" {
+		t.Errorf("react %q, unreact %q", react, unreact)
+	}
+}
+
+func TestWithoutAToolThatRemovesAReactionNothingIsRemoved(t *testing.T) {
+	f, agent := readChatOnce(t, []string{sendTool, reactTool})
+	agent.answers = append(agent.answers, said(`{"done": true}`))
+	if err := f.do(t, action.Action{Type: "chat.react", ID: samsMessage, Text: "👍"}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(agent.requests())
+	for _, a := range []action.Action{{Type: "chat.unreact", ID: samsMessage}, {Type: "chat.react", ID: samsMessage, Text: "👀"}} {
+		if err := f.do(t, a); err == nil || !strings.Contains(err.Error(), "cannot remove a reaction") {
+			t.Errorf("%s: %v", a.Type, err)
+		}
+	}
+	if len(agent.requests()) != before {
+		t.Error("the agent was asked without a tool that removes")
+	}
+	if m := chatItem(f.Facts(), samsMessage); m.Reaction != "👍" {
+		t.Errorf("the reaction changed: %+v", m)
+	}
 }
 
 func TestWithoutToolsThatSendTheButtonsAreNotThereAndNothingIsSent(t *testing.T) {
@@ -192,7 +255,8 @@ func TestTheAssistantDraftsAReplyAndSendsNothing(t *testing.T) {
 		t.Errorf("after the draft: %+v", m)
 	}
 	asked := agent.requests()
-	if r := asked[len(asked)-1]; r.Access != runner.ReadOnly || len(r.Send) != 0 || !strings.Contains(r.Prompt, "say yes") || !strings.Contains(r.Prompt, "send nothing") {
+	if r := asked[len(asked)-1]; r.Access != runner.ReadOnly || len(r.Send) != 0 || !strings.Contains(r.Prompt, "say yes") || !strings.Contains(r.Prompt, "send nothing") ||
+		!strings.Contains(r.Prompt, "the owner wrote to them: Says the fix is in review; they answered: Asks for the date") {
 		t.Errorf("asked %+v", r)
 	}
 }
@@ -235,7 +299,8 @@ func TestTheOwnersMarkOnAnErrorStaysOnIt(t *testing.T) {
 	if err := f.do(t, action.Action{Type: "error.mark", ID: g[0].ID, Mark: "on_it"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.Facts().Errors.Groups[0]; got.Mark != "on_it" || !got.Reacted {
+	// The owner's own mark is not a reaction in the channel: the row keeps its place.
+	if got := f.Facts().Errors.Groups[0]; got.Mark != "on_it" || got.Reacted {
 		t.Errorf("after the mark: %+v", got)
 	}
 	if err := f.do(t, action.Action{Type: "error.mark", ID: g[0].ID}); err != nil {

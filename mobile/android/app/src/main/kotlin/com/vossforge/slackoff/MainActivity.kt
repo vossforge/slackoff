@@ -45,9 +45,10 @@ internal class Saved(private val settings: SharedPreferences) : Remembered {
         get() = settings.getString(KEY, null)
         set(value) = settings.edit().apply { if (value == null) remove(KEY) else putString(KEY, value) }.apply()
 
+    /** Whole answers unless the owner chose short ones; an older "fullAnswers" choice is not carried over. */
     override var fullAnswers: Boolean
-        get() = settings.getBoolean(FULL, true)
-        set(value) = settings.edit().putBoolean(FULL, value).apply()
+        get() = !settings.getBoolean(SHORT, false)
+        set(value) = settings.edit().putBoolean(SHORT, !value).remove(OLD_FULL).apply()
 
     override var keepPassphrase: Boolean
         get() = settings.getBoolean(KEEP, true)
@@ -59,7 +60,8 @@ internal class Saved(private val settings: SharedPreferences) : Remembered {
 
     companion object {
         private const val KEY = "serverAddress"
-        private const val FULL = "fullAnswers"
+        private const val SHORT = "shortAnswers"
+        private const val OLD_FULL = "fullAnswers"
         private const val KEEP = "keepPassphrase"
         private const val NOTIFY = "notify"
 

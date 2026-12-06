@@ -85,7 +85,12 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
         SourceMark(card.source)
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Text(card.what, style = Type.what, color = if (card.wrong) palette.warn else palette.ink)
-            if (card.facts.isNotEmpty()) Text(card.facts.joinToString(" · "), style = Type.small, color = palette.soft)
+            if (card.facts.isNotEmpty() || card.out.isNotEmpty()) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(card.facts.joinToString(" · "), Modifier.weight(1f, fill = false), style = Type.small, color = palette.soft)
+                    OutMark(card.out)
+                }
+            }
             for (piece in card.pieces) Piece(piece)
             // the message's original, opened outside the app: under a colleague's words, before the ways to answer
             val original = @Composable { if (card.link.startsWith("https://")) LeadLink(card.linkLabel) { runCatching { uri.openUri(card.link) } } }
@@ -121,6 +126,22 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
     }
 }
 
+/** The pull request someone asks the owner to look at, opened on the code host, and the ticket it is for: one short line. */
+@Composable
+private fun LookLine(look: com.vossforge.slackoff.model.Look) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (look.link.isNotEmpty()) LeadLink(look.name, underline = true, small = true) { runCatching { uri.openUri(look.link) } }
+        if (look.ticket.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (look.ticketLink.isNotEmpty()) LeadLink(look.ticket, underline = true, small = true) { runCatching { uri.openUri(look.ticketLink) } }
+                else Text(look.ticket, style = Type.small, color = palette.soft)
+                if (look.mine) Text(", yours", style = Type.small, color = palette.soft)
+            }
+        }
+    }
+}
+
 /** The box for an answer in the owner's own words, and the way to be asked later. */
 @Composable
 private fun OwnAnswer(question: String, busy: Busy) {
@@ -143,6 +164,8 @@ private fun TalkView(talk: Talk) {
     val phone = LocalPhone.current
     val ways = LocalWays.current
     val busy = rememberBusy()
+    val reactBusy = rememberBusy()
+    var sending by remember(talk.id) { mutableStateOf<String?>(null) }
     var open by remember(talk.id) { mutableStateOf(Open.Nothing) }
     val text = rememberTextFieldState()
     // the assistant was asked for a reply: what it writes goes into the box when it arrives
@@ -167,6 +190,7 @@ private fun TalkView(talk: Talk) {
         }
     }
     Column(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
+        talk.look?.let { LookLine(it) }
         when (open) {
             Open.Reply -> {
                 InputBox(text, talk.placeholder)
@@ -186,9 +210,16 @@ private fun TalkView(talk: Talk) {
                 Text(talk.taskNote, style = Type.small, color = palette.soft)
             }
             Open.Reactions -> Flow {
-                for (reaction in Talk.reactions) {
-                    PlainButton(reaction, enabled = !busy.on) { send(talk.reacting(reaction), talk.reacted(reaction), null) }
+                // a reaction goes through the assistant and takes seconds: the panel closes, the button waits dimmed
+                val choose = { pressed: String ->
+                    open = Open.Nothing
+                    sending = if (pressed == talk.reaction) "" else pressed
+                    phone.run(reactBusy, { act(talk.choosing(pressed)) }) { sending = null }
                 }
+                for (reaction in Talk.reactions) {
+                    PlainButton(reaction, enabled = !reactBusy.on) { choose(reaction) }
+                }
+                if (talk.reaction.isNotEmpty()) PlainButton("Remove", enabled = !reactBusy.on) { choose(talk.reaction) }
                 PlainButton("Cancel", onClick = close)
             }
             Open.Nothing -> Flow {
@@ -206,7 +237,7 @@ private fun TalkView(talk: Talk) {
                     }
                     helper()
                 }
-                if (talk.canReact) PlainButton(talk.reaction.ifEmpty { "React" }) { open = Open.Reactions }
+                if (talk.canReact) PlainButton(talk.face(sending), enabled = sending == null) { open = Open.Reactions }
                 talk.pull?.let { pull -> PlainButton("Open the pull request") { ways.go(pull) } }
                 PlainButton("Hide", enabled = !busy.on) { send(talk.hiding, talk.hidden, talk.unhiding) }
             }
@@ -297,4 +328,12 @@ private fun DrawScope.bubble(colour: Color) {
         lineTo(w * 0.52f, h * 0.72f)
     }
     drawPath(tail, colour, style = stroke(1.4f))
+}
+
+/** A small "↗" to a pull request on its code host, among the facts; nothing without an address. */
+@Composable
+fun OutMark(link: String) {
+    if (link.isEmpty()) return
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    LeadLink("↗", small = true, modifier = Modifier.padding(start = 6.dp).semantics { contentDescription = "Open on the code host" }) { runCatching { uri.openUri(link) } }
 }

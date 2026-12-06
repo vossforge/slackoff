@@ -6,6 +6,8 @@ import { h, ago, span, clock, day, dayName, link, firstParagraph, md, icon, mark
 import { state, act, send, changed, prefs, person, pr as prById, prView, task, taskView, dialog, notice, pendingFor, conversationOf, isOwn, applyCode } from "./store.js";
 import { attachTools, attachedRow, takeAttached, giveBack, takeFiles, sentFiles } from "./attach.js";
 import { selectedName, openCode } from "./code.js";
+import { fileTree, asTree } from "./filetree.js";
+import { lineAsks } from "./lineask.js";
 
 /** The name as a logo: "SlackOFF", the ending in round orange capitals. */
 export function logo(name) {
@@ -155,6 +157,26 @@ export function source(kind, host) {
   const from = kind === "pr" && host ? "From " + host : SOURCES[kind], drawn = kind === "pr" && HOST_MARK[host] || MARK_OF[kind];
   return h("span", { class: "src src-" + kind, role: "img", "aria-label": from, title: from }, drawn ? mark(drawn) : icon(kind));
 }
+
+/** A small "↗" to the same pull request on its code host, among a card's facts. */
+export function outLink(href, host) {
+  if (typeof href !== "string" || !href.startsWith("https://")) return null;
+  const where = "Open on " + (host || "the code host");
+  return link(href, "↗", { title: where, "aria-label": where });
+}
+
+// The review requests a link was made to, with where they live on the code
+// host: a request answered or closed meanwhile still has its way there.
+const reviewsSeen = new Map();
+
+/** The address of the review page; an id is a pull request's name (acme/web#12), so it is written escaped. */
+export function reviewHref(r) {
+  if (r.link) reviewsSeen.set(r.id, { link: r.link, host: r.host, name: prName(r) });
+  return "#/review/" + encodeURIComponent(r.id);
+}
+
+/** What was last known of a review request the snapshot no longer has. */
+export const reviewSeen = (id) => reviewsSeen.get(id);
 
 /** The way to the same thing on its code host: the host's own mark, with the words kept for a screen reader and the pointer. */
 export function hostLink(href, host) {
@@ -353,11 +375,53 @@ export function prRow(p) {
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("a", { class: "title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title), stateBadge(p), p.number ? ciBadge(p) : null),
       h("div", { class: "meta" },
-        p.task ? h("a", { class: "key", href: "#/task/" + p.task }, p.task) : null, h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)),
+        p.task ? h("a", { class: "key", href: "#/task/" + p.task }, p.task) : null, h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
         p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null),
       h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),
-    h("div", { class: "actions" }, mergeControl(p), conflictControl(p)));
+    h("div", { class: "actions" }, mergeControl(p), conflictControl(p), prMenu(p)));
+}
+
+/** Whether she may close it from here: one of her own pull requests, published and still open. */
+export const canClose = (p) => !!p.number && p.state !== "merged" && p.state !== "closed";
+
+/** Asks first, then closes the pull request on its code host under her name. The branch stays. */
+export function closePull(p) {
+  dialog("Close this pull request?",
+    h("div", {},
+      h("p", {}, h("strong", {}, p.title), " — ", prName(p)),
+      h("p", { class: "muted" }, `It stays on ${p.host || "the code host"} and can be reopened there. The branch `, h("code", {}, p.head), " is kept.")),
+    "Close it",
+    () => act({ type: "pr.close", pr: p.id }, "Closed " + prName(p)));
+}
+
+/** A quiet Close, the way the pull request page shows it. */
+export function closeControl(p) {
+  return canClose(p) ? h("button", { class: "quiet", onclick: () => closePull(p) }, "Close") : null;
+}
+
+/** Why it cannot be merged yet, in one calm line; nothing when it can, or is merged. */
+export function mergeReason(p) {
+  if (!p.number || p.state === "merged" || p.state === "closed") return null;
+  const v = prView(p.id);
+  if (p.state === "approved" && v.mergeable) return null;
+  const why = p.conflict ? `It conflicts with ${p.base}` : p.ci?.state === "fail" ? "Checks are failing" : v.mergeBlock ? v.mergeBlock
+    : p.state === "draft" ? "It is a draft" : p.state === "changes" ? "Changes were asked for" : "It is not approved yet";
+  return h("span", { class: "muted merge-reason" }, "Not ready to merge: " + why[0].toLowerCase() + why.slice(1));
+}
+
+/** Everything done to one pull request, in one row under its title: merge, fix and push, close. */
+export function prActions(p, more = []) {
+  if (!p.number) return null;
+  const items = [p.state === "approved" && prView(p.id).mergeable ? mergeControl(p) : mergeReason(p), conflictControl(p), ...more, closeControl(p)].flat().filter(Boolean);
+  return items.length ? h("div", { class: "row pr-actions" }, items) : null;
+}
+
+/** The row's small menu: what is done to a pull request less often. */
+function prMenu(p) {
+  if (!canClose(p)) return null;
+  return popup("pr-menu:" + p.id, { class: "icon-button", title: "More", "aria-label": "More for " + prName(p) }, "⋯",
+    () => h("button", { class: "quiet", onclick: () => { state.open.popup = null; closePull(p); } }, "Close…"));
 }
 
 /** The merge button, or the reason there is none. */
@@ -380,9 +444,33 @@ export function mergeControl(p) {
 
 const SIX_HOURS = 6 * 3600 * 1000;
 
+/** The way out of a merge conflict: a task's assistant fixes its own branch; a pull request no task holds gets a fix of its own, pushed only when the owner says so. */
 export function conflictControl(p) {
-  if (!p.conflict || isOwn()) return null; // with one's own data nothing fixes a conflict by itself yet
-  return fixConflicts(task(p.task));
+  if (!p.conflict) return null;
+  return p.task ? fixConflicts(task(p.task)) : ownFix(p);
+}
+
+const FIX_TESTS = { passed: "the tests passed", failed: "the tests failed", none: "no tests were run" };
+
+function ownFix(p) {
+  const f = p.fix, key = "fix:" + p.id;
+  const ask = (label) => withPicker(key, h("button", { onclick: () => act({ type: "pr.fixConflicts", pr: p.id, ...picked(key) }) }, label));
+  if (f?.running) return h("span", { class: "muted", role: "status" }, "The assistant was asked to fix the conflict " + ago(f.asked) + (f.step ? " · " + f.step : ""));
+  if (!f?.ready) return [f?.problem ? h("span", { class: "warn" }, f.problem) : null, ask(f?.problem ? "Try again" : "Fix the conflict")];
+  const files = f.files?.length ? (f.files.length === 1 ? "1 file resolved" : `${f.files.length} files resolved`) : "merged without conflicts";
+  const tests = FIX_TESTS[f.tests] || "the tests were not mentioned";
+  const push = () => dialog("Push the fix?",
+    h("div", {},
+      h("p", {}, h("strong", {}, p.title), " — ", prName(p)),
+      h("p", {}, "It pushes the merge of ", h("code", {}, p.base), " into ", h("code", {}, p.head), " to ", h("code", {}, p.head), " only", p.host ? ` on ${p.host}, under your name.` : ", under your name.", " Never forced, and never to ", h("code", {}, p.base), "."),
+      f.files?.length ? h("ul", {}, f.files.map((name) => h("li", {}, h("code", {}, name)))) : null,
+      h("p", { class: f.tests === "failed" ? "warn" : "muted" }, tests[0].toUpperCase() + tests.slice(1) + "."),
+      f.diff ? h("details", {}, h("summary", {}, "The changes"), h("pre", { class: "fix-diff" }, f.diff)) : null),
+    "Push the fix",
+    () => act({ type: "pr.pushFix", pr: p.id }, "Pushed the fix to " + p.head));
+  return [h("span", { class: f.tests === "failed" ? "warn" : "muted" }, `Fixed: ${files}, ${tests}`),
+    f.pushNote ? h("span", { class: "warn" }, f.pushNote) : null,
+    h("button", { class: "primary", onclick: push }, "Push the fix")];
 }
 
 export function fixConflicts(t) {
@@ -457,11 +545,40 @@ function ownWords(text) {
   return [quote.length ? h("blockquote", {}, quote.join("\n")) : null, rest ? h("p", {}, rest) : null];
 }
 
+// A button that starts slow work spins the moment it is pressed, not only once the server says it is working.
+// It stops when the work it started is over, when the server refuses it, or after three minutes at most.
+const PRESS_LIMIT = 3 * 60 * 1000;
+const pressedAt = {}; // key -> { at, seen }: pressedAt, and whether the server has said it is working since
+
+/** Whether the work behind `key` is under way: the server says so, or it was just pressedAt and has not finished. */
+export function underWay(key, busy) {
+  const p = pressedAt[key];
+  if (!p) return !!busy;
+  if (busy) p.seen = true;
+  else if (p.seen || Date.now() - p.at > PRESS_LIMIT) { delete pressedAt[key]; return false; }
+  return true;
+}
+
+/** Send `action` for the button `key`, spinning at once. `busy()` reads whether the server is still at it. */
+export async function press(key, action, busy) {
+  const p = pressedAt[key] = { at: Date.now(), seen: false };
+  changed();
+  setTimeout(() => { if (pressedAt[key] === p) { delete pressedAt[key]; changed(); } }, PRESS_LIMIT);
+  const ok = await act(action);
+  if (pressedAt[key] === p && (!ok || !busy())) { delete pressedAt[key]; changed(); }
+  return ok;
+}
+
+const looking = () => !!state.snap?.chat?.looking;
+
+/** Whether the chat, the code host and the tracker are being read again. */
+export const refreshing = () => underWay("refresh", looking());
+
 /** Reads the chat, the code host and the tracker again. With a label it is a quiet button with words. */
 export function refreshButton(label = "", what = "Read the chat, the code host and the tracker again") {
-  const looking = state.snap.chat.looking;
-  return h("button", { class: (label ? "quiet with-icon" : "icon-button") + (looking ? " spinning" : ""), disabled: looking, title: what, "aria-label": label ? null : what, onclick: () => act({ type: "context.refresh" }) },
-    icon("refresh"), label ? (looking ? "Looking, about a minute…" : label) : null);
+  const busy = refreshing();
+  return h("button", { class: (label ? "quiet with-icon" : "icon-button") + (busy ? " spinning" : ""), disabled: busy, title: what, "aria-label": label ? null : what, onclick: () => press("refresh", { type: "context.refresh" }, looking) },
+    icon("refresh"), label ? (busy ? "Looking, about a minute…" : label) : null);
 }
 
 /**
@@ -474,6 +591,16 @@ export function chatTools(scope, words = false) {
   const empty = !conversationOf(scope)?.turns?.length;
   return h("span", { class: "chat-tools" }, refreshButton(words ? "Refresh context" : ""),
     h("button", { class: words ? "quiet with-icon" : "icon-button", disabled: empty, title: "Start a new chat: what was said here is removed", "aria-label": words ? null : "New chat", onclick: fresh }, icon("newchat"), words ? "New chat" : null));
+}
+
+/** What was asked of the assistant about one line, and its answers, as boxes under the line. */
+export function askedUnder(conv, file, line, side) {
+  const c = conversationOf(conv);
+  return lineAsks(c?.turns, pendingFor(conv), file, line, side).map((a) => h("div", { class: "under note asked" },
+    h("p", {}, h("strong", {}, "You asked the assistant"), a.time ? h("span", { class: "muted" }, " · " + ago(a.time)) : null),
+    h("p", {}, a.question),
+    a.answer ? [h("p", {}, h("span", { class: "src src-spark" }, icon("spark")), h("strong", {}, " The assistant")), md(a.answer)]
+      : h("p", { class: "working", role: "status" }, h("span", { class: "src src-spark" }, icon("spark")), a.sending ? "Sending…" : c?.state === "working" ? "The assistant is answering…" : "No answer yet.")));
 }
 
 /**
@@ -563,7 +690,7 @@ export function diffView(id, files, { under, editor, marked, code }) {
   if (files === "loading" || !files) return h("p", { class: "loading", role: "status" }, "Loading the changes…");
   if (files === "failed") return empty("The changes could not be loaded.");
   if (!files.length) return empty("Nothing to show yet.");
-  return h("div", { class: "diff" }, files.map((f) => {
+  return h("div", { class: "diff" }, changedFiles(id, files), files.map((f) => {
     const key = `file:${id}:${f.name}`;
     const openByDefault = !isTest(f.name) || marked(f.name);
     const total = f.added + f.removed, green = total ? Math.round((f.added / total) * 5) : 0;
@@ -574,7 +701,7 @@ export function diffView(id, files, { under, editor, marked, code }) {
     const whole = code && f.lines.some((l) => l.new) ? h("button", { class: "quiet whole-file", onclick: (e) => { e.preventDefault(); code({ file: f.name }); } }, "Whole file") : null;
     // A double click selects a name: the sheet says where else it stands. The line's own click has opened the comment box by then, so it is closed again.
     const uses = code ? () => { const word = selectedName(); if (!word) return; state.open.editor = null; changed(); code({ word }); } : null;
-    return folding(key, h("span", { class: "file-head" }, h("span", { class: "file-name" }, f.name), whole, stat), () =>
+    const block = folding(key, h("span", { class: "file-head" }, h("span", { class: "file-name" }, f.name), whole, stat), () =>
       h("div", { class: "lines", role: "table", "aria-label": f.name, ondblclick: uses }, f.lines.map((l) => {
         if (l.kind === "cut") return h("div", { class: "line cut" }, h("span", { "aria-hidden": "true" }, "⋯ "), l.text);
         const n = l.kind === "del" ? l.old : l.new, side = l.kind === "del" ? "old" : "new";
@@ -591,7 +718,46 @@ export function diffView(id, files, { under, editor, marked, code }) {
           h("span", { class: "code" }, l.text));
         return [row, under(f.name, n, side), here && editor ? editor(f.name, n, side, l.text) : null];
       })), openByDefault, null);
+    block.setAttribute("data-file", f.name);
+    return block;
   }));
+}
+
+/** "+12 −3" in the diff's colours. */
+const plusMinus = (added, removed) => h("span", { class: "diffstat", "aria-label": `${added} added, ${removed} removed` },
+  h("span", { class: "plus" }, "+" + added), " ", h("span", { class: "minus" }, "−" + removed));
+
+/** Opens a file's diff and brings it into view. */
+export function jumpToFile(id, name) {
+  state.open[`file:${id}:${name}`] = true;
+  changed();
+  setTimeout(() => {
+    const all = document.querySelectorAll ? [...document.querySelectorAll(".diff > details")] : [];
+    all.find((d) => d.getAttribute("data-file") === name)?.scrollIntoView?.({ block: "start" });
+  }, 0);
+}
+
+/**
+ * The changed files above the diff. A few stay a flat list; more are folders
+ * that fold, each with how many files changed under it and its +/−. A folder
+ * that only holds one folder is one row with it ("src/app/ui"). What is folded
+ * stays so while the page is open. A file's name jumps to its diff.
+ */
+export function changedFiles(id, files) {
+  const fileRow = (f, label) => h("li", { class: "tree-file" },
+    h("button", { class: "tree-link", title: f.path, onclick: () => jumpToFile(id, f.path) }, label), " ", plusMinus(f.added, f.removed));
+  if (files.length < 2) return null; // one file is its own list
+  if (!asTree(files)) {
+    return h("nav", { class: "file-tree flat", "aria-label": "Changed files" },
+      h("ul", {}, files.map((f) => fileRow({ path: f.name, added: f.added, removed: f.removed }, f.name))));
+  }
+  const inside = (d) => h("ul", {}, d.dirs.map(folder), d.files.map((f) => fileRow(f, f.name)));
+  const folder = (d) => h("li", { class: "tree-dir" }, folding(`tree:${id}:${d.path}`,
+    h("span", { class: "tree-head" }, h("span", { class: "tree-name" }, d.name + "/"),
+      h("span", { class: "muted" }, d.count === 1 ? "1 file" : d.count + " files"), plusMinus(d.added, d.removed)),
+    () => inside(d), true, null));
+  const top = fileTree(files);
+  return h("nav", { class: "file-tree", "aria-label": "Changed files" }, inside(top));
 }
 
 export { link, taskView, prById };

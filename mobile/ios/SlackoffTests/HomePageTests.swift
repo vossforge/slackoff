@@ -17,17 +17,31 @@ func blocks(_ s: Snapshot, now: Date) -> HomePage {
 final class HomePageTests: XCTestCase {
     private let page = blocks(Fixture.snapshot, now: Fixture.now)
 
-    func testWhatToDoFirstComesFirstInOneList() {
+    func testEachBlockIsInTheServersOrder() {
         let ranked = HomePage(Fixture.snapshot, now: Fixture.now)
-        XCTAssertEqual(ranked.sections.map(\.title), [""], "one list, without headings")
-        XCTAssertEqual(ranked.sections.first?.cards.map(\.id), [
-            "replies:lantern/web#388", "chat:c3", "chat:c4", "review:rr2", // what blocks others
-            "problem:lantern/api#398", // what is broken
-            "merge:lantern/api#405", "approval:LAN-204", // what is close to done
-            "question:q1", "plan:LAN-232", // the rest
-        ], "in the server's order")
+        XCTAssertEqual(ranked.sections.map(\.title), ["The assistant asks", "My pull requests", "Your review is asked", "Colleagues ask"])
+        XCTAssertEqual(ranked.sections.map { $0.cards.map(\.id) }, [
+            ["approval:LAN-204", "question:q1", "plan:LAN-232"],
+            ["replies:lantern/web#388", "problem:lantern/api#398", "merge:lantern/api#405"],
+            ["review:rr2"],
+            ["chat:c3", "chat:c4"],
+        ], "each block in the server's order")
         XCTAssertEqual(ranked.summary, page.summary, "the line under the heading still names every block")
-        XCTAssertEqual(ranked.sections.flatMap(\.cards).sorted { $0.id < $1.id }, page.sections.flatMap(\.cards).sorted { $0.id < $1.id }, "the same cards")
+        let all = ranked.sections.flatMap(\.cards)
+        XCTAssertEqual(all.filter { $0.facts.contains(HomePage.firstMark) }.map(\.id), ["replies:lantern/web#388"], "one quiet mark, on the card to do first")
+        let unmarked = all.map { c in var c = c; c.facts.removeAll { $0 == HomePage.firstMark }; return c }
+        XCTAssertEqual(unmarked.sorted { $0.id < $1.id }, page.sections.flatMap(\.cards).sorted { $0.id < $1.id }, "the same cards")
+
+        // what the rank does not name still shows, in its block's order, and nothing is marked
+        let none = Fixture.changed { tree in
+            var d = tree["derived"] as! [String: Any], home = d["home"] as! [String: Any]
+            home["order"] = [[String: Any]]()
+            d["home"] = home
+            tree["derived"] = d
+        }
+        let plain = HomePage(none, now: Fixture.now)
+        XCTAssertEqual(plain.sections.map { $0.cards.map(\.id) }, page.sections.map { $0.cards.map(\.id) })
+        XCTAssertFalse(plain.sections.flatMap(\.cards).contains { $0.facts.contains(HomePage.firstMark) })
 
         // the comments on a pull request that is broken belong to its card
         let broken = Fixture.changed { tree in
@@ -37,8 +51,9 @@ final class HomePageTests: XCTestCase {
             d["home"] = home
             tree["derived"] = d
         }
-        let cards = HomePage(broken, now: Fixture.now).sections.flatMap(\.cards)
-        XCTAssertEqual(cards.map(\.id), ["problem:lantern/web#388"], "no card of its own for the comments, none for a kind not known")
+        let cards = HomePage(broken, now: Fixture.now).sections.flatMap(\.cards).filter { $0.id.hasSuffix("lantern/web#388") }
+        XCTAssertEqual(cards.map(\.id), ["problem:lantern/web#388"], "no card of its own for the comments")
+        XCTAssertTrue(cards[0].facts.contains(HomePage.firstMark), "the first the rank names that is shown")
         XCTAssertTrue(cards[0].pieces.contains(.muted("1 comment from a reviewer also waits for your reply.")))
     }
 
@@ -85,18 +100,18 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(cards[0], HomeCard(id: "problem:lantern/api#398", source: .codeHost(""), what: "Checks are failing", facts: ["LAN-176", "lantern/api #398"], wrong: true, pieces: [
             .title("Order confirmation, sent only once"),
             .muted("Failed: integration tests"),
-        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398"))))
+        ], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#398")), out: "https://code.example.test/lantern/api/pull/398"))
         XCTAssertEqual(cards[1], HomeCard(id: "replies:lantern/web#388", source: .codeHost(""), what: "Needs your reply", facts: ["1 comment from a reviewer", "a reply is drafted"], pieces: [
             .title("Autocomplete that knows where you live"),
             .said(who: "Priya Raman", text: "Why wait 250 ms before suggesting? On fast internet it feels like the form is rethinking its life."),
-        ], leads: Lead(label: "Open the reply", to: .changes("lantern/web#388", thread: "t1"))))
+        ], leads: Lead(label: "Open the reply", to: .changes("lantern/web#388", thread: "t1")), out: "https://code.example.test/lantern/web/pull/388"))
         XCTAssertEqual(cards[2], HomeCard(id: "merge:lantern/api#405", source: .codeHost(""), what: "Ready to merge", facts: ["LAN-187", "lantern/api #405"], pieces: [
             .title("Fix the one-cent bug accounting found"),
             .muted("Mira Okafor approved"),
         ], buttons: [CardButton(label: "Merge into main", primary: true, does: .send(Action(type: "pr.merge", pr: "lantern/api#405")), confirm: Confirm(
             title: "Merge this pull request?",
             lines: ["Fix the one-cent bug accounting found — lantern/api #405", "It merges agent/LAN-187-tax-rounding into main, under your name."],
-            yes: "Merge into main"), done: "Merged into main")], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#405"))))
+            yes: "Merge into main"), done: "Merged into main")], leads: Lead(label: "Open the pull request", to: .changes("lantern/api#405")), out: "https://code.example.test/lantern/api/pull/405"))
     }
 
     func testAPullRequestThatCannotMergeSaysWhyAndAConflictCanBeHandedToTheAssistant() {
@@ -136,13 +151,39 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(page.sections[2].cards, [HomeCard(id: "review:rr2", source: .codeHost(""), what: "Elif Kaya asks for your review", facts: ["lantern/web #392", "3 hours ago"], pieces: [
             .title("Skeleton loaders instead of the eternal spinner"),
             .muted("Shows grey placeholders while products load, so the page at least looks fast."),
-        ], leads: Lead(label: "Open the review", to: .review("rr2")))])
+        ], leads: Lead(label: "Open the review", to: .review("rr2")), out: "https://code.example.test/lantern/web/pull/392")])
         let colleagues = page.sections[3].cards
         XCTAssertEqual(colleagues[1].what, "Jonas Weber wrote to you")
         XCTAssertEqual(colleagues[1].facts, ["#platform", "3 hours ago"])
         XCTAssertEqual(colleagues[1].pieces, [.quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")])
         XCTAssertEqual(colleagues[0].what, "Viktor Brandt asks for work no task covers")
-        XCTAssertEqual(colleagues[0].facts, ["direct message", "1 hour ago"])
+        XCTAssertEqual(colleagues[0].facts, ["direct message", "1 hour ago", "3 messages"], "three messages in a row are one, and say so quietly")
+    }
+
+    func testPastTheCapTheLookAtTheChatSaysQuietlyHowManyMoreWait() {
+        let more = blocks(Fixture.changed { tree in
+            var chat = tree["chat"] as! [String: Any]
+            chat["more"] = 4
+            tree["chat"] = chat
+        }, now: Fixture.now)
+        XCTAssertTrue(more.chatLook?.text.hasSuffix(" · +4 more") == true, more.chatLook?.text ?? "")
+        XCTAssertFalse(page.chatLook?.text.contains("more") == true)
+    }
+
+    func testAMessageShowsWhatWasSaidJustBefore() {
+        let cards = page.sections[3].cards
+        XCTAssertEqual(cards.first { $0.id == "chat:c3" }?.pieces[1], .muted("You wrote: Dark mode is planned for next quarter, after the checkout work."))
+        XCTAssertEqual(cards.first { $0.id == "chat:c4" }?.pieces.count, 1, "nothing before, nothing shown")
+        let asked = blocks(Fixture.changed { tree in
+            var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
+            let c4 = items.firstIndex { $0["id"] as? String == "c4" }!
+            items[c4]["before"] = ["you": "Is the token rotated?", "asked": true, "them": "Not yet.",
+                                   "thread": [["mine": true, "text": "Is the token rotated?"], ["who": "Jonas Weber", "text": "Not yet."]]]
+            chat["items"] = items
+            tree["chat"] = chat
+        }, now: Fixture.now)
+        XCTAssertEqual(asked.sections[3].cards.first { $0.id == "chat:c4" }?.pieces[1],
+                       .more(summary: "You asked: Is the token rotated? · They answered: Not yet.", detail: "You: Is the token rotated?\nJonas: Not yet."))
     }
 
     func testAColleaguesMessageCanBeAnsweredReactedToMadeATaskOfOrPutAway() {
@@ -169,6 +210,33 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(talk?.reaction, "👀")
         XCTAssertEqual(talk?.draft, "It happens to the best of us.")
         XCTAssertEqual(talk?.pull, .changes("lantern/web#388", thread: "t1"), "the pull request the message is about opens at the comment it belongs to")
+    }
+
+    func testAnAskToLookAtAPullRequestShowsItsLinkAndItsTicketTheOwnersOrNot() {
+        func card(mine: Bool, pr: String = "") -> HomeCard? {
+            blocks(Fixture.changed { tree in
+                var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
+                let at = items.firstIndex { $0["id"] as? String == "c4" }!
+                items[at]["prLink"] = "https://code.example.test/lantern/web/pull/392"
+                items[at]["ticket"] = mine ? "LAN-204" : "LAN-240"
+                items[at]["ticketLink"] = "https://tracker.example.test/browse/LAN-240"
+                items[at]["ticketMine"] = mine
+                items[at]["pr"] = pr
+                chat["items"] = items
+                tree["chat"] = chat
+            }, now: Fixture.now).sections.flatMap(\.cards).first { $0.id == "chat:c4" }
+        }
+        let theirs = card(mine: false)
+        XCTAssertEqual(theirs?.talk?.look, Look(name: "lantern/web#392", link: "https://code.example.test/lantern/web/pull/392",
+                                                ticket: "LAN-240", ticketLink: "https://tracker.example.test/browse/LAN-240"))
+        XCTAssertEqual(theirs?.talk?.look?.ticketLabel, "LAN-240", "someone else's ticket is shown as it is")
+        XCTAssertNil(theirs?.leads, "and it leads to no task of the owner's")
+        let mine = card(mine: true)
+        XCTAssertEqual(mine?.talk?.look?.ticketLabel, "LAN-204, yours")
+        XCTAssertEqual(mine?.leads?.to, .task("LAN-204"), "the owner's ticket opens as their task")
+        let own = card(mine: true, pr: "lantern/web#388")
+        XCTAssertEqual(own?.talk?.look?.link, "", "the owner's own pull request opens in the app, not on the code host")
+        XCTAssertEqual(own?.talk?.pull, .changes("lantern/web#388", thread: nil))
     }
 
     func testSeveralCommentsOnOnePullRequestMakeOneCard() {
@@ -312,7 +380,7 @@ final class HomePageTests: XCTestCase {
         let p = s.pullRequests.first { $0.id == id }!
         let card = page.sections.flatMap(\.cards).first { $0.id == "pull:" + id }
         XCTAssertEqual(card, HomeCard(id: "pull:" + id, source: .codeHost(p.host), what: "Checks are failing", facts: [Names.pullRequest(p)],
-                                      pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id))))
+                                      pieces: [.title(p.title)], leads: Lead(label: "Open the pull request", to: .changes(id)), out: p.link))
         XCTAssertNil(blocks(Fixture.snapshot, now: Fixture.now).sections.flatMap(\.cards).first { $0.id.hasPrefix("pull:") }, "none when the server lists none")
     }
 
@@ -418,6 +486,14 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(try sent(Action(type: "chat.unhide", id: "c3")), ["type": "chat.unhide", "id": "c3"])
         XCTAssertEqual(try sent(Action(type: "chat.reply", id: "c3", text: "On it")), ["type": "chat.reply", "id": "c3", "text": "On it"])
         XCTAssertEqual(try sent(Action(type: "chat.react", id: "c3", text: "👀")), ["type": "chat.react", "id": "c3", "text": "👀"])
+        XCTAssertEqual(try sent(asks.choosing("👀")), ["type": "chat.react", "id": "c3", "text": "👀"])
+        XCTAssertEqual([asks.face(), asks.face(sending: "👀")], ["React", "👀"], "the emoji on its way shows on the button")
+        // the current reaction, pressed again, comes off; another takes its place
+        var reacted = asks
+        reacted.reaction = "👍"
+        XCTAssertEqual(try sent(reacted.choosing("👍")), ["type": "chat.unreact", "id": "c3"])
+        XCTAssertEqual(try sent(reacted.choosing("👀")), ["type": "chat.react", "id": "c3", "text": "👀"])
+        XCTAssertEqual([reacted.face(), reacted.face(sending: "")], ["👍", "👍"])
         XCTAssertEqual(try sent(Action(type: "chat.task", id: "c3", text: "Dark mode")), ["type": "chat.task", "id": "c3", "text": "Dark mode"])
     }
 
@@ -425,5 +501,18 @@ final class HomePageTests: XCTestCase {
         let odd = #"{"fetchedAt": 7, "tasks": null, "people": "nobody", "derived": {"home": {"questions": ["gone"]}}, "somethingNew": [1, 2]}"#
         let s = try JSONDecoder().decode(Snapshot.self, from: Data(odd.utf8))
         XCTAssertEqual(blocks(s, now: Fixture.now).sections, [], "what the lists name and the facts do not hold is left out")
+    }
+
+    /// Every pull request and review request has its small way to the code host; a review whose id holds "/" and "#" still opens.
+    func testEveryPullRequestHasItsWayToTheCodeHost() throws {
+        let cards = HomePage(Fixture.snapshot, now: Fixture.now).sections.flatMap(\.cards)
+        XCTAssertEqual(cards.first { $0.id == "review:rr2" }?.out, "https://code.example.test/lantern/web/pull/392")
+        XCTAssertTrue(cards.filter { ["replies", "problem", "merge", "review"].contains($0.id.split(separator: ":").first ?? "") }.allSatisfy { !$0.out.isEmpty })
+        XCTAssertEqual(ReviewPage(Fixture.snapshot, id: "rr2", changes: .loading, now: Fixture.now)?.hostLink?.link, "https://code.example.test/lantern/web/pull/392")
+        let rows = PullsPage(Fixture.snapshot, now: Fixture.now).groups.flatMap(\.rows)
+        XCTAssertEqual(rows.first { $0.id == "lantern/api@agent/LAN-204-saved-cards" }?.out, "", "a local branch has no address: no arrow")
+        XCTAssertEqual(HomePage.secure("javascript:alert(1)"), "")
+
+        XCTAssertEqual(ProjectPage.place("#/review/" + "acme/web#392".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!), .review("acme/web#392"))
     }
 }

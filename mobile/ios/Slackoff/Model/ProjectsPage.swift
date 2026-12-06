@@ -14,6 +14,22 @@ struct ProjectsPage: Equatable, Sendable {
     var others = false
     var nothing: String?
     var cards: [ProjectCard] = []
+    /// The projects with no task and no overview, behind a "+N quiet" fold.
+    var quiet: [ProjectCard] = []
+    /// The projects the owner put away, behind a "Hidden (N)" fold, each with its way back.
+    var hidden: [HiddenRow] = []
+
+    var quietFold: String { "+\(quiet.count) quiet" }
+    var hiddenFold: String { "Hidden (\(hidden.count))" }
+    static let show = "Show"
+
+    /// A project put away, and what brings it back.
+    struct HiddenRow: Equatable, Identifiable, Sendable {
+        var id: String
+        var name: String
+        var show: Action
+        var done: String
+    }
 
     init() {}
 
@@ -24,7 +40,7 @@ struct ProjectsPage: Equatable, Sendable {
         title = all ? "All projects" : starred.isEmpty ? "Projects" : "My projects"
         others = !all && !starred.isEmpty
         if shown.isEmpty { nothing = "No projects yet." }
-        cards = shown.map { p in
+        let card = { (p: Project) -> ProjectCard in
             let g = s.derived.projects[p.id] ?? Progress()
             var card = ProjectCard(id: p.id, name: p.name, starred: s.settings.favourites.contains(p.id), star: s.starring(p.id))
             if all {
@@ -38,6 +54,15 @@ struct ProjectsPage: Equatable, Sendable {
             card.progress = "\(g.done) done · \(g.inReview) in review · \(g.inProgress) in progress · \(g.notStarted) not started"
             if let meeting = p.nextMeeting { card.meeting = "\(meeting.text) · \(Words.day(meeting.time, zone: zone))" }
             return card
+        }
+        if all {
+            cards = shown.map(card)
+            return
+        }
+        cards = shown.filter { !s.isQuiet($0) }.map(card)
+        quiet = shown.filter { s.isQuiet($0) }.map(card)
+        hidden = s.hiddenProjects.map { h in
+            HiddenRow(id: h.id, name: h.name, show: Action(type: "pick.set", id: h.id, mode: "other", scope: "shown"), done: h.name + " is shown again")
         }
     }
 }
@@ -59,6 +84,12 @@ struct ProjectCard: Equatable, Identifiable, Sendable {
 }
 
 extension Snapshot {
+    /// A project with no task and no overview is quiet: it waits behind a fold, out of the way.
+    func isQuiet(_ p: Project) -> Bool {
+        let g = derived.projects[p.id] ?? Progress()
+        return p.brief == nil && !p.briefWriting && g.done + g.inReview + g.inProgress + g.notStarted == 0
+    }
+
     /// Puts a project among the favourites, or takes it out.
     func starring(_ id: String) -> Action {
         let now = settings.favourites
@@ -94,6 +125,26 @@ struct ProjectPage: Equatable, Sendable {
     /// The project's tasks in the owner's order, and the keys of the order that belong to other projects.
     var taskKeys: [String] = []
     private var otherOrder: [String] = []
+    /// "Write overview", or "Refresh" once one is written; empty while it is being written.
+    var overviewButton = ""
+    /// The assistant is reading the project to write its overview.
+    var overviewWriting = false
+    /// Why the last overview could not be written, in one quiet line.
+    var overviewError = ""
+    /// Puts the project away: it leaves every page and is not proposed again.
+    var hide: Action?
+
+    static let writeOverviewLabel = "Write overview"
+    static let refresh = "Refresh"
+    static let writingOverview = "Writing the overview…"
+    static let overviewDone = "The assistant is reading the project. Nothing is changed"
+    static let hideLabel = "Hide"
+    static let hidden = " is hidden. Projects shows it again"
+
+    /// Asks the assistant to read the project and write its overview, with the model picked; it only reads.
+    func writeOverview(_ picker: Picker = Picker()) -> Action {
+        picker.on(Action(type: "project.overview", scope: id))
+    }
 
     static let moveUp = "Move up"
     static let moveDown = "Move down"
@@ -245,8 +296,12 @@ struct ProjectPage: Equatable, Sendable {
         decisions = p.decisionsThisWeek.prefix(3).map { $0.text + ($0.source.isEmpty ? "" : " · " + $0.source) }
 
         // one's own projects have no overview until something writes one; documents can be asked for in both
-        hasOverview = !s.isOwn || p.brief != nil
+        hasOverview = !s.isOwn || p.brief != nil || p.briefWriting
         writeDocument = DocumentAsk(project: id)
+        overviewButton = p.briefWriting ? "" : p.brief != nil ? Self.refresh : Self.writeOverviewLabel
+        overviewWriting = p.briefWriting
+        overviewError = p.briefError
+        hide = Action(type: "pick.set", id: id, mode: "hidden", scope: "shown")
         if let b = p.brief {
             overview = Overview(
                 about: b.about, ownerPart: b.ownerPart,
@@ -255,7 +310,7 @@ struct ProjectPage: Equatable, Sendable {
                 areas: b.areas.map { a in Area(name: a.name, parts: a.parts.map { Part(name: $0.name, text: $0.what + " · " + $0.state.replacingOccurrences(of: "_", with: " ")) }) },
                 decisions: b.decisions.map { $0.text + ($0.reason.isEmpty ? "" : " — " + $0.reason) + ($0.source.isEmpty ? "" : " · " + $0.source) },
                 written: "Written " + Words.ago(b.generatedAt, now: now))
-        } else {
+        } else if !p.briefWriting {
             noOverview = p.notes.isEmpty ? "No overview yet. With your agents connected, one can be written from this project's tasks." : "No overview has been written yet."
         }
         // one list of what there is to read, whatever the source, as the server gathers it; a note being written says so
@@ -282,7 +337,7 @@ struct ProjectPage: Equatable, Sendable {
         switch parts[1] {
         case "task": return parts.count > 3 && parts[3] == "chat" ? .chat(task: parts[2]) : .task(parts[2])
         case "changes": return .changes(parts[2].removingPercentEncoding ?? parts[2])
-        case "review": return .review(parts[2])
+        case "review": return .review(parts[2].removingPercentEncoding ?? parts[2])
         case "project": return .project(parts[2])
         case "note": return parts.count > 3 ? .note(project: parts[2], note: parts[3]) : nil
         default: return nil

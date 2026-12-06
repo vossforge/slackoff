@@ -113,6 +113,31 @@ const rows = capsPart();
 const listed = text(rows);
 check(listed.includes("Chat") && listed.includes("Slack: sign-in ended"), "settings: the broken part is not listed");
 check(!listed.includes("The token was revoked") || all(rows).some((e) => e.tag === "details"), "settings: a reason is shown without a toggle");
+// only what needs the owner is open; what works is one fold, and so is what is not set up
+check(listed.includes("Works · 3") && !listed.includes("Pull requests"), "settings: what works is not folded: " + listed);
+// nothing needs the owner: one quiet line, the list behind it, and a link to the part opens it
+state.snap = snap([...ready, cap("errors", "Errors", "optional")]);
+newDrawing();
+let quiet = capsPart(), quietSaid = text(quiet);
+check(quiet.tag === "details" && !quiet.open && quietSaid === "Everything works ✓", "settings, all fine: not one closed line: " + quietSaid);
+state.open = {};
+newDrawing();
+quiet = capsPart("status"); quietSaid = text(quiet);
+check(quiet.open && quietSaid.includes("Pull requests") && quietSaid.includes("Not set up · 1"), "settings, all fine: a link to the part does not open it: " + quietSaid);
+state.open = {};
+
+// the agent's connectors: all working is one line; one that fails is shown alone, the working ones folded
+const { agentPlugs, plugsFine } = await import("../static/js/setup.js");
+const plug = (name, st) => ({ name, state: st });
+const plugs = (list, more = {}) => ({ engine: "claude-code", signed: "claude.ai", checked: true, list, ...more });
+check(plugsFine(plugs([plug("Slack", "connected"), plug("Linear", "connected")])), "connectors: all working is not fine");
+check(!plugsFine(plugs([plug("Slack", "connected"), plug("Linear", "sign-in")])), "connectors: one needing a sign-in is fine");
+check(!plugsFine(plugs([plug("Slack", "connected")], { signed: "none" })) && !plugsFine(plugs([])), "connectors: not signed in, or none, is fine");
+state.snap = snap(ready, {}, { setup: { engine: "claude-code", engines: [{ id: "claude-code" }], plugs: plugs([plug("Slack", "connected"), plug("Linear", "failed"), plug("Notion", "connected")]) } });
+newDrawing();
+const plugSaid = text(agentPlugs(undefined, true));
+check(plugSaid.includes("Linear") && !plugSaid.includes("Slack") && plugSaid.includes("2 connected ✓"), "connectors: the failing one is not alone: " + plugSaid);
+check(text(agentPlugs()).includes("Slack"), "connectors: the full list lost one");
 
 // 5. a message from the chat: always the small × to put it away; a button the app cannot do with the agent's connector is not there
 const asks = { id: "C0ACME01/1772366400.000100", kind: "wants_work", who: "Mia Example", where: "#shop", time: now, text: "Can you fix the cart total?", taskTitle: "Fix the cart total" };
@@ -126,6 +151,66 @@ page = draw(); said = text(page); shown = buttons(page);
 check(shown.includes("Hide this message"), "chat, cannot: no × to hide: " + shown);
 check(!shown.includes("Create a task") && !shown.includes("Reply") && !shown.includes("React to the message") && !shown.includes("Reply with the assistant's help"), "chat, cannot: a button that cannot work is shown: " + shown);
 check(!said.includes("not possible"), "chat, cannot: Home says what is not possible: " + said);
+
+// Home keeps its columns by where things come from; inside each, the rules' order, and one quiet "first" on the top one
+state.snap = snap(ready, { pulls: ["pr-1"], merges: ["pr-2"], chat: [asks.id], count: 3, order: [{ kind: "chat", id: asks.id }, { kind: "merge", id: "pr-2" }, { kind: "pull", id: "pr-1" }] }, {
+  chat: { items: [asks], lookedAt: now },
+  pullRequests: [{ id: "pr-1", host: "GitHub", repo: "example-org/shop", number: 7, title: "Fix the cart total", task: "" },
+    { id: "pr-2", host: "GitHub", repo: "example-org/shop", number: 8, title: "Add the coupon field", task: "" }],
+});
+state.snap.derived.prs["pr-2"] = { text: "Ready to merge", turn: "mine" };
+page = draw(); said = text(page);
+check(all(page).some((e) => e.classList.contains("columns")), "home: the columns are gone: " + said);
+check(said.includes("My pull requests") && said.includes("Colleagues ask"), "home: a column has no heading: " + said);
+check(said.indexOf("Add the coupon field") < said.indexOf("Fix the cart total"), "home: a column does not follow the rules' order: " + said);
+const firsts = all(page).filter((e) => e.classList.contains("first"));
+check(firsts.length === 1, "home: not one first mark: " + firsts.length);
+check(text(all(page).filter((e) => e.tag === "article" && all(e).includes(firsts[0])).at(-1) || "").includes("Can you fix the cart total"), "home: the first mark is not on the top one");
+
+// a reaction takes seconds: the button shows the emoji dimmed and waits; the current one, pressed again, comes off
+{
+  const posted = [];
+  let answer;
+  globalThis.fetch = (path, init) => { posted.push(JSON.parse(init.body)); return new Promise((r) => { answer = r; }); };
+  const reply = (item) => answer({ status: 200, ok: true, json: async () => ({ snapshot: snap(ready, { chat: [asks.id], count: 1 }, { chat: { items: [item], lookedAt: now } }) }) });
+  const reactButton = () => all(draw()).find((e) => e.tag === "button" && e.getAttribute("aria-label") === "React to the message");
+  state.snap = snap(ready, { chat: [asks.id], count: 1 }, { chat: { items: [asks], lookedAt: now } });
+  state.open.popup = "react:" + asks.id;
+  all(draw()).find((e) => e.getAttribute("aria-label") === "React with 👍").on.click[0]();
+  let b = reactButton();
+  check(posted.at(-1)?.type === "chat.react" && posted.at(-1)?.text === "👍", "react: not sent: " + JSON.stringify(posted));
+  check(b.className.includes("pending") && b.getAttribute("disabled") !== null && text(b) === "👍", "react: the button does not show it is under way: " + b.className + " " + text(b));
+  reply({ ...asks, reaction: "👍", reactedAt: now });
+  await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0));
+  b = reactButton();
+  check(!b.className.includes("pending") && text(b) === "👍", "react: after it is done: " + b.className + " " + text(b));
+  state.open.popup = "react:" + asks.id;
+  const pop = all(draw());
+  check(pop.some((e) => e.tag === "button" && text(e) === "Remove"), "react: no Remove in the popup");
+  pop.find((e) => e.getAttribute("aria-label") === "Remove 👍").on.click[0]();
+  check(posted.at(-1)?.type === "chat.unreact" && posted.at(-1)?.id === asks.id, "react: pressing the current one does not remove it: " + JSON.stringify(posted.at(-1)));
+  reply(asks);
+  await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0));
+  check(text(reactButton()) === "☺", "react: the removed reaction is still shown");
+}
+
+// someone asks the owner to look at their pull request: its link and its ticket, with one quiet mark only when the ticket is the owner's
+{
+  const review = { id: "C0ACME01/1772366400.000200", kind: "wants_reply", who: "Sam Example", where: "#shop", time: now, text: "Can you look at my PR?",
+    prLink: "https://github.com/example-org/web/pull/392", ticket: "PAY-40", ticketLink: "https://example.atlassian.net/browse/PAY-40" };
+  state.snap = snap(ready, { chat: [review.id], count: 1 }, { chat: { items: [review], lookedAt: now } });
+  page = draw(); said = text(page);
+  const links = all(page).filter((e) => e.tag === "a");
+  const prLinks = links.filter((e) => e.getAttribute("href") === review.prLink);
+  check(prLinks.length === 1 && text(prLinks[0]) === "example-org/web#392", "review: not one link to the pull request: " + prLinks.map(text));
+  check(links.some((e) => e.getAttribute("href") === review.ticketLink && text(e) === "PAY-40"), "review: the ticket is not linked");
+  check(!said.includes("yours") && !/not (assigned|yours)/i.test(said), "review: a ticket that is not the owner's is marked: " + said);
+  calm(said, "review");
+  state.snap = snap(ready, { chat: [review.id], count: 1 }, { chat: { items: [{ ...review, ticketMine: true, ticket: "PAY-12" }], lookedAt: now }, tasks: [{ key: "PAY-12", title: "Round the tax" }] });
+  page = draw(); said = text(page);
+  check(said.includes("PAY-12, yours"), "review: the owner's ticket has no mark: " + said);
+  check(all(page).some((e) => e.tag === "a" && e.getAttribute("href") === "#/task/PAY-12"), "review: the owner's ticket does not lead to its task");
+}
 
 // 6. a pull request whose branch names a task's tracker key leads to that task, and stays on Home
 state.snap = snap(ready, { pulls: ["pr-1"], count: 1 }, { pullRequests: [{ id: "pr-1", host: "GitHub", repo: "example-org/shop", number: 7, title: "Fix the cart total", task: "", key: "PAY-12" }] });
@@ -152,5 +237,17 @@ for (const w of ["missing customer address", "app/invoice.py:42 in create", "bil
 check(!full.includes("No details"), "errors: details there, and still \"No details\"");
 check(all(errorDetails(groups[0])).some((e) => e.tag === "a" && e.getAttribute("href") === "https://acme.sentry.io/issues/4501/"), "errors: no link to the source");
 check(text(errorDetails(groups[3])).includes("No details from #alerts"), "errors: no line that the source gave no details");
+
+// 8. errors: who took one and how is said in its row; "Taken" when the source did not say
+const { errors } = await import("../static/js/pages.js");
+groups.push(
+  { id: "a5", title: "Login is slow", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "#alerts", reaction: { by: "Anna", kind: "reply", text: "Anna replied" } },
+  { id: "a6", title: "Export failed", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "#alerts", reaction: { by: "Ivan", kind: "emoji", emoji: ":eyes:", text: "Ivan · :eyes:" } },
+  { id: "a7", title: "Webhook retried", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "Sentry (acme/backend)", reaction: { kind: "resolved", mine: true, text: "You reacted" } });
+state.snap = snap(ready, {}, { errors: { groups } });
+const errorsPage = text(errors());
+for (const w of ["Anna replied", "Ivan · :eyes:", "You reacted", "Taken 4"]) check(errorsPage.includes(w), `errors: the page lacks "${w}": ${errorsPage}`);
+check(!errorsPage.includes("Somebody reacted"), "errors: still \"Somebody reacted\"");
+check(errorsPage.split("Taken").length - 1 === 2, "errors: \"Taken\" is the filter and the row whose source did not say who");
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

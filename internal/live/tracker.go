@@ -95,6 +95,22 @@ type trackedIssue struct {
 	Parent      string     `json:"parent,omitempty"`
 	ParentTitle string     `json:"parentTitle,omitempty"`
 	Project     string     `json:"project,omitempty"` // where the key does not say it
+	// Group is the unit the work is planned in: a Linear project or cycle, a
+	// Jira sprint or epic, a milestone or an iteration; empty when none.
+	Group string `json:"group,omitempty"`
+	// Backlog says the task waits in the backlog, planned into no sprint,
+	// cycle or iteration.
+	Backlog bool `json:"backlog,omitempty"`
+}
+
+// groupWords say, for each tracker, what a task's group is: the unit its
+// work is planned in, which the pages show as a project.
+var groupWords = map[string]string{
+	"linear":   "the name of its Linear project, or of its cycle (such as \"Cycle 14\") when it is in no project; empty when neither",
+	"jira":     "the name of the active sprint it is in, or of its epic when it is in no active sprint; empty when neither",
+	"gitlab":   "the title of its milestone or iteration, or empty",
+	"github":   "the title of its milestone, or empty",
+	"youtrack": "the name of its current sprint, or empty",
 }
 
 var (
@@ -146,6 +162,10 @@ func trackerPrompt(set model.Settings, only ...string) func([]string) string {
 		if k.id == "asana" || k.id == "clickup" || k.id == "trello" || k.id == "other" {
 			project = "\n   \"project\": \"the name of its project, list or board\","
 		}
+		if g, ok := groupWords[k.id]; ok {
+			project += "\n   \"group\": \"" + strings.ReplaceAll(g, `"`, `\"`) + "\","
+		}
+		project += "\n   \"backlog\": true when it waits in the backlog, planned into no sprint, cycle or iteration, else false,"
 		return fmt.Sprintf(`Read the owner's tasks from %s through the connector %s.`+in+`
 
 Take the tasks assigned to the owner (the account the connector signs in as) that are open, and those resolved in the last 14 days; at most %d, the most recently changed first. Ask the tracker for the assignee: a task assigned to someone else, or to nobody, is not the owner's.
@@ -170,8 +190,9 @@ func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json
 		var got struct {
 			Site   string `json:"site"`
 			Issues []struct {
-				Key, Title, State, Category, Resolved, Parent, ParentTitle, Project string
-				Mine                                                                *bool // false: the tracker says someone else holds it, or nobody
+				Key, Title, State, Category, Resolved, Parent, ParentTitle, Project, Group string
+				Mine                                                                       *bool // false: the tracker says someone else holds it, or nobody
+				Backlog                                                                    bool
 			} `json:"issues"`
 		}
 		if err := json.Unmarshal(answer, &got); err != nil || got.Issues == nil {
@@ -191,7 +212,10 @@ func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json
 				continue
 			}
 			it := trackedIssue{Key: k, Title: oneLine(i.Title, 160), State: oneLine(i.State, 40),
-				Category: strings.ToLower(strings.TrimSpace(i.Category)), Project: oneLine(i.Project, 40)}
+				Category: strings.ToLower(strings.TrimSpace(i.Category)), Project: oneLine(i.Project, 40), Backlog: i.Backlog}
+			if _, grouped := groupWords[t.System]; grouped {
+				it.Group = oneLine(i.Group, 60)
+			}
 			switch it.Category {
 			case "todo", "started", "review", "testing":
 			case "done":
@@ -261,11 +285,16 @@ func issueLink(t tracked, key string) string {
 
 // issueProject is the project an issue belongs to: from its key where the
 // key says it, otherwise as the tracker named it.
-func issueProject(t tracked, i trackedIssue, name string) (id, label string) {
+func issueProject(t tracked, i trackedIssue, name string, names map[string]string) (id, label string) {
+	// the unit the work is planned in, by its own name, before the team or
+	// the project the key says
+	if g := projectID(i.Group); g != "" {
+		return g, i.Group
+	}
 	switch t.System {
 	case "jira", "linear", "youtrack":
 		p, _, _ := strings.Cut(i.Key, "-")
-		return p, p
+		return p, nameOr(names[strings.ToUpper(p)], p)
 	case "github", "gitlab":
 		path, _, _ := strings.Cut(i.Key, "#")
 		p := path[strings.LastIndex(path, "/")+1:]
@@ -276,6 +305,14 @@ func issueProject(t tracked, i trackedIssue, name string) (id, label string) {
 		label = name
 	}
 	return projectID(label), label
+}
+
+// nameOr is the real name when there is one.
+func nameOr(name, id string) string {
+	if strings.TrimSpace(name) != "" {
+		return name
+	}
+	return id
 }
 
 // projectID makes a name fit to stand in an address.
@@ -380,6 +417,19 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		projects[p.ID] = true
 	}
 	added := map[string]string{}
+	names := map[string]string{} // the tracker's projects by id, with their real names
+	for _, p := range l.listed(kind.id) {
+		names[p.ID] = p.Name
+	}
+	into := l.repoOfProjects(f.Projects, kind.id)
+	// a unit only in the backlog is not shown: only one with a task of the
+	// owner's that is planned or under way
+	planned := map[string]bool{}
+	for _, i := range t.Issues {
+		if p, _ := issueProject(t, i, kind.name, names); !i.Backlog && i.Category != "done" {
+			planned[p] = true
+		}
+	}
 	for _, i := range t.Issues {
 		if own[i.Key] {
 			continue // a task written in the app has this key already
@@ -389,7 +439,16 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		if p := issuePick(kind.id, i); p != "" && !picked[p] {
 			continue
 		}
-		project, label := issueProject(t, i, kind.name)
+		project, label := issueProject(t, i, kind.name, names)
+		if i.Backlog && i.Category == "todo" && !planned[project] {
+			continue
+		}
+		// a repository and its part of the tracker are one project
+		if r, ok := into[project]; ok {
+			project, label = r, r
+		} else if r, ok := into[issuePick(kind.id, i)]; ok && i.Group == "" {
+			project, label = r, r
+		}
 		if !projects[project] {
 			projects[project] = true
 			added[project] = label
@@ -448,4 +507,48 @@ func (l *Live) readTracker(fresh bool) {
 		return
 	}
 	l.readFeed(k, feedRead{prompt: trackerPrompt(set, only...), keep: keepTracked(set.Tracker, l.o.Now().UTC())}, fresh)
+}
+
+// repoOfProjects says which of the tracker's projects are one with a
+// repository on the pages: one of the same name, or the one whose keys the
+// owner's pull requests there name most. By the project's id as the pages
+// or the picks have it.
+func (l *Live) repoOfProjects(projects []model.Project, kind string) map[string]string {
+	repos := map[string]string{}
+	for _, p := range projects {
+		repos[strings.ToLower(p.ID)] = p.ID
+	}
+	out := map[string]string{}
+	if len(repos) == 0 {
+		return out
+	}
+	for _, p := range l.listed(kind) {
+		for _, name := range []string{p.ID, p.Name} {
+			if r, ok := repos[strings.ToLower(name)]; ok {
+				out[p.ID] = r
+			} else if r, ok := repos[projectID(name)]; ok {
+				out[p.ID] = r
+			}
+		}
+	}
+	for id, r := range repos {
+		out[id] = r // a group named as the repository is
+	}
+	l.mu.Lock()
+	acts := l.rlook.acts
+	l.mu.Unlock()
+	best := map[string]int{}
+	for _, a := range acts {
+		_, short, _ := strings.Cut(strings.ToLower(a.Name), "/")
+		r, ok := repos[short]
+		if !ok {
+			continue
+		}
+		for id, n := range keyProjects(kind, a.Keys) {
+			if _, named := out[id]; (!named || best[id] > 0) && n > best[id] {
+				out[id], best[id] = r, n
+			}
+		}
+	}
+	return out
 }

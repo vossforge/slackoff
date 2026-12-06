@@ -537,7 +537,7 @@ struct AssistantScreen: View {
     @State private var busy = false
 
     var body: some View {
-        let page = store.assistant, looking = store.snapshot?.chat.looking ?? false
+        let page = store.assistant, looking = store.refreshing // from the press on, not only once the server says so
         ChatScroll(scope: "general", placeholder: AskPanel.askPlaceholder,
                    make: { Action(type: "ask", text: $0, scope: "general", page: "Assistant") }, pickerOpen: UserDefaults.standard.string(forKey: "picker") == "yes") {
             Text("Assistant").font(Type.heading).accessibilityAddTraits(.isHeader)
@@ -584,7 +584,7 @@ struct AssistantScreen: View {
             }
             // what the conversation offers beside itself: read everything again, or start from nothing
             Flow {
-                Button(looking ? "Looking, about a minute…" : "Refresh context") { run(Action(type: "context.refresh")) }.disabled(looking || busy)
+                Button(looking ? "Looking, about a minute…" : "Refresh context") { Task { await store.refreshContext() } }.disabled(looking || busy)
                 Button("New chat") {
                     asked = Asked(confirm: Confirm(title: "Start a new chat?", lines: ["Everything said in this chat is removed. The next question starts from nothing."],
                                                    yes: "Start a new chat")) { [store] in

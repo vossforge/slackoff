@@ -17,7 +17,7 @@ final class ErrorsPageTests: XCTestCase {
         XCTAssertEqual(page.note, "Alerts of the last 7 days, read 35 min ago")
         XCTAssertFalse(page.failed)
         XCTAssertNil(page.nothing)
-        XCTAssertEqual(page.filters.map(\.label), ["All 3", "Nobody reacted 1", "Somebody reacted 1", "With my mark 1", "Hidden 0"])
+        XCTAssertEqual(page.filters.map(\.label), ["All 3", "Nobody reacted 1", "Taken 1", "With my mark 1", "Hidden 0"])
         XCTAssertEqual(page.rows.map(\.id), ["payment-timeout", "search-index-lag", "image-resize-oom"])
         let first = page.rows[0]
         XCTAssertEqual(first.title, "Payment provider fell asleep mid-payment")
@@ -31,7 +31,7 @@ final class ErrorsPageTests: XCTestCase {
         XCTAssertEqual([page.rows[1].state, page.rows[1].kind, page.rows[1].last], ["I am on it", "mine", "9 hours ago"])
         XCTAssertEqual(page.rows[1].marks.map(\.on), [true, false, false])
         XCTAssertEqual(page.rows[1].marks[0].action, Action(type: "error.mark", id: "search-index-lag", mark: ""), "pressing the same mark again takes it off")
-        XCTAssertEqual([page.rows[2].state, page.rows[2].last], ["Somebody reacted", "3 days ago"])
+        XCTAssertEqual([page.rows[2].state, page.rows[2].last], ["Dana · :eyes:", "3 days ago"])
     }
 
     func testTheListIsNarrowedByStateAndByWords() {
@@ -102,6 +102,22 @@ final class ErrorsPageTests: XCTestCase {
         XCTAssertEqual(other[0].more.source?.label, "Open in Sentry (acme/backend)")
         XCTAssertEqual(other[1].more.none, "No details from the source", "a source without a name is still named")
         XCTAssertEqual(s.errors.groups[0].days.map(\.count), [2, 1])
+    }
+
+    func testWhoTookAnErrorIsSaidInItsRowAndPlainlyTakenWhenTheSourceDidNotSay() {
+        func taken(_ reaction: [String: Any]?) -> String {
+            let s = Fixture.changed { tree in
+                var errors = tree["errors"] as! [String: Any]
+                var groups = errors["groups"] as! [[String: Any]]
+                groups[2]["reaction"] = reaction
+                errors["groups"] = groups
+                tree["errors"] = errors
+            }
+            return page(s, filter: "reacted").rows[0].state
+        }
+        XCTAssertEqual(taken(["by": "Anna", "kind": "reply", "text": "Anna replied"]), "Anna replied")
+        XCTAssertEqual(taken(["kind": "emoji", "mine": true, "text": "You reacted"]), "You reacted")
+        XCTAssertEqual(taken(nil), "Taken")
     }
 
     func testHomeCountsOnlyTheErrorsNobodyTook() {
@@ -319,15 +335,55 @@ final class SystemPageTests: XCTestCase {
                 ["id": "copy", "name": "Copies", "state": "needs", "text": "The copy failed", "act": "repos.get"],
             ]
         }, session: nil, offline: false, now: ownNow)
-        XCTAssertEqual(page.works.map(\.id), ["pulls", "copy", "chat", "assistant", "overnight", "tasks"])
-        XCTAssertEqual(page.works.map(\.look), ["needs", "needs", "waits", "ready", "later", "optional"])
-        XCTAssertEqual(page.notSetUp.map(\.id), ["errors"], "what is not set up and has no button is folded")
+        XCTAssertEqual(page.works.map(\.id), ["pulls", "copy", "chat", "assistant", "tasks"])
+        XCTAssertEqual(page.works.map(\.look), ["needs", "needs", "waits", "ready", "optional"])
+        XCTAssertEqual(page.notSetUp.map(\.id), ["overnight", "errors"], "what is not set up and has no button, and what comes later, is folded")
         XCTAssertEqual(page.works[0].fix, SystemPage.Fix(label: "Fix", part: "Code hosts"))
         XCTAssertEqual(page.works[1].button, CardButton(label: "Try again", primary: true, does: .send(Action(type: "repos.get")), done: "Getting a copy…"))
-        XCTAssertEqual(page.works[5].button, CardButton(label: "Try again", primary: false, does: .send(Action(type: "repos.get")), done: "Getting a copy…"), "the same words when it is not set up")
+        XCTAssertEqual(page.works[4].button, CardButton(label: "Try again", primary: false, does: .send(Action(type: "repos.get")), done: "Getting a copy…"), "the same words when it is not set up")
         XCTAssertNil(page.works[3].fix, "what works needs no way to mend it")
-        XCTAssertEqual(page.notSetUp[0].fix, SystemPage.Fix(label: "Set up", part: nil), "the sources of errors are chosen in Settings")
+        XCTAssertEqual(page.notSetUp[1].fix, SystemPage.Fix(label: "Set up", part: nil), "the sources of errors are chosen in Settings")
         XCTAssertTrue(SystemPage(Fixture.snapshot, session: nil, offline: false, now: Fixture.now).works.isEmpty, "the test data lists none")
+        // only what needs the owner is open; what works is folded
+        XCTAssertEqual(page.todo.map(\.id), ["pulls", "copy", "chat"])
+        XCTAssertEqual(page.offered.map(\.id), ["tasks"])
+        XCTAssertEqual(page.working.map(\.id), ["assistant"])
+        XCTAssertFalse(page.allWork)
+    }
+
+    func testWhenEverythingWorksItIsOneLine() {
+        let page = SystemPage(Fixture.ownChanged { tree in
+            tree["capabilities"] = [
+                ["id": "assistant", "name": "Questions to the assistant", "state": "ready"],
+                ["id": "pulls", "name": "Pull requests", "state": "ready"],
+                ["id": "errors", "name": "Errors", "state": "optional"],
+            ]
+        }, session: nil, offline: false, now: ownNow)
+        XCTAssertTrue(page.allWork)
+        XCTAssertEqual(SystemPage.allWorkLine, "Everything works ✓")
+        XCTAssertEqual(page.working.count, 2)
+    }
+
+    func testTheAgentsConnectorsAreOneLineWhenAllWork() {
+        func plugs(_ p: [String: Any]) -> SystemPage.PlugsBox? {
+            SystemPage(Fixture.ownChanged { tree in
+                var setup = tree["setup"] as? [String: Any] ?? [:]
+                setup["plugs"] = p
+                tree["setup"] = setup
+            }, session: nil, offline: false, now: ownNow).plugs
+        }
+        let all = plugs(["engine": "claude-code", "signed": "claude.ai", "list": [["name": "claude.ai Slack", "state": "connected"], ["name": "Linear", "state": "connected"]]])
+        XCTAssertEqual(all?.fine, true)
+        XCTAssertEqual(all?.line, "2 connected ✓")
+        XCTAssertEqual(all?.working.map(\.name), ["Slack", "Linear"])
+        let one = plugs(["engine": "claude-code", "signed": "claude.ai", "list": [["name": "Slack", "state": "connected"], ["name": "Linear", "state": "sign-in"]]])
+        XCTAssertEqual(one?.fine, false)
+        XCTAssertEqual(one?.broken, [SystemPage.PlugsBox.PlugRow(name: "Linear", word: "Needs a sign-in")], "only the one that does not work is open")
+        XCTAssertEqual(one?.line, "1 connected ✓")
+        let out = plugs(["engine": "claude-code", "signed": "none", "list": [["name": "Slack", "state": "connected"]]])
+        XCTAssertEqual(out?.fine, false)
+        XCTAssertEqual(out?.note, "Not signed in")
+        XCTAssertNil(SystemPage(Fixture.own, session: nil, offline: false, now: ownNow).plugs, "nothing said before the agent was asked")
     }
 
     func testTheAppsNewCodeIsAppliedFromItsChat() {

@@ -85,9 +85,9 @@ func (l *Live) reviewJob(at found, id string, a action.Action, work playbook.Job
 		return job{}, false, err
 	}
 	rules += l.learnedRules(playbook.ColleagueReview, name, true)
-	use := playbook.Pick(engine.ID, work, model, effortFor(engine.ID, a.Effort))
+	use, note := l.choose(engine.ID, work, playbook.Signs{Text: a.Text}, playbook.Choice{Model: model, Effort: effortFor(engine.ID, a.Effort)})
 	return job{scope: reviewScope(id), engine: engine, program: program, kind: playbook.ColleagueReview, dir: dir, access: runner.ReadOnly,
-		work: work, rules: rules, also: also, model: use.Model, effort: use.Effort, shorten: !set.Schedule.NoCleanup}, here, nil
+		work: work, rules: rules, also: also, model: use.Model, effort: use.Effort, note: note, shorten: !set.Schedule.NoCleanup}, here, nil
 }
 
 // startReview has the assistant read a colleague's pull request and draft
@@ -163,6 +163,38 @@ func (l *Live) askReview(a action.Action) error {
 	files, _ := l.hubDiff(a.ID)
 	j.prompt, j.asked, j.files, j.also = a.Text+attachedNote(sent), a.Text, sent, l.withAttached(scope, j.also, sent)
 	j.reads = l.reviewRead(a.ID, n.Commit, files, false)
+	return l.put(j)
+}
+
+// pullPrefix names the conversation about one of the owner's own published
+// pull requests, with or without a task: a question about a line, a test run.
+const pullPrefix = "pr:"
+
+func pullScope(id string) string { return pullPrefix + id }
+
+// askPull is the owner's question about one of the owner's own published
+// pull requests, most often about one line of it. An agent that only reads
+// answers it in the pull request's own conversation, in the owner's copy of
+// the repository when there is one. Nothing is written or posted.
+func (l *Live) askPull(a action.Action) error {
+	at, err := l.ownPull(a.PR)
+	if err != nil {
+		return err
+	}
+	scope := pullScope(a.PR)
+	usual := l.engine()
+	if conv, ok, _ := l.o.Store.Conversation(scope); ok && conv.Engine != "" {
+		usual = conv.Engine
+	}
+	j, _, err := l.reviewJob(at, a.PR, a, playbook.Question, usual)
+	if err != nil {
+		return err
+	}
+	name := at.site.pullID(at.pull.Repo, at.pull.Number)
+	j.scope = scope
+	j.prompt = fmt.Sprintf("This question is about %s, a pull request the owner wrote (branch %s into %s). Read its changes and code; change nothing and post nothing.\n\n%s",
+		name, at.pull.Head, at.pull.Base, a.Text)
+	j.asked = a.Text
 	return l.put(j)
 }
 

@@ -36,6 +36,8 @@ data class Snapshot(
     /** The stages a task goes through, in order, as the server names them. */
     val stages: List<String> = emptyList(),
     val projects: List<Project> = emptyList(),
+    /** The projects the owner put away: shown nowhere but in the list they are brought back from. */
+    val hiddenProjects: List<HiddenProject> = emptyList(),
     /** What the owner wrote under lines of code: notes for the assistant, comments for colleagues. */
     val lineNotes: List<LineNote> = emptyList(),
     val repositories: List<Repository> = emptyList(),
@@ -104,6 +106,12 @@ data class Snapshot(
                     description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
                     approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),
                     link = p.text("link"), key = p.text("key"), review = p.text("review"),
+                    fix = (p["fix"] as? JsonObject)?.let {
+                        ConflictFix(
+                            it.text("asked"), it.flag("running"), it.text("step"), it.texts("files"), it.text("tests"), it.text("diff"),
+                            it.text("problem"), it.flag("ready"), it.text("pushNote"),
+                        )
+                    },
                 )
             },
             reviewerThreads = o.list("reviewerThreads") {
@@ -124,7 +132,7 @@ data class Snapshot(
                     status = r.text("status"),
                     drafts = r.list("drafts") { Draft(it.text("id"), it.text("file"), it.number("line"), it.text("side"), it.text("text"), it.flag("mine")) },
                     description = r.text("description"), headCommit = r.text("headCommit"), stale = r.flag("stale"),
-                    summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"),
+                    summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"), link = r.text("link"),
                 )
             },
             chat = o.part("chat").let { c ->
@@ -132,12 +140,15 @@ data class Snapshot(
                     lookedAt = c.text("lookedAt"), looking = c.flag("looking"), error = c.text("error"),
                     note = (c["note"] as? JsonObject)?.let { Chat.Note(it.text("text"), it.text("detail"), it.text("link"), it.text("label"), it.flag("broken")) },
                     cannot = c.texts("cannot"),
+                    more = c.long("more").toInt(),
                     items = c.list("items") {
                         ChatItem(
                             it.text("id"), it.text("kind"), it.text("who"), it.text("where"), it.text("time"), it.text("text"), it.text("quote"), it.text("reply"),
                             it.text("reaction"), taskTitle = it.text("taskTitle"), link = it.text("link"), pr = it.text("pr"), prThread = it.text("prThread"),
                             draft = it.text("draft"), drafting = it.flag("drafting"), task = it.text("task"),
-                        )
+                            prLink = it.text("prLink"), ticket = it.text("ticket"), ticketLink = it.text("ticketLink"), ticketMine = it.flag("ticketMine"),
+                            count = it.long("count").toInt(),
+                        ).let { c -> chatBefore(it["before"] as? JsonObject, c.who).let { (line, thread) -> c.copy(before = line, beforeThread = thread) } }
                     },
                 )
             },
@@ -185,6 +196,7 @@ data class Snapshot(
             },
             stages = o.texts("stages"),
             projects = o.list("projects", JsonObject::project),
+            hiddenProjects = o.list("hiddenProjects") { HiddenProject(it.text("id"), it.text("name")) },
             lineNotes = o.list("lineNotes") { n ->
                 LineNote(
                     n.text("id"), n.text("pr"), n.text("file"), n.number("line"), n.text("side"), n.text("text"), n.text("status"), n.text("time"),
@@ -213,6 +225,7 @@ data class Snapshot(
                                     it.text("firstSeen"), it.text("lastSeen"), it.number("count"),
                                 )
                             },
+                            taken = (g["reaction"] as? JsonObject)?.text("text").orEmpty(),
                         )
                     },
                 )
@@ -240,6 +253,9 @@ data class Snapshot(
                         AlertKind(it.text("id"), it.text("name"), it.text("place"), it.text("placeHint"), it.flag("filter"), it.helpSteps())
                     },
                     picks = (u["picks"] as? JsonObject)?.let { p -> Picks((p["repos"] as? JsonObject)?.pickList(), (p["projects"] as? JsonObject)?.pickList()) },
+                    plugs = (u["plugs"] as? JsonObject)?.let { p ->
+                        Setup.Plugs(p.text("signed"), p.flag("checking"), p.text("problem"), p.list("list") { Setup.Plug(it.text("name"), it.text("state")) })
+                    },
                 )
             },
             knowledge = (o["knowledge"] as? JsonObject)?.let { k ->
@@ -402,6 +418,8 @@ data class Errors(val readAt: String = "", val error: String = "", val partial: 
         val source: String = "",
         /** What the source said of the error; null when it said nothing more than the title. */
         val detail: Detail? = null,
+        /** Who took it where it was raised, and how: "Anna replied", "Ivan · :eyes:", "You reacted"; empty when the source did not say. */
+        val taken: String = "",
     ) {
         /** Nobody took it: nobody reacted where it was raised, and the owner put no mark on it. */
         val open get() = !reacted && mark.isEmpty()
@@ -471,7 +489,18 @@ data class Setup(
     val present: Boolean = false,
     /** The repositories and the tracker's projects to pick from; null on a server before the picker. */
     val picks: Picks? = null,
+    /** What the chosen agent says of its connectors; null before it was asked. */
+    val plugs: Plugs? = null,
 ) {
+    /**
+     * How the agent is signed in ("claude.ai", "yes", "other", "none"), and each connector it lists.
+     * @property problem the list could not be read.
+     */
+    data class Plugs(val signed: String = "", val checking: Boolean = false, val problem: String = "", val list: List<Plug> = emptyList())
+
+    /** `state`: "connected", "sign-in", "failed", "off", or empty when the agent does not say. */
+    data class Plug(val name: String, val state: String = "")
+
     /** `readsOnly`: it answers and reviews when picked; it changes no files. */
     data class Engine(val id: String, val name: String, val installed: Boolean, val version: String = "", val readsOnly: Boolean = false)
 
@@ -555,6 +584,10 @@ data class Project(
     val brief: Brief? = null,
     /** What there is to read about the project and its open tasks, newest first, as the server gathers it. */
     val documents: List<Document> = emptyList(),
+    /** The assistant is writing its overview. */
+    val briefWriting: Boolean = false,
+    /** Why the last overview asked for could not be written. */
+    val briefError: String = "",
 )
 
 /**
@@ -576,6 +609,9 @@ data class Document(val kind: String, val name: String, val link: String, val da
         }
     }
 }
+
+/** A project the owner put away. */
+data class HiddenProject(val id: String, val name: String)
 
 /** Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why). */
 data class Dated(val text: String = "", val time: String = "", val source: String = "", val reason: String = "")
@@ -709,6 +745,31 @@ data class PullRequest(
     val key: String = "",
     /** What the branch's rules say about reviews: "required" when they want one it lacks, "none" when no rule wants one, empty when not known. */
     val review: String = "",
+    /** The assistant's fix of the merge conflict of a pull request no task holds; null when none was asked. */
+    val fix: ConflictFix? = null,
+)
+
+/**
+ * The assistant's merge of the fresh base into a pull request's branch, made in a folder of its own.
+ * Nothing is pushed until the owner presses "Push the fix".
+ *
+ * @property step what it does now, while it runs.
+ * @property files the files whose conflicts it resolved.
+ * @property tests "passed", "failed" or "none".
+ * @property problem why there is no fix, in one sentence.
+ * @property ready the merge is committed and can be pushed.
+ * @property pushNote why the last push was refused, in one line.
+ */
+data class ConflictFix(
+    val asked: String = "",
+    val running: Boolean = false,
+    val step: String = "",
+    val files: List<String> = emptyList(),
+    val tests: String = "",
+    val diff: String = "",
+    val problem: String = "",
+    val ready: Boolean = false,
+    val pushNote: String = "",
 )
 
 /** `detail` says why it failed, in the code host's words. */
@@ -818,6 +879,8 @@ data class ReviewRequest(
     val stale: Boolean = false,
     val summaryForAuthor: String = "",
     val tickets: List<String> = emptyList(),
+    /** The pull request on its code host; empty when not known. */
+    val link: String = "",
 )
 
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */
@@ -834,6 +897,8 @@ data class Chat(
     val items: List<ChatItem> = emptyList(),
     val note: Note? = null,
     val cannot: List<String> = emptyList(),
+    /** How many more messages wait than are shown, past the cap. */
+    val more: Int = 0,
 ) {
     /** One short line on why the chat is not read; `detail` says why, `link` and `label` the one way to put it right. */
     data class Note(val text: String, val detail: String = "", val link: String = "", val label: String = "", val broken: Boolean = false)
@@ -855,6 +920,8 @@ data class Chat(
  * @property pr the owner's pull request the message is about, and in [prThread] the reviewer's comment it belongs to, when known.
  * @property draft a reply the assistant wrote for the owner to change and send; [drafting] while it writes.
  * @property task the task the message is about, by its key, when one is.
+ * @property prLink the code host's address of a pull request the message asks the owner to look at, whoever's it is;
+ *   [ticket] the tracker's key of the work it is for, at [ticketLink], and [ticketMine] when that is assigned to the owner.
  */
 data class ChatItem(
     val id: String,
@@ -873,7 +940,25 @@ data class ChatItem(
     val draft: String = "",
     val drafting: Boolean = false,
     val task: String = "",
+    val prLink: String = "",
+    val ticket: String = "",
+    val ticketLink: String = "",
+    val ticketMine: Boolean = false,
+    /** What was said with the person just before the message, in one line, and its thread one message to a line; empty when nothing was. */
+    val before: String = "",
+    val beforeThread: String = "",
+    /** How many messages in a row from the person this one stands for, when more than one. */
+    val count: Int = 0,
 )
+
+/** The exchange just before a message: "You asked: … · They answered: …", and the thread when it is more than that one line. */
+internal fun chatBefore(b: JsonObject?, who: String): Pair<String, String> {
+    val you = b?.text("you").orEmpty()
+    if (b == null || you.isEmpty()) return "" to ""
+    val line = (if (b.flag("asked")) "You asked: " else "You wrote: ") + you + b.text("them").takeIf { it.isNotEmpty() }?.let { " · They answered: $it" }.orEmpty()
+    val thread = b.list("thread") { l -> (if (l.flag("mine")) "You" else l.text("who").ifEmpty { who }.substringBefore(" ")) + ": " + l.text("text") }
+    return line to if (thread.size < 2) "" else thread.joinToString("\n")
+}
 
 /** What the server's rules made of the facts. */
 data class Derived(
@@ -992,6 +1077,7 @@ private fun JsonObject.project() = Project(
     decisionsThisWeek = list("decisionsThisWeek") { it.dated() },
     notes = list("notes") { ProjectNote(it.text("id"), it.text("title"), it.text("updated"), it.text("task"), it.flag("writing")) },
     documents = list("documents") { it.document() },
+    briefWriting = flag("briefWriting"), briefError = text("briefError"),
     brief = (this["brief"] as? JsonObject)?.let { b ->
         Brief(
             generatedAt = b.text("generatedAt"), about = b.text("about"), ownerPart = b.text("ownerPart"), deadline = b.dated("deadline"),

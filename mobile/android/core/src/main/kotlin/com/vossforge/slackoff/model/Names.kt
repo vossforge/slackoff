@@ -19,7 +19,7 @@ object Names {
     val checkStates = mapOf("ok" to "checks passed", "fail" to "checks failing", "running" to "checks running", "none" to "no checks", "unknown" to "checks not readable")
     val checkGlyphs = mapOf("ok" to "✓", "fail" to "✕", "running" to "●", "none" to "○", "unknown" to "?")
     val reviewStates = mapOf(
-        "new" to "Waits for your review", "starting" to "the assistant is starting", "working" to "the assistant is working",
+        "new" to "not started", "starting" to "the assistant is starting", "working" to "the assistant is working",
         "ready" to "the assistant's review is ready", "error" to "stopped with an error",
     )
 

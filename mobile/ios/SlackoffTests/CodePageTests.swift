@@ -76,4 +76,49 @@ final class CodePageTests: XCTestCase {
         XCTAssertEqual(CodePage(.word("x"), read: .read(one)).summary, "1 line in 1 file; there are more, only the first are shown.")
         XCTAssertEqual(CodePage(.word("x"), read: .read(Code())).nothingFound, "No file of the project has this name in it.")
     }
+
+    // The changed files as folders, as web/testdata/filetree.mjs checks them on the web.
+    private let changed = [
+        DiffFile(name: "README.md", added: 2, removed: 1),
+        DiffFile(name: "src/app/ui/Button.tsx", added: 10, removed: 2),
+        DiffFile(name: "src/app/ui/Card.tsx", added: 5, removed: 5),
+        DiffFile(name: "src/app/ui/icons/Close.svg", added: 1),
+        DiffFile(name: "src/server/main.go", added: 3, removed: 1),
+        DiffFile(name: "docs/guide/setup/install.md", added: 4),
+    ]
+
+    func testChangedFilesAreGroupedByFolderAndALoneChainIsOneRow() {
+        let top = FileTree.of(changed)
+        XCTAssertEqual([top.count, top.added, top.removed], [6, 25, 9])
+        XCTAssertEqual(top.files.map(\.name), ["README.md"])
+        XCTAssertEqual(top.folders.map(\.name), ["docs/guide/setup", "src"])
+        let src = top.folders[1]
+        XCTAssertEqual([src.count, src.added, src.removed], [4, 19, 8])
+        XCTAssertEqual(src.folders.map(\.name), ["app/ui", "server"])
+        let ui = src.folders[0]
+        XCTAssertEqual(ui.path, "src/app/ui")
+        XCTAssertEqual(ui.files.map(\.name), ["Button.tsx", "Card.tsx"])
+        XCTAssertEqual(ui.folders.map(\.name), ["icons"])
+        XCTAssertEqual(ui.folders[0].files[0].path, "src/app/ui/icons/Close.svg")
+
+        let chain = FileTree.of([DiffFile(name: "a/b/c.txt"), DiffFile(name: "a/b/d/e/f.txt"), DiffFile(name: "x.txt")])
+        XCTAssertEqual(chain.folders.map(\.name), ["a/b"])
+        XCTAssertEqual(chain.folders[0].folders.map(\.name), ["d/e"])
+    }
+
+    func testAFewChangedFilesStayFlatAndAFoldedFolderHidesItsOwn() {
+        XCTAssertFalse(FileTree.asTree(Array(changed.prefix(5))))
+        XCTAssertTrue(FileTree.asTree(changed))
+        XCTAssertFalse(FileTree.asTree((1...6).map { DiffFile(name: "n\($0).md") }))
+        XCTAssertEqual(FileTree.rows(Array(changed.prefix(1))), [])
+        XCTAssertEqual(FileTree.rows(Array(changed.prefix(3))).map(\.label), ["README.md", "src/app/ui/Button.tsx", "src/app/ui/Card.tsx"])
+
+        let rows = FileTree.rows(changed)
+        XCTAssertEqual(rows.map(\.title), ["docs/guide/setup/ · 1 file", "install.md", "src/ · 4 files", "app/ui/ · 3 files", "icons/ · 1 file", "Close.svg", "Button.tsx", "Card.tsx", "server/ · 1 file", "main.go", "README.md"])
+        XCTAssertEqual(rows.map(\.depth), [0, 1, 0, 1, 2, 3, 2, 2, 1, 2, 0])
+        XCTAssertEqual(rows[9].path, "src/server/main.go")
+        let folded = FileTree.rows(changed) { $0 == FileTree.key("src") ? false : nil }
+        XCTAssertEqual(folded.map(\.title), ["docs/guide/setup/ · 1 file", "install.md", "src/ · 4 files", "README.md"])
+        XCTAssertFalse(folded[2].open)
+    }
 }

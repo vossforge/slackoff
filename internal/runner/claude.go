@@ -93,8 +93,9 @@ func (claudeCode) args(req Request) []string {
 		// (some 150k tokens with a few connectors), and with it only their
 		// names, loading a tool's description when the agent wants the tool.
 		tools := "Read,Grep,Glob,ToolSearch"
-		for _, c := range req.Commands { // these commands, and no other
-			allowed = append(allowed, "Bash("+c+":*)")
+		if len(req.Commands) > 0 { // these commands, and no other
+			commands, no := commandRules(req.Commands)
+			allowed, refused = append(allowed, commands...), append(refused, no...)
 			tools = "Read,Grep,Glob,ToolSearch,Bash"
 		}
 		a = append(a, "--permission-mode", "dontAsk", "--tools", tools, "--allowedTools", strings.Join(allowed, " "))

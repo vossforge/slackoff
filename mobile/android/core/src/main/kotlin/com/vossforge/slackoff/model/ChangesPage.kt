@@ -55,16 +55,112 @@ fun Snapshot.merging(p: PullRequest): WayOn? {
     )
 }
 
-/** The way to have a conflict fixed by the assistant of the pull request's task, or when it was asked; null when there is nothing to fix. */
-fun Snapshot.fixingConflict(p: PullRequest, now: Instant): WayOn? {
-    // with one's own data nothing fixes a conflict by itself yet
-    val t = tasks.firstOrNull { it.key == p.task }?.takeIf { p.conflict && !isOwn } ?: return null
-    val asked = Words.instant(t.conflictAskedAt)?.takeIf { Duration.between(it, now) < conflictAskedFor }
-    return if (asked != null) {
-        WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now))
-    } else {
-        WayOn.Button(Offer("Fix the conflict", primary = false, action = Action("task.fixConflicts", task = t.key)))
+/** Whether she may close it from here: one of her own pull requests, published and still open. */
+fun canClose(p: PullRequest): Boolean = p.number > 0 && p.state != "merged" && p.state != "closed"
+
+/** A quiet Close, asked first: it stays on the code host and can be reopened there; the branch is kept. Null when it cannot be closed. */
+fun closing(p: PullRequest): Offer? {
+    if (!canClose(p)) return null
+    val there = p.host.ifEmpty { "the code host" }
+    return Offer(
+        "Close",
+        primary = false,
+        confirm = Confirm(
+            "Close this pull request?",
+            listOf("${p.title} — ${Names.pullRequest(p)}", "It stays on $there and can be reopened there. The branch ${p.head} is kept."),
+            yes = "Close it",
+        ),
+        action = Action("pr.close", pr = p.id),
+        done = "Closed " + Names.pullRequest(p),
+    )
+}
+
+/** Why it cannot be merged yet, in one calm line; null when it can, or is merged. */
+fun Snapshot.mergeReason(p: PullRequest): String? {
+    if (p.number == 0 || p.state == "merged" || p.state == "closed") return null
+    val view = derived.prs[p.id] ?: TurnView()
+    if (p.state == "approved" && view.mergeable) return null
+    val why = when {
+        p.conflict -> "It conflicts with ${p.base}"
+        p.checksState == "fail" -> "Checks are failing"
+        view.mergeBlock.isNotEmpty() -> view.mergeBlock
+        p.state == "draft" -> "It is a draft"
+        p.state == "changes" -> "Changes were asked for"
+        else -> "It is not approved yet"
     }
+    return "Not ready to merge: " + why.replaceFirstChar { it.lowercase() }
+}
+
+/**
+ * Everything done to a published pull request, in one row under its title: merge, fix and push, close.
+ * The notes are the calm reasons and states said in that row.
+ */
+data class PullActions(val notes: List<String> = emptyList(), val offers: List<Offer> = emptyList())
+
+fun Snapshot.pullActions(p: PullRequest, now: Instant, more: List<Offer> = emptyList()): PullActions {
+    if (p.number == 0) return PullActions()
+    val merge = if (p.state == "approved" && (derived.prs[p.id] ?: TurnView()).mergeable) merging(p) else null
+    val ways = listOfNotNull(merge) + fixingConflict(p, now)
+    return PullActions(
+        notes = listOfNotNull(mergeReason(p)) + ways.filterIsInstance<WayOn.Note>().map { it.text },
+        offers = ways.filterIsInstance<WayOn.Button>().map { it.offer } + more + listOfNotNull(closing(p)),
+    )
+}
+
+/**
+ * The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
+ * a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
+ */
+fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
+    if (!p.conflict) return emptyList()
+    if (p.task.isNotEmpty()) {
+        val t = tasks.firstOrNull { it.key == p.task } ?: return emptyList()
+        val asked = Words.instant(t.conflictAskedAt)?.takeIf { Duration.between(it, now) < conflictAskedFor }
+        return listOf(
+            if (asked != null) {
+                WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now))
+            } else {
+                WayOn.Button(Offer("Fix the conflict", primary = false, action = Action("task.fixConflicts", task = t.key)))
+            },
+        )
+    }
+    fun ask(label: String) = WayOn.Button(Offer(label, primary = false, action = Action("pr.fixConflicts", pr = p.id)))
+    val fix = p.fix ?: return listOf(ask("Fix the conflict"))
+    if (fix.running) {
+        return listOf(WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now) + if (fix.step.isEmpty()) "" else " · " + fix.step))
+    }
+    if (!fix.ready) return listOfNotNull(fix.problem.takeIf { it.isNotEmpty() }?.let(WayOn::Note), ask(if (fix.problem.isEmpty()) "Fix the conflict" else "Try again"))
+    val said = fixed(fix)
+    val where = if (p.host.isEmpty()) ", under your name." else " on ${p.host}, under your name."
+    return listOfNotNull(
+        WayOn.Note(said),
+        fix.pushNote.takeIf { it.isNotEmpty() }?.let(WayOn::Note),
+        WayOn.Button(
+            Offer(
+                "Push the fix",
+                confirm = Confirm(
+                    "Push the fix?",
+                    listOf("${p.title} — ${Names.pullRequest(p)}", "$said.") + fix.files.map { "• $it" } +
+                        "It pushes the merge of ${p.base} into ${p.head} to ${p.head} only$where Never forced, and never to ${p.base}.",
+                    warning = if (fix.tests == "failed") "The tests failed." else "",
+                    yes = "Push the fix",
+                ),
+                action = Action("pr.pushFix", pr = p.id),
+                done = "Pushed the fix to " + p.head,
+            ),
+        ),
+    )
+}
+
+/** "Fixed: 1 file resolved, the tests passed" */
+fun fixed(fix: ConflictFix): String {
+    val files = when (fix.files.size) {
+        0 -> "merged without conflicts"
+        1 -> "1 file resolved"
+        else -> "${fix.files.size} files resolved"
+    }
+    val tests = mapOf("passed" to "the tests passed", "failed" to "the tests failed", "none" to "no tests were run")[fix.tests] ?: "the tests were not mentioned"
+    return "Fixed: $files, $tests"
 }
 
 /**
@@ -90,6 +186,10 @@ data class ChangesPage(
     val name: String = "",
     val baseWarning: String = "",
     val reviewers: String = "",
+    /** Under the title: why it cannot be merged yet, and what the fix of a conflict is doing, said calmly. */
+    val actionNotes: List<String> = emptyList(),
+    /** Under the title, in one row: merge, fix the conflict, push the fix, close. */
+    val actions: List<Offer> = emptyList(),
     val siblings: List<Sibling> = emptyList(),
     val publish: Publish? = null,
     val plaque: Plaque? = null,
@@ -207,9 +307,10 @@ data class NoteBox(
 /**
  * What a new comment on a line can become.
  *
- * @property discuss a comment for the assistant, answered under the line (a local branch) or in the task's chat.
- * @property comment a comment for colleagues on the code host.
+ * @property discuss a question for the assistant, answered under the line: a note on a local branch, pr.ask once published.
+ * @property comment a comment for colleagues on the code host, the button saying which.
  * @property there where a posted comment goes, for the question before posting; empty when nothing is posted yet.
+ * @property notYet why the comment cannot be posted yet, said instead of posting; empty when it can.
  * @property first the button the page expects.
  */
 data class Editor(
@@ -220,6 +321,7 @@ data class Editor(
     val comment: String = "",
     val commentDone: String? = null,
     val there: String = "",
+    val notYet: String = "",
     val onlyLocal: Boolean = false,
     val task: String = "",
     val first: String = "",
@@ -286,9 +388,13 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     val ready = siblings.filter(::toApprove)
     val unfixed = siblings.sumOf { s.derived.prs[it.id]?.unfixedNotes ?: 0 }
     val approves = toApprove(p) && !p.approved && p.task.isNotEmpty()
-    val ways = listOfNotNull(s.merging(p), s.fixingConflict(p, now))
+    // a published pull request has its actions in one row under the title; a local branch keeps its ways at the bottom
+    val top = s.pullActions(p, now)
+    val ways = if (p.number == 0) listOfNotNull(s.merging(p)) + s.fixingConflict(p, now) else emptyList()
 
     return head.copy(
+        actionNotes = top.notes,
+        actions = top.offers,
         description = p.description,
         checks = p.checks.map {
             CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")
@@ -346,33 +452,37 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     )
 }
 
-/** What a comment on a line can become: on a local branch only the assistant can answer; once published, a comment is for the people there. */
+/**
+ * What a comment on a line can become, both always, the button saying where the words go: a comment posted on the code host, or a question
+ * the assistant answers under the line, task or not. On a local branch only the assistant can answer yet, so asking it comes first.
+ */
 private fun editor(p: PullRequest, own: Boolean, there: String): Editor {
     if (p.number == 0) {
         return Editor(
-            placeholder = "Your comment: the assistant answers here, under the line",
-            hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
-            discuss = "Comment",
-            // a note for colleagues would go with the branch, and the app publishes nothing
-            comment = "",
-            commentDone = null,
+            placeholder = PLACEHOLDER,
+            discuss = ASK,
+            // with one's own data the owner publishes the branch, so nothing can wait to be posted with it
+            comment = if (own) "Post on $there" else "Post on $there with the branch",
+            commentDone = if (own) null else "Kept. It is posted when you publish this branch",
+            notYet = if (own) "This branch is not published yet. Publish it first, then post your comment on $there." else "",
             onlyLocal = true,
             task = p.task,
-            first = "Comment",
+            first = ASK,
         )
     }
-    val talks = p.task.isNotEmpty()
     return Editor(
-        placeholder = if (talks) "Your comment, or what to discuss about this line" else "Your comment on this line",
-        discuss = if (talks) "Discuss with the assistant" else "",
-        discussDone = if (talks) "Sent. The assistant answers in the task's chat" else null,
-        comment = "Leave a comment",
+        placeholder = PLACEHOLDER,
+        discuss = ASK,
+        comment = "Post on $there",
         commentDone = if (own) "Your comment is posted" else null,
         there = there,
         task = p.task,
-        first = "Leave a comment",
+        first = "Post on $there",
     )
 }
+
+private const val ASK = "Ask the assistant"
+private const val PLACEHOLDER = "Your comment, or a question for the assistant"
 
 /** The owner's yes to what is ready. The app publishes nothing, with the test data as with one's own: the yes is recorded and the command to push is handed over. */
 private fun approval(p: PullRequest, ready: List<PullRequest>): Offer {
