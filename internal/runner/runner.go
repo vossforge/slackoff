@@ -239,6 +239,7 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 	defer cancel()
 
 	res, err := runOnce(ctx, d, req, timeout, onStep)
+	res.Tools = withRefused(req, res)
 	if late := lateReads(req, res); err == nil && len(late) > 0 && res.Session != "" {
 		// The agent was refused a tool that only reads, because the app did
 		// not know it before this run listed it: it is asked once more, in
@@ -261,10 +262,36 @@ func Run(ctx context.Context, req Request, onStep func(string)) (Result, error) 
 		}
 		again.Prompt = "The app now allows " + strings.Join(late, ", ") + " and the other tools of the same connectors that only read: they were refused before only because the app did not know them yet. Carry on with the last request." + AnswerIn(req.Language)
 		if more, err := runOnce(ctx, d, again, timeout, onStep); err == nil {
+			more.Tools = withRefused(again, more)
 			return merged(res, more, late), nil
 		}
 	}
 	return res, err
+}
+
+// withRefused is the list of tools a run said the agent has, with the ones
+// this run refused by name put back: Claude Code leaves a refused tool out
+// of the list it starts with, though the agent still has it. Without them,
+// what the app learns from a read-only run would lose the tools that send a
+// reply or a reaction, and their buttons would go. Only tools of a connector
+// the run listed any tool of are put back.
+func withRefused(req Request, res Result) []string {
+	if req.Engine != "claude-code" || req.Access != ReadOnly || len(res.Tools) == 0 {
+		return res.Tools
+	}
+	_, changes, _ := toolsFor(req.Tools)
+	send := sendable(req)
+	out := res.Tools
+	for _, t := range changes {
+		if slices.Contains(send, t) || slices.Contains(out, t) || !slices.ContainsFunc(res.Tools, func(x string) bool { return ToolServer(x) == ToolServer(t) }) {
+			continue
+		}
+		if len(out) == len(res.Tools) {
+			out = slices.Clone(res.Tools)
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 // lateReads are the connector tools a read-only Claude Code run was
