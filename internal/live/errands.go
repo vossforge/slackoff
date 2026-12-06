@@ -111,6 +111,12 @@ func (l *Live) inBackground() (running int, writing map[string]bool) {
 func (l *Live) startErrands() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.startQueued()
+}
+
+// startQueued starts the waiting errands that have a place now. The caller
+// holds l.mu.
+func (l *Live) startQueued() {
 	running, writing := l.inBackground()
 	var wait []errand
 	for _, e := range l.queued {
@@ -156,19 +162,27 @@ func (l *Live) errand(ctx context.Context, t *talk, j job) {
 }
 
 // report ends work in the background: what came of it is written into its
-// conversation as a message of its own, and kept for the talking agent.
+// conversation as a message of its own, and kept for the talking agent. The
+// agent is listed as working until its report is written, and its place goes
+// to the next waiting errand in the same step: no one looking in between sees
+// the assistant idle while work still waits for it.
 func (l *Live) report(t *talk, agent string, res runner.Result, err error) {
 	t.cancel()
 	l.mu.Lock()
 	wanted := l.talks[t.key] == t
-	if wanted {
-		delete(l.talks, t.key)
-	}
 	key, of, title := t.key, t.of, t.title
 	l.mu.Unlock()
 	if !wanted { // a new chat was started meanwhile: nothing is added behind the owner's back
 		return
 	}
+	defer func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.talks[key] == t {
+			delete(l.talks, key)
+		}
+		l.startQueued()
+	}()
 	l.dropErrands(key)
 	answer, _, _ := cutAt(res.Answer, backgroundHeading) // work in the background hands nothing on
 	answer = strings.TrimSpace(answer)

@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -124,7 +124,8 @@ export function taskPage(key) {
       h("span", { class: "dot turn-dot-" + taskView(o.key).turn }), h("span", {}, h("span", { class: "muted" }, o.key), " ", o.title))));
 
   const head = h("header", { class: "page-head" },
-    h("p", { class: "muted" }, h("a", { href: "#/project/" + t.project }, projectName), " › ", t.key, t.parentTitle && t.parentTitle !== projectName ? " · " + t.parentTitle : ""),
+    h("p", { class: "muted" }, h("a", { href: "#/project/" + t.project }, projectName), " › ", t.key, t.parentTitle && t.parentTitle !== projectName ? " · " + t.parentTitle : "",
+      t.trackerState ? " · " + t.trackerState : "", t.assignee ? " · " + person(t.assignee) : ""), // what the tracker says
     h("div", { class: "head-line" }, h("h1", {}, t.title), h("span", { class: "row head-actions" },
       t.closing ? h("button", { class: "quiet", onclick: () => closeTask(t) }, "Close the task") : null,
       t.started && !writing && !documentOpen(t.project, key) ? writeDocument(t.project, key) : null, // a page action; its form opens under the head
@@ -133,7 +134,7 @@ export function taskPage(key) {
       : t.started && documentOpen(t.project, key) ? writeDocument(t.project, key) : null);
 
   if (!t.started) {
-    return h("div", { class: "task-layout no-chat" }, list, h("div", { class: "task-main" }, head, ticketCard(t, x),
+    return h("div", { class: "task-layout no-chat" }, list, h("div", { class: "task-main" }, head, ticketCard(t, x), taskPulls(key),
       t.closed ? h("div", { class: "banner" }, "You closed this task before it was started.") : section("Start", h("p", { class: "muted" }, "The assistant begins with a plan. You see the plan before any code is written."),
         h("div", { class: "row" }, withPicker("start:" + key,
           h("button", { class: "primary", onclick: () => act({ type: "task.start", task: key, ...picked("start:" + key) }) }, "Start with a plan")),
@@ -162,6 +163,7 @@ export function taskPage(key) {
     stageTrack(t),
     t.stage === 1 && drafts ? h("p", { class: "muted" }, "Still at “Assistant works” because some pull requests are drafts on the code host.") : null,
     ticketCard(t, x),
+    taskPulls(key),
     section("Code", !prs.length ? empty("No code yet.")
       : merged === prs.length ? fold("code:" + key, "Everything is merged", () => h("div", {}, prs.map(codeCard))) : prs.map(codeCard)),
     // the rest is one click away: it is read now and then, not every time
@@ -543,7 +545,7 @@ export function reviewPage(id) {
 
   return h("div", { class: "changes" },
     h("header", { class: "page-head" },
-      h("p", { class: "muted" }, `${prName(r)} · by ${person(r.author)} · ${branches(r)}`, r.tickets?.length ? " · " + r.tickets.join(", ") : ""),
+      h("p", { class: "muted" }, `${prName(r)} · by ${person(r.author)} · ${branches(r)}`, (r.tickets || []).map((k) => [" · ", keyLink(k)])),
       h("div", { class: "title-row" }, h("h1", {}, r.title), hostLink(r.link, r.host)), r.explanation ? h("p", {}, r.explanation) : null),
     r.description ? box("Description", md(r.description), { key: "desc:" + id, open: false, pad: true }) : null,
     r.verdict ? h("div", { class: "banner" }, r.verdict.kind === "approve" ? "You approved this pull request " : "You asked for changes ", ago(r.verdict.time), ".")

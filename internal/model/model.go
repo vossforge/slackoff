@@ -254,13 +254,19 @@ type Awaiting struct {
 }
 
 type Task struct {
-	Key          string        `json:"key"`
-	Project      string        `json:"project"`
-	Parent       string        `json:"parent"`
-	ParentTitle  string        `json:"parentTitle"`
-	Title        string        `json:"title"`
-	Summary      string        `json:"summary"`
-	TrackerState string        `json:"trackerState"`
+	Key          string `json:"key"`
+	Project      string `json:"project"`
+	Parent       string `json:"parent"`
+	ParentTitle  string `json:"parentTitle"`
+	Title        string `json:"title"`
+	Summary      string `json:"summary"`
+	TrackerState string `json:"trackerState"`
+	// Assignee is whom the tracker says the task is assigned to; empty when
+	// it does not say.
+	Assignee string `json:"assignee,omitempty"`
+	// TrackerPulls are the addresses of the pull requests the tracker links
+	// to the task. They join it to its pull requests where no key does.
+	TrackerPulls []string      `json:"-"`
 	Started      bool          `json:"started"`
 	Closed       bool          `json:"closed"`
 	Stage        int           `json:"stage"`
@@ -1191,9 +1197,12 @@ type Facts struct {
 	Projects     []Project    `json:"projects"`
 	// HiddenProjects are the projects the owner put away: shown nowhere
 	// but in the list they are brought back from.
-	HiddenProjects   []HiddenProject       `json:"hiddenProjects,omitempty"`
-	Tasks            []Task                `json:"tasks"`
-	PullRequests     []PullRequest         `json:"pullRequests"`
+	HiddenProjects []HiddenProject `json:"hiddenProjects,omitempty"`
+	Tasks          []Task          `json:"tasks"`
+	PullRequests   []PullRequest   `json:"pullRequests"`
+	// OtherPulls are the owner's pull requests in repositories not worked
+	// on: they are shown nowhere but on the task they name.
+	OtherPulls       []PullRequest         `json:"-"`
 	LineNotes        []LineNote            `json:"lineNotes"`
 	ReviewerThreads  []ReviewerThread      `json:"reviewerThreads"`
 	Questions        []Question            `json:"questions"`

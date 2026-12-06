@@ -50,12 +50,12 @@ func keysOf(said []string, summary string) []string {
 	return out
 }
 
-// prKey finds the tracker key a pull request's branch or title names,
+// prKey finds the tracker key a pull request's branch, title or description names,
 // among the keys known: a branch is written in small letters
 // (pay-12-rounding), and a number like fix-2024 is no key unless a task or
 // a message names it.
 func prKey(p model.PullRequest, known map[string]bool) string {
-	for _, k := range append(keysIn(strings.ToUpper(p.Head)), keysIn(p.Title)...) {
+	for _, k := range slices.Concat(keysIn(strings.ToUpper(p.Head)), keysIn(p.Title), keysIn(p.Description)) {
 		if known[k] {
 			return k
 		}

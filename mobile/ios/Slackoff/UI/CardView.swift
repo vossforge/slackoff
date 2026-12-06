@@ -342,12 +342,59 @@ struct LeadLabel: View {
 /// A small "↗" to a pull request on its code host, among the facts; nothing without an address.
 struct OutMark: View {
     var link: String
+    var label = "Open on the code host"
 
     var body: some View {
         if !link.isEmpty, let url = URL(string: link) {
             Link("↗", destination: url).font(Type.small.weight(.semibold)).tint(Palette.accent)
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                .accessibilityLabel("Open on the code host")
+                .accessibilityLabel(label)
         }
+    }
+}
+
+/// Tracker keys: each leads to its task in the app, and a small "↗" opens it in the tracker.
+struct KeyLinks: View {
+    var keys: [KeyLink]
+    @Environment(\.ways) private var ways
+
+    var body: some View {
+        ForEach(keys) { k in
+            if let to = k.to {
+                Button(k.key) { ways.go(to) }.font(Type.small).tint(Palette.accent).buttonStyle(.borderless)
+            } else {
+                Text(k.key).font(Type.small).foregroundStyle(Palette.soft)
+            }
+            OutMark(link: k.tracker, label: "Open \(k.key) in the tracker")
+        }
+    }
+}
+
+/// A task's pull requests, from every repository: "2 pull requests · 2 repos", grouped by repository when there are several.
+struct TaskPullsView: View {
+    var list: TaskPullList
+    @Environment(\.ways) private var ways
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(list.count + (list.off.isEmpty ? "" : " · " + list.off)).font(Type.small).foregroundStyle(Palette.soft)
+            ForEach(list.groups) { g in
+                if !g.repo.isEmpty { Text(g.repo).font(Type.small).foregroundStyle(Palette.soft).padding(.top, 4) }
+                ForEach(g.rows) { r in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let to = r.to {
+                                Button(r.title) { ways.go(to) }.font(Type.body).tint(Palette.accent).buttonStyle(.borderless).multilineTextAlignment(.leading)
+                            } else {
+                                Text(r.title).font(Type.body).multilineTextAlignment(.leading)
+                            }
+                            Text(r.facts).font(Type.small).foregroundStyle(Palette.soft)
+                        }
+                        OutMark(link: r.out)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

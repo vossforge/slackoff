@@ -172,7 +172,7 @@ data class ProjectPage(
      *
      * @property says what the mark says, for those who cannot see it.
      */
-    data class BoardCard(val key: String, val title: String, val mark: String = "", val says: String = "", val wrong: Boolean = false)
+    data class BoardCard(val key: String, val title: String, val mark: String = "", val says: String = "", val wrong: Boolean = false, val pulls: TaskPullList? = null)
 
     data class Group(val turn: Turn, val rows: List<Row>)
 
@@ -303,7 +303,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
                     wrong.isNotEmpty() -> ProjectPage.BoardCard(t.key, t.title, mark = "▲", says = wrong, wrong = true)
                     v.turn == "mine" -> ProjectPage.BoardCard(t.key, t.title, mark = "●", says = "Your turn: " + v.text)
                     else -> ProjectPage.BoardCard(t.key, t.title)
-                }
+                }.copy(pulls = taskPulls(s, t.key))
             }
             if (cards.isEmpty()) null else ProjectPage.Column(name, cards)
         },

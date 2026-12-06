@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -87,10 +88,13 @@ type tracked struct {
 }
 
 type trackedIssue struct {
-	Key         string     `json:"key"`
-	Title       string     `json:"title"`
-	State       string     `json:"state"`
-	Category    string     `json:"category"` // todo, started, review, testing, done
+	Key      string `json:"key"`
+	Title    string `json:"title"`
+	State    string `json:"state"`
+	Category string `json:"category"` // todo, started, review, testing, done
+	Assignee string `json:"assignee,omitempty"`
+	// Pulls are the addresses of the pull requests the tracker links to it.
+	Pulls       []string   `json:"pulls,omitempty"`
 	Resolved    *time.Time `json:"resolved,omitempty"`
 	Parent      string     `json:"parent,omitempty"`
 	ParentTitle string     `json:"parentTitle,omitempty"`
@@ -176,6 +180,8 @@ Answer with one JSON object of this shape:
  "issues": [{"key": "%s",
    "title": "its title, shortened to 12 words at most",
    "mine": true when it is assigned to the owner, false when to someone else or to nobody,
+   "assignee": "the name of whom it is assigned to, or empty",
+   "pulls": ["the address of each pull or merge request the tracker links to it; none when it links none"],
    "state": "the name of its state, status or column in the tracker",
    "category": "todo" or "started" or "review" or "testing" or "done",
    "resolved": "when it was resolved, as 2026-03-01T12:00:00Z, or empty",%s
@@ -190,9 +196,10 @@ func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json
 		var got struct {
 			Site   string `json:"site"`
 			Issues []struct {
-				Key, Title, State, Category, Resolved, Parent, ParentTitle, Project, Group string
-				Mine                                                                       *bool // false: the tracker says someone else holds it, or nobody
-				Backlog                                                                    bool
+				Key, Title, State, Category, Resolved, Parent, ParentTitle, Project, Group, Assignee string
+				Pulls                                                                                []string
+				Mine                                                                                 *bool // false: the tracker says someone else holds it, or nobody
+				Backlog                                                                              bool
 			} `json:"issues"`
 		}
 		if err := json.Unmarshal(answer, &got); err != nil || got.Issues == nil {
@@ -212,7 +219,8 @@ func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json
 				continue
 			}
 			it := trackedIssue{Key: k, Title: oneLine(i.Title, 160), State: oneLine(i.State, 40),
-				Category: strings.ToLower(strings.TrimSpace(i.Category)), Project: oneLine(i.Project, 40), Backlog: i.Backlog}
+				Category: strings.ToLower(strings.TrimSpace(i.Category)), Project: oneLine(i.Project, 40), Backlog: i.Backlog,
+				Assignee: oneLine(i.Assignee, 80), Pulls: pullLinks(i.Pulls)}
 			if _, grouped := groupWords[t.System]; grouped {
 				it.Group = oneLine(i.Group, 60)
 			}
@@ -454,7 +462,7 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 			added[project] = label
 		}
 		mt := model.Task{Key: i.Key, Project: project, Parent: i.Parent, ParentTitle: i.ParentTitle, Title: i.Title, Summary: i.Title,
-			TrackerState: i.State, Stage: trackerStage(rules, i.State, i.Category), Closed: i.Category == "done", Steps: []model.Step{},
+			TrackerState: i.State, Assignee: i.Assignee, TrackerPulls: i.Pulls, Stage: trackerStage(rules, i.State, i.Category), Closed: i.Category == "done", Steps: []model.Step{},
 			Checks: model.Checks{Notes: []string{}}, Updated: *s.At, Link: issueLink(t, i.Key)}
 		if i.Resolved != nil {
 			mt.StageDates[5] = i.Resolved
@@ -548,6 +556,18 @@ func (l *Live) repoOfProjects(projects []model.Project, kind string) map[string]
 			if _, named := out[id]; (!named || best[id] > 0) && n > best[id] {
 				out[id], best[id] = r, n
 			}
+		}
+	}
+	return out
+}
+
+// pullLinks keeps the addresses of pull requests a tracker links to a task:
+// secure ones only, each once, at most a few.
+func pullLinks(said []string) []string {
+	var out []string
+	for _, l := range said {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "https://") && len(l) <= 300 && !slices.Contains(out, l) && len(out) < 10 {
+			out = append(out, l)
 		}
 	}
 	return out

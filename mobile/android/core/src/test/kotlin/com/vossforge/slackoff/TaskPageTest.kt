@@ -30,7 +30,7 @@ class TaskPageTest {
     @Test
     fun `a plan waits for the owner's yes`() {
         val p = checkNotNull(page("LAN-232"))
-        assertEquals("the parent ticket is named only when it says more than the project", "Checkout rewrite, take 3 › LAN-232", p.crumb)
+        assertEquals("the parent ticket is named only when it says more than the project", "Checkout rewrite, take 3 › LAN-232 · In progress", p.crumb)
         assertEquals("Remember the delivery address", p.title)
         assertEquals(Turn.of("mine"), p.turn)
         assertEquals("Your turn", p.turn.word)

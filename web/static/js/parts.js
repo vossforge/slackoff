@@ -367,6 +367,30 @@ export function checkList(p) {
   c.state === "fail" && c.detail ? h("p", { class: "fact why" }, c.detail) : null]); // why it failed, without a trip to the code host
 }
 
+/** A tracker key: it leads to the task in the app when there is one (known: the server matched it to one),
+ * and a small "↗" opens it in the tracker. */
+export function keyLink(key, known = false) {
+  if (!key) return null;
+  const t = task(key), out = t?.link?.startsWith("https://") ? link(t.link, "↗", { title: "Open in the tracker", "aria-label": "Open " + key + " in the tracker" }) : null;
+  return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key), out ? [" ", out] : null);
+}
+
+/** The pull requests of a task, from every code host and repository: grouped by repository when there are several. */
+export function taskPulls(key) {
+  const v = taskView(key), pulls = v.pulls || [];
+  if (!pulls.length) return null;
+  const row = (p, repo) => h("p", { class: "line-item pull-line" },
+    repo ? h("span", { class: "muted" }, p.repo + " · ") : null,
+    prById(p.id) ? h("a", { href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", {}, p.title),
+    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "")), " ", outLink(p.link, p.host));
+  const repos = [...new Set(pulls.map((p) => p.repo))];
+  return h("div", { class: "task-pulls" },
+    h("p", { class: "muted small" }, pulls.length === 1 ? "1 pull request" : pulls.length + " pull requests", v.repos > 1 ? " · " + v.repos + " repos" : "",
+      v.pullsOff ? h("span", { class: "pulls-off", title: v.pullsOff }, " · " + v.pullsOff) : null),
+    v.repos > 1 ? repos.map((r) => h("div", { class: "pull-repo" }, h("p", { class: "small muted" }, r), pulls.filter((p) => p.repo === r).map((p) => row(p, false))))
+      : pulls.map((p) => row(p, true)));
+}
+
 /** One pull request as a line of a list: what it is, where it lives, what happens next. */
 export function prRow(p) {
   const v = prView(p.id), who = reviewersLine(p);
@@ -375,7 +399,7 @@ export function prRow(p) {
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("a", { class: "title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title), stateBadge(p), p.number ? ciBadge(p) : null),
       h("div", { class: "meta" },
-        p.task ? h("a", { class: "key", href: "#/task/" + p.task }, p.task) : null, h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
+        keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
         p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null),
       h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),

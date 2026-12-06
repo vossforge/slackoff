@@ -545,9 +545,13 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 			}
 		}
 	}
+	// the others are kept for the task they name, in any repository, and shown only there
+	other := func(p host.Pull) { f.OtherPulls = append(f.OtherPulls, hostedPull(s, p, owner)) }
 	for _, p := range h.pulls.Merged { // merged ones first: an open pull request of the same branch is the newer truth
 		if _, mine := taskOf[pullKey(p)]; mine {
 			put(p)
+		} else {
+			other(p)
 		}
 	}
 	// on GitHub, only the repositories the owner works on are shown; what a task holds always is
@@ -555,6 +559,8 @@ func (l *Live) lay(f *model.Facts, s site, h hub, owner string) {
 	for _, p := range h.pulls.Mine {
 		if _, mine := taskOf[pullKey(p)]; mine || worked(p.Repo) {
 			put(p)
+		} else {
+			other(p)
 		}
 	}
 

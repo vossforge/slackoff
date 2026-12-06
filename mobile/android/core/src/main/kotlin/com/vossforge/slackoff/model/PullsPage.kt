@@ -40,6 +40,8 @@ data class PullRow(
     val to: Place? = null,
     /** The pull request on its code host; empty for none. */
     val out: String = "",
+    /** The tracker keys it names: each leads to its task, and to the tracker. */
+    val keys: List<KeyLink> = emptyList(),
 )
 
 private val groups = listOf(
@@ -78,7 +80,8 @@ private fun row(p: PullRequest, s: Snapshot, now: Instant): PullRow {
         id = p.id, title = p.title, badge = Names.badge(p),
         checks = if (published) Names.checkGlyphs[checks].orEmpty() + " " + Names.checkStates[checks].orEmpty() else "",
         checksFail = published && checks == "fail",
-        facts = listOf(p.task, Names.pullRequest(p), if (p.yours) "" else p.kind, "updated " + Words.ago(p.updated, now)).filter { it.isNotEmpty() },
+        facts = listOf(Names.pullRequest(p), if (p.yours) "" else p.kind, "updated " + Words.ago(p.updated, now)).filter { it.isNotEmpty() },
+        keys = listOfNotNull(keyLink(s, p.task.ifEmpty { p.key }, known = true)),
         warnings = listOfNotNull(("merges into " + p.base).takeIf { p.base.isNotEmpty() && p.base != s.defaultBranch(p.repo) }, p.baseWarning.ifEmpty { null }),
         next = v.text + (if (v.since.isEmpty()) "" else " · " + Words.span(v.since, now)) + (if (who.isEmpty()) "" else " · $who"),
         wrong = v.turn == "problem",
@@ -98,4 +101,5 @@ private fun row(r: ReviewRequest, s: Snapshot, now: Instant) = PullRow(
     },
     to = Place.Review(r.id),
     out = codeHostLink(r.link),
+    keys = r.tickets.mapNotNull { keyLink(s, it) },
 )

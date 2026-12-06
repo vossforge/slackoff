@@ -53,6 +53,7 @@ private struct PullRowView: View {
                 .padding(.vertical, 1)
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
+                KeyLinks(keys: row.keys)
                 Text(row.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft).multilineTextAlignment(.leading)
                 OutMark(link: row.out)
             }

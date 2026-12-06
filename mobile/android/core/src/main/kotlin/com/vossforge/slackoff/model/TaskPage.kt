@@ -64,6 +64,8 @@ data class TaskPage(
     val documents: List<DocumentRow> = emptyList(),
     val writeDocument: DocumentAsk? = null,
     val writing: String? = null,
+    /** The task's pull requests, from every repository; null for none. */
+    val pulls: TaskPullList? = null,
 )
 
 /**
@@ -148,7 +150,9 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
     val project = s.projects.firstOrNull { it.id == t.project }?.name ?: "Project"
     val page = TaskPage(
         key = key,
-        crumb = "$project › $key" + if (t.parentTitle.isEmpty() || t.parentTitle == project) "" else " · " + t.parentTitle,
+        crumb = "$project › $key" + (if (t.parentTitle.isEmpty() || t.parentTitle == project) "" else " · " + t.parentTitle) +
+            listOf(t.trackerState, t.assignee.let { if (it.isEmpty()) "" else s.person(it) }).filter { it.isNotEmpty() }.joinToString("") { " · $it" },
+        pulls = taskPulls(s, key),
         title = t.title,
         ticketTitle = if (t.link.isEmpty()) "The task" else "Ticket", // written in the app: there is no tracker to open
         summary = t.summary,

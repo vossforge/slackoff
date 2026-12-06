@@ -724,6 +724,7 @@
    "title": "Order confirmation, sent only once",
    "summary": "Send a summary after a payment. Once. Not twice.",
    "trackerState": "In review",
+   "assignee": "Demo Owner",
    "started": true,
    "closed": false,
    "stage": 3,
@@ -2154,7 +2155,19 @@
     "text": "Everything is merged; waiting for the release",
     "actions": [],
     "column": 5,
-    "running": false
+    "running": false,
+    "pulls": [
+     {
+      "id": "lantern/web#371",
+      "repo": "lantern/web",
+      "number": 371,
+      "title": "Currency switcher",
+      "state": "merged",
+      "link": "https://code.example.test/lantern/web/pull/371"
+     }
+    ],
+    "repos": 1,
+    "pullsOff": "All merged, the task is not done"
    },
    "LAN-176": {
     "turn": "problem",
@@ -2162,7 +2175,26 @@
     "actions": [],
     "problem": "Checks are failing on “Order confirmation, sent only once”",
     "column": 3,
-    "running": false
+    "running": false,
+    "pulls": [
+     {
+      "id": "lantern/api#398",
+      "repo": "lantern/api",
+      "number": 398,
+      "title": "Order confirmation, sent only once",
+      "state": "open",
+      "link": "https://code.example.test/lantern/api/pull/398"
+     },
+     {
+      "id": "lantern/web#379",
+      "repo": "lantern/web",
+      "number": 379,
+      "title": "Order confirmation page reads the sent flag",
+      "state": "merged",
+      "link": "https://code.example.test/lantern/web/pull/379"
+     }
+    ],
+    "repos": 2
    },
    "LAN-187": {
     "turn": "mine",
@@ -2175,7 +2207,28 @@
      }
     ],
     "column": 4,
-    "running": false
+    "running": false,
+    "pulls": [
+     {
+      "id": "lantern/api#405",
+      "repo": "lantern/api",
+      "number": 405,
+      "title": "Fix the one-cent bug accounting found",
+      "state": "open",
+      "review": "approved",
+      "link": "https://code.example.test/lantern/api/pull/405"
+     },
+     {
+      "id": "lantern/docs#77",
+      "repo": "lantern/docs",
+      "number": 77,
+      "title": "Where the cent went: a short story",
+      "state": "open",
+      "review": "approved",
+      "link": "https://code.example.test/lantern/docs/pull/77"
+     }
+    ],
+    "repos": 2
    },
    "LAN-198": {
     "turn": "mine",
@@ -2189,7 +2242,18 @@
      }
     ],
     "column": 3,
-    "running": false
+    "running": false,
+    "pulls": [
+     {
+      "id": "lantern/web#388",
+      "repo": "lantern/web",
+      "number": 388,
+      "title": "Autocomplete that knows where you live",
+      "state": "open",
+      "link": "https://code.example.test/lantern/web/pull/388"
+     }
+    ],
+    "repos": 1
    },
    "LAN-204": {
     "turn": "mine",
@@ -2207,7 +2271,22 @@
      }
     ],
     "column": 2,
-    "running": false
+    "running": false,
+    "pulls": [
+     {
+      "id": "lantern/api@agent/LAN-204-saved-cards",
+      "repo": "lantern/api",
+      "title": "Pay without finding the wallet",
+      "state": "draft"
+     },
+     {
+      "id": "lantern/docs@agent/LAN-204-saved-cards",
+      "repo": "lantern/docs",
+      "title": "Explain saved cards to future us",
+      "state": "draft"
+     }
+    ],
+    "repos": 2
    },
    "LAN-211": {
     "turn": "assistant",
@@ -2215,7 +2294,16 @@
     "since": "2026-12-04T18:43:46Z",
     "actions": [],
     "column": 1,
-    "running": true
+    "running": true,
+    "pulls": [
+     {
+      "id": "lantern/web@agent/LAN-211-guest-checkout",
+      "repo": "lantern/web",
+      "title": "Checkout without “create an account”",
+      "state": "draft"
+     }
+    ],
+    "repos": 1
    },
    "LAN-215": {
     "turn": "not_started",
@@ -2230,7 +2318,16 @@
     "since": "2026-12-04T18:53:46Z",
     "actions": [],
     "column": 2,
-    "running": true
+    "running": true,
+    "pulls": [
+     {
+      "id": "lantern/search@agent/LAN-219-typos",
+      "repo": "lantern/search",
+      "title": "Forgive fat fingers",
+      "state": "draft"
+     }
+    ],
+    "repos": 1
    },
    "LAN-221": {
     "turn": "mine",
@@ -2247,7 +2344,16 @@
      }
     ],
     "column": 1,
-    "running": false
+    "running": false,
+    "pulls": [
+     {
+      "id": "lantern/search@agent/LAN-221-synonyms",
+      "repo": "lantern/search",
+      "title": "Synonyms: laptop = notebook",
+      "state": "draft"
+     }
+    ],
+    "repos": 1
    },
    "LAN-223": {
     "turn": "decision",
@@ -2263,7 +2369,18 @@
     "since": "2026-12-02T18:57:46Z",
     "actions": [],
     "column": 3,
-    "running": false
+    "running": false,
+    "pulls": [
+     {
+      "id": "lantern/api#412",
+      "repo": "lantern/api",
+      "number": 412,
+      "title": "Receipts as PDF, because accounting prints them",
+      "state": "open",
+      "link": "https://code.example.test/lantern/api/pull/412"
+     }
+    ],
+    "repos": 1
    },
    "LAN-230": {
     "turn": "not_started",
