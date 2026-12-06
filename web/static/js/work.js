@@ -4,7 +4,7 @@
 // The pages where work is read and steered: a task, its changes, a colleague's review.
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
-import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
+import { state, act, send, changed, prefs, person, task, pr, prView, taskView, newest, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
 import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, reviewSeen, askedUnder, docRow, checksRunning, rerunControl, testControl, testReport, keyLink, taskPulls } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
@@ -116,7 +116,7 @@ export function taskPage(key) {
   if (state.watching !== "task:" + key) { state.watching = "task:" + key; watchTask(key); }
   const s = state.snap, v = taskView(key), x = state.extras[key], prs = prsOf(key);
   const writing = s.projects.find((p) => p.id === t.project)?.notes.find((n) => n.writing && n.task === key); // a document asked for from this page
-  const siblings = s.tasks.filter((o) => o.project === t.project && !o.closed).sort(byTurn((o) => taskView(o.key).turn)); // what needs the owner comes first
+  const siblings = newest(s.tasks.filter((o) => o.project === t.project && !o.closed)).sort(byTurn((o) => taskView(o.key).turn)); // what needs the owner comes first, then the newest
   const projectName = byId(s.projects, t.project)?.name || "Project", chatOpen = prefs.get("chatOpen", true);
   const list = h("nav", { class: "task-list", "aria-label": "Tasks of this project" },
     h("p", { class: "list-title" }, "Tasks of ", h("a", { href: "#/project/" + t.project }, projectName)),

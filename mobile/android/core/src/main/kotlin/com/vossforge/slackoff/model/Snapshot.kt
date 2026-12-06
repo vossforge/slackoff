@@ -298,7 +298,7 @@ data class ApplyState(val state: String, val step: String = "")
 
 /**
  * @property favourites the projects the owner starred: "My projects".
- * @property taskOrder the order the owner gave to tasks; a task that is not named comes after those that are.
+ * @property taskOrder an order of tasks once set by hand; kept so older settings still read, but tasks now stand newest first.
  * @property trackerSync what runs on a schedule, with [overnight] and [noCleanup].
  * @property answerStyle how the assistant should talk to the owner, in the owner's own words.
  * @property tracker where tasks come from: none, github or agent.
@@ -1054,6 +1054,8 @@ data class TurnView(
     val pulls: List<TaskPull> = emptyList(),
     val repos: Int = 0,
     val pullsOff: String = "",
+    /** For a task: when something last happened to it; tasks are listed newest first by it. */
+    val latest: String = "",
 )
 
 /** What a text holds when it is one JSON object, and null when it is anything else. */
@@ -1106,7 +1108,7 @@ private fun JsonObject.view() = TurnView(
     list("pulls") {
         TaskPull(it.text("id"), it.text("repo"), it.number("number"), it.text("title"), it.text("state"), it.text("review"), it.text("link"), it.text("host"))
     },
-    number("repos"), text("pullsOff"),
+    number("repos"), text("pullsOff"), latest = text("latest"),
 )
 
 private fun JsonObject.project() = Project(

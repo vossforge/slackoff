@@ -82,10 +82,10 @@ final class ProjectsPageTests: XCTestCase {
     func testTheBoardShowsTheTasksByStage() throws {
         let page = try XCTUnwrap(project("checkout"))
         XCTAssertEqual(page.board.map(\.name), ["Not started", "Assistant works", "Your review", "Colleagues' review", "Merge", "Release"])
-        XCTAssertEqual(page.board.map { $0.cards.map(\.key) }, [["LAN-215", "LAN-232"], ["LAN-211"], ["LAN-204"], ["LAN-198", "LAN-176", "LAN-228"], ["LAN-187"], ["LAN-169"]])
-        XCTAssertEqual(page.board[0].cards[0], ProjectPage.BoardCard(key: "LAN-215", title: "Promo codes (marketing wants it yesterday)"))
-        XCTAssertEqual(page.board[0].cards[1].mark, "●")
-        XCTAssertEqual(page.board[0].cards[1].says, "Your turn: Read the plan: build it, or say what to change")
+        XCTAssertEqual(page.board.map { $0.cards.map(\.key) }, [["LAN-232", "LAN-215"], ["LAN-211"], ["LAN-204"], ["LAN-198", "LAN-176", "LAN-228"], ["LAN-187"], ["LAN-169"]])
+        XCTAssertEqual(page.board[0].cards[1], ProjectPage.BoardCard(key: "LAN-215", title: "Promo codes (marketing wants it yesterday)", age: "2 days ago"))
+        XCTAssertEqual(page.board[0].cards[0].mark, "●")
+        XCTAssertEqual(page.board[0].cards[0].says, "Your turn: Read the plan: build it, or say what to change")
         let failing = page.board[3].cards[1]
         XCTAssertEqual(failing.mark, "▲")
         XCTAssertTrue(failing.wrong)
@@ -100,21 +100,38 @@ final class ProjectsPageTests: XCTestCase {
     func testTheListShowsTheTasksByWhoseTurnItIs() throws {
         let page = try XCTUnwrap(project("checkout"))
         XCTAssertEqual(page.list.map(\.turn.word), ["Your turn", "Problem", "Assistant", "Colleagues", "Idle", "Not started"])
-        XCTAssertEqual(page.list.map { $0.rows.map(\.key) }, [["LAN-204", "LAN-198", "LAN-187", "LAN-232"], ["LAN-176"], ["LAN-211"], ["LAN-228"], ["LAN-169"], ["LAN-215"]])
+        XCTAssertEqual(page.list.map { $0.rows.map(\.key) }, [["LAN-232", "LAN-204", "LAN-198", "LAN-187"], ["LAN-176"], ["LAN-211"], ["LAN-228"], ["LAN-169"], ["LAN-215"]])
         XCTAssertEqual(page.list[3].rows[0], ProjectPage.Row(key: "LAN-228", title: "Receipts as PDF, because accounting prints them", stage: "Colleagues' review", text: "Waiting for Jonas Weber · 2 days"))
         XCTAssertEqual(page.list[2].rows[0].text, "Testing the guest form with emoji in every field · 14 min")
         XCTAssertEqual(page.list[5].rows[0].stage, "", "a task that was not started stands at no stage")
     }
 
-    func testTheOwnersOrderOfTasksIsKept() throws {
+    func testTasksComeNewestFirstWhateverOrderTheOwnerOnceGave() throws {
         let ordered = Fixture.changed { tree in
             var settings = tree["settings"] as! [String: Any]
-            settings["taskOrder"] = ["LAN-232", "LAN-187", "LAN-204"]
+            settings["taskOrder"] = ["LAN-169", "LAN-187", "LAN-204"]
             tree["settings"] = settings
         }
         let page = try XCTUnwrap(project("checkout", in: ordered))
-        XCTAssertEqual(page.list[0].rows.map(\.key), ["LAN-232", "LAN-187", "LAN-204", "LAN-198"])
-        XCTAssertEqual(page.board[0].cards.map(\.key), ["LAN-232", "LAN-215"])
+        XCTAssertEqual(page.list[0].rows.map(\.key), ["LAN-232", "LAN-204", "LAN-198", "LAN-187"])
+        XCTAssertEqual(page.board[3].cards.map(\.key), ["LAN-198", "LAN-176", "LAN-228"], "the same moment falls back to the key")
+
+        let fresh = Fixture.changed { tree in
+            var derived = tree["derived"] as! [String: Any], tasks = derived["tasks"] as! [String: Any]
+            var a = tasks["LAN-187"] as! [String: Any], b = tasks["LAN-232"] as! [String: Any]
+            a["latest"] = "2026-12-04T18:50:00Z"
+            b.removeValue(forKey: "latest")
+            tasks["LAN-187"] = a; tasks["LAN-232"] = b; derived["tasks"] = tasks; tree["derived"] = derived
+        }
+        let again = try XCTUnwrap(project("checkout", in: fresh))
+        XCTAssertEqual(again.list[0].rows.map(\.key), ["LAN-187", "LAN-204", "LAN-198", "LAN-232"], "a new turn brings a task up; one with no time goes last")
+        XCTAssertEqual(again.board[0].cards.first { $0.key == "LAN-232" }?.age, "")
+    }
+
+    func testEachTaskSaysQuietlyWhenItLastMoved() throws {
+        let page = try XCTUnwrap(project("checkout"))
+        XCTAssertEqual(page.board[0].cards[0].age, "1 hour ago")
+        XCTAssertEqual(page.list[3].rows[0].age, "", "a row that already says how long it waits says no more")
     }
 
     func testWhoTheOwnerWaitsForCanBeReminded() throws {

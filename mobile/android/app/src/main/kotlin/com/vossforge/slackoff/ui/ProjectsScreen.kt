@@ -285,6 +285,7 @@ private fun Board(page: ProjectPage) {
                     Text(card.title, style = Type.title)
                     if (card.wrong) Text(card.says, style = Type.small, color = palette.warn)
                     card.pulls?.let { TaskPullsView(it) }
+                    if (card.age.isNotEmpty()) Text(card.age, style = Type.small, color = palette.soft)
                 }
             }
         }
@@ -293,8 +294,6 @@ private fun Board(page: ProjectPage) {
 
 @Composable
 private fun TaskList(page: ProjectPage) {
-    val phone = LocalPhone.current
-    val busy = rememberBusy()
     val ways = LocalWays.current
     page.noTasks?.let { Text(it, Modifier.padding(vertical = 12.dp), style = Type.body, color = palette.soft) }
     for (group in page.list) {
@@ -312,15 +311,7 @@ private fun TaskList(page: ProjectPage) {
                     )
                     if (row.stage.isNotEmpty()) Box(Modifier.padding(vertical = 1.dp)) { Pill(row.stage) }
                     if (row.text.isNotEmpty()) Text(row.text, style = Type.small, color = palette.soft)
-                    // the browser drags a task to its place; here it moves one place at a time
-                    val up = page.moved(row.key, -1)
-                    val down = page.moved(row.key, 1)
-                    if (up != null || down != null) {
-                        Flow(Modifier.padding(top = 2.dp)) {
-                            up?.let { PlainButton(ProjectPage.MOVE_UP, !busy.on) { phone.send(busy, it) } }
-                            down?.let { PlainButton(ProjectPage.MOVE_DOWN, !busy.on) { phone.send(busy, it) } }
-                        }
-                    }
+                    if (row.age.isNotEmpty()) Text(row.age, style = Type.small, color = palette.soft)
                 }
             }
         }

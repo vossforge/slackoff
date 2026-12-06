@@ -464,6 +464,17 @@ export const task = (key) => byId(state.snap.tasks, key, "key");
 export const pr = (id) => byId(state.snap.pullRequests, id);
 export const prView = (id) => state.snap.derived.prs[id] || {};
 export const taskView = (key) => state.snap.derived.tasks[key] || { actions: [] };
+
+/**
+ * Tasks newest first, everywhere they are listed: by when something last
+ * happened to each (its latest, worked out by the server: rules/latest.go);
+ * one with no time goes last, and tasks of one time go by key. The phones
+ * sort the same way.
+ */
+export function newest(tasks) {
+  const at = (t) => Date.parse(taskView(t.key).latest || "") || 0;
+  return [...tasks].sort((a, b) => (at(b) - at(a)) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
 export const prsOf = (key) => state.snap.pullRequests.filter((p) => p.task === key);
 
 export function dialog(title, body, confirmLabel, onConfirm, extra) {

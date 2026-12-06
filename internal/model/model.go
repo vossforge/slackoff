@@ -1039,7 +1039,10 @@ type Settings struct {
 	DoNotPing     []string   `json:"doNotPing"`
 	Schedule      Schedule   `json:"schedule"`
 	Favourites    []string   `json:"favourites"`
-	TaskOrder     []string   `json:"taskOrder"`
+	// TaskOrder was an order of tasks set by hand. It is kept so older
+	// settings still read, but tasks now stand newest first everywhere
+	// (rules.NewestFirst) and nothing follows it.
+	TaskOrder []string `json:"taskOrder"`
 	// Tracker says which tracker tasks are read from, through the agent's
 	// connector: none, jira, linear, github, gitlab, youtrack, asana,
 	// clickup, trello, or other (described in TrackerAbout).

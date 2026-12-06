@@ -66,6 +66,9 @@ type TaskView struct {
 	Problem string     `json:"problem,omitempty"`
 	Column  int        `json:"column"` // -1 not on the board, 0 not started, 1 to 5 the stage
 	Running bool       `json:"running"`
+	// Latest is when something last happened to the task (latest.go):
+	// tasks are listed newest first by it.
+	Latest *time.Time `json:"latest,omitempty"`
 	// Pulls are its pull requests in every repository; Repos counts those
 	// repositories, and PullsOff says when the task and they disagree.
 	Pulls    []TaskPull `json:"pulls,omitempty"`
@@ -559,9 +562,13 @@ func Derive(f *model.Facts, now time.Time) Derived {
 			h.Pulls = append(h.Pulls, pr.ID)
 		}
 	}
+	latest := latestActivity(f, now)
 	for i := range f.Tasks {
 		t := &f.Tasks[i]
 		tv := ix.Task(t)
+		if at, ok := latest[t.Key]; ok {
+			tv.Latest = &at
+		}
 		tv.Pulls = TaskPulls(f, t)
 		tv.Repos, tv.PullsOff = PullRepos(tv.Pulls), PullsOff(t, tv.Pulls)
 		d.Tasks[t.Key] = tv
@@ -662,13 +669,21 @@ func rank(f *model.Facts, ix *Index, d Derived, h Home, now time.Time) []Ranked 
 		Ranked
 		tier  int
 		since time.Time
+		// latest breaks a tie between tasks: the newer comes first
+		latest time.Time
 	}
 	var all []item
 	add := func(kind, id string, tier int, since time.Time) {
 		if since.IsZero() || since.After(now) { // not known: as if it came just now
 			since = now
 		}
-		all = append(all, item{Ranked{kind, id}, tier, since})
+		var latest time.Time
+		if kind == "approval" || kind == "plan" {
+			if v := d.Tasks[id]; v.Latest != nil {
+				latest = *v.Latest
+			}
+		}
+		all = append(all, item{Ranked{kind, id}, tier, since, latest})
 	}
 	prs := map[string]*model.PullRequest{}
 	for i := range f.PullRequests {
@@ -783,7 +798,10 @@ func rank(f *model.Facts, ix *Index, d Derived, h Home, now time.Time) []Ranked 
 		if all[i].tier != all[j].tier {
 			return all[i].tier < all[j].tier
 		}
-		return all[i].since.Before(all[j].since)
+		if !all[i].since.Equal(all[j].since) {
+			return all[i].since.Before(all[j].since)
+		}
+		return all[i].latest.After(all[j].latest) // the rank gives no order: the newest first
 	})
 	out := make([]Ranked, 0, len(all))
 	for _, it := range all {
