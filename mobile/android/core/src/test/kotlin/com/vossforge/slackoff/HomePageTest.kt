@@ -487,6 +487,24 @@ class HomePageTest {
         val failed = blocks(Fixture.changed { it.inside("chat") { c -> c.with("error", "the chat did not answer") } }, Fixture.now)
         assertEquals("The last look failed: the chat did not answer", failed.chatLook?.text)
         assertTrue(failed.chatLook!!.warn)
+        assertEquals("", failed.chatLook!!.why)
+    }
+
+    @Test
+    fun `a broken look says the server's line and why under details, as the browser does`() {
+        val why = "The team chat took longer than 7 minutes to read and was stopped. It is tried again by itself."
+        val note = """{"text": "Team chat: not read", "detail": "$why", "broken": true}"""
+        val broken = blocks(Fixture.changed { it.inside("chat") { c -> c.with("error", "Team chat: not read").with("note", json(note)) } }, Fixture.now)
+        val look = checkNotNull(broken.chatLook)
+        assertEquals("Team chat: not read", look.text)
+        assertTrue(look.warn)
+        assertEquals(why, look.why)
+        val looking = blocks(Fixture.changed { it.inside("chat") { c -> c.with("looking", json("true")).with("note", json(note)) } }, Fixture.now)
+        assertEquals("no reason while it looks again", "", looking.chatLook!!.why)
+        // one that passes by itself the server keeps to itself: the last good look stands
+        val quiet = blocks(Fixture.changed { it.inside("chat") { c -> c.with("note", json("""{"text": "Team chat: not read", "detail": "$why"}""")) } }, Fixture.now)
+        assertEquals("Last checked 50 min ago", quiet.chatLook!!.text)
+        assertEquals("", quiet.chatLook!!.why)
     }
 
     @Test

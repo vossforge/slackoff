@@ -374,7 +374,7 @@ func runOnce(ctx context.Context, d dialect, req Request, timeout time.Duration,
 	case errors.Is(ctx.Err(), context.Canceled):
 		return r.Result, context.Canceled
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return r.Result, fmt.Errorf("the agent did not finish in %s and was stopped", timeout.Round(time.Minute))
+		return r.Result, TimedOut(timeout)
 	case r.signIn || signInTrouble(r.failed) || signInTrouble(lastErr.text):
 		return r.Result, ErrSignIn
 	case waitErr != nil || r.failed != "":
@@ -405,6 +405,21 @@ func runOnce(ctx context.Context, d dialect, req Request, timeout time.Duration,
 	r.Answer = strings.TrimSpace(r.Answer)
 	return r.Result, nil
 }
+
+// ErrTimeout is a run that did not finish in its time and was stopped.
+var ErrTimeout = errors.New("the agent did not finish in time")
+
+// timedOut is ErrTimeout with the time the run had.
+type timedOut struct{ after time.Duration }
+
+func (e timedOut) Error() string {
+	return fmt.Sprintf("the agent did not finish in %s and was stopped", e.after.Round(time.Minute))
+}
+
+func (e timedOut) Is(target error) bool { return target == ErrTimeout }
+
+// TimedOut is the error of a run stopped after the time it had.
+func TimedOut(after time.Duration) error { return timedOut{after} }
 
 // ErrNoModel means the account cannot use the model the run asked for.
 var ErrNoModel = errors.New("the agent's account cannot use this model")

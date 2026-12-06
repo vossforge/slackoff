@@ -39,10 +39,12 @@ data class HomePage(
 /**
  * @property text empty while the chat was never read; [warn] when the last look failed.
  * @property looking the button turns while it reads and cannot be pressed.
+ * @property why with [warn], why in the server's words and what to do, under "Details" as in the browser; empty for none.
  */
-data class ChatLook(val text: String, val warn: Boolean, val looking: Boolean, val button: CardButton) {
+data class ChatLook(val text: String, val warn: Boolean, val looking: Boolean, val button: CardButton, val why: String = "") {
     companion object {
         const val TITLE = "Read the chat, the code host and the tracker again"
+        const val DETAILS = "Details"
         val refresh = Action("context.refresh")
     }
 }
@@ -285,7 +287,8 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
         nothing = idle.takeIf { summary.isEmpty() },
         looked = looked,
         lookFailed = warns,
-        chatLook = ChatLook(looked, warns, looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh))),
+        chatLook = ChatLook(looked, warns, looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh)),
+            why = if (warns) chat.note?.detail.orEmpty() else ""),
         live = liveLine,
         errors = s.errorsLead,
         // something is read: the same Home as the test data's, and one line when the owner must act

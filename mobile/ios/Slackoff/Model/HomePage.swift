@@ -77,13 +77,17 @@ struct ActLine: Equatable, Sendable {
 
 /// The look into the chat, the code host and the tracker: how fresh it is, and the way to look again.
 struct ChatLook: Equatable, Sendable {
-    /// "Last checked 5 min ago", "Looking, about a minute…", "The last look failed: …"
+    /// "Last checked 5 min ago", "Looking, about a minute…", or the server's line when it is broken: "Team chat: not read"
     var text: String
     /// The last look failed.
     var wrong = false
     /// A look is under way: the button waits.
     var looking = false
     var button: CardButton
+    /// When wrong, why in the server's words and what to do, under "Details" as in the browser; empty for none.
+    var why = ""
+
+    static let details = "Details"
 }
 
 struct HomeSection: Equatable, Identifiable, Sendable {
@@ -294,11 +298,13 @@ extension HomePage {
         let looking = chat.looking || refreshing // pressed here: it turns at once, before the server says so
         chatLook = ChatLook(
             text: looking ? "Looking, about a minute…"
-                : warning.map { "The last look failed: " + $0 }
+                // the server's own line, as in the browser; an older server sends only its error
+                : warning.map { chat.note == nil ? "The last look failed: " + $0 : $0 }
                 // past the cap, how many more wait, quietly: they come on a later look
                 ?? (chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now) + (chat.more > 0 ? " · +\(chat.more) more" : "")),
             wrong: !looking && warning != nil, looking: looking,
-            button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))))
+            button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))),
+            why: !looking && warning != nil ? chat.note?.detail ?? "" : "")
 
         // What to do first comes first in each block: what blocks others, what is broken, what is close
         // to done, then the rest, the longest waiting first. The server ranks it; what it does not

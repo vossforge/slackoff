@@ -326,8 +326,9 @@ final class HomePageTests: XCTestCase {
             tree["chat"] = chat
         }
         let page = blocks(s, now: Fixture.now)
-        XCTAssertEqual(page.chatLook?.text, "The last look failed: the chat did not answer")
+        XCTAssertEqual(page.chatLook?.text, "The last look failed: the chat did not answer", "an older server sends only its error")
         XCTAssertEqual(page.chatLook?.wrong, true)
+        XCTAssertEqual(page.chatLook?.why, "")
     }
 
     func testOnesOwnDataIsTheSameHomeOnceSomethingIsRead() {
@@ -418,8 +419,10 @@ final class HomePageTests: XCTestCase {
             chat["note"] = ["text": "Team chat: not read", "detail": "The chat did not answer in time.", "broken": true]
         }
         page = blocks(broken, now: Fixture.now)
-        XCTAssertEqual(page.chatLook?.text, "The last look failed: Team chat: not read")
+        XCTAssertEqual(page.chatLook?.text, "Team chat: not read", "the server's line, as in the browser")
         XCTAssertEqual(page.chatLook?.wrong, true)
+        XCTAssertEqual(page.chatLook?.why, "The chat did not answer in time.", "why, under Details as in the browser")
+        XCTAssertEqual(blocks(notSetUp, now: Fixture.now).chatLook?.why, "")
         XCTAssertEqual(broken.chat.note?.detail, "The chat did not answer in time.")
         XCTAssertNil(chat { chat, _ in chat["error"] = "" }.chat.warning, "a failure the server keeps to itself while it tries again is not shown")
     }
