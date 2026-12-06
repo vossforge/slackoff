@@ -127,6 +127,7 @@ type Live struct {
 	lacking  map[string]bool          // engine/model: the models the agent's account turned down
 	hubs     map[string]hub           // what was last read from each code host
 	feeds    map[string]bool          // the reads through a connector that run right now
+	again    map[string]func()        // a read asked for while one of its feed ran: started when that one ends
 	plugs    map[string]plugged       // the last list of each agent's connectors
 	listing  map[string]chan struct{} // a list of an agent's connectors under way; closed when it is kept
 	signs    map[string]signLook      // how each agent was last seen signed in
@@ -198,7 +199,7 @@ func New(o Options) (*Live, error) {
 		o.CheckGeminiKey = CheckGeminiKey
 	}
 	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, branches: map[string]branchLook{}, hubs: map[string]hub{},
-		feeds: map[string]bool{}, plugs: map[string]plugged{}, listing: map[string]chan struct{}{}, signs: map[string]signLook{}}
+		feeds: map[string]bool{}, again: map[string]func(){}, plugs: map[string]plugged{}, listing: map[string]chan struct{}{}, signs: map[string]signLook{}}
 	l.recover()
 	l.settingsFromSource(true)
 	return l, nil

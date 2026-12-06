@@ -104,6 +104,13 @@ type trackedIssue struct {
 	// epic or a milestone; empty when none. Never a sprint, a cycle or an
 	// iteration: those are times the work is planned in, not projects.
 	Group string `json:"group,omitempty"`
+	// GroupKey is the key of the issue that is the group, where a parent
+	// issue is the project (YouTrack): the project is known by it, and named
+	// by Group.
+	GroupKey string `json:"groupKey,omitempty"`
+	// Head says the issue is a project itself, a parent of others: it is
+	// shown as the project and not as one of its tasks.
+	Head bool `json:"head,omitempty"`
 	// Backlog says the task waits in the backlog, planned into no sprint,
 	// cycle or iteration.
 	Backlog bool `json:"backlog,omitempty"`
@@ -325,6 +332,10 @@ func issueLink(t tracked, key string) string {
 // issueProject is the project an issue belongs to: from its key where the
 // key says it, otherwise as the tracker named it.
 func issueProject(t tracked, i trackedIssue, name string, names map[string]string) (id, label string) {
+	// a parent issue that is the project, known by its key
+	if i.GroupKey != "" {
+		return projectID(i.GroupKey), nameOr(i.Group, i.GroupKey)
+	}
 	// the project the work belongs to, by its own name, before the team or
 	// the project the key says; never a sprint or a cycle, which a read kept
 	// from before may still name
@@ -483,16 +494,26 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 			planned[p] = true
 		}
 	}
+	read := map[string]bool{} // the picked projects something was read from
 	for _, i := range t.Issues {
 		if own[i.Key] {
 			continue // a task written in the app has this key already
 		}
 		// from a project the owner does not work on; one whose project is not
 		// said was read from the picked ones only, and stays
-		if p := issuePick(kind.id, i); p != "" && !picked[p] {
+		p := issuePick(kind.id, i)
+		if p != "" && !picked[p] {
 			continue
 		}
+		read[p] = true
 		project, label := issueProject(t, i, kind.name, names)
+		if i.Head { // a parent issue is the project of its subtasks, not one of them
+			if !projects[project] {
+				projects[project] = true
+				added[project] = label
+			}
+			continue
+		}
 		if i.Backlog && i.Category == "todo" && !planned[project] {
 			continue
 		}
@@ -510,10 +531,11 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		f.Tasks = append(f.Tasks, mt)
 	}
 	// a project the owner works on in a tracker the app reads itself was
-	// read whole: one with nothing of the owner's is shown, and empty
+	// read whole: one with nothing of the owner's is shown, and empty; one
+	// whose issues all went to their parents is not shown as well
 	if direct(kind.id) {
 		for id := range picked {
-			if !projects[id] {
+			if !projects[id] && !read[id] {
 				projects[id] = true
 				added[id] = nameOr(names[id], id)
 			}
@@ -558,6 +580,10 @@ func (l *Live) readTracker(fresh bool) {
 	kind, _ := trackerKindOf(set.Tracker)
 	only := l.workingProjects(kind.id)
 	if len(only) == 0 {
+		return
+	}
+	// what the owner just picked is read once the read under way ends
+	if fresh && l.readAgain(k.id, func() { l.readTracker(true) }) {
 		return
 	}
 	if direct(kind.id) { // by their short names, not as the agent is told them
