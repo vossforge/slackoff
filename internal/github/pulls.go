@@ -162,8 +162,8 @@ type gqlThread struct {
 }
 
 // Pulls reads the owner's open pull requests, the ones merged since a day,
-// and the open ones whose review is asked of the owner or of a team the
-// owner is in, as code owners are asked. It is one question to GitHub. No error it returns contains the token.
+// and the open ones whose review is asked of the owner in person: one asked
+// only of a team the owner is in is not waiting for the owner. It is one question to GitHub. No error it returns contains the token.
 func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time.Time) (Pulls, error) {
 	if !validLogin(login) {
 		return Pulls{}, ErrUnreachable
@@ -171,7 +171,7 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 	question, err := json.Marshal(map[string]any{"query": pullsQuery, "variables": map[string]string{
 		"mine":   "is:pr is:open archived:false sort:updated-desc author:" + login,
 		"merged": "is:pr is:merged sort:updated-desc author:" + login + " merged:>=" + mergedSince.UTC().Format("2006-01-02"),
-		"asked":  "is:pr is:open archived:false sort:updated-desc review-requested:" + login, // the owner, or a team of the owner's
+		"asked":  "is:pr is:open archived:false sort:updated-desc user-review-requested:" + login, // the owner in person, not a team of the owner's
 	}})
 	if err != nil {
 		return Pulls{}, ErrUnreachable
@@ -215,7 +215,7 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 		out.Merged = pulls(answer.Data.Merged.Nodes, false)
 	}
 	if answer.Data.Asked != nil {
-		out.Asked = pulls(answer.Data.Asked.Nodes, true)
+		out.Asked = pulls(askedInPerson(answer.Data.Asked.Nodes, login), true)
 	}
 	switch {
 	case res.Header.Get("X-GitHub-SSO") != "": // GitHub left out what single sign-on hides
@@ -224,6 +224,21 @@ func (c Client) Pulls(ctx context.Context, token, login string, mergedSince time
 		out.Note = "No pull requests were found. " + PendingNote
 	}
 	return out, nil
+}
+
+// askedInPerson keeps the pull requests whose open review requests name the
+// owner's login, not only a team the owner is in.
+func askedInPerson(nodes []gqlPull, login string) []gqlPull {
+	out := []gqlPull{}
+	for _, n := range nodes {
+		for _, r := range n.Requests.Nodes {
+			if r.Reviewer != nil && r.Reviewer.Type == "User" && strings.EqualFold(r.Reviewer.Login, login) {
+				out = append(out, n)
+				break
+			}
+		}
+	}
+	return out
 }
 
 func pulls(nodes []gqlPull, asked bool) []Pull {
@@ -282,6 +297,9 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 		}
 	}
 	if others {
+		for _, a := range p.Asked { // asked now and named already
+			delete(asked, a.Login)
+		}
 		for who, since := range asked {
 			p.Asked = append(p.Asked, Asked{Login: who, Since: since})
 		}

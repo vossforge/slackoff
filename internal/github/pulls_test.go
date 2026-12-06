@@ -59,7 +59,11 @@ const pullsAnswer = `{"data":{
  "asked":{"nodes":[
   {"number":30,"title":"Add gift cards","url":"https://github.com/example-org/shop/pull/30","isDraft":false,"merged":false,"baseRefName":"main","headRefName":"gift-cards","headRefOid":"fff000","mergeable":"MERGEABLE",
    "author":{"login":"rosa-lin"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
-   "timelineItems":{"nodes":[{"createdAt":"2026-03-03T07:00:00Z","requestedReviewer":{"login":"example-login"}}]}}]}
+   "timelineItems":{"nodes":[{"createdAt":"2026-03-03T07:00:00Z","requestedReviewer":{"login":"example-login"}}]},
+   "reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"example-login"}}]}},
+  {"number":31,"title":"Rename the cart","url":"https://github.com/example-org/shop/pull/31","isDraft":false,"merged":false,"baseRefName":"main","headRefName":"rename-cart","headRefOid":"fff001","mergeable":"MERGEABLE",
+   "author":{"login":"sam-okoro"},"repository":{"nameWithOwner":"example-org/shop","defaultBranchRef":{"name":"main"}},
+   "reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Team","name":"Shop core"}},{"requestedReviewer":{"__typename":"User","login":"kim-park"}}]}}]}
 },"errors":[{"type":"FORBIDDEN","path":["mine","nodes",0,"commits"],"message":"Resource not accessible"}]}`
 
 func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
@@ -87,7 +91,7 @@ func TestPullsAsksOnceAndReadsTheAnswer(t *testing.T) {
 			t.Errorf("the question must only read, with its limits filled in: %s", q.Query)
 		}
 		if q.Variables["mine"] != "is:pr is:open archived:false sort:updated-desc author:example-login" ||
-			q.Variables["asked"] != "is:pr is:open archived:false sort:updated-desc review-requested:example-login" ||
+			q.Variables["asked"] != "is:pr is:open archived:false sort:updated-desc user-review-requested:example-login" ||
 			q.Variables["merged"] != "is:pr is:merged sort:updated-desc author:example-login merged:>=2026-02-20" {
 			t.Errorf("asked for %v", q.Variables)
 		}
@@ -321,5 +325,28 @@ func TestAnOrganisationsSingleSignOnAndApprovalAreNamed(t *testing.T) {
 	}
 	if got, _ := answer(200, "", pullsAnswer).Pulls(ctx, "github_pat_example", "example-login", time.Now()); got.Note != "" {
 		t.Errorf("a fine-grained token that sees pull requests: %q", got.Note)
+	}
+}
+
+func TestAReviewAskedOnlyOfTheOwnersTeamIsNotWaitingForTheOwner(t *testing.T) {
+	ask := func(typ, who string) struct {
+		Reviewer *gqlActor `json:"requestedReviewer"`
+	} {
+		a := &gqlActor{Type: typ, Login: who}
+		if typ == "Team" {
+			a = &gqlActor{Type: typ, Name: who}
+		}
+		return struct {
+			Reviewer *gqlActor `json:"requestedReviewer"`
+		}{a}
+	}
+	var team, person, someoneElse gqlPull
+	team.Number, person.Number, someoneElse.Number = 1, 2, 3
+	team.Requests.Nodes = append(team.Requests.Nodes, ask("Team", "example-login")) // a team named like the owner is still a team
+	person.Requests.Nodes = append(person.Requests.Nodes, ask("Team", "Shop core"), ask("User", "Example-Login"))
+	someoneElse.Requests.Nodes = append(someoneElse.Requests.Nodes, ask("User", "kim-park"))
+	got := askedInPerson([]gqlPull{team, person, someoneElse, {}}, "example-login")
+	if len(got) != 1 || got[0].Number != 2 {
+		t.Errorf("kept %+v, want only the one asked of the owner in person", got)
 	}
 }
