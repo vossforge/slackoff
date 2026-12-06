@@ -229,7 +229,10 @@ ul.plain { list-style: none; padding: 0; }
 /* content */
 .page-head { margin-bottom: 24px; }
 .block { margin: 0 0 30px; }
-.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 28px; align-items: start; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 28px; align-items: start; }
+.columns-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.columns-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.columns h2.continued { visibility: hidden; } /* the heading's room, so a block going on stands level */
 .head-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .head-actions { flex: none; margin: 0; }
 .page-head > .doc-form, .page-head > .working { margin-top: 12px; }

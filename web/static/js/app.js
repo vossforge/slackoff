@@ -4,7 +4,7 @@
 // The application frame: navigation, the live line, banners, and the router.
 import { h, ago, span, icon, flash } from "./dom.js";
 import { state, onChange, start, refresh, prefs, STALE_AFTER, unwatchAll, changed, needsLogin, notice, act, followConversation, isOwn } from "./store.js";
-import { home, pulls, projects, project, note, assistant, assistantNotes, errors, accessButton } from "./pages.js";
+import { home, homeColumns, pulls, projects, project, note, assistant, assistantNotes, errors, accessButton } from "./pages.js";
 import { taskPage, taskChatPage, changesPage, reviewPage } from "./work.js";
 import { logo, themeSwitch, chat, chatTools, radios, newDrawing } from "./parts.js";
 import { flowScreen, loginScreen, firstFlow, openTour, openOwnData, isCodeHost } from "./setup.js";
@@ -324,7 +324,11 @@ document.addEventListener("selectionchange", () => {
 });
 window.addEventListener("scroll", () => { if (!askAbout.hidden) offerAskAbout(); }, { passive: true });
 window.addEventListener("hashchange", render);
-window.addEventListener("resize", () => { const phone = window.innerWidth <= PHONE; if (phone !== state.phone) { state.phone = phone; render(); } });
+// drawn again when the phone layout or the number of Home's columns changes
+window.addEventListener("resize", () => {
+  const phone = window.innerWidth <= PHONE, columns = homeColumns(window.innerWidth);
+  if (phone !== state.phone || (state.homeColumns && columns !== state.homeColumns)) { state.phone = phone; render(); }
+});
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !(state.open.live || state.open.popup)) return;
   state.open.live = false; state.open.popup = null; changed();

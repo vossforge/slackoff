@@ -241,6 +241,64 @@ function refresh(chat) {
   return h("div", { class: "head-side" }, h("span", { class: note && !looking ? "small warn-text" : "small muted", title: note?.detail || null }, text, go), refreshButton());
 }
 
+// How many columns Home has room for, by the window's width: one on a phone
+// or a narrow window, else as many 300px ones as fit beside the sidebar, two or three.
+export function homeColumns(width) {
+  if (!(width > 760)) return 1;
+  const room = Math.min(width - 264 - 72, 1180); // the sidebar and the page's margins
+  return room < 520 ? 1 : Math.max(2, Math.min(3, Math.floor((room + 28) / 328)));
+}
+
+// spread lays Home's groups (each a list of {title} and {card} in its order)
+// into n columns, read top to bottom, then left to right. A group keeps its
+// column; an empty one gives its room to the others, and a long one flows on
+// into the columns left free, the ones with the most cards first. With more
+// groups than columns, neighbours share one, the split that keeps the
+// longest column shortest. A column that goes on with a group starts with
+// {title, continued: true}, so its first card stands level with the others.
+export function spread(groups, n) {
+  const count = (g) => g.filter((e) => e.card).length;
+  groups = groups.filter((g) => count(g) > 0);
+  if (groups.length >= n) {
+    let best = null;
+    const cuts = (from, left) => { // every way to cut the groups, in order, into `left` columns
+      if (left === 1) return [[groups.slice(from)]];
+      const out = [];
+      for (let to = from + 1; to <= groups.length - left + 1; to++) for (const rest of cuts(to, left - 1)) out.push([groups.slice(from, to), ...rest]);
+      return out;
+    };
+    for (const c of n > 0 && groups.length ? cuts(0, n) : []) {
+      const longest = Math.max(...c.map((col) => col.reduce((s, g) => s + count(g), 0)));
+      if (!best || longest < best.longest) best = { longest, c };
+    }
+    return best ? best.c.map((col) => col.flat()) : [];
+  }
+  const cols = groups.map(() => 1);
+  for (let free = n - groups.length; free > 0; free--) {
+    let at = -1;
+    groups.forEach((g, i) => { if (count(g) > cols[i] && (at < 0 || count(g) / cols[i] > count(groups[at]) / cols[at])) at = i; });
+    if (at < 0) break;
+    cols[at]++;
+  }
+  return groups.flatMap((g, i) => {
+    const k = cols[i], cards = count(g);
+    const per = Array.from({ length: k }, (_, j) => Math.floor(cards / k) + (j < cards % k ? 1 : 0));
+    const out = [[]];
+    let title = null, taken = 0, pending = [];
+    for (const e of g) {
+      if (!e.card) { pending.push(e); title = e.title; continue; }
+      if (taken === per[out.length - 1]) {
+        out.push(pending.length ? [] : [{ title, continued: true }]);
+        taken = 0;
+      }
+      out.at(-1).push(...pending, e);
+      pending = [];
+      taken++;
+    }
+    return out;
+  });
+}
+
 // The line of a card that says what it is and where it comes from.
 const metaOf = (el) => { for (const c of el.children || []) { if (c.classList?.contains("meta")) return c; const m = c.nodeType === 1 && metaOf(c); if (m) return m; } return null; };
 
@@ -295,12 +353,30 @@ export function home() {
       summary ? h("p", { class: "muted" }, summary) : null),
     errors ? h("p", { class: "phone-only" }, h("a", { href: "#/errors" }, `${errors} ${errors === 1 ? "error" : "errors"} nobody took`)) : null,
     summary ? null : empty("Nothing needs you." + (live.state === "paused" ? " The assistant is paused." : "")),
-    h("div", { class: "columns" }, // by where it comes from: the assistant, the code host, the chat
-        assistant.length ? h("div", {}, section("The assistant asks", assistant)) : null,
-        mine.length || reviews.length ? h("div", {},
-          mine.length ? section("My pull requests", mine) : null,
-          reviews.length ? section("Your review is asked", reviews) : null) : null,
-        colleagues.length ? h("div", {}, section("Colleagues ask", colleagues)) : null));
+    homeGrid([ // by where it comes from: the assistant, the code host, the chat
+      [{ title: "The assistant asks" }, ...assistant.map((card) => ({ card }))],
+      [{ title: "My pull requests" }, ...mine.map((card) => ({ card })), ...(reviews.length ? [{ title: "Your review is asked" }] : []), ...reviews.map((card) => ({ card }))],
+      [{ title: "Colleagues ask" }, ...colleagues.map((card) => ({ card }))],
+    ]));
+}
+
+// Home's columns: as many as the window has room for, each holding its
+// blocks under their headings; one going on with a block has the heading's
+// room kept, unread, so the cards stand level. The count is a class, as
+// the page allows no inline styles.
+function homeGrid(groups) {
+  const n = state.phone ? 1 : homeColumns(window.innerWidth);
+  state.homeColumns = n;
+  return h("div", { class: `columns columns-${n}` }, spread(groups.map((g) => g.filter((e, i) => e.card || g.slice(i + 1).find((x) => x.card || x.title)?.card)), n).map((col) => {
+    const blocks = [];
+    for (const e of col) {
+      if (e.card) blocks.at(-1).cards.push(e.card);
+      else blocks.push({ title: e.title, continued: e.continued, cards: [] });
+    }
+    return h("div", { class: "home-column" }, blocks.map((b) => b.continued
+      ? h("section", { class: "block" }, h("h2", { class: "continued", "aria-hidden": "true" }, b.title), b.cards)
+      : section(b.title, b.cards)));
+  }));
 }
 
 // --- My pull requests ---
