@@ -27,8 +27,8 @@ const open = async (id) => { location.hash = "#/changes/" + id; store.changed();
 let line = await open("pr-4");
 const links = line?.querySelectorAll("a").map((a) => a.textContent + " " + a.getAttribute("href")) || [];
 check(line?.textContent.startsWith("SHOP-7") && line?.textContent.includes("· Round the tax"), "the ticket and its title head the page: " + line?.textContent);
-check(links.includes("SHOP-7 #/task/SHOP-7") && links.includes("↗ https://tracker.example.com/browse/SHOP-7"), "the key goes to the task, ↗ to the tracker: " + links);
-check(line?.textContent.includes("also OPS-3"), "another ticket it is for is named: " + line?.textContent);
+check(links.includes("SHOP-7 https://tracker.example.com/browse/SHOP-7") && !links.some((l) => l.startsWith("↗")), "the key itself opens the tracker, no ↗ beside it: " + links);
+check(/also\s+OPS-3/.test(line?.textContent || ""), "another ticket it is for is named: " + line?.textContent);
 
 line = await open("pr-5");
 const out = line?.querySelectorAll("a").map((a) => a.getAttribute("href")) || [];
