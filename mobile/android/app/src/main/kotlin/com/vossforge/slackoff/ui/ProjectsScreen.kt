@@ -286,7 +286,7 @@ private fun Board(page: ProjectPage) {
                     }
                     Text(card.title, style = Type.title)
                     if (card.wrong) Text(card.says, style = Type.small, color = palette.warn)
-                    card.pulls?.let { TaskPullsView(it) }
+                    card.pulls?.let { TaskPullsView(it, board = true) }
                     if (card.age.isNotEmpty()) Text(card.age, style = Type.small, color = palette.soft)
                 }
             }

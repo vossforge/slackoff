@@ -18,6 +18,19 @@ enum Names {
     }
 
     static func pullRequest(_ p: PullRequest) -> String { pullRequest(repo: p.repo, number: p.number, host: p.host) }
+
+    /// "#12", "!12" or "local branch": a pull request's name under its repository, where that is said already.
+    static func pullNumber(_ number: Int, host: String) -> String {
+        number == 0 ? "local branch" : "\(host == "GitLab" ? "!" : "#")\(number)"
+    }
+
+    /// Where a pull request's name is among a line of facts ("acme/web #12", "acme/web · local branch", "#12"), for its
+    /// small "↗" to the code host to stay right beside it; the last fact when no name is among them.
+    static func nameAt(_ facts: [String]) -> Int {
+        facts.firstIndex { $0.wholeMatch(of: pullName) != nil } ?? facts.count - 1
+    }
+
+    nonisolated(unsafe) private static let pullName = /(\S+ )?[#!]\d+|(\S+ · )?local branch/
 }
 
 extension Snapshot {

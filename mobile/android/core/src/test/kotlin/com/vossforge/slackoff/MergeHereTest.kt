@@ -48,9 +48,9 @@ class MergeHereTest {
 
     @Test
     fun `a ready pull request has it on its task's line`() {
-        val rows = taskPulls(ready, "LAN-176")!!.groups.flatMap { it.rows }
-        assertEquals("pr.merge", rows.single { it.title == "Order confirmation, sent only once" }.merge?.action?.type)
-        assertNull("only on the code host: the app cannot merge it", rows.single { it.title == "Order confirmation page reads the sent flag" }.merge)
-        assertNull(taskPulls(Fixture.snapshot, "LAN-176")!!.groups.flatMap { it.rows }.firstNotNullOfOrNull { it.merge })
+        val rows = taskPulls(ready, "LAN-176")!!.rows
+        assertEquals("pr.merge", rows.single { it.about == "Order confirmation, sent only once" }.merge?.action?.type)
+        assertNull("only on the code host: the app cannot merge it", rows.single { it.about == "Order confirmation page reads the sent flag" }.merge)
+        assertNull(taskPulls(Fixture.snapshot, "LAN-176")!!.rows.firstNotNullOfOrNull { it.merge })
     }
 }

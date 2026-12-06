@@ -400,6 +400,13 @@ export function prName(p) {
   return p.number ? `${p.repo} ${numberOf(p)}` : `${p.repo} · local branch`;
 }
 
+/** A pull request's name and its "↗" to the code host, kept together on one line (.pr-tag): only a very long
+ * repository name gives way, shortened. Without repo, the number alone, for a list under its repository. */
+export function prTag(p, { repo = true } = {}) {
+  return h("span", { class: "pr-tag", title: prName(p) }, repo ? h("span", { class: "pr-repo" }, p.repo) : null,
+    h("span", {}, p.number ? numberOf(p) : repo ? "· local branch" : "local branch"), outLink(p.link, p.host));
+}
+
 export function reviewersLine(p) {
   if (!p.reviewers?.length) return null;
   return h("span", { class: "muted" }, p.reviewers.map((r, i) => [i ? ", " : "", person(r.person), " ", VERDICT[r.verdict] || r.verdict]));
@@ -434,13 +441,13 @@ export function checkList(p) {
   c.state === "fail" && c.detail ? h("p", { class: "fact why" }, c.detail) : null]); // why it failed, without a trip to the code host
 }
 
-/** A tracker key: it leads to the task in the app when there is one (known: the server matched it to one),
- * and a small "↗" opens it in the tracker (the task's link, or the one the server knows for a ticket that is no task). */
+/** A tracker key. When the tracker has an address for it the key itself opens it there, in a new tab, quietly
+ * underlined; otherwise it leads to the task in the app when there is one (known: the server matched it to one). */
 export function keyLink(key, known = false) {
   if (!key) return null;
   const t = task(key), at = t?.link || state.snap?.ticketLinks?.[key] || "";
-  const out = at.startsWith("https://") ? link(at, "↗", { title: "Open in the tracker", "aria-label": "Open " + key + " in the tracker" }) : null;
-  return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key), out ? [" ", out] : null);
+  if (at.startsWith("https://")) return h("span", { class: "key-link" }, link(at, key, { class: "key in-tracker", title: "Open " + key + " in the tracker" }));
+  return h("span", { class: "key-link" }, t || known ? h("a", { class: "key", href: "#/task/" + key }, key) : h("span", { class: "key" }, key));
 }
 
 /** The tickets of the tracker a pull request is for, the main one first: the server reads them from its task,
@@ -461,11 +468,11 @@ export function byTicket(items, idOf = (x) => x.id) {
   return [...groups.values(), ...loose];
 }
 
-/** One ticket as a card: its key (to the task, when there is one) and title, then its pull requests. */
+/** One ticket as a card: its key (to the tracker) and title (to the task), then its pull requests. */
 export function ticketGroup(key, rows, count) {
   const t = task(key);
   return h("section", { class: "ticket-group", data: { ticket: key } },
-    h("div", { class: "ticket-head" }, keyLink(key), t?.title ? h("span", { class: "ticket-title" }, t.title) : null,
+    h("div", { class: "ticket-head" }, keyLink(key), t?.title ? h("a", { class: "ticket-title", href: "#/task/" + key }, t.title) : null,
       h("span", { class: "muted small" }, count === 1 ? "1 pull request" : count + " pull requests")),
     rows);
 }
@@ -483,26 +490,49 @@ export function ticketLine(p) {
 /** "also KITE-14": quietly, the other tickets a pull request is for, where it shows under one of them. */
 export function alsoFor(id, but, others = null) {
   const rest = (others || ticketsOf(id)).filter((k) => k !== but);
-  return rest.length ? h("span", { class: "muted small also" }, "also ", rest.map((k, i) => [i ? ", " : "", keyLink(k)])) : null;
+  return rest.length ? h("span", { class: "muted small also" }, "also\u00a0", rest.map((k, i) => [i ? ", " : "", keyLink(k)])) : null;
 }
 
-/** The pull requests of a task, from every code host and repository: grouped by repository when there are several. */
-export function taskPulls(key) {
-  const v = taskView(key), pulls = v.pulls || [];
-  if (!pulls.length) return null;
-  const row = (p, repo) => h("p", { class: "line-item pull-line" },
-    repo ? h("span", { class: "muted" }, p.repo + " · ") : null,
-    prById(p.id) ? h("a", { href: "#/changes/" + encodeURIComponent(p.id) }, p.title) : h("span", {}, p.title),
-    h("span", { class: "muted" }, " · " + p.state + (p.review ? " · " + p.review : "") + (toPushLine(prById(p.id)) ? " · " + toPushLine(prById(p.id)) : "")), " ", outLink(p.link, p.host),
-    p.reason ? h("span", { class: "muted close-reason" }, " · Closed: " + p.reason) : null,
-    p.also?.length ? [" ", alsoFor(p.id, key, p.also)] : null,
-    prById(p.id) ? mergeControl(prById(p.id)) : null);
-  const repos = [...new Set(pulls.map((p) => p.repo))];
-  return h("div", { class: "task-pulls" },
-    h("p", { class: "muted small" }, pulls.length === 1 ? "1 pull request" : pulls.length + " pull requests", v.repos > 1 ? " · " + v.repos + " repos" : "",
-      v.pullsOff ? h("span", { class: "pulls-off", title: v.pullsOff }, " · " + v.pullsOff) : null),
-    v.repos > 1 ? repos.map((r) => h("div", { class: "pull-repo" }, h("p", { class: "small muted" }, r), pulls.filter((p) => p.repo === r).map((p) => row(p, false))))
-      : pulls.map((p) => row(p, true)));
+/**
+ * The pull requests of a task, from every code host and repository: one short line each, its name (the
+ * repository cut short when there are several, the number to its changes), a short state, and the button
+ * when there is something to do. On the board ({ board: true }) only those that wait on the owner, as the
+ * number and what is wanted; nothing when none does. On the task page ({ skip }) those the Code section
+ * already shows are left out.
+ */
+export function taskPulls(key, { board = false, skip = [] } = {}) {
+  const v = taskView(key), all = v.pulls || [];
+  const several = v.repos > 1;
+  const waits = (p) => { const d = prView(p.id); return d.mergeable || d.turn === "mine" || d.turn === "problem"; };
+  const pulls = all.filter((p) => !skip.includes(p.id) && (!board || waits(p)));
+  const off = v.pullsOff ? h("p", { class: "muted small pulls-off" }, v.pullsOff) : null;
+  if (!pulls.length) return off ? h("div", { class: "task-pulls" }, off) : null;
+  const name = (p, repo) => {
+    const known = prById(p.id), href = known ? "#/changes/" + encodeURIComponent(p.id) : p.link?.startsWith("https://") ? p.link : null;
+    const label = [repo ? h("span", { class: "pull-repo" }, p.repo) : null, h("span", { class: "pull-num" }, p.number ? numberOf(p) : repo ? "" : "local branch")];
+    const attrs = { class: "pull-name", title: prName(p) + (p.title ? " — " + p.title : "") };
+    return href ? h("a", { ...attrs, href, ...(known ? {} : { target: "_blank", rel: "noopener" }) }, label) : h("span", attrs, label);
+  };
+  const row = (p) => {
+    const known = prById(p.id), d = prView(p.id);
+    if (board) {
+      return h("div", { class: "pull-line" }, name(p, !p.number && several),
+        h("span", { class: "pull-state" + (d.turn === "problem" ? " wrong" : "") }, d.mergeable ? "ready to merge" : d.text || p.state));
+    }
+    const short = p.state === "open" && p.review ? p.review : p.state;
+    return h("div", { class: "pull-line" }, name(p, several), known ? outLink(p.link, p.host) : null,
+      p.reason ? h("span", { class: "pull-state close-reason" }, "Closed: " + p.reason) : h("span", { class: "pull-state" }, short),
+      toPushLine(known) ? h("span", { class: "muted" }, toPushLine(known)) : null,
+      h("span", { class: "pull-about" }, p.title),
+      p.also?.length ? alsoFor(p.id, key, p.also) : null,
+      known ? mergeControl(known) : null);
+  };
+  const n = pulls.length, more = skip.length && n < all.length;
+  return h("div", { class: "task-pulls" + (board ? " on-board" : "") },
+    board ? null : h("p", { class: "muted small" },
+      more ? (n === 1 ? "1 more pull request" : n + " more pull requests") : n === 1 ? "1 pull request" : n + " pull requests",
+      several || !pulls[0].repo ? "" : " in " + pulls[0].repo),
+    pulls.map(row), off);
 }
 
 /** "3 commits to push": what the local branch holds that the code host does not have yet. */
@@ -536,10 +566,11 @@ export function prRow(p, { ticket = "" } = {}) {
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("a", { class: "title", href: "#/changes/" + encodeURIComponent(p.id) }, p.title), stateBadge(p), p.number ? ciBadge(p) : null),
       h("div", { class: "meta" },
-        ticket ? alsoFor(p.id, ticket) : keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)), outLink(p.link, p.host),
+        ticket ? null : keyLink(p.task || p.key, true), prTag(p), p.yours ? null : h("span", {}, p.kind), h("span", {}, "updated " + ago(p.updated)),
         p.base !== repoDefault ? h("span", { class: "warn" }, "merges into " + p.base) : null,
         p.baseWarning ? h("span", { class: "warn" }, p.baseWarning) : null,
-        p.toPush ? h("span", {}, toPushLine(p)) : null),
+        p.toPush ? h("span", {}, toPushLine(p)) : null,
+        ticket ? alsoFor(p.id, ticket) : null),
       h("p", { class: v.turn === "problem" ? "next warn" : "next" }, v.text, v.since ? " · " + span(v.since) : "", who ? [" · ", who] : null)),
     h("div", { class: "actions" }, mergeControl(p), conflictControl(p), prMenu(p)));
 }
@@ -549,7 +580,7 @@ export function closedRow(p) {
   return h("article", { class: "pr-row closed" }, source("pr", p.host),
     h("div", { class: "grow" },
       h("div", { class: "title-line" }, h("span", { class: "title" }, p.title), stateBadge(p)),
-      h("div", { class: "meta" }, keyLink(p.task || p.key, true), h("span", {}, prName(p)), p.closedAt ? h("span", {}, "closed " + ago(p.closedAt)) : null, outLink(p.link, p.host)),
+      h("div", { class: "meta" }, keyLink(p.task || p.key, true), prTag(p), p.closedAt ? h("span", {}, "closed " + ago(p.closedAt)) : null),
       p.closeReason ? h("p", { class: "next close-reason" }, "Closed: " + p.closeReason) : null));
 }
 

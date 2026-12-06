@@ -21,10 +21,7 @@ struct CardView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(card.what).font(Type.what).foregroundStyle(card.wrong ? Palette.warn : Palette.ink)
                 if !card.facts.isEmpty || !card.out.isEmpty {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(card.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft)
-                        OutMark(link: card.out)
-                    }
+                    Facts(facts: card.facts, out: card.out)
                 }
                 // the task of the same tracker key: a quiet word among the facts, not one more button
                 if let key = card.key {
@@ -358,31 +355,122 @@ struct OutMark: View {
     }
 }
 
-/// Tracker keys: each leads to its task in the app, and a small "↗" opens it in the tracker.
-struct KeyLinks: View {
-    var keys: [KeyLink]
-    @Environment(\.ways) private var ways
+/// Facts about a pull request in a row, "·" between them. When they do not fit they go on to the next line whole,
+/// and a line never starts or ends with a "·". `out`'s "↗" stays right after the pull request's name; `keys` (its
+/// tracker keys) come first, as one more fact.
+struct Facts: View {
+    var facts: [String]
+    var out = ""
+    var keys: [KeyLink] = []
 
     var body: some View {
-        ForEach(keys) { k in
-            if let to = k.to {
-                Button(k.key) { ways.go(to) }.font(Type.small).tint(Palette.accent).buttonStyle(.borderless)
-            } else {
-                Text(k.key).font(Type.small).foregroundStyle(Palette.soft)
+        let at = Names.nameAt(facts)
+        let n = (keys.isEmpty ? 0 : 1) + facts.count + (facts.isEmpty && !out.isEmpty ? 1 : 0)
+        if n > 0 {
+            FactsLayout {
+                if !keys.isEmpty { HStack(alignment: .firstTextBaseline, spacing: 6) { KeyLinks(keys: keys) } }
+                ForEach(Array(facts.enumerated()), id: \.offset) { i, f in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(f).font(Type.small).foregroundStyle(Palette.soft)
+                        if i == at { OutMark(link: out) }
+                    }
+                }
+                if facts.isEmpty && !out.isEmpty { OutMark(link: out) }
+                ForEach(1..<n, id: \.self) { _ in
+                    Text("·").font(Type.small).foregroundStyle(Palette.lineStrong).padding(.horizontal, 6).accessibilityHidden(true)
+                }
             }
-            OutMark(link: k.tracker, label: "Open \(k.key) in the tracker")
         }
     }
 }
 
-/// One ticket's head over its pull requests: the key (to its task), the task's title, and how many.
+/// The facts first, then one "·" fewer than there are of them; a "·" goes before a fact only when it shares
+/// the line with the one before.
+private struct FactsLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let lines = arrange(proposal.width ?? .infinity, subviews)
+        return CGSize(width: lines.map(\.width).max() ?? 0, height: lines.last.map { $0.y + $0.height } ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let n = (subviews.count + 1) / 2
+        for line in arrange(bounds.width, subviews) {
+            var x = bounds.minX
+            for i in line.items {
+                for v in (i == line.items.first ? [i] : [n + i - 1, i]) {
+                    let size = subviews[v].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                    subviews[v].place(at: CGPoint(x: x, y: bounds.minY + line.y + (line.height - size.height) / 2), proposal: ProposedViewSize(size))
+                    x += size.width
+                }
+            }
+        }
+    }
+
+    private struct Line {
+        var items: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+        var y: CGFloat = 0
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> [Line] {
+        let n = (subviews.count + 1) / 2
+        var lines = [Line()]
+        for i in 0..<n {
+            let size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            let dot = i == 0 ? CGSize.zero : subviews[n + i - 1].sizeThatFits(.unspecified)
+            var line = lines[lines.count - 1]
+            // a hair of slack, as in Flow: the parent rounds the width it measured before placing
+            if !line.items.isEmpty, line.width + dot.width + size.width > width + 0.5 {
+                lines.append(Line(y: line.y + line.height))
+                line = lines[lines.count - 1]
+            }
+            line.width += (line.items.isEmpty ? 0 : dot.width) + size.width
+            line.height = max(line.height, size.height, line.items.isEmpty ? 0 : dot.height)
+            line.items.append(i)
+            lines[lines.count - 1] = line
+        }
+        return lines
+    }
+}
+
+/// Tracker keys: a tap on one opens it in the tracker when it has an address there; otherwise it leads to its task in the app.
+struct KeyLinks: View {
+    var keys: [KeyLink]
+    @Environment(\.ways) private var ways
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        ForEach(keys) { k in
+            if let url = URL(string: k.tracker), !k.tracker.isEmpty {
+                Button { openURL(url) } label: { Text(k.key).underline() }
+                    .font(Type.small).tint(Palette.accent).buttonStyle(.borderless)
+                    .accessibilityHint("Opens \(k.key) in the tracker")
+            } else if let to = k.to {
+                Button(k.key) { ways.go(to) }.font(Type.small).tint(Palette.accent).buttonStyle(.borderless)
+            } else {
+                Text(k.key).font(Type.small).foregroundStyle(Palette.soft)
+            }
+        }
+    }
+}
+
+/// One ticket's head over its pull requests: the key (to the tracker), the task's title (to the task), and how many.
 struct TicketHeadView: View {
     var head: TicketHead
+    @Environment(\.ways) private var ways
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             KeyLinks(keys: [head.key])
-            if !head.title.isEmpty { Text(head.title).font(Type.title).lineLimit(2) }
+            if !head.title.isEmpty {
+                if let to = head.key.to {
+                    Button { ways.go(to) } label: { Text(head.title).font(Type.title).lineLimit(2).multilineTextAlignment(.leading) }
+                        .buttonStyle(.plain)
+                } else {
+                    Text(head.title).font(Type.title).lineLimit(2)
+                }
+            }
             Text(head.count).font(Type.small).foregroundStyle(Palette.soft)
         }
         .padding(.horizontal, 4)
@@ -431,33 +519,50 @@ struct ByTicket<Item: Identifiable, Content: View>: View {
     }
 }
 
-/// A task's pull requests, from every repository: "2 pull requests · 2 repos", grouped by repository when there are several.
+/// A task's pull requests, one short line each: the name, its state, the title cut short first. On a `board` card
+/// small, and only what waits on the owner.
 struct TaskPullsView: View {
     var list: TaskPullList
+    var board = false
     @Environment(\.ways) private var ways
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let font = board ? Type.small : Type.body
         VStack(alignment: .leading, spacing: 2) {
-            Text(list.count + (list.off.isEmpty ? "" : " · " + list.off)).font(Type.small).foregroundStyle(Palette.soft)
-            ForEach(list.groups) { g in
-                if !g.repo.isEmpty { Text(g.repo).font(Type.small).foregroundStyle(Palette.soft).padding(.top, 4) }
-                ForEach(g.rows) { r in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if let to = r.to {
-                                Button(r.title) { ways.go(to) }.font(Type.body).tint(Palette.accent).buttonStyle(.borderless).multilineTextAlignment(.leading)
-                            } else {
-                                Text(r.title).font(Type.body).multilineTextAlignment(.leading)
-                            }
-                            Text(r.facts).font(Type.small).foregroundStyle(Palette.soft)
-                        }
-                        OutMark(link: r.out)
-                    }
-                    if let merge = r.merge { MergeButton(offer: merge).padding(.vertical, 2) }
+            if !list.count.isEmpty { Text(list.count).font(Type.small).foregroundStyle(Palette.soft) }
+            ForEach(list.rows) { r in
+                HStack(spacing: 8) {
+                    name(r, font: font)
+                    if r.to != nil && !board { OutMark(link: r.out) }
+                    Text(r.state).font(font).foregroundStyle(r.wrong ? Palette.warn : Palette.soft).lineLimit(1)
+                        .layoutPriority(board ? 0 : 2)
+                    ForEach(r.extra, id: \.self) { Text($0).font(font).foregroundStyle(Palette.soft).lineLimit(1).layoutPriority(1) }
+                    if !r.about.isEmpty { Text(r.about).font(font).foregroundStyle(Palette.soft).lineLimit(1) }
+                    Spacer(minLength: 0)
                 }
+                if let merge = r.merge { MergeButton(offer: merge).padding(.vertical, 2) }
             }
+            if !list.off.isEmpty { Text(list.off).font(Type.small).foregroundStyle(Palette.soft) }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, board ? 2 : 4)
+    }
+
+    /// Its repository (cut short) and number: to its changes in the app, else to its code host; plain on a board card.
+    @ViewBuilder private func name(_ r: TaskPullList.Row, font: Font) -> some View {
+        let label = HStack(spacing: 4) {
+            if !r.repo.isEmpty { Text(r.repo).foregroundStyle(Palette.soft).lineLimit(1).truncationMode(.tail).frame(maxWidth: 140, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+            if !r.name.isEmpty { Text(r.name).lineLimit(1).fixedSize() }
+        }.font(font)
+        if board {
+            label.layoutPriority(3)
+        } else if let to = r.to {
+            Button { ways.go(to) } label: { label.underline() }.buttonStyle(.borderless).tint(Palette.ink).layoutPriority(3)
+        } else if let url = URL(string: r.out), !r.out.isEmpty {
+            Button { openURL(url) } label: { label.underline() }.buttonStyle(.borderless).tint(Palette.ink).layoutPriority(3)
+        } else {
+            label.layoutPriority(3)
+        }
     }
 }
 

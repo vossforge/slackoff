@@ -28,6 +28,17 @@ object Names {
 
     fun pullRequest(p: PullRequest) = pullRequest(p.repo, p.number, p.host)
 
+    /** "#12", "!12" or "local branch": a pull request's name under its repository, where that is said already. */
+    fun pullNumber(number: Int, host: String) = if (number == 0) "local branch" else "${if (host == "GitLab") "!" else "#"}$number"
+
+    /**
+     * Where a pull request's name is among a line of facts ("acme/web #12", "acme/web · local branch", "#12"), for its
+     * small "↗" to the code host to stay right beside it; the last fact when no name is among them.
+     */
+    fun nameAt(facts: List<String>) = facts.indexOfFirst { pullName.matches(it) }.let { if (it < 0) facts.lastIndex else it }
+
+    private val pullName = Regex("""(\S+ )?[#!]\d+|(\S+ · )?local branch""")
+
     /** "Draft", "In review", "Local"; empty when the state says nothing. */
     fun badge(p: PullRequest) = if (p.number == 0) "Local" else states[p.state].orEmpty()
 

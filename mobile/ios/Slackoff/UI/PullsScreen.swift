@@ -53,11 +53,7 @@ private struct PullRowView: View {
                 }
                 .padding(.vertical, 1)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                KeyLinks(keys: row.keys)
-                Text(row.facts.joined(separator: " · ")).font(Type.small).foregroundStyle(Palette.soft).multilineTextAlignment(.leading)
-                OutMark(link: row.out)
-            }
+            Facts(facts: row.facts, out: row.out, keys: row.keys)
             ForEach(row.warnings, id: \.self) { Text($0).font(Type.small).foregroundStyle(Palette.warn) }
             Text(row.next).font(Type.body).foregroundStyle(row.wrong ? Palette.warn : Palette.ink).multilineTextAlignment(.leading).padding(.top, 2)
             // ready to merge: the button is on the row, not only on the pull request's page

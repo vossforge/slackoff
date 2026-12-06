@@ -10,7 +10,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * @property crumb "Checkout rewrite, take 3 › LAN-232"
+ * @property crumb "Checkout rewrite, take 3 › LAN-232"; its key opens the ticket in the [tracker], when there is one.
  * @property lines what there is to do, each in a sentence; or the one line about whose turn it is.
  * @property closedNote said in place of everything else about a task that was closed before it began.
  * @property button the one thing the page expects the owner to do, with [buttonNote] beside it.
@@ -30,6 +30,7 @@ data class TaskPage(
     val key: String,
     val crumb: String,
     val title: String,
+    val tracker: String = "",
     val turn: Turn = Turn.of("idle"),
     val lines: List<String> = emptyList(),
     val problem: String? = null,
@@ -73,20 +74,18 @@ data class TaskPage(
  *
  * @property reading the ticket is being read: "Reading the ticket…" stands in its place.
  * @property failed it could not be read: the [summary], then "Could not read the ticket · Try again".
- * @property summary said when there is no ticket to read, with [open] to the tracker.
+ * @property summary said when there is no ticket to read; the key over the page opens it in the tracker.
  * @property short the ticket in a few lines; with it, the tabs "Short version" and "Original text".
- * @property byline "Reported by Mira Okafor · 28 Nov · ", then [bylineLink] to the tracker; or "Written by you · 28 Nov".
+ * @property byline "Reported by Mira Okafor · 28 Nov", or "Written by you · 28 Nov".
  */
 data class TicketCard(
     val title: String = "Ticket",
     val reading: Boolean = false,
     val failed: Boolean = false,
     val summary: String = "",
-    val open: String = "",
     val short: Ticket.Short? = null,
     val description: String = "",
     val byline: String = "",
-    val bylineLink: String = "",
     val comments: List<CommentRow> = emptyList(),
 ) {
     val commentsTitle get() = "Comments (${comments.size})"
@@ -98,8 +97,6 @@ data class TicketCard(
         const val SHORT = "Short version"
         const val ORIGINAL = "Original text"
         const val NEEDED = "Must be true when done:"
-        const val OPEN = "Open in the tracker"
-        const val BYLINE_LINK = "open in the tracker"
         const val REPLY = "Reply"
         const val POST = "Post in the tracker"
     }
@@ -154,6 +151,7 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
             listOf(t.trackerState, t.assignee.let { if (it.isEmpty()) "" else s.person(it) }).filter { it.isNotEmpty() }.joinToString("") { " · $it" },
         pulls = taskPulls(s, key),
         title = t.title,
+        tracker = codeHostLink(t.link),
         ticketTitle = if (t.link.isEmpty()) "The task" else "Ticket", // written in the app: there is no tracker to open
         summary = t.summary,
         ticket = ticketCard(s, t, read, unread, zone),
@@ -190,6 +188,7 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
     val pulls = s.pullRequests.filter { it.task == key }
     val blockers = t.openItems.filter { it.kind == "blocker" }
     return page.copy(
+        pulls = taskPulls(s, key, skip = pulls.map { it.id }.toSet()), // the Code section shows these: only the others are listed over it
         turn = Turn.of(view.turn),
         lines = view.actions.ifEmpty { listOf(view.text + if (view.since.isEmpty()) "" else " · " + Words.span(view.since, now)) },
         problem = view.problem.takeIf { it.isNotEmpty() && it != view.text && it !in view.actions },
@@ -239,15 +238,14 @@ const val NIGHT_TITLE = "The plan is written in the quiet hours, while Overnight
 
 private fun ticketCard(s: Snapshot, t: WorkTask, read: Conversation?, unread: Boolean, zone: ZoneId): TicketCard {
     val title = if (t.link.isEmpty()) "The task" else "Ticket" // written in the app: there is no tracker to open
-    if (read == null && unread) return TicketCard(title = title, failed = true, summary = t.summary, open = t.link)
+    if (read == null && unread) return TicketCard(title = title, failed = true, summary = t.summary)
     if (read == null) return TicketCard(title = "Ticket", reading = true)
-    val ticket = read.ticket ?: return TicketCard(title = title, summary = t.summary, open = t.link)
+    val ticket = read.ticket ?: return TicketCard(title = title, summary = t.summary)
     return TicketCard(
         title = title,
         short = ticket.short,
         description = ticket.description,
-        byline = if (t.link.isEmpty()) "Written by you · " + Words.day(ticket.created, zone) else "Reported by " + s.person(ticket.reporter) + " · " + Words.day(ticket.created, zone) + " · ",
-        bylineLink = if (t.link.isEmpty()) "" else t.link,
+        byline = if (t.link.isEmpty()) "Written by you · " + Words.day(ticket.created, zone) else "Reported by " + s.person(ticket.reporter) + " · " + Words.day(ticket.created, zone),
         comments = ticket.comments.map { CommentRow(s.person(it.who), Words.day(it.time, zone), it.text, t.key) },
     )
 }

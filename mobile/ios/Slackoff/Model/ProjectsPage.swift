@@ -268,7 +268,7 @@ struct ProjectPage: Equatable, Sendable {
         board = columns.enumerated().compactMap { i, name in
             let cards = tasks.filter { view($0).column == i }.map { t -> BoardCard in
                 let v = view(t), wrong = v.turn == "problem" ? v.text : v.problem
-                let pulls = TaskPullList(s, key: t.key), age = Words.ago(v.latest, now: now)
+                let pulls = TaskPullList(board: s, key: t.key), age = Words.ago(v.latest, now: now)
                 if !wrong.isEmpty { return BoardCard(key: t.key, title: t.title, mark: "▲", says: wrong, wrong: true, pulls: pulls, age: age) }
                 return v.turn == "mine" ? BoardCard(key: t.key, title: t.title, mark: "●", says: "Your turn: " + v.text, pulls: pulls, age: age) : BoardCard(key: t.key, title: t.title, pulls: pulls, age: age)
             }

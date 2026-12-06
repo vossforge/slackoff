@@ -22,45 +22,83 @@ data class TaskPull(
 )
 
 /**
- * The pull requests of a task, on its page and on its card: "2 pull requests · 2 repos",
- * grouped by repository when there are several.
+ * The pull requests of a task, one short line each: on its page, "2 pull requests" over them (or "1 more pull request"
+ * when the Code section shows the rest); on its board card only those that wait on the owner, with no count.
  *
  * @property off one quiet line when the task and its pull requests disagree; empty otherwise.
  */
-data class TaskPullList(val count: String, val off: String = "", val groups: List<Group>) {
-    /** [repo] is empty when every pull request is in one repository: then each row names it. */
-    data class Group(val repo: String, val rows: List<Row>)
-
-    /** [to] opens the changes in the app when the pull request is there; [out] opens it on its code host. */
-    data class Row(val title: String, val facts: String, val to: Place? = null, val out: String = "", val merge: Offer? = null)
+data class TaskPullList(val count: String, val off: String = "", val rows: List<Row>) {
+    /**
+     * [repo] before the number when the task has several repositories, cut short with "…" when long; [name] the
+     * number, or "local branch"; [state] short ("open", "approved", "merged", "Closed: why"), or on a board card
+     * what is wanted ([wrong] when something is wrong); [about] its title, cut short last; [extra] what is to push
+     * and the other tickets it is for. [to] opens the changes in the app when the pull request is there, [out] it
+     * on its code host.
+     */
+    data class Row(
+        val repo: String = "",
+        val name: String,
+        val state: String,
+        val about: String = "",
+        val extra: List<String> = emptyList(),
+        val to: Place? = null,
+        val out: String = "",
+        val merge: Offer? = null,
+        val wrong: Boolean = false,
+    )
 }
 
-/** A task's pull requests, or null when it has none. */
-fun taskPulls(s: Snapshot, key: String): TaskPullList? {
+/** A task's pull requests on its page, but those in [skip] (the Code section shows them); null when none is left. */
+fun taskPulls(s: Snapshot, key: String, skip: Set<String> = emptySet()): TaskPullList? {
     val v = s.derived.tasks[key] ?: return null
-    if (v.pulls.isEmpty()) return null
+    val pulls = v.pulls.filter { it.id !in skip }
+    if (pulls.isEmpty()) return if (v.pullsOff.isEmpty()) null else TaskPullList("", v.pullsOff, emptyList())
     val several = v.repos > 1
-    fun row(p: TaskPull) = TaskPullList.Row(
-        p.title,
-        listOf(if (several) "" else p.repo, p.state, p.review, toPushLine(s.pullRequests.firstOrNull { it.id == p.id }?.toPush ?: 0), alsoLine(p.also), if (p.reason.isEmpty()) "" else "Closed: " + p.reason).filter { it.isNotEmpty() }.joinToString(" · "),
-        to = if (s.pullRequests.any { it.id == p.id }) Place.Changes(p.id) else null,
-        out = codeHostLink(p.link),
-        merge = s.pullRequests.firstOrNull { it.id == p.id }?.let { s.mergeOffer(it) },
-    )
-    val n = v.pulls.size
+    fun row(p: TaskPull): TaskPullList.Row {
+        val pr = s.pullRequests.firstOrNull { it.id == p.id }
+        return TaskPullList.Row(
+            repo = if (several) p.repo else "",
+            name = if (p.number > 0) Names.pullNumber(p.number, p.host) else if (several) "" else "local branch",
+            state = if (p.reason.isNotEmpty()) "Closed: " + p.reason else if (p.state == "open" && p.review.isNotEmpty()) p.review else p.state,
+            about = p.title,
+            extra = listOf(toPushLine(pr?.toPush ?: 0), alsoLine(p.also)).filter { it.isNotEmpty() },
+            to = if (pr != null) Place.Changes(p.id) else null,
+            out = codeHostLink(p.link),
+            merge = pr?.let { s.mergeOffer(it) },
+        )
+    }
+    val n = pulls.size
+    val count = if (pulls.size < v.pulls.size) Words.plural(n, "1 more pull request", "$n more pull requests") else Words.plural(n, "1 pull request", "$n pull requests")
     return TaskPullList(
-        count = (if (n == 1) "1 pull request" else "$n pull requests") + if (several) " · ${v.repos} repos" else "",
+        count = count + if (several || pulls[0].repo.isEmpty()) "" else " in " + pulls[0].repo,
         off = v.pullsOff,
-        groups = if (several) {
-            v.pulls.map { it.repo }.distinct().map { r -> TaskPullList.Group(r, v.pulls.filter { it.repo == r }.map(::row)) }
-        } else {
-            listOf(TaskPullList.Group("", v.pulls.map(::row)))
-        },
+        rows = pulls.map(::row),
     )
 }
 
 /**
- * A tracker key on a pull request: [to] the task in the app when there is one, [tracker] to open it in the tracker.
+ * On a task's board card: only its pull requests that wait on the owner (to merge, to answer, something wrong),
+ * each as its number and what is wanted; null when none does, so a calm card says nothing more.
+ */
+fun boardPulls(s: Snapshot, key: String): TaskPullList? {
+    val v = s.derived.tasks[key] ?: return null
+    val rows = v.pulls.mapNotNull { p ->
+        val d = s.derived.prs[p.id] ?: return@mapNotNull null
+        if (!d.mergeable && d.turn != "mine" && d.turn != "problem") return@mapNotNull null
+        TaskPullList.Row(
+            repo = if (p.number == 0 && v.repos > 1) p.repo else "",
+            name = if (p.number > 0) Names.pullNumber(p.number, p.host) else if (v.repos > 1) "" else "local branch",
+            state = if (d.mergeable) "ready to merge" else d.text.ifEmpty { p.state },
+            to = if (s.pullRequests.any { it.id == p.id }) Place.Changes(p.id) else null,
+            wrong = d.turn == "problem",
+        )
+    }
+    if (rows.isEmpty() && v.pullsOff.isEmpty()) return null
+    return TaskPullList("", v.pullsOff, rows)
+}
+
+/**
+ * A tracker key on a pull request: a tap opens it in the [tracker] when it has an address there, else [to] the task in the app.
  */
 data class KeyLink(val key: String, val to: Place? = null, val tracker: String = "")
 

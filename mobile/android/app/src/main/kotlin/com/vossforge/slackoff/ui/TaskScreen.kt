@@ -21,8 +21,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -72,7 +76,7 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
     val part = launch.taskPart.takeIf { launch.task == page.key }
     var picker by remember(page.key) { mutableStateOf(Picker()) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(page.crumb, style = Type.small, color = palette.soft)
+        Crumb(page)
         Text(page.title, Modifier.semantics { heading() }, style = Type.heading)
     }
     page.close?.let { close ->
@@ -177,10 +181,23 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
     }
 }
 
+/** "Project › LAN-232 · In review": a tap on the key opens the ticket in the tracker, when there is one. */
+@Composable
+private fun Crumb(page: TaskPage) {
+    val uri = LocalUriHandler.current
+    val at = page.crumb.indexOf(page.key)
+    if (page.tracker.isEmpty() || at < 0) return Text(page.crumb, style = Type.small, color = palette.soft)
+    val keyed = buildAnnotatedString {
+        append(page.crumb.substring(0, at))
+        withLink(LinkAnnotation.Clickable("tracker", TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))) { runCatching { uri.openUri(page.tracker) } }) { append(page.key) }
+        append(page.crumb.substring(at + page.key.length))
+    }
+    Text(keyed, style = Type.small, color = palette.soft)
+}
+
 /** The ticket as the tracker has it: in a few lines or as written, who wrote it, and its comments. */
 @Composable
 private fun TicketView(key: String, ticket: TicketCard, commentsOpen: Boolean) {
-    val uri = LocalUriHandler.current
     val phone = LocalPhone.current
     val scope = rememberCoroutineScope()
     var short by rememberSaveable { mutableStateOf(true) }
@@ -192,12 +209,8 @@ private fun TicketView(key: String, ticket: TicketCard, commentsOpen: Boolean) {
                 Text(TicketCard.FAILED + " · ", Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
                 LeadLink(TicketCard.AGAIN, small = true) { scope.launch { phone.store.loadTask(key, again = true) } }
             }
-            if (ticket.open.startsWith("https://")) LeadLink(TicketCard.OPEN) { uri.openUri(ticket.open) }
         }
-        ticket.short == null && ticket.description.isEmpty() && ticket.byline.isEmpty() -> {
-            Text(ticket.summary, style = Type.body)
-            if (ticket.open.startsWith("https://")) LeadLink(TicketCard.OPEN) { uri.openUri(ticket.open) }
-        }
+        ticket.short == null && ticket.description.isEmpty() && ticket.byline.isEmpty() -> Text(ticket.summary, style = Type.body)
         else -> {
             val brief = ticket.short
             if (brief != null) {
@@ -210,15 +223,8 @@ private fun TicketView(key: String, ticket: TicketCard, commentsOpen: Boolean) {
             } else if (ticket.description.isNotEmpty()) {
                 MarkdownText(ticket.description)
             }
-            // the link stands on the same line as who reported it
-            Row {
-                val link = ticket.bylineLink.startsWith("https://")
-                // as on the web: "Reported by … · 28 Nov · open in the tracker"
-                Text(if (link) ticket.byline.trimEnd() else ticket.byline.trimEnd(' ', '·'), Modifier.weight(1f, fill = false).alignByBaseline(), style = Type.small, color = palette.soft)
-                if (link) {
-                    LeadLink(TicketCard.BYLINE_LINK, underline = true, small = true, modifier = Modifier.padding(start = 4.dp).alignByBaseline()) { uri.openUri(ticket.bylineLink) }
-                }
-            }
+            // the ticket opens in the tracker from its key, over the page
+            if (ticket.byline.isNotEmpty()) Text(ticket.byline, style = Type.small, color = palette.soft)
             if (ticket.comments.isNotEmpty()) {
                 Fold(ticket.commentsTitle, open = commentsOpen) { for (c in ticket.comments) CommentView(c) }
             }

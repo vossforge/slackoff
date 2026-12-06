@@ -40,7 +40,7 @@ data class PullRow(
     val to: Place? = null,
     /** The pull request on its code host; empty for none. */
     val out: String = "",
-    /** The tracker keys it names: each leads to its task, and to the tracker. */
+    /** The tracker keys it names: each opens it in the tracker, or leads to its task. */
     val keys: List<KeyLink> = emptyList(),
     /** The ticket it shows under, with the others of that ticket next to it; null for none. */
     val ticket: TicketHead? = null,

@@ -45,7 +45,7 @@ struct PullRow: Equatable, Identifiable, Sendable {
     var to: Place?
     /// The pull request on its code host, a small "↗" after the facts; empty when there is none.
     var out = ""
-    /// The tracker keys it names: each leads to its task, and to the tracker.
+    /// The tracker keys it names: each opens it in the tracker, or leads to its task.
     var keys: [KeyLink] = []
     /// The ticket it shows under, with the others of that ticket next to it; nil for none.
     var ticket: TicketHead?

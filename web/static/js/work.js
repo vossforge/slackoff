@@ -31,10 +31,9 @@ function ticketCard(t, x) {
   const title = t.link ? "Ticket" : "The task"; // written in the app: there is no tracker to open
   if (x.failed) {
     const again = () => loadExtras(t.key).catch(() => {}).finally(() => changed());
-    return section(title, h("p", {}, t.summary), h("p", { class: "muted small" }, "Could not read the ticket · ", h("button", { class: "quiet", onclick: again }, "Try again")),
-      t.link ? link(t.link, "Open in the tracker") : null);
+    return section(title, h("p", {}, t.summary), h("p", { class: "muted small" }, "Could not read the ticket · ", h("button", { class: "quiet", onclick: again }, "Try again")));
   }
-  if (!ticket) return section(title, h("p", {}, t.summary), t.link ? link(t.link, "Open in the tracker") : null);
+  if (!ticket) return section(title, h("p", {}, t.summary)); // its key, over the page, opens it in the tracker
   const short = ticket.short && prefs.get("ticketShort", true);
   return section(title,
     ticket.short ? h("div", { class: "tabs" },
@@ -42,7 +41,7 @@ function ticketCard(t, x) {
       h("button", { class: short ? "tab" : "tab on", "aria-pressed": String(!short), data: { key: "ticket:original" }, onclick: () => prefs.set("ticketShort", false) }, "Original text")) : null,
     short ? h("div", {}, h("p", {}, ticket.short.what), h("p", { class: "muted" }, "Must be true when done:"), h("ul", {}, ticket.short.needed.map((n) => h("li", {}, n))))
       : md(ticket.description),
-    t.link ? h("p", { class: "muted small" }, "Reported by " + person(ticket.reporter) + " · " + day(ticket.created) + " · ", link(t.link, "open in the tracker"))
+    t.link ? h("p", { class: "muted small" }, "Reported by " + person(ticket.reporter) + " · " + day(ticket.created))
       : h("p", { class: "muted small" }, "Written by you · " + day(ticket.created)),
     ticket.comments?.length ? fold("comments:" + t.key, `Comments (${ticket.comments.length})`, () => h("div", {}, ticket.comments.map((c, i) => ticketComment(t, c, i)))) : null);
 }
@@ -124,7 +123,7 @@ export function taskPage(key) {
       h("span", { class: "dot turn-dot-" + taskView(o.key).turn }), h("span", {}, h("span", { class: "muted" }, o.key), " ", o.title))));
 
   const head = h("header", { class: "page-head" },
-    h("p", { class: "muted" }, h("a", { href: "#/project/" + t.project }, projectName), " › ", t.key, t.parentTitle && t.parentTitle !== projectName ? " · " + t.parentTitle : "",
+    h("p", { class: "muted task-crumb" }, h("a", { href: "#/project/" + t.project }, projectName), " › ", keyLink(t.key, true), t.parentTitle && t.parentTitle !== projectName ? " · " + t.parentTitle : "",
       t.trackerState ? " · " + t.trackerState : "", t.assignee ? " · " + person(t.assignee) : ""), // what the tracker says
     h("div", { class: "head-line" }, h("h1", {}, t.title), h("span", { class: "row head-actions" },
       t.closing ? h("button", { class: "quiet", onclick: () => closeTask(t) }, "Close the task") : null,
@@ -163,7 +162,7 @@ export function taskPage(key) {
     stageTrack(t),
     t.stage === 1 && drafts ? h("p", { class: "muted" }, "Still at “Assistant works” because some pull requests are drafts on the code host.") : null,
     ticketCard(t, x),
-    taskPulls(key),
+    taskPulls(key, { skip: prs.map((p) => p.id) }), // the ones the Code section below does not show already
     section("Code", !prs.length ? empty("No code yet.")
       : merged === prs.length ? fold("code:" + key, "Everything is merged", () => h("div", {}, prs.map(codeCard))) : prs.map(codeCard)),
     // the rest is one click away: it is read now and then, not every time

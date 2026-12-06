@@ -77,9 +77,11 @@ await show("#/prs");
 check(mergeIn(holder("Scrubber keeps its place")) && mergeIn(holder("Fix a typo")), "the ready rows have Merge");
 check(!mergeIn(holder("Seek bar tokens")), "the held row has none");
 
-// the task page: its pull request's line has the button
+// the task page: its pull request's card under Code has the button, and no second line repeats it above
 await show("#/task/KITE-12");
-const line = document.querySelectorAll(".pull-line").find((l) => l.textContent.includes("Cache the frames"));
-check(line && mergeIn(line), "the task's pull request line has Merge: " + line?.textContent);
+const card = document.querySelectorAll("article.row-item").find((l) => l.textContent.includes("Cache the frames"));
+check(card && mergeIn(card), "the task's pull request card has Merge: " + card?.textContent);
+check(!document.querySelectorAll(".pull-line").length, "the pull request is not listed twice");
+
 
 done();

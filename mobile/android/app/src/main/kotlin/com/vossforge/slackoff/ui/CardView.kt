@@ -49,6 +49,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.input.clearText
@@ -58,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import com.vossforge.slackoff.model.Action
+import com.vossforge.slackoff.model.Names
 import com.vossforge.slackoff.model.CardPiece
 import com.vossforge.slackoff.model.ChatRead
 import com.vossforge.slackoff.model.Words
@@ -93,10 +96,7 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             Text(card.what, style = Type.what, color = if (card.wrong) palette.warn else palette.ink)
             if (card.facts.isNotEmpty() || card.out.isNotEmpty()) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(card.facts.joinToString(" · "), Modifier.weight(1f, fill = false), style = Type.small, color = palette.soft)
-                    OutMark(card.out)
-                }
+                Facts(card.facts, card.out)
             }
             for (piece in card.pieces) Piece(piece)
             // the message's original, opened outside the app: under a colleague's words, before the ways to answer
@@ -388,31 +388,114 @@ private fun DrawScope.bubble(colour: Color) {
 fun OutMark(link: String, label: String = "Open on the code host") {
     if (link.isEmpty()) return
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    LeadLink("↗", small = true, modifier = Modifier.padding(start = 6.dp).semantics { contentDescription = label }) { runCatching { uri.openUri(link) } }
+    // the "↗" alone, as on the web: no second arrow after it
+    Text(
+        "↗",
+        Modifier
+            .semantics { contentDescription = label }
+            .clickable(role = Role.Button) { runCatching { uri.openUri(link) } }
+            .heightIn(min = 48.dp)
+            .padding(start = 6.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+        style = Type.small.copy(fontWeight = FontWeight.SemiBold),
+        color = palette.accent,
+    )
 }
 
-/** Tracker keys: each leads to its task in the app, and a small "↗" opens it in the tracker. */
+/**
+ * Facts about a pull request in a row, "·" between them. When they do not fit they go on to the next line whole,
+ * and a line never starts or ends with a "·". [out]'s "↗" stays right after the pull request's name; [lead] (its
+ * tracker keys) comes first, as one more fact.
+ */
 @Composable
-fun KeyLinks(keys: List<KeyLink>) {
-    val ways = LocalWays.current
-    for (k in keys) {
-        val to = k.to
-        if (to == null) {
-            Text(k.key, style = Type.small, color = palette.soft)
-        } else {
-            LeadLink(k.key, underline = true, small = true) { ways.go(to) }
+fun Facts(facts: List<String>, out: String = "", modifier: Modifier = Modifier, lead: (@Composable () -> Unit)? = null) {
+    val at = Names.nameAt(facts)
+    val items = buildList<@Composable () -> Unit> {
+        if (lead != null) add { Row(verticalAlignment = Alignment.CenterVertically) { lead() } }
+        facts.forEachIndexed { i, f ->
+            add {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(f, style = Type.small, color = palette.soft)
+                    if (i == at) OutMark(out)
+                }
+            }
         }
-        OutMark(k.tracker, "Open ${k.key} in the tracker")
-        Text("  ", style = Type.small)
+        if (facts.isEmpty() && out.isNotEmpty()) add { OutMark(out) }
+    }
+    if (items.isEmpty()) return
+    val dot = palette.lineStrong
+    androidx.compose.ui.layout.Layout(
+        content = {
+            for (item in items) item()
+            repeat(items.size - 1) { Text("·", Modifier.padding(horizontal = 6.dp), style = Type.small, color = dot) }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val n = items.size
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placed = measurables.take(n).map { it.measure(loose) }
+        val dots = measurables.drop(n).map { it.measure(loose) }
+        val max = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+        // lines of item indices; a dot goes before an item only when it shares the line with the one before
+        val lines = mutableListOf(mutableListOf(0))
+        var x = placed[0].width
+        for (i in 1 until n) {
+            val w = dots[i - 1].width + placed[i].width
+            if (x + w <= max) {
+                lines.last() += i
+                x += w
+            } else {
+                lines += mutableListOf(i)
+                x = placed[i].width
+            }
+        }
+        val heights = lines.map { line -> line.maxOf { i -> maxOf(placed[i].height, if (i > 0) dots[i - 1].height else 0) } }
+        val width = lines.maxOf { line -> line.sumOf { i -> placed[i].width + if (i != line.first()) dots[i - 1].width else 0 } }
+        layout(width.coerceAtMost(max), heights.sum()) {
+            var y = 0
+            lines.forEachIndexed { l, line ->
+                var lx = 0
+                for (i in line) {
+                    if (i != line.first()) {
+                        val d = dots[i - 1]
+                        d.placeRelative(lx, y + (heights[l] - d.height) / 2)
+                        lx += d.width
+                    }
+                    placed[i].placeRelative(lx, y + (heights[l] - placed[i].height) / 2)
+                    lx += placed[i].width
+                }
+                y += heights[l]
+            }
+        }
     }
 }
 
-/** One ticket's head over its pull requests: the key (to its task), the task's title, and how many. */
+/** Tracker keys: a tap on one opens it in the tracker when it has an address there; otherwise it leads to its task in the app. */
+@Composable
+fun KeyLinks(keys: List<KeyLink>, gap: Boolean = true) {
+    val ways = LocalWays.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    for (k in keys) {
+        val to = k.to
+        when {
+            k.tracker.isNotEmpty() -> LeadLink(k.key, underline = true, small = true) { runCatching { uri.openUri(k.tracker) } }
+            to != null -> LeadLink(k.key, underline = true, small = true) { ways.go(to) }
+            else -> Text(k.key, style = Type.small, color = palette.soft)
+        }
+        if (gap || k != keys.last()) Text("  ", style = Type.small)
+    }
+}
+
+/** One ticket's head over its pull requests: the key (to the tracker), the task's title (to the task), and how many. */
 @Composable
 fun TicketHeadView(head: TicketHead) {
+    val ways = LocalWays.current
     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         KeyLinks(listOf(head.key))
-        if (head.title.isNotEmpty()) Text(head.title + "  ", Modifier.weight(1f, fill = false), style = Type.title)
+        val to = head.key.to
+        if (head.title.isNotEmpty()) {
+            val title = Modifier.weight(1f, fill = false)
+            Text(head.title + "  ", if (to == null) title else title.clickable(role = Role.Button) { ways.go(to) }, style = Type.title)
+        }
         Text(head.count, style = Type.small, color = palette.soft)
     }
 }
@@ -443,25 +526,38 @@ fun <T> ByTicket(items: List<T>, ticketOf: (T) -> TicketHead?, item: @Composable
     }
 }
 
-/** A task's pull requests, from every repository: "2 pull requests · 2 repos", grouped by repository when there are several. */
+/** A task's pull requests, one short line each; on a [board] card small, and only what waits on the owner. */
 @Composable
-fun TaskPullsView(list: TaskPullList) {
+fun TaskPullsView(list: TaskPullList, board: Boolean = false) {
     val ways = LocalWays.current
-    Column(Modifier.padding(vertical = 4.dp)) {
-        Text(list.count + if (list.off.isEmpty()) "" else " · " + list.off, style = Type.small, color = palette.soft)
-        for (g in list.groups) {
-            if (g.repo.isNotEmpty()) Text(g.repo, Modifier.padding(top = 4.dp), style = Type.small, color = palette.soft)
-            for (r in g.rows) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val to = r.to
-                    Column(Modifier.weight(1f, fill = false)) {
-                        if (to == null) Text(r.title, style = Type.body) else LeadLink(r.title, underline = true) { ways.go(to) }
-                        Text(r.facts, style = Type.small, color = palette.soft)
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val style = if (board) Type.small else Type.body
+    Column(Modifier.padding(vertical = if (board) 2.dp else 4.dp)) {
+        if (list.count.isNotEmpty()) Text(list.count, style = Type.small, color = palette.soft)
+        for (r in list.rows) {
+            // one line: the name, its state, then the title, which is cut short first
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val go: (() -> Unit)? = if (board) null else r.to?.let { to -> { ways.go(to) } } ?: r.out.takeIf { it.isNotEmpty() }?.let { { runCatching { uri.openUri(it) } } }
+                Row(
+                    (if (go == null) Modifier else Modifier.clickable(role = Role.Button, onClick = go).heightIn(min = 48.dp)).widthIn(max = 180.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (r.repo.isNotEmpty()) Text(r.repo, Modifier.weight(1f, fill = false), style = style, color = palette.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (r.name.isNotEmpty()) {
+                        Text(r.name, style = style, maxLines = 1, softWrap = false, textDecoration = if (go == null) null else TextDecoration.Underline)
                     }
-                    OutMark(r.out)
                 }
-                r.merge?.let { Offers(listOf(it)) }
+                if (r.to != null && !board) OutMark(r.out)
+                Text(
+                    r.state, if (board) Modifier.weight(1f) else Modifier, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (r.wrong) palette.warn else palette.soft,
+                )
+                for (e in r.extra) Text(e, style = style, color = palette.soft, maxLines = 1, softWrap = false)
+                if (r.about.isNotEmpty()) Text(r.about, Modifier.weight(1f), style = style, color = palette.soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            r.merge?.let { Offers(listOf(it)) }
         }
+        if (list.off.isNotEmpty()) Text(list.off, style = Type.small, color = palette.soft)
     }
 }
