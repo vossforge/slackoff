@@ -87,6 +87,10 @@ label.button.file.busy { opacity: 0.5; cursor: progress; }
 .knowledge > p { margin: 0 0 8px; }
 .knowledge > .row { margin: 8px 0; flex-wrap: wrap; }
 .knowledge .row-item .grow { min-width: 0; }
+.knowledge-folder input[type=text] { min-width: 0; flex: 1 1 16em; }
+.main-folders { margin: 4px 0 0; max-height: 18em; overflow-y: auto; }
+.main-folders li { padding: 2px 0; }
+.main-folders label { display: flex; gap: 6px; align-items: baseline; cursor: pointer; }
 /* the Assistant page: under the chat, after a clear gap and on the page's own left edge, one line that opens to the files */
 .assistant-layout ~ .block { margin-top: 24px; min-width: 0; }
 .knowledge-fold { min-width: 0; }

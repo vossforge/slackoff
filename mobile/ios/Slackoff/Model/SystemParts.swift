@@ -125,6 +125,21 @@ struct KnowledgeBox: Equatable, Sendable {
     var stale: String?
     var pretend: Bool
     var maxUpload: Int
+    /// The folder of notes on the server's machine, when one is connected.
+    var folder: FolderRow?
+
+    /// A folder of notes, read and never changed: where it is, when it was read, and a way to read it again.
+    struct FolderRow: Equatable, Sendable {
+        var path: String
+        var text: String
+        var problem: String?
+        /// "Read the folder again"; nil while it is read.
+        var sync: CardButton?
+        var syncing: String?
+        /// "Main folders: notes/projects, notes/decisions"; nil when none is marked.
+        var main: String?
+        var disconnect: CardButton?
+    }
 
     struct Row: Equatable, Identifiable, Sendable {
         var id: String
@@ -155,7 +170,23 @@ struct KnowledgeBox: Equatable, Sendable {
         maxUpload = k.maxUpload
         let has = !k.archives.isEmpty
         files = has ? Self.count(k.archives.count, "file", "files") : "no files yet"
-        archives = k.archives.map { a in
+        if let f = k.folder {
+            let a = k.archives.first { !$0.folder.isEmpty }
+            folder = FolderRow(
+                path: f.path,
+                text: (a.map { Self.count($0.files, "file", "files") + " · " } ?? "") + (f.readAt.isEmpty ? "not read yet" : "read " + Words.ago(f.readAt, now: now))
+                    + (f.every > 0 ? " · read again every \(f.every) minutes; never changed" : ""),
+                problem: f.problem.isEmpty ? nil : "▲ " + f.problem,
+                sync: k.syncing || k.reading ? nil : CardButton(label: "Read the folder again", does: .send(Action(type: "knowledge.sync")), done: "Reading the folder…"),
+                syncing: k.syncing ? "Reading the folder…" : nil,
+                main: k.main.isEmpty ? nil : "Main folders: " + k.main.joined(separator: ", "),
+                disconnect: a.map { a in
+                    CardButton(label: "Disconnect", does: .send(Action(type: "knowledge.remove", id: a.id)),
+                               confirm: Confirm(title: "Disconnect this folder?", lines: ["The copy on this machine is deleted. Your folder itself is not touched."], yes: "Disconnect"),
+                               done: "Disconnected")
+                })
+        }
+        archives = k.archives.filter { $0.folder.isEmpty }.map { a in
             Row(id: a.id, name: a.name,
                 text: (k.pretend ? "" : Self.count(a.files, "file", "files") + " · ") + Self.size(a.bytes) + " · added " + Words.ago(a.added, now: now)
                     + (a.skipped > 0 ? " · \(Self.count(a.skipped, "file was", "files were")) left out (not text, or too large)" : ""),
@@ -182,7 +213,7 @@ struct KnowledgeBox: Equatable, Sendable {
     }
 
     /// A problem to read opens the fold whatever was remembered.
-    var opensByItself: Bool { problem != nil }
+    var opensByItself: Bool { problem != nil || folder?.problem != nil }
 
     /// With the test data only the name and size of a file are told.
     static func trying(name: String, bytes: Int) -> Action {

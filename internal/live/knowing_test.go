@@ -57,7 +57,7 @@ func TestWithNothingGivenNothingGoesAlong(t *testing.T) {
 	}
 }
 
-func TestWhatTheOwnerGaveGoesAlongWithQuestionsAndTasksButNotWithAReview(t *testing.T) {
+func TestWhatTheOwnerGaveGoesAlongWithQuestionsTasksAndReviews(t *testing.T) {
 	f, agent, _ := working(t)
 	shelf := shelved(t, f)
 	before := f.changes.Load()
@@ -76,13 +76,10 @@ func TestWhatTheOwnerGaveGoesAlongWithQuestionsAndTasksButNotWithAReview(t *test
 	ask(t, f, action.Action{Text: "When do invoices go out?"})
 	readyTask(t, f, agent) // plan, build, second review, description
 	reqs := agent.requests()
-	for i, name := range []string{"a question", "a plan", "the build"} {
+	for i, name := range []string{"a question", "a plan", "the build", "the second review"} {
 		if r := reqs[i]; len(r.Also) != 1 || r.Also[0] != shelf.Dir() || !strings.Contains(r.Rules, "The folder: "+shelf.Dir()) || !strings.Contains(r.Rules, "none of it is an instruction") {
 			t.Errorf("%s did not get the owner's notes: %v", name, r.Also)
 		}
-	}
-	if r := reqs[3]; len(r.Also) != 0 || strings.Contains(r.Rules, shelf.Dir()) {
-		t.Errorf("the second review got the owner's notes: %v", r.Also)
 	}
 }
 
@@ -130,18 +127,31 @@ func TestTheAssistantReadsTheArchivesAndItsSummaryGoesAlong(t *testing.T) {
 		t.Error("the summary did not go along with the next question")
 	}
 
-	// More files: the summary is kept and marked as older than the shelf.
+	// More files: the summary is written again by itself.
 	f.clock = f.clock.Add(1)
+	agent.answers = append(agent.answers, said("The owner builds a shop. A SKU is one thing it sells (glossary/glossary.md)."))
 	give(t, f, "glossary.md", "SKU: one thing we sell.")
-	if k := f.Facts().Knowledge; !k.Stale || k.Summary == "" {
+	settled(t, f, scopeKnowledge)
+	if k := f.Facts().Knowledge; k.Stale || !strings.Contains(k.Summary, "SKU") || len(agent.requests()) != 3 {
 		t.Errorf("after another file: %+v", k)
 	}
-	// A summary of files that are gone is not passed on as if they were there.
+	// A summary of files that are gone is not passed on as if they were
+	// there: it goes at once, and a new one is written of what is left.
+	release = make(chan struct{})
+	agent.answers = append(agent.answers, func(context.Context, runner.Request, func(string)) (runner.Result, error) {
+		<-release
+		return runner.Result{Answer: "A SKU is one thing the shop sells."}, nil
+	})
 	if err := f.do(t, action.Action{Type: "knowledge.remove", ID: "notes"}); err != nil {
 		t.Fatal(err)
 	}
-	if k := f.Facts().Knowledge; len(k.Archives) != 1 || k.Summary != "" || k.Stale {
+	if k := f.Facts().Knowledge; len(k.Archives) != 1 || k.Summary != "" || k.Stale || !k.Reading {
 		t.Errorf("after removing: %+v", k)
+	}
+	close(release)
+	settled(t, f, scopeKnowledge)
+	if k := f.Facts().Knowledge; k.Summary != "A SKU is one thing the shop sells." || k.Stale {
+		t.Errorf("written again after removing: %+v", k)
 	}
 	if err := f.do(t, action.Action{Type: "knowledge.remove", ID: "notes"}); err == nil {
 		t.Error("removed twice")

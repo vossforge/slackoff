@@ -115,7 +115,22 @@ fun KnowledgeView(part: KnowledgePart) {
     }
     // named at the start (systemPart Knowledge), it opens, as on the iPhone
     val named = LocalLaunch.current.systemPart?.trim()?.lowercase()?.startsWith("knowledge") == true
-    Fold(part.line, open = named || part.open(shown.knowledgeOpen), wrong = part.problem != null, toggle = { phone.store.openKnowledge(it) }) {
+    Fold(part.line, open = named || part.open(shown.knowledgeOpen), wrong = part.problem != null || part.folder?.problem != null, toggle = { phone.store.openKnowledge(it) }) {
+        part.folder?.let { f ->
+            RowCard {
+                Text(f.path, style = Type.title)
+                Text(f.text, style = Type.small, color = palette.soft)
+                f.main?.let { Text(it, style = Type.small, color = palette.soft) }
+                f.problem?.let { Text(it, style = Type.small, color = palette.warn) }
+                f.syncing?.let { Text(it, style = Type.small, color = palette.soft) }
+                if (f.sync != null || f.disconnect != null) {
+                    Flow(Modifier.padding(top = 4.dp)) {
+                        f.sync?.let { SendButton(it, busy, asking) }
+                        f.disconnect?.let { SendButton(it, busy, asking) }
+                    }
+                }
+            }
+        }
         for (a in part.archives) {
             RowCard {
                 Text(a.name, style = Type.title)

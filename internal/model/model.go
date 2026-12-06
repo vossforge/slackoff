@@ -1521,6 +1521,22 @@ type Knowledge struct {
 	// Pretend: the test data. A file that is chosen stays on the owner's
 	// disk, and only its name and size are shown.
 	Pretend bool `json:"pretend,omitempty"`
+	// Folder is the folder of notes on this machine the knowledge is read
+	// from, when the owner connected one; it is read, never changed.
+	Folder  *KnowledgeFolder `json:"folder,omitempty"`
+	Syncing bool             `json:"syncing,omitempty"` // the folder is being read again now
+	// Main are the folders the owner marked as main: they come first and
+	// are read in full. Folders are those that can be marked.
+	Main    []string `json:"main"`
+	Folders []string `json:"folders"`
+}
+
+// KnowledgeFolder is the owner's notes folder the knowledge is read from.
+type KnowledgeFolder struct {
+	Path    string     `json:"path"`
+	ReadAt  *time.Time `json:"readAt"`            // when it was last read
+	Every   int        `json:"every"`             // minutes between readings
+	Problem string     `json:"problem,omitempty"` // why the last reading failed
 }
 
 // Learned is what an assistant wrote down after studying the owner's
@@ -1555,6 +1571,7 @@ type KnowledgeArchive struct {
 	Skipped int       `json:"skipped"`        // left out: not text, too large, or unsafe
 	Left    []LeftOut `json:"left,omitempty"` // the first of them, each with why
 	Added   time.Time `json:"added"`
+	Folder  string    `json:"folder,omitempty"` // the folder on this machine it is a copy of
 }
 
 // LeftOut is a file of an archive that was not kept, and why.

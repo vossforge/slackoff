@@ -135,6 +135,7 @@ type Live struct {
 	rlook    repoLook                 // the last list of repositories on GitHub
 	copies   copyState                // the copies of picked repositories being made
 	drafting map[string]bool          // the chat messages the assistant writes a reply to right now
+	syncing  bool                     // the owner's notes folder is being read again right now
 	contexts chatContexts             // the messages around a chat message, read when the owner opens it
 	reruns   map[string]rerun         // the pull requests whose checks the owner asked to run again
 
@@ -594,6 +595,12 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.removeKnowledge(a.ID)
 	case "knowledge.read":
 		err = l.readKnowledge()
+	case "knowledge.folder":
+		err = l.linkFolder(a.Text)
+	case "knowledge.sync":
+		err = l.syncFolder(true)
+	case "knowledge.main":
+		err = l.markMain(a.Text)
 	case "learn.study":
 		err = l.study(a.ID)
 	case "learn.edit":

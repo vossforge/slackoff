@@ -90,14 +90,32 @@ data class KnowledgePart(
     val stale: String? = null,
     /** The file chooser leads: nothing was given yet. */
     val choosePrimary: Boolean = true,
+    /** The notes folder, when one is connected. */
+    val folder: FolderRow? = null,
 ) {
     data class ArchiveRow(val id: String, val name: String, val text: String, val remove: CardButton)
+
+    /**
+     * A folder of notes, read and never changed: where it is, when it was read, and a way to read it again.
+     *
+     * @property sync "Read the folder again"; null while it is read.
+     * @property main "Main folders: notes/projects, notes/decisions"; null when none is marked.
+     */
+    data class FolderRow(
+        val path: String,
+        val text: String,
+        val problem: String? = null,
+        val sync: CardButton? = null,
+        val syncing: String? = null,
+        val main: String? = null,
+        val disconnect: CardButton? = null,
+    )
 
     /** The folded line: "Knowledge · 3 files". */
     val line get() = "$FOLD · $files"
 
     /** Whether the fold is open: as the owner left it on this device, and always while there is a problem to read. */
-    fun open(remembered: Boolean) = remembered || problem != null
+    fun open(remembered: Boolean) = remembered || problem != null || folder?.problem != null
 
     companion object {
         const val FOLD = "Knowledge"
@@ -114,7 +132,26 @@ fun knowledgePart(s: Snapshot, now: Instant): KnowledgePart? {
     val reader = s.agents.firstOrNull { it.id == "knowledge" }
     return KnowledgePart(
         files = if (has) count(k.archives.size, "file", "files") else "no files yet",
-        archives = k.archives.map { a ->
+        folder = k.folder?.let { f ->
+            val a = k.archives.firstOrNull { it.folder.isNotEmpty() }
+            KnowledgePart.FolderRow(
+                path = f.path,
+                text = (a?.let { count(it.files, "file", "files") + " · " } ?: "") + (if (f.readAt.isEmpty()) "not read yet" else "read " + Words.ago(f.readAt, now)) +
+                    if (f.every > 0) " · read again every ${f.every} minutes; never changed" else "",
+                problem = f.problem.ifEmpty { null }?.let { "▲ $it" },
+                sync = if (k.syncing || k.reading) null else CardButton("Read the folder again", does = Deed.Send(Action("knowledge.sync")), done = "Reading the folder…"),
+                syncing = if (k.syncing) "Reading the folder…" else null,
+                main = if (k.main.isEmpty()) null else "Main folders: " + k.main.joinToString(", "),
+                disconnect = a?.let {
+                    CardButton(
+                        "Disconnect", does = Deed.Send(Action("knowledge.remove", id = it.id)),
+                        confirm = Confirm("Disconnect this folder?", listOf("The copy on this machine is deleted. Your folder itself is not touched."), yes = "Disconnect"),
+                        done = "Disconnected",
+                    )
+                },
+            )
+        },
+        archives = k.archives.filter { it.folder.isEmpty() }.map { a ->
             KnowledgePart.ArchiveRow(
                 a.id, a.name,
                 (if (k.pretend) "" else count(a.files, "file", "files") + " · ") + size(a.bytes) + " · added " + Words.ago(a.added, now) +

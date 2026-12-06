@@ -54,12 +54,74 @@ func Kinds() []Kind {
 const StyleLimit = 2000
 
 // SummaryLimit is how much of the summary of the owner's knowledge goes
-// along with every request.
-const SummaryLimit = 2000
+// along with every request when it names no projects. Each project adds
+// SummaryPerProject, up to SummaryMax.
+const (
+	SummaryLimit      = 2000
+	SummaryPerProject = 600
+	SummaryMax        = 8000
+)
+
+// SummaryBudget is how many letters the summary may have for a knowledge
+// base with this many projects: each project gets room of its own.
+func SummaryBudget(projects int) int {
+	return min(SummaryLimit+max(projects, 0)*SummaryPerProject, SummaryMax)
+}
+
+// SummaryWords is how many words the summary is asked to have, with
+// PerProjectWords of them for each project.
+func SummaryWords(projects int) (all, each int) {
+	return min(250+max(projects, 0)*PerProjectWords, 1200), PerProjectWords
+}
+
+// PerProjectWords is how many words of the summary one project gets.
+const PerProjectWords = 70
 
 // Knows says whether this kind of work may use what the owner gave the
-// assistant to know. A review judges a change by the change alone.
-func Knows(kind Kind) bool { return kind == General || kind == Task }
+// assistant to know. Every kind of work that writes words or judges work
+// does: an answer, a task, a review, a draft for the chat, the note a long
+// conversation continues from. Only work on this app itself does not: the
+// owner's projects have nothing to say about it.
+func Knows(kind Kind) bool {
+	_, known := extra[kind]
+	return known && kind != App
+}
+
+// CutAtSentence shortens text to at most limit letters. It ends after the
+// last whole sentence that fits, or else after the last whole word, and
+// says with "…" that something was left out.
+func CutAtSentence(text string, limit int) string {
+	text = strings.TrimSpace(text)
+	r := []rune(text)
+	if limit <= 0 || len(r) <= limit {
+		return text
+	}
+	head := r[:max(limit-2, 0)] // room for the " …"
+	end := -1
+	for i := len(head) - 1; i >= len(head)/2; i-- {
+		c := head[i]
+		if c == '\n' && i > 0 && head[i-1] == '\n' { // the end of a paragraph
+			end = i - 1
+			break
+		}
+		if (c == '.' || c == '!' || c == '?' || c == '。') && (i+1 == len(r) || r[i+1] == ' ' || r[i+1] == '\n') {
+			end = i + 1
+			break
+		}
+	}
+	if end < 0 {
+		for i := len(head) - 1; i >= len(head)/2; i-- {
+			if head[i] == ' ' || head[i] == '\n' {
+				end = i
+				break
+			}
+		}
+	}
+	if end < 0 {
+		end = len(head)
+	}
+	return strings.TrimSpace(string(head[:end])) + " …"
+}
 
 // Knowledge returns the rules about the folder with the owner's own notes:
 // where it is and, when the assistant has read it, what it holds in short.
@@ -72,9 +134,7 @@ func Knowledge(dir, summary string) (string, error) {
 	b.Write(text)
 	b.WriteString("\nThe folder: " + dir + "\n")
 	if summary = strings.TrimSpace(summary); summary != "" {
-		if r := []rune(summary); len(r) > SummaryLimit {
-			summary = string(r[:SummaryLimit])
-		}
+		summary = CutAtSentence(summary, SummaryMax)
 		b.WriteString("\nWhat it holds, in short (written by an assistant that read it; check a fact in the files before you rely on it):\n\n" + summary + "\n")
 	}
 	return b.String(), nil

@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 // What the owner gives the assistant to know: archives of their own notes,
-// kept as files on this machine. Shown at the first start and on the Assistant page.
+// kept as files on this machine, or a folder of notes on this machine that
+// is only ever read. Shown at the first start and on the Assistant page.
 import { h, ago, md } from "./dom.js";
 import { state, act, giveFile, changed, dialog, prefs } from "./store.js";
-import { box } from "./parts.js";
+import { box, input } from "./parts.js";
 
 const KINDS = ".zip,.xlsx,.xlsm,.ods,.xls,.md,.txt,.json,.csv,.tsv,.xml,.html,.yaml,.yml,.sql,.log,text/*,application/zip";
 let unpacking = false;
@@ -44,6 +45,57 @@ function leftOut(a) {
     more > 0 ? h("li", {}, `and ${more} more`) : null);
 }
 
+const FOLDER = "knowledge:folder";
+
+/** Send the folder typed in, once. */
+function connect() {
+  const path = (state.drafts[FOLDER] || "").trim();
+  if (!path) return;
+  act({ type: "knowledge.folder", text: path }, "The folder is connected").then((ok) => { if (ok) { delete state.drafts[FOLDER]; changed(); } });
+}
+
+/**
+ * A folder of notes on this machine: its path, when it was last read, a
+ * way to read it again, and, before one is connected, a field for its path.
+ */
+function folder(k) {
+  const f = k.folder;
+  if (!f) {
+    return h("form", { class: "row knowledge-folder", onsubmit: (e) => { e.preventDefault(); connect(); } },
+      input(FOLDER, { type: "text", class: "grow", "aria-label": "Folder with your notes", placeholder: "Folder with your notes, such as ~/Notes", maxlength: "1000" }, "input"),
+      h("button", { type: "button", onclick: connect }, "Connect folder"));
+  }
+  const a = k.archives.find((x) => x.folder);
+  const disconnect = () => dialog("Disconnect this folder?", h("p", {}, "The copy on this machine is deleted. Your folder itself is not touched."),
+    "Disconnect", () => act({ type: "knowledge.remove", id: a.id }, "Disconnected"));
+  return h("article", { class: "row-item knowledge-folder" },
+    h("div", { class: "grow" }, h("p", { class: "title" }, h("code", {}, f.path)),
+      h("p", { class: "muted" }, a ? count(a.files, "file", "files") + " · " : "", f.readAt ? "read " + ago(f.readAt) : "not read yet",
+        ` · read again every ${f.every} minutes; never changed`,
+        a?.skipped ? ` · ${count(a.skipped, "file was", "files were")} left out` : ""),
+      a ? leftOut(a) : null,
+      f.problem ? h("p", { class: "warn", role: "alert" }, "▲ " + f.problem) : null),
+    h("div", { class: "actions" },
+      h("button", { disabled: k.syncing || k.reading, onclick: () => act({ type: "knowledge.sync" }) }, k.syncing ? "Reading the folder…" : "Read the folder again"),
+      a ? h("button", { onclick: disconnect }, "Disconnect") : null));
+}
+
+/** The folders the owner marks as main: they come first, and the assistant reads them in full. */
+function mainFolders(k) {
+  const all = k.folders || [];
+  if (!all.length) return null;
+  const main = k.main || [];
+  const toggle = (d, on) => {
+    const next = on ? [...main, d] : main.filter((m) => m !== d);
+    act({ type: "knowledge.main", text: next.join("\n") });
+  };
+  return box("Main folders", [
+    h("p", { class: "muted small" }, "The assistant reads these in full and looks in them first."),
+    h("ul", { class: "plain main-folders" }, all.map((d) => h("li", {},
+      h("label", {}, h("input", { type: "checkbox", checked: main.includes(d), onchange: (e) => toggle(d, e.target.checked) }), " ", h("code", {}, d)))))],
+  { key: "knowledge:main", open: main.length > 0, note: main.length ? count(main.length, "folder", "folders") : "none yet", pad: true });
+}
+
 /**
  * The files, the way to add one, and what the assistant took from them.
  * Nothing where nothing can be kept. No help text: the limits are said only
@@ -57,7 +109,8 @@ export function knowledge() {
   const remove = (a) => dialog(`Remove “${a.name}”?`, h("p", {}, "Its files are deleted from this machine, and the assistant no longer searches them."),
     "Remove", () => act({ type: "knowledge.remove", id: a.id }, "Removed"));
   return h("div", { class: "knowledge" },
-    k.archives.map((a) => h("article", { class: "row-item" },
+    folder(k),
+    k.archives.filter((a) => !a.folder).map((a) => h("article", { class: "row-item" },
       h("div", { class: "grow" }, h("p", { class: "title" }, a.name),
         h("p", { class: "muted" }, `${k.pretend ? "" : count(a.files, "file", "files") + " · "}${size(a.bytes)} · added ${ago(a.added)}`,
           a.skipped ? ` · ${count(a.skipped, "file was", "files were")} left out` : ""),
@@ -69,6 +122,7 @@ export function knowledge() {
           h("button", { onclick: () => act({ type: "assistant.stop", id: "knowledge" }) }, "Stop")]
         : h("button", { class: k.summary && !k.stale ? "" : "primary", onclick: () => act({ type: "knowledge.read" }) }, k.summary ? "Read it again" : "Let the assistant read it")),
     k.problem ? h("p", { class: "warn", role: "alert" }, "▲ " + k.problem) : null,
+    mainFolders(k),
     k.summary ? box("What the assistant took from it", [k.stale ? h("p", { class: "warn" }, "The files changed since this was written.") : null, md(k.summary)],
       { key: "knowledge:summary", open: true, note: "written " + ago(k.summaryAt), pad: true }) : null);
 }

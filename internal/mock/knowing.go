@@ -5,6 +5,7 @@ package mock
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,7 +36,71 @@ func (m *Mock) known() *model.Knowledge {
 	if m.st.Knowledge == nil {
 		m.st.Knowledge = &model.Knowledge{Archives: []model.KnowledgeArchive{}, MaxUpload: demoMaxUpload, MaxFile: 16 << 20, Pretend: true}
 	}
+	if k := m.st.Knowledge; k.Main == nil || k.Folders == nil {
+		k.Main, k.Folders = []string{}, []string{}
+	}
 	return m.st.Knowledge
+}
+
+// demoFolders are the folders the demo pretends a notes folder holds.
+var demoFolders = []string{"code-changes", "decisions", "diary", "people", "projects"}
+
+// linkFolder pretends to connect a notes folder: the demo reads nothing on
+// this machine, it only shows the path and invented folders.
+func (m *Mock) linkFolder(path string) error {
+	path = strings.TrimSpace(path)
+	if !strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "~/") {
+		return refuse("Give the folder's full path, starting with /")
+	}
+	k := m.known()
+	var keep []model.KnowledgeArchive
+	for _, a := range k.Archives {
+		if a.Folder == "" {
+			keep = append(keep, a)
+		}
+	}
+	m.st.Seq++
+	at := m.now().UTC()
+	id := fmt.Sprintf("demo-%d", m.st.Seq)
+	k.Archives = append(keep, model.KnowledgeArchive{ID: id, Name: path[strings.LastIndex(path, "/")+1:], Folder: path, Files: 42, Bytes: 180 << 10, Added: at})
+	k.Folder = &model.KnowledgeFolder{Path: path, ReadAt: &at, Every: 30}
+	k.Folders, k.Main = []string{}, []string{}
+	for _, d := range demoFolders {
+		k.Folders = append(k.Folders, id+"/"+d)
+	}
+	k.Stale = k.Summary != ""
+	return nil
+}
+
+// syncFolder pretends to read the notes folder again.
+func (m *Mock) syncFolder() error {
+	k := m.known()
+	if k.Folder == nil {
+		return refuse("No folder is connected")
+	}
+	at := m.now().UTC()
+	k.Folder.ReadAt = &at
+	return nil
+}
+
+// markMain keeps the folders marked as main, of those the demo offers.
+func (m *Mock) markMain(text string) error {
+	k := m.known()
+	main := []string{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if !slices.Contains(k.Folders, line) {
+			return refuse("%q is not a folder that can be marked", line)
+		}
+		if !slices.Contains(main, line) {
+			main = append(main, line)
+		}
+	}
+	k.Main = main
+	return nil
 }
 
 // tryKnowledge lists a file the owner chose; the file itself was not sent.
@@ -58,6 +123,9 @@ func (m *Mock) removeKnowledge(id string) error {
 	for i, a := range k.Archives {
 		if a.ID == id {
 			k.Archives = append(k.Archives[:i], k.Archives[i+1:]...)
+			if a.Folder != "" {
+				k.Folder, k.Folders, k.Main = nil, []string{}, []string{}
+			}
 			if k.Stale = k.Summary != ""; len(k.Archives) == 0 {
 				k.Summary, k.SummaryAt, k.Stale = "", nil, false
 			}

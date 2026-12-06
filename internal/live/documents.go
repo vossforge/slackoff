@@ -115,9 +115,9 @@ func (l *Live) writeDocument(a action.Action) error {
 	if !ok {
 		return refuse("%s was not found on this machine", engine.Name)
 	}
-	rules, err := playbook.Rules(playbook.General, "")
+	rules, also, err := l.rulesFor(playbook.General, "")
 	if err != nil {
-		return refuse("the assistant's rules could not be read")
+		return err
 	}
 	rules += l.learnedRules(playbook.General, a.Scope, true)
 	now := l.o.Now().UTC()
@@ -136,7 +136,7 @@ func (l *Live) writeDocument(a action.Action) error {
 	}
 	use := playbook.For(engine.ID, playbook.Words)
 	j := job{scope: scopeDocument + d.ID, engine: engine, program: program, kind: playbook.General, dir: dir, access: runner.ReadOnly,
-		work: playbook.Words, rules: rules, model: name, effort: a.Effort}
+		work: playbook.Words, rules: rules, also: also, model: name, effort: a.Effort}
 	if j.model == "" {
 		j.model, j.effort = use.Model, use.Effort
 	}

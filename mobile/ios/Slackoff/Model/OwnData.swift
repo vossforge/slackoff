@@ -149,6 +149,12 @@ struct Knowledge: Decodable, Equatable, Sendable {
     /// The test data: a file is not uploaded, only its name and size are told.
     var pretend = false
     var problem = ""
+    /// A folder of notes on the server's machine, only ever read; nil when none is connected.
+    var folder: Folder?
+    /// The folder is being read again now.
+    var syncing = false
+    /// The folders the owner marked as main: read in full and looked in first.
+    var main: [String] = []
 
     struct Archive: Decodable, Equatable, Sendable {
         var id = ""
@@ -157,6 +163,8 @@ struct Knowledge: Decodable, Equatable, Sendable {
         var bytes = 0
         var skipped = 0
         var added = ""
+        /// The path of the folder this is a copy of; empty for an upload.
+        var folder = ""
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
@@ -166,6 +174,23 @@ struct Knowledge: Decodable, Equatable, Sendable {
             bytes = c.read("bytes", or: 0)
             skipped = c.read("skipped", or: 0)
             added = c.read("added", or: "")
+            folder = c.read("folder", or: "")
+        }
+    }
+
+    struct Folder: Decodable, Equatable, Sendable {
+        var path = ""
+        var readAt = ""
+        /// Minutes between readings.
+        var every = 0
+        var problem = ""
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            path = c.read("path", or: "")
+            readAt = c.read("readAt", or: "")
+            every = c.read("every", or: 0)
+            problem = c.read("problem", or: "")
         }
     }
 
@@ -179,6 +204,9 @@ struct Knowledge: Decodable, Equatable, Sendable {
         maxUpload = c.read("maxUpload", or: 0)
         pretend = c.read("pretend", or: false)
         problem = c.read("problem", or: "")
+        folder = c.read("folder", or: nil)
+        syncing = c.read("syncing", or: false)
+        main = c.read("main", or: [])
     }
 }
 

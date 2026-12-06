@@ -200,6 +200,10 @@ var specs = map[string]spec{
 	"knowledge.try":    {need: []string{"text"}, cut: 200}, // the test data's stand-in for giving a file: its name, and its size in bytes
 	"knowledge.remove": {need: []string{"id"}},
 	"knowledge.read":   {},
+	// a folder of notes on this machine, read and never changed: its full path; then read again now; and the folders that come first, one per line
+	"knowledge.folder": {need: []string{"text"}, max: 1000},
+	"knowledge.sync":   {},
+	"knowledge.main":   {max: 4000},
 	// study the repositories and the reviews in them; with an id, one note again
 	"learn.study": {},
 	// the owner's own wording of one note; an empty text removes it

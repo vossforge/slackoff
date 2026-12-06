@@ -1637,6 +1637,15 @@ func (m *Mock) do(a action.Action) error {
 	case "knowledge.read":
 		return m.readKnowledge()
 
+	case "knowledge.folder":
+		return m.linkFolder(a.Text)
+
+	case "knowledge.sync":
+		return m.syncFolder()
+
+	case "knowledge.main":
+		return m.markMain(a.Text)
+
 	case "learn.study":
 		return m.study(a.ID)
 

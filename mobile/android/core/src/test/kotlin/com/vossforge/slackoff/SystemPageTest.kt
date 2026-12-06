@@ -262,6 +262,50 @@ class SystemPageTest {
     }
 
     @Test
+    fun `a connected notes folder says when it was read and can be read again`() {
+        val k0 = checkNotNull(Fixture.ownData.knowledge)
+        val folder = com.vossforge.slackoff.model.Knowledge.Archive("f1", "notes", 12, 40_000, 0, "2026-12-03T10:00:00Z", folder = "~/notes")
+        val knowledge = k0.copy(
+            archives = k0.archives + folder,
+            folder = com.vossforge.slackoff.model.Knowledge.Folder("~/notes", "2026-12-03T10:00:00Z", 30),
+            main = listOf("notes/projects", "notes/decisions"),
+        )
+        val k = checkNotNull(page(Fixture.ownData.copy(knowledge = knowledge)).knowledge)
+        // the folder stands apart from the files given by hand
+        assertEquals(listOf("team-notes.zip"), k.archives.map { it.name })
+        val f = checkNotNull(k.folder)
+        assertEquals("~/notes", f.path)
+        assertEquals("12 files · read ${com.vossforge.slackoff.model.Words.ago("2026-12-03T10:00:00Z", Fixture.now)} · read again every 30 minutes; never changed", f.text)
+        assertEquals("Main folders: notes/projects, notes/decisions", f.main)
+        assertEquals(Deed.Send(Action("knowledge.sync")), f.sync?.does)
+        assertEquals(Deed.Send(Action("knowledge.remove", id = "f1")), f.disconnect?.does)
+        assertEquals("Disconnect this folder?", f.disconnect?.confirm?.title)
+        assertNull(f.problem)
+        assertFalse(k.open(false))
+
+        // while it is read again there is no button, and a folder that is gone opens the fold
+        val busy = checkNotNull(page(Fixture.ownData.copy(knowledge = knowledge.copy(syncing = true))).knowledge).folder
+        assertNull(busy?.sync)
+        assertEquals("Reading the folder…", busy?.syncing)
+        val gone = checkNotNull(page(Fixture.ownData.copy(knowledge = knowledge.copy(folder = knowledge.folder?.copy(problem = "The folder could not be read")))).knowledge)
+        assertEquals("▲ The folder could not be read", gone.folder?.problem)
+        assertTrue(gone.open(false))
+    }
+
+    @Test
+    fun `the snapshot brings the notes folder`() {
+        val s = checkNotNull(Snapshot.parse(
+            """{"knowledge":{"archives":[{"id":"f1","name":"notes","files":3,"bytes":10,"added":"2026-12-03T10:00:00Z","folder":"~/notes"}],""" +
+                """"folder":{"path":"~/notes","readAt":"2026-12-03T10:00:00Z","every":30},"syncing":true,"main":["notes/projects"],"folders":["notes/projects"]}}""",
+        ))
+        val k = checkNotNull(s.knowledge)
+        assertEquals(com.vossforge.slackoff.model.Knowledge.Folder("~/notes", "2026-12-03T10:00:00Z", 30), k.folder)
+        assertEquals("~/notes", k.archives[0].folder)
+        assertTrue(k.syncing)
+        assertEquals(listOf("notes/projects"), k.main)
+    }
+
+    @Test
     fun `how the assistant answers, and where the settings are`() {
         val p = page(Fixture.ownData)
         assertEquals("Detailed answers · in your words: “Short, plain sentences.”", p.answers(true))

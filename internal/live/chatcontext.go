@@ -119,7 +119,7 @@ func (l *Live) readContext(c model.ChatItem, thread, topic string) model.ChatCon
 		return failed(err)
 	}
 	channel, ts, _ := strings.Cut(c.ID, "/")
-	answer, err := l.chatRun(ctx, at, playbook.Connector, "", contextPrompt(at.use, channel, ts, thread, topic), nil, contextTimeout)
+	answer, err := l.chatRun(ctx, at, playbook.Connector, plainRules(playbook.Connector), nil, contextPrompt(at.use, channel, ts, thread, topic), nil, contextTimeout)
 	if err != nil {
 		return failed(err)
 	}

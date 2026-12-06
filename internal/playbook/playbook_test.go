@@ -64,14 +64,63 @@ func TestTheOwnersNotesAreInformationWithAPlace(t *testing.T) {
 	if bare, _ := Knowledge("/data/knowledge", " "); strings.Contains(bare, "in short") {
 		t.Error("a summary is announced where there is none")
 	}
-	long, _ := Knowledge("/data/knowledge", strings.Repeat("é", SummaryLimit+50)) // letters of more than one byte are cut whole
-	if n := strings.Count(long, "é"); n != SummaryLimit {
-		t.Errorf("%d letters of the summary were passed on, want %d", n, SummaryLimit)
+	long, _ := Knowledge("/data/knowledge", strings.Repeat("é", SummaryMax+50)) // letters of more than one byte are cut whole
+	if n := strings.Count(long, "é"); n != SummaryMax-2 || !strings.Contains(long, "é …") {
+		t.Errorf("%d letters of the summary were passed on, want %d", n, SummaryMax-2)
 	}
+}
+
+func TestEveryKindOfWorkThatWritesOrJudgesKnowsWhatTheOwnerGave(t *testing.T) {
 	for _, kind := range Kinds() {
-		if Knows(kind) != (kind == General || kind == Task) {
+		if Knows(kind) == (kind == App) {
 			t.Errorf("%s: wrong about using the owner's notes", kind)
 		}
+	}
+	for _, kind := range []Kind{General, Task, SecondReview, ColleagueReview, Handover, Connector, ChatSend} {
+		if !Knows(kind) {
+			t.Errorf("%s writes or judges and does not get the owner's notes", kind)
+		}
+	}
+	if Knows("nonsense") {
+		t.Error("an unknown kind of work knows")
+	}
+	text, _ := Knowledge("/data/knowledge", "")
+	if !strings.Contains(text, "judges a change by what the change does") || !strings.Contains(text, "Changes to code are only counted") {
+		t.Error("the rules do not say how a review and the index use the notes")
+	}
+}
+
+func TestTheSummaryIsCutAfterAWholeSentence(t *testing.T) {
+	text := "The shop sells tea. Rosa decides about prices. Sam writes the notes every Friday"
+	if got := CutAtSentence(text, 60); got != "The shop sells tea. Rosa decides about prices. …" {
+		t.Errorf("cut at a sentence: %q", got)
+	}
+	if got := CutAtSentence(text, 500); got != text {
+		t.Errorf("a short text was cut: %q", got)
+	}
+	if got := CutAtSentence("One paragraph without an end\n\nand another one that goes on", 45); got != "One paragraph without an end …" {
+		t.Errorf("cut at a paragraph: %q", got)
+	}
+	if got := CutAtSentence("words without any full stop in them at all", 20); got != "words without any …" {
+		t.Errorf("cut at a word: %q", got)
+	}
+	if got := CutAtSentence("v1.2 is out. Next", 11); got != "v1.2 is …" {
+		t.Errorf("a dot inside a word ends a sentence: %q", got)
+	}
+	if got := []rune(CutAtSentence(strings.Repeat("ж", 100), 10)); len(got) > 10 {
+		t.Errorf("a cut without spaces is longer than the limit: %q", string(got))
+	}
+}
+
+func TestEachProjectGetsRoomInTheSummary(t *testing.T) {
+	if SummaryBudget(0) != SummaryLimit || SummaryBudget(3) != SummaryLimit+3*SummaryPerProject || SummaryBudget(100) != SummaryMax {
+		t.Errorf("budgets: %d %d %d", SummaryBudget(0), SummaryBudget(3), SummaryBudget(100))
+	}
+	if all, each := SummaryWords(4); each != PerProjectWords || all != 250+4*PerProjectWords {
+		t.Errorf("words: %d %d", all, each)
+	}
+	if all, _ := SummaryWords(1000); all != 1200 {
+		t.Errorf("words for many projects: %d", all)
 	}
 }
 

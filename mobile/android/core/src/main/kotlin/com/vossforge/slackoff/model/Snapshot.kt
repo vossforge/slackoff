@@ -260,9 +260,11 @@ data class Snapshot(
             },
             knowledge = (o["knowledge"] as? JsonObject)?.let { k ->
                 Knowledge(
-                    archives = k.list("archives") { Knowledge.Archive(it.text("id"), it.text("name"), it.number("files"), it.long("bytes"), it.number("skipped"), it.text("added")) },
+                    archives = k.list("archives") { Knowledge.Archive(it.text("id"), it.text("name"), it.number("files"), it.long("bytes"), it.number("skipped"), it.text("added"), it.text("folder")) },
                     summary = k.text("summary"), summaryAt = k.text("summaryAt"), stale = k.flag("stale"), reading = k.flag("reading"),
                     problem = k.text("problem"), maxUpload = k.long("maxUpload"), pretend = k.flag("pretend"),
+                    folder = (k["folder"] as? JsonObject)?.let { f -> Knowledge.Folder(f.text("path"), f.text("readAt"), f.number("every"), f.text("problem")) },
+                    syncing = k.flag("syncing"), main = k.texts("main"),
                 )
             },
             learned = (o["learned"] as? JsonObject)?.let { l ->
@@ -362,8 +364,18 @@ data class Knowledge(
     val maxUpload: Long = 0,
     /** The test data: a chosen file stays on the phone, and only its name and size are sent. */
     val pretend: Boolean = false,
+    /** The owner's notes folder on the server's machine, read and never changed; null when none is connected. */
+    val folder: Folder? = null,
+    /** The folder is being read again now. */
+    val syncing: Boolean = false,
+    /** The folders the owner marked as main: read first and in full. */
+    val main: List<String> = emptyList(),
 ) {
-    data class Archive(val id: String, val name: String, val files: Int, val bytes: Long, val skipped: Int, val added: String)
+    /** [folder] is set on the archive that is a copy of the notes folder. */
+    data class Archive(val id: String, val name: String, val files: Int, val bytes: Long, val skipped: Int, val added: String, val folder: String = "")
+
+    /** Where the notes folder is, when it was last read, how often it is read again, and why the last reading failed. */
+    data class Folder(val path: String, val readAt: String = "", val every: Int = 0, val problem: String = "")
 }
 
 /**

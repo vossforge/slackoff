@@ -6,6 +6,7 @@ package live
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -676,9 +677,12 @@ func (l *Live) say(ctx context.Context, t *talk, j job) (runner.Result, bool) {
 // handover asks the agent for a note about its conversation so far, without
 // tools. When that fails the app writes the summary itself.
 func (l *Live) handover(ctx context.Context, t *talk, j job, session string) string {
-	rules, err := playbook.Rules(playbook.Handover, "")
+	rules, also, err := l.rulesFor(playbook.Handover, "") // the note names the owner's projects and people the way their notes do
 	if err != nil {
 		return l.recap(j.scope)
+	}
+	if len(also) > 0 && !slices.Contains(j.also, also[0]) {
+		j.also = append(slices.Clone(j.also), also...)
 	}
 	ctx, cancel := context.WithTimeout(ctx, handoverTimeout)
 	defer cancel()
