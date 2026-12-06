@@ -341,7 +341,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
             },
             "You approved this; the command to publish it is above.".takeIf { toApprove(p) && p.approved },
         ) + ways.filterIsInstance<WayOn.Note>().map { it.text },
-        offers = listOfNotNull(if (approves) approval(s, p, ready) else null) + ways.filterIsInstance<WayOn.Button>().map { it.offer },
+        offers = listOfNotNull(if (approves) approval(p, ready) else null) + ways.filterIsInstance<WayOn.Button>().map { it.offer },
         approveDisabled = approves && unfixed > 0,
     )
 }
@@ -353,9 +353,9 @@ private fun editor(p: PullRequest, own: Boolean, there: String): Editor {
             placeholder = "Your comment: the assistant answers here, under the line",
             hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
             discuss = "Comment",
-            // a note for colleagues is posted with the branch, which the app cannot do with one's own data yet
-            comment = if (own) "" else "Note for reviewers",
-            commentDone = if (own) null else "Kept. It is posted when you publish this branch",
+            // a note for colleagues would go with the branch, and the app publishes nothing
+            comment = "",
+            commentDone = null,
             onlyLocal = true,
             task = p.task,
             first = "Comment",
@@ -374,26 +374,11 @@ private fun editor(p: PullRequest, own: Boolean, there: String): Editor {
     )
 }
 
-/** The owner's yes to what is ready. With one's own data the app publishes nothing: the yes is recorded and the command to push is handed over. */
-private fun approval(s: Snapshot, p: PullRequest, ready: List<PullRequest>): Offer {
-    val approve = Action("task.approve", task = p.task)
-    if (s.isOwn) {
-        val lines = listOf("The app pushes nothing. After your yes you get the exact command to publish the branch yourself.") +
-            ready.map { "• ${it.title} — ${it.repo}, ${Names.branches(it.base, it.head)}" }
-        return Offer("Approve", confirm = Confirm("Approve these changes?", lines, yes = "Approve"), action = approve, then = Place.Task(p.task))
-    }
-    val waiting = s.lineNotes.count { n -> n.status == "waiting" && ready.any { it.id == n.pr } }
-    val lines = listOf("These changes will be published under your name:") + ready.map { "• ${it.title} — ${it.repo}, ${it.kind}" } +
-        "Code merges first; documentation and reports follow it." +
-        listOfNotNull(
-            when (waiting) {
-                0 -> null
-                1 -> "Your comment on the code is posted with them."
-                else -> "Your $waiting comments on the code are posted with them."
-            },
-            "With the test data nothing is really pushed.".takeIf { s.isDemo },
-        )
-    return Offer("Approve", confirm = Confirm("Approve and publish?", lines, yes = "Approve and publish"), action = approve)
+/** The owner's yes to what is ready. The app publishes nothing, with the test data as with one's own: the yes is recorded and the command to push is handed over. */
+private fun approval(p: PullRequest, ready: List<PullRequest>): Offer {
+    val lines = listOf("The app pushes nothing. After your yes you get the exact command to publish the branch yourself.") +
+        ready.map { "• ${it.title} — ${it.repo}, ${Names.branches(it.base, it.head)}" }
+    return Offer("Approve", confirm = Confirm("Approve these changes?", lines, yes = "Approve"), action = Action("task.approve", task = p.task), then = Place.Task(p.task))
 }
 
 /**
@@ -430,7 +415,7 @@ private fun threadBox(th: ReviewerThread, s: Snapshot, p: PullRequest, there: St
         return open.copy(draft = th.draftReply, draftNote = note, canSkip = true)
     }
     return open.copy(
-        noDraft = if (own) "" else "No reply drafted yet.", replyLabel = if (own) "Reply" else "Reply myself", canHand = p.task.isNotEmpty(), canSkip = own,
+        replyLabel = "Reply", canHand = p.task.isNotEmpty(), canSkip = true,
         skipDone = "Left unanswered until somebody writes there again",
     )
 }

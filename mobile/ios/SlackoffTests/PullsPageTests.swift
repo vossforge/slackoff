@@ -46,7 +46,7 @@ final class PullsPageTests: XCTestCase {
         XCTAssertEqual(page.groups[1].rows[2].next, "Reply to Priya Raman · 6 hours · Tomas Lind has not answered, Priya Raman commented")
         XCTAssertEqual(page.groups[6].rows[0], PullRow(
             id: "review:rr2", title: "Skeleton loaders instead of the eternal spinner",
-            facts: ["Elif Kaya", "lantern/web #392", "main ← grid-skeletons", "asked 3 hours ago"], next: "not started", to: .review("rr2")))
+            facts: ["Elif Kaya", "lantern/web #392", "main ← grid-skeletons", "asked 3 hours ago"], next: "Waits for your review", to: .review("rr2")))
     }
 
     func testWhatToBeCarefulAboutIsSaid() {
@@ -124,10 +124,10 @@ final class ChangesPageTests: XCTestCase {
             tree["reviewerThreads"] = threads
         }))
         let box = undrafted.threads[0]
-        XCTAssertEqual(box.noDraft, "No reply drafted yet.")
-        XCTAssertEqual(box.replyLabel, "Reply myself")
+        XCTAssertEqual(box.noDraft, "")
+        XCTAssertEqual(box.replyLabel, "Reply")
         XCTAssertTrue(box.canHand, "the comment can go to the assistant of the task")
-        XCTAssertFalse(box.canSkip)
+        XCTAssertTrue(box.canSkip, "the test data offers what one's own data offers")
     }
 
     func testALocalBranchIsTalkedOverWithTheAssistantAndApproved() throws {
@@ -155,16 +155,14 @@ final class ChangesPageTests: XCTestCase {
 
         XCTAssertEqual(p.editor, Editor(placeholder: "Your comment: the assistant answers here, under the line",
                                         hint: "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
-                                        discuss: "Comment", comment: "Note for reviewers", commentDone: "Kept. It is posted when you publish this branch",
+                                        discuss: "Comment", comment: "", commentDone: nil,
                                         onlyLocal: true, task: "LAN-204", first: "Comment"))
 
-        XCTAssertEqual(p.offers, [Offer(label: "Approve", confirm: Confirm(title: "Approve and publish?", lines: [
-            "These changes will be published under your name:",
-            "• Pay without finding the wallet — lantern/api, code",
-            "• Explain saved cards to future us — lantern/docs, docs",
-            "Code merges first; documentation and reports follow it.",
-            "With the test data nothing is really pushed.",
-        ], yes: "Approve and publish"), action: Action(type: "task.approve", task: "LAN-204"))])
+        XCTAssertEqual(p.offers, [Offer(label: "Approve", confirm: Confirm(title: "Approve these changes?", lines: [
+            "The app pushes nothing. After your yes you get the exact command to publish the branch yourself.",
+            "• Pay without finding the wallet — lantern/api, main ← agent/LAN-204-saved-cards",
+            "• Explain saved cards to future us — lantern/docs, main ← agent/LAN-204-saved-cards",
+        ], yes: "Approve"), action: Action(type: "task.approve", task: "LAN-204"), then: .task("LAN-204"))])
         XCTAssertFalse(p.approveDisabled)
     }
 
@@ -179,7 +177,6 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertEqual(p.settled, "1 resolved comment is hidden.")
         XCTAssertEqual(p.notes.map(\.id), ["n3"])
         XCTAssertEqual(p.notes[0].forReviewers, "For reviewers · posted when you publish this · 1 day ago")
-        XCTAssertEqual(p.offers.first?.confirm?.lines.contains("Your comment on the code is posted with them."), true)
         let all = try XCTUnwrap(page("lantern/api@agent/LAN-204-saved-cards", s, showSettled: true))
         XCTAssertTrue(all.notes[0].resolved)
     }

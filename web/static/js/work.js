@@ -237,7 +237,7 @@ function threadBox(th) {
     return false; // the box stays until the reply is confirmed
   };
   const mine = () => { const text = (state.drafts[key] ?? th.draftReply).trim(); if (text) publish(text); };
-  const own = isOwn(), of = pr(th.pr);
+  const of = pr(th.pr);
   // The comment goes to the assistant of the task that holds the pull request: to talk it over, or to fix it one of two ways.
   const hand = (mode, said) => async () => {
     const ok = await act({ type: "thread.work", id: th.id, mode }, said);
@@ -258,9 +258,9 @@ function threadBox(th) {
         h("button", { onclick: () => { state.open[key] = !editing; changed(); } }, editing ? "Cancel editing" : "Edit first"),
         h("button", { onclick: () => act({ type: "thread.skip", id: th.id }) }, "Do not reply")))
       : th.status === "open" ? (editing ? replyBox(key, { placeholder: "Your reply to " + person(th.person), label: "Publish my reply", onSend: publish })
-        : h("div", { class: "row" }, own ? null : h("span", { class: "muted" }, "No reply drafted yet."), replyButton(key, own ? "Reply" : "Reply myself", own ? "button primary" : "button"), work,
-          own ? [h("button", { onclick: () => act({ type: "thread.skip", id: th.id }, "Left unanswered until somebody writes there again") }, "Do not reply"),
-            hostLink(th.link, of?.host)] : null))
+        : h("div", { class: "row" }, replyButton(key, "Reply", "button primary"), work,
+          h("button", { onclick: () => act({ type: "thread.skip", id: th.id }, "Left unanswered until somebody writes there again") }, "Do not reply"),
+          hostLink(th.link, of?.host)))
         : h("p", { class: "muted" }, th.status === "published" ? "You published: " + th.ownerReply : th.status === "skipped" ? "You decided not to reply." : "You already replied: " + th.ownerReply));
 }
 
@@ -372,8 +372,7 @@ export function changesPage(id, query) {
       input(key, { rows: 3, placeholder: local ? "Your comment: the assistant answers here, under the line" : p.task ? "Your comment, or what to discuss about this line" : "Your comment on this line", "aria-label": `Comment on line ${line}`, autofocus: true,
         onkeydown: (e) => { if (isSend(e)) { e.preventDefault(); first(); } } }),
       h("div", { class: "row" },
-        local ? [h("button", { class: "primary", onclick: discuss }, "Comment ", sendKeys()), // a note for colleagues is posted with the branch, which the app cannot do with one's own data yet
-          isOwn() ? null : h("button", { onclick: comment, title: "Kept here and posted on the code host when you publish this branch" }, "Note for reviewers")]
+        local ? h("button", { class: "primary", onclick: discuss }, "Comment ", sendKeys()) // a note for colleagues would go with the branch, and the app publishes nothing
           : [h("button", { class: "primary", onclick: comment }, "Leave a comment ", sendKeys()),
               p.task ? h("button", { class: "with-icon button", onclick: discuss }, icon("spark"), "Discuss with the assistant") : null],
         h("button", { class: "quiet", onclick: close }, "Close"),
@@ -383,19 +382,11 @@ export function changesPage(id, query) {
   const toApprove = (x) => x.state === "ready" || x.unpublished === "ready"; // a local branch, or new commits of a published one
   const ready = siblings.filter(toApprove);
   const unfixed = siblings.reduce((n, x) => n + (prView(x.id).unfixedNotes || 0), 0);
-  const waitingComments = s.lineNotes.filter((n) => n.status === "waiting" && ready.some((x) => x.id === n.pr)).length;
-  // With one's own data the app publishes nothing: the owner's yes is recorded and the command to push is handed over.
-  const approve = () => isOwn() ? dialog("Approve these changes?",
+  // The app publishes nothing, with the test data as with one's own: the owner's yes is recorded and the command to push is handed over.
+  const approve = () => dialog("Approve these changes?",
     h("div", {}, h("p", {}, "The app pushes nothing. After your yes you get the exact command to publish the branch yourself."),
       h("ul", {}, ready.map((x) => h("li", {}, h("strong", {}, x.title), " — ", x.repo, ", ", branches(x))))),
-    "Approve", async () => { const ok = await act({ type: "task.approve", task: p.task }); if (ok) location.hash = "#/task/" + p.task; return ok; }) // the command is at the top of the task
-  : dialog("Approve and publish?",
-    h("div", {}, h("p", {}, "These changes will be published under your name:"),
-      h("ul", {}, ready.map((x) => h("li", {}, h("strong", {}, x.title), " — ", x.repo, ", ", x.kind))),
-      h("p", { class: "muted" }, "Code merges first; documentation and reports follow it."),
-      waitingComments ? h("p", {}, waitingComments === 1 ? "Your comment on the code is posted with them." : `Your ${waitingComments} comments on the code are posted with them.`) : null,
-      state.snap.app.mode === "demo" ? h("p", { class: "muted" }, "With the test data nothing is really pushed.") : null),
-    "Approve and publish", () => act({ type: "task.approve", task: p.task }));
+    "Approve", async () => { const ok = await act({ type: "task.approve", task: p.task }); if (ok) location.hash = "#/task/" + p.task; return ok; }); // the command is at the top of the task
 
   const files = state.diffs[id], nothing = Array.isArray(files) && !files.length;
   const tests = query.tab === "tests";
@@ -541,7 +532,7 @@ export function reviewPage(id) {
     h("header", { class: "page-head" },
       h("p", { class: "muted" }, `${prName(r)} · by ${person(r.author)} · ${branches(r)}`, r.tickets?.length ? " · " + r.tickets.join(", ") : ""),
       h("div", { class: "title-row" }, h("h1", {}, r.title), hostLink(r.link, r.host)), r.explanation ? h("p", {}, r.explanation) : null),
-    own && r.description ? box("Description", md(r.description), { key: "desc:" + id, open: false, pad: true }) : null,
+    r.description ? box("Description", md(r.description), { key: "desc:" + id, open: false, pad: true }) : null,
     r.verdict ? h("div", { class: "banner" }, r.verdict.kind === "approve" ? "You approved this pull request " : "You asked for changes ", ago(r.verdict.time), ".")
       : [own ? h("div", { class: "banner turn-mine" }, h("span", { class: "grow" }, h("strong", {}, person(r.author) + " asks for your review"),
         h("span", { class: "muted" }, " · asked " + ago(r.time) + ". Select a line to comment on it; nothing is posted until you send the review."))) : null,

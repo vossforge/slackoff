@@ -46,7 +46,7 @@ struct PullRow: Equatable, Identifiable, Sendable {
 extension Names {
     static let checkStates = ["ok": "checks passed", "fail": "checks failing", "running": "checks running", "none": "no checks", "unknown": "checks not readable"]
     static let checkGlyphs = ["ok": "✓", "fail": "✕", "running": "●", "none": "○", "unknown": "?"]
-    static let reviewStates = ["new": "not started", "starting": "the assistant is starting", "working": "the assistant is working",
+    static let reviewStates = ["new": "Waits for your review", "starting": "the assistant is starting", "working": "the assistant is working",
                                "ready": "the assistant's review is ready", "error": "stopped with an error"]
 
     /// "main ← feature": the branch it merges into first, as the code host shows it.
@@ -115,7 +115,7 @@ extension PullsPage {
                      "asked " + Words.ago(r.time, now: now)]
         row.next = r.judged ? (r.verdict == "approve" ? "You approved it " : "You asked for changes ") + Words.ago(r.verdictTime, now: now)
             : !r.drafts.isEmpty ? (r.drafts.count == 1 ? "One comment is not posted yet" : "\(r.drafts.count) comments are not posted yet")
-            : s.isOwn ? "Waits for your review" : Names.reviewStates[r.status] ?? r.status
+            : Names.reviewStates[r.status] ?? r.status
         return row
     }
 }

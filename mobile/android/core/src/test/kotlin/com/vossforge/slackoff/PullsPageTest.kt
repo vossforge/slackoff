@@ -70,7 +70,7 @@ class PullsPageTest {
         assertEquals(
             PullRow(
                 "review:rr2", "Skeleton loaders instead of the eternal spinner",
-                facts = listOf("Elif Kaya", "lantern/web #392", "main ← grid-skeletons", "asked 3 hours ago"), next = "not started", to = Place.Review("rr2"),
+                facts = listOf("Elif Kaya", "lantern/web #392", "main ← grid-skeletons", "asked 3 hours ago"), next = "Waits for your review", to = Place.Review("rr2"),
             ),
             page.groups[6].rows[0],
         )

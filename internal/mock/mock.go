@@ -188,6 +188,9 @@ func (m *Mock) Facts() model.Facts {
 	for i := range f.LineNotes {
 		fillDialogue(&f.LineNotes[i])
 	}
+	for i := range f.Tasks {
+		f.Tasks[i].Closing = closing(f.Tasks[i], f.PullRequests)
+	}
 	var picks model.Picks
 	data, _ = json.Marshal(m.picks())
 	_ = json.Unmarshal(data, &picks)
@@ -1168,29 +1171,20 @@ func (m *Mock) do(a action.Action) error {
 					return refuse("Some of your notes are not fixed yet")
 				}
 			}
-			if pr.State == model.PRReady {
+			if pr.State == model.PRReady && !pr.Approved {
 				ready = append(ready, pr)
 			}
 		}
 		if len(ready) == 0 {
 			return refuse("Nothing is ready to approve on this task")
 		}
+		// As with one's own data: the app pushes nothing. The owner's yes is
+		// kept and the command that publishes the branch is handed over;
+		// the owner's notes for reviewers wait for that push.
 		for _, pr := range ready {
-			// In real use the owner pushes the branch and the code host
-			// reports the pull request; the demo skips the push.
-			m.st.Seq++
-			pr.Number = 500 + m.st.Seq
-			pr.State, pr.Updated = model.PRPublished, now
-			pr.Link = fmt.Sprintf("https://code.example.test/%s/pull/%d", pr.Repo, pr.Number)
-			pr.CI = model.CI{State: model.CIOk}
-			for i := range m.st.LineNotes { // the owner's own comments waited for this
-				if n := &m.st.LineNotes[i]; n.PR == pr.ID && n.Status == model.NoteWaiting {
-					n.Status = model.NotePosted
-				}
-			}
+			pr.Approved, pr.Publish, pr.Updated = true, "git push -u origin "+pr.Head, now
 		}
-		m.restage(t.Key)
-		m.step(t, "You approved the changes; they are published", "done")
+		m.step(t, "You approved the changes. Publishing is yours, with the command on the page", "done")
 
 	case "task.fixConflicts":
 		t := m.task(a.Task)
@@ -1206,6 +1200,25 @@ func (m *Mock) do(a action.Action) error {
 			m.say(conv, "assistant", "The conflict is resolved and committed locally. Push the branch yourself when you are ready; nothing was pushed.", "Merged the fresh base", "Ran the tests of the touched code")
 			m.conversation(conv).State = model.ConvDone
 		})
+
+	case "task.close":
+		t := m.task(a.Task)
+		switch {
+		case t == nil:
+			return errNotFound
+		case t.Closed:
+			return nil
+		}
+		for _, ag := range m.st.Assistant.Agents {
+			if ag.Task == t.Key {
+				return refuse("The assistant is at work on this task; stop it first")
+			}
+		}
+		if c := closing(*t, m.st.PullRequests); c != nil && !c.Safe && a.Mode != action.CloseLose {
+			return refuse("%s Close it only if that may go.", c.Text)
+		}
+		t.Closed, t.Awaiting, t.Problem = true, nil, ""
+		m.say("task:"+t.Key, "event", "You closed the task.")
 
 	case "task.release":
 		t := m.task(a.Task)
@@ -1471,4 +1484,30 @@ func set[T any](dst *T, src *T) {
 	if src != nil {
 		*dst = *src
 	}
+}
+
+// closing says what closing a task would lose, as with one's own data:
+// only commits that were never published exist nowhere but here.
+func closing(t model.Task, prs []model.PullRequest) *model.Closing {
+	if t.Closed {
+		return nil
+	}
+	if !t.Started {
+		return &model.Closing{Safe: true, Text: "Nothing was built for this task yet."}
+	}
+	merged, local := true, false
+	for _, p := range prs {
+		if p.Task != t.Key {
+			continue
+		}
+		merged = merged && p.State == model.PRMerged
+		local = local || p.Number == 0
+	}
+	switch {
+	case local:
+		return &model.Closing{Text: "The commits of this task were never published. They exist only on this machine and will be lost."}
+	case merged:
+		return &model.Closing{Safe: true, Text: "Its changes are merged."}
+	}
+	return &model.Closing{Safe: true, Text: "Its commits are published and stay on the code host."}
 }

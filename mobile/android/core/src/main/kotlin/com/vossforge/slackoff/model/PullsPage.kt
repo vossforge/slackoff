@@ -90,7 +90,6 @@ private fun row(r: ReviewRequest, s: Snapshot, now: Instant) = PullRow(
     next = when {
         r.judged -> (if (r.verdict == "approve") "You approved it " else "You asked for changes ") + Words.ago(r.verdictTime, now)
         r.drafts.isNotEmpty() -> if (r.drafts.size == 1) "One comment is not posted yet" else "${r.drafts.size} comments are not posted yet"
-        s.isOwn -> "Waits for your review"
         else -> Names.reviewStates[r.status] ?: r.status
     },
     to = Place.Review(r.id),

@@ -253,7 +253,7 @@ export function home() {
 
 const GROUPS = [["problem", "Failing checks or a conflict"], ["mine", "Needs you"], ["merge", "Ready to merge"], ["waiting", "Waiting for others"], ["draft", "Drafts"], ["assistant", "The assistant is on it"], ["local", "Local, not published yet"]];
 const NEEDS_ME = new Set(["problem", "mine", "merge"]); // these groups are open from the start
-const REVIEW_STATE = { new: "not started", starting: "the assistant is starting", working: "the assistant is working", ready: "the assistant's review is ready", error: "stopped with an error" };
+const REVIEW_STATE = { new: "Waits for your review", starting: "the assistant is starting", working: "the assistant is working", ready: "the assistant's review is ready", error: "stopped with an error" };
 
 function requestRow(r) {
   return h("article", { class: "pr-row" }, source("pr", r.host),
@@ -261,7 +261,7 @@ function requestRow(r) {
       h("a", { class: "title", href: "#/review/" + r.id }, r.title),
       h("div", { class: "meta" }, h("span", {}, person(r.author)), h("span", {}, prName(r)), h("span", {}, branches(r)), h("span", {}, "asked " + ago(r.time))),
       h("p", { class: "next" }, r.verdict ? (r.verdict.kind === "approve" ? "You approved it " : "You asked for changes ") + ago(r.verdict.time)
-        : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : isOwn() ? "Waits for your review" : REVIEW_STATE[r.status] || r.status)),
+        : r.drafts.length ? (r.drafts.length === 1 ? "One comment is not posted yet" : `${r.drafts.length} comments are not posted yet`) : REVIEW_STATE[r.status] || r.status)),
     r.verdict ? null : way("#/review/" + r.id, "Open the review"));
 }
 

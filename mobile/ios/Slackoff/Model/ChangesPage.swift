@@ -448,8 +448,7 @@ extension ChangesPage {
             editor.placeholder = "Your comment: the assistant answers here, under the line"
             editor.hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted."
             editor.discuss = "Comment"
-            // a note for colleagues is posted with the branch, which the app cannot do with one's own data yet
-            if !own { editor.comment = "Note for reviewers"; editor.commentDone = "Kept. It is posted when you publish this branch" }
+            // a note for colleagues would go with the branch, and the app publishes nothing
             editor.first = editor.discuss
         } else { // once published, a comment is for the people there
             editor.placeholder = p.task.isEmpty ? "Your comment on this line" : "Your comment, or what to discuss about this line"
@@ -469,20 +468,12 @@ extension ChangesPage {
         if toApprove(p), !p.approved, !p.task.isEmpty {
             approveDisabled = unfixed > 0
             let approve = Action(type: "task.approve", task: p.task)
-            if own { // with one's own data the app publishes nothing: the yes is recorded and the command to push is handed over
-                offers.append(Offer(label: "Approve", confirm: Confirm(
-                    title: "Approve these changes?",
-                    lines: ["The app pushes nothing. After your yes you get the exact command to publish the branch yourself."]
-                        + ready.map { "• \($0.title) — \($0.repo), \(Names.branches(base: $0.base, head: $0.head))" },
-                    yes: "Approve"), action: approve, then: .task(p.task)))
-            } else {
-                let waiting = s.lineNotes.filter { n in n.status == "waiting" && ready.contains { $0.id == n.pr } }.count
-                var lines = ["These changes will be published under your name:"] + ready.map { "• \($0.title) — \($0.repo), \($0.kind)" }
-                lines.append("Code merges first; documentation and reports follow it.")
-                if waiting > 0 { lines.append(waiting == 1 ? "Your comment on the code is posted with them." : "Your \(waiting) comments on the code are posted with them.") }
-                if s.isDemo { lines.append("With the test data nothing is really pushed.") }
-                offers.append(Offer(label: "Approve", confirm: Confirm(title: "Approve and publish?", lines: lines, yes: "Approve and publish"), action: approve))
-            }
+            // the app publishes nothing, with the test data as with one's own: the yes is recorded and the command to push is handed over
+            offers.append(Offer(label: "Approve", confirm: Confirm(
+                title: "Approve these changes?",
+                lines: ["The app pushes nothing. After your yes you get the exact command to publish the branch yourself."]
+                    + ready.map { "• \($0.title) — \($0.repo), \(Names.branches(base: $0.base, head: $0.head))" },
+                yes: "Approve"), action: approve, then: .task(p.task)))
         }
         for way in [s.merging(p), s.fixingConflict(p, now: now)] {
             switch way {
@@ -527,10 +518,9 @@ extension ChangesPage {
             box.draftNote = "The assistant drafted this reply:" + (p.unpublished.isEmpty ? "" : " The change it speaks of is not published yet.")
             box.canSkip = true
         } else {
-            box.noDraft = own ? "" : "No reply drafted yet."
-            box.replyLabel = own ? "Reply" : "Reply myself"
+            box.replyLabel = "Reply"
             box.canHand = !p.task.isEmpty
-            box.canSkip = own
+            box.canSkip = true
             box.skipDone = "Left unanswered until somebody writes there again"
         }
         return box

@@ -109,10 +109,10 @@ class ChangesPageTest {
 
         val undrafted = checkNotNull(page("lantern/web#388", Fixture.changed { tree -> tree.at("reviewerThreads", 0) { it.with("draftReply", "") } }))
         val box = undrafted.threads[0]
-        assertEquals("No reply drafted yet.", box.noDraft)
-        assertEquals("Reply myself", box.replyLabel)
+        assertEquals("", box.noDraft)
+        assertEquals("Reply", box.replyLabel)
         assertTrue("the comment can go to the assistant of the task", box.canHand)
-        assertFalse(box.canSkip)
+        assertTrue("the test data offers what one's own data offers", box.canSkip)
     }
 
     @Test
@@ -152,24 +152,22 @@ class ChangesPageTest {
             Editor(
                 placeholder = "Your comment: the assistant answers here, under the line",
                 hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
-                discuss = "Comment", comment = "Note for reviewers", commentDone = "Kept. It is posted when you publish this branch",
+                discuss = "Comment", comment = "", commentDone = null,
                 onlyLocal = true, task = "LAN-204", first = "Comment",
             ),
             p.editor,
         )
 
         val asks = Confirm(
-            "Approve and publish?",
+            "Approve these changes?",
             listOf(
-                "These changes will be published under your name:",
-                "• Pay without finding the wallet — lantern/api, code",
-                "• Explain saved cards to future us — lantern/docs, docs",
-                "Code merges first; documentation and reports follow it.",
-                "With the test data nothing is really pushed.",
+                "The app pushes nothing. After your yes you get the exact command to publish the branch yourself.",
+                "• Pay without finding the wallet — lantern/api, main ← agent/LAN-204-saved-cards",
+                "• Explain saved cards to future us — lantern/docs, main ← agent/LAN-204-saved-cards",
             ),
-            yes = "Approve and publish",
+            yes = "Approve",
         )
-        assertEquals(listOf(Offer("Approve", confirm = asks, action = Action("task.approve", task = "LAN-204"))), p.offers)
+        assertEquals(listOf(Offer("Approve", confirm = asks, action = Action("task.approve", task = "LAN-204"), then = Place.Task("LAN-204"))), p.offers)
         assertFalse(p.approveDisabled)
     }
 
@@ -180,7 +178,6 @@ class ChangesPageTest {
         assertEquals("1 resolved comment is hidden.", p.settled)
         assertEquals(listOf("n3"), p.notes.map { it.id })
         assertEquals("For reviewers · posted when you publish this · 1 day ago", p.notes[0].forReviewers)
-        assertEquals(true, p.offers.firstOrNull()?.confirm?.lines?.contains("Your comment on the code is posted with them."))
         val all = checkNotNull(page(savedCards, s, showSettled = true))
         assertTrue(all.notes[0].resolved)
     }

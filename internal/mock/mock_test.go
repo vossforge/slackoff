@@ -445,8 +445,8 @@ func TestACommentOnALocalBranchWaitsForPublishing(t *testing.T) {
 		t.Fatal("the owner's own comment must not count as a note the assistant still fixes")
 	}
 	h.mustDo(action.Action{Type: "task.approve", Task: local.Task})
-	if last().Status != model.NotePosted {
-		t.Fatalf("after publishing the comment is %+v", last())
+	if last().Status != model.NoteWaiting { // the app pushes nothing, so nothing is posted either
+		t.Fatalf("after the approval the comment is %+v", last())
 	}
 }
 
@@ -724,22 +724,32 @@ func TestMergingEverythingClosesTheTaskAFewSecondsLater(t *testing.T) {
 	}
 }
 
-func TestApprovePublishesEveryReadyBranchOfTheTask(t *testing.T) {
+func TestApproveHandsOverTheCommandAndPushesNothing(t *testing.T) {
 	h := newHarness(t, "")
 	h.mustDo(action.Action{Type: "task.approve", Task: "LAN-204"})
 	f, d := h.derived()
 	for _, p := range f.PullRequests {
-		if p.Task == "LAN-204" && (p.State != model.PRPublished || p.Number == 0 || !strings.HasPrefix(p.Link, "https://")) {
-			t.Fatalf("%s: state=%s number=%d", p.ID, p.State, p.Number)
+		if p.Task == "LAN-204" && p.State == model.PRReady && (!p.Approved || p.Number != 0 || !strings.HasPrefix(p.Publish, "git push -u origin ")) {
+			t.Fatalf("%s: approved=%v number=%d publish=%q", p.ID, p.Approved, p.Number, p.Publish)
 		}
 	}
-	if task := findTask(f, "LAN-204"); task.Stage != 3 || task.StageDates[3] == nil {
-		t.Fatalf("stage = %d", task.Stage)
-	}
-	if d.Tasks["LAN-204"].Turn != rules.Colleagues {
-		t.Fatalf("turn = %q", d.Tasks["LAN-204"].Turn)
+	if d.Tasks["LAN-204"].Turn != rules.Mine {
+		t.Fatalf("turn = %q: publishing is the owner's", d.Tasks["LAN-204"].Turn)
 	}
 	h.refused(action.Action{Type: "task.approve", Task: "LAN-204"}, "Nothing is ready")
+}
+
+func TestClosingATaskSaysWhatIsLost(t *testing.T) {
+	h := newHarness(t, "")
+	c := findTask(h.Facts(), "LAN-204").Closing
+	if c == nil || c.Safe {
+		t.Fatalf("a task with a local branch closes safely: %+v", c)
+	}
+	h.refused(action.Action{Type: "task.close", Task: "LAN-204"}, "never published")
+	h.mustDo(action.Action{Type: "task.close", Task: "LAN-204", Mode: action.CloseLose})
+	if tk := findTask(h.Facts(), "LAN-204"); !tk.Closed || tk.Closing != nil {
+		t.Fatalf("closed=%v closing=%+v", tk.Closed, tk.Closing)
+	}
 }
 
 func TestQuestions(t *testing.T) {
