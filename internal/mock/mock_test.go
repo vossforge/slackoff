@@ -155,6 +155,27 @@ func TestSeedTimesAreRelativeToNow(t *testing.T) {
 	}
 }
 
+// Every error of the test data says all a source can say of it, so the
+// opened error shows each line.
+func TestSeedErrorsHaveFullDetails(t *testing.T) {
+	h := newHarness(t, "")
+	groups := h.Facts().Errors.Groups
+	if len(groups) == 0 {
+		t.Fatal("the test data has no errors")
+	}
+	for _, g := range groups {
+		d := g.Detail
+		if d == nil || d.Message == "" || d.Stack == "" || d.Where == "" || d.Service == "" || d.Environment == "" || d.Count == 0 ||
+			d.FirstSeen == nil || d.LastSeen == nil {
+			t.Errorf("%s: detail = %+v", g.ID, d)
+			continue
+		}
+		if d.FirstSeen.After(*d.LastSeen) || d.LastSeen.After(h.clock) {
+			t.Errorf("%s: seen from %v to %v, now %v", g.ID, d.FirstSeen, d.LastSeen, h.clock)
+		}
+	}
+}
+
 func TestFactsAreAPrivateCopyWithoutNoteTexts(t *testing.T) {
 	h := newHarness(t, "")
 	f := h.Facts()

@@ -550,17 +550,32 @@ const ERROR_FILTERS = [["open", "All"], ["new", "Nobody reacted"], ["reacted", "
 const ERROR_STATE = { new: ["Nobody reacted", "pill pill-changes"], reacted: ["Somebody reacted", "pill"], mine: ["", "pill pill-open"], hidden: ["Hidden", "pill"] };
 const errorState = (g) => g.mark === "fine" ? "hidden" : g.mark ? "mine" : g.reacted ? "reacted" : "new";
 
+/**
+ * The message and the stack, each said once: the message is left out where
+ * it is the error's line already shown, and a stack that starts with the
+ * message, or with that line, starts after it.
+ */
+export function errorMessage(text, d) {
+  const said = (text || "").trim(), message = (d?.message || "").trim();
+  let stack = (d?.stack || "").replace(/^\s*\n/, "").trimEnd();
+  for (const head of [message, said]) {
+    if (head && stack.trimStart().startsWith(head)) stack = stack.trimStart().slice(head.length).replace(/^[ \t]*\r?\n/, "");
+  }
+  return { message: message && message !== said ? message : "", stack: stack.trim() ? stack : "" };
+}
+
 // What the source told of one error, behind the row's fold: the row itself stays one line.
 export function errorDetails(g) {
   const d = g.detail, from = g.source || "the source";
   const line = (k, v) => v ? h("div", {}, h("span", { class: "muted" }, k + ": "), v) : null;
   const days = (g.days || []).map((x) => `${x.day} ×${x.count}`).join(" · ");
+  const { message, stack } = errorMessage(g.text, d);
   return h("div", { class: "err-detail" },
     h("p", {}, g.text),
     line("Days", (g.days || []).length > 1 ? days : ""),
     d ? [
-      d.message ? h("pre", {}, d.message) : null,
-      d.stack ? h("pre", { class: "stack" }, d.stack) : null,
+      message ? h("pre", {}, message) : null,
+      stack ? h("pre", { class: "stack" }, stack) : null,
       line("Where", d.where), line("Service", d.service), line("Environment", d.environment),
       line("First seen", d.firstSeen ? new Date(d.firstSeen).toISOString().slice(0, 16).replace("T", " ") + " UTC" : ""),
       line("Last seen", d.lastSeen ? new Date(d.lastSeen).toISOString().slice(0, 16).replace("T", " ") + " UTC" : ""),

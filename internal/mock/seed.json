@@ -601,7 +601,7 @@
         "text": "ERROR payment: provider call timed out after 10s (route /pay)",
         "logs": "https://logs.example.test/search?q=payment-timeout",
         "source": "#alerts",
-        "detail": {"message": "ERROR payment: provider call timed out after 10s (route /pay)", "stack": "payments/client.go:88 in Charge\npayments/handler.go:41 in Pay", "where": "payments/client.go:88", "service": "payments", "environment": "production", "count": 3},
+        "detail": {"message": "ERROR payment: provider call timed out after 10s (route /pay)", "stack": "payments/client.go:88 in Charge\npayments/handler.go:41 in Pay", "where": "payments/client.go:88", "service": "payments", "environment": "production", "firstSeen": "@-1d", "lastSeen": "@-3h", "count": 3},
         "reacted": false, "mark": null,
         "alerts": [
           { "time": "@-3h", "link": "https://chat.example.test/archives/alerts/p5001" },
@@ -614,6 +614,7 @@
         "text": "WARN indexer: lag above 15 minutes",
         "logs": "https://logs.example.test/search?q=index-lag",
         "source": "#alerts",
+        "detail": {"message": "WARN indexer: lag above 15 minutes", "stack": "indexer/worker.go:212 in drain\nindexer/worker.go:97 in Run\nindexer/main.go:30 in main", "where": "indexer/worker.go:212", "service": "search-indexer", "environment": "production", "firstSeen": "@-9h", "lastSeen": "@-9h", "count": 1},
         "reacted": true, "mark": "on_it",
         "alerts": [ { "time": "@-9h", "link": "https://chat.example.test/archives/alerts/p4985" } ]
       },
@@ -622,6 +623,7 @@
         "text": "ERROR resizer: out of memory while resizing a 60 MP image",
         "logs": "https://logs.example.test/search?q=resizer-oom",
         "source": "#alerts",
+        "detail": {"message": "ERROR resizer: out of memory while resizing a 60 MP image", "stack": "ERROR resizer: out of memory while resizing a 60 MP image\n    at scale (resizer/scale.js:58:11)\n    at resize (resizer/index.js:24:5)\n    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)", "where": "resizer/scale.js:58", "service": "image-resizer", "environment": "production", "firstSeen": "@-3d", "lastSeen": "@-3d", "count": 1},
         "reacted": true, "mark": null,
         "alerts": [ { "time": "@-3d", "link": "https://chat.example.test/archives/alerts/p4801" } ]
       }
