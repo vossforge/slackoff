@@ -392,7 +392,7 @@ private fun Documents(page: ProjectPage) {
                 }
                 if (open != null) {
                     Spacer(Modifier.width(8.dp))
-                    if (link != null && to == null) Text("↗", style = Type.small, color = palette.soft) else Chevron(false, palette.soft)
+                    if (link != null && to == null) LineIcon(LineIcons.arrowOut, 13, palette.soft, weight = 1.9f) else Chevron(false, palette.soft)
                 }
             }
         }

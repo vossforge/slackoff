@@ -113,7 +113,9 @@ fun KnowledgeView(part: KnowledgePart) {
             unpacking = false
         }
     }
-    Fold(part.line, open = part.open(shown.knowledgeOpen), wrong = part.problem != null, toggle = { phone.store.openKnowledge(it) }) {
+    // named at the start (systemPart Knowledge), it opens, as on the iPhone
+    val named = LocalLaunch.current.systemPart?.trim()?.lowercase()?.startsWith("knowledge") == true
+    Fold(part.line, open = named || part.open(shown.knowledgeOpen), wrong = part.problem != null, toggle = { phone.store.openKnowledge(it) }) {
         for (a in part.archives) {
             RowCard {
                 Text(a.name, style = Type.title)
@@ -146,13 +148,16 @@ fun LearnedView(part: LearnedPart) {
     val phone = LocalPhone.current
     val busy = rememberBusy()
     val asking = rememberAsking()
-    Text(LearnedPart.LEAD, style = Type.small, color = palette.soft)
-    Flow {
-        part.studying?.let { studying ->
-            Text(studying, style = Type.small, color = palette.soft)
-            part.stop?.let { stop -> PlainButton(KnowledgePart.STOP) { phone.send(busy, stop) } }
+    // the words and the way to learn more stand in a card of their own, as on the iPhone
+    RowCard {
+        Text(LearnedPart.LEAD, style = Type.body)
+        part.studying?.let { Text(it, style = Type.small, color = palette.soft) }
+        if (part.stop != null || part.study != null) {
+            Flow(Modifier.padding(top = 4.dp)) {
+                part.stop?.let { stop -> if (part.studying != null) PlainButton(KnowledgePart.STOP) { phone.send(busy, stop) } }
+                part.study?.let { SendButton(it, busy, asking) }
+            }
         }
-        part.study?.let { SendButton(it, busy, asking) }
     }
     for (note in part.notes) LearnedNote(note)
 }

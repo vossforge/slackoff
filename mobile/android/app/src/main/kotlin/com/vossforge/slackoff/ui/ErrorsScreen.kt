@@ -118,11 +118,7 @@ private fun ErrorRowView(row: ErrorRow) {
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 for ((label, link) in listOf("Logs" to row.logs, "Alert" to row.alert)) {
                     if (link == null) continue
-                    Text(
-                        "$label ↗",
-                        Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
-                        style = Type.body, color = palette.accent,
-                    )
+                    ArrowLink(label, LineIcons.arrowOut) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
                 }
             }
         }
@@ -142,16 +138,13 @@ private fun ErrorDetailsView(d: ErrorDetails) {
             d.message?.let { Text(it, block, style = mono) }
             d.stack?.let { Text(it, block.horizontalScroll(rememberScrollState()), style = mono, softWrap = false) }
             for ((name, value) in d.lines) Line(name, value)
-            d.none?.let { Text(it, style = Type.small, color = palette.soft) }
+            d.none?.let { Text(it, style = Type.body, color = palette.soft) }
         }
     }
     val link = d.link
-    if (d.open != null && link != null) {
-        Text(
-            d.open + " ↗",
-            Modifier.clickable(role = Role.Button) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.heightIn(min = 48.dp).padding(vertical = 8.dp),
-            style = Type.body, color = palette.accent,
-        )
+    val open = d.open
+    if (open != null && link != null) {
+        ArrowLink(open, LineIcons.arrowOut) { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
     }
 }
 
@@ -164,6 +157,7 @@ private fun Line(name: String, value: String) {
             withStyle(SpanStyle(color = soft)) { append("$name: ") }
             append(value)
         },
-        style = Type.small, color = palette.ink,
+        // the size of the iPhone's lines
+        style = Type.body, color = palette.ink,
     )
 }

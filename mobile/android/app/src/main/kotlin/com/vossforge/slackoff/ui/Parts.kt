@@ -530,15 +530,31 @@ fun Spark(size: Int = 14, colour: Color = palette.accent) {
 /** An accent link that leads to another page. */
 @Composable
 fun LeadLink(label: String, underline: Boolean = false, modifier: Modifier = Modifier, small: Boolean = false, go: () -> Unit) {
+    if (!underline) return ArrowLink(label, LineIcons.arrowRight, Type.button, modifier, go)
     Text(
-        if (underline) label else "$label →",
+        label,
         modifier
             .clickable(role = Role.Button, onClick = go)
             .heightIn(min = 48.dp)
             .padding(vertical = 8.dp),
-        style = if (underline) (if (small) Type.small else Type.body).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) else Type.button,
+        style = (if (small) Type.small else Type.body).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
         color = palette.accent,
     )
+}
+
+/** An accent link with its arrow drawn at the size of its words: → to another page, ↗ out of the app. */
+@Composable
+fun ArrowLink(label: String, arrow: List<String>, style: androidx.compose.ui.text.TextStyle = Type.body, modifier: Modifier = Modifier, go: () -> Unit) {
+    Row(
+        modifier
+            .clickable(role = Role.Button, onClick = go)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = style, color = palette.accent)
+        LineIcon(arrow, style.fontSize.value.toInt(), palette.accent, Modifier.padding(start = 6.dp), weight = 1.9f)
+    }
 }
 
 internal fun DrawScope.stroke(width: Float) = Stroke(width.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -562,16 +578,19 @@ internal fun DrawScope.spark(colour: Color) {
 internal object LineIcons {
     val spark = listOf("M8 1.8 9.5 6.5 14.2 8 9.5 9.5 8 14.2 6.5 9.5 1.8 8 6.5 6.5Z")
     val refresh = listOf("M13 8a5 5 0 0 1-8.6 3.5", "M3 8a5 5 0 0 1 8.6-3.5", "M11.7 1.9v2.7H9", "M4.3 14.1v-2.7H7")
+    // as the iPhone's arrow.right and arrow.up.right
+    val arrowRight = listOf("M2.5 8h11", "M9 3.5 13.5 8 9 12.5")
+    val arrowOut = listOf("M4 12 12 4", "M5.5 4H12v6.5")
 }
 
 /** One of the browser client's line icons, in thin round lines as there. */
 @Composable
-fun LineIcon(paths: List<String>, size: Int = 16, colour: Color = palette.ink, modifier: Modifier = Modifier) {
+fun LineIcon(paths: List<String>, size: Int = 16, colour: Color = palette.ink, modifier: Modifier = Modifier, weight: Float = 1.4f) {
     val drawn = remember(paths) { paths.map { androidx.compose.ui.graphics.vector.PathParser().parsePathString(it).toPath() } }
     Canvas(modifier.size(size.dp)) {
         val unit = this.size.width / 16f
         scale(unit, unit, androidx.compose.ui.geometry.Offset.Zero) {
-            for (p in drawn) drawPath(p, colour, style = Stroke(1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            for (p in drawn) drawPath(p, colour, style = Stroke(weight, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
