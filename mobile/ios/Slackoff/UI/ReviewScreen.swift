@@ -82,6 +82,21 @@ struct ReviewScreen: View {
                 Text("The assistant's review").font(Type.section).accessibilityAddTraits(.isHeader).padding(.top, 6)
                 assistant(page)
             }
+            if let testing = page.testing {
+                // the assistant runs the tests and lint on the head in a folder of its own; nothing is pushed or posted
+                Text("Tests").font(Type.section).accessibilityAddTraits(.isHeader).padding(.top, 6)
+                Text(Testing.note).font(Type.small).foregroundStyle(Palette.soft)
+                if !testing.running.isEmpty {
+                    HStack(spacing: 8) {
+                        BreathingDot()
+                        Text(testing.running).font(Type.body)
+                    }
+                }
+                if let offer = testing.offer {
+                    Flow { Button(offer.label) { run(offer.action, done: offer.done) }.buttonStyle(PlainButton()) }.disabled(busy)
+                }
+                if let report = testing.report { TestReportView(report: report) }
+            }
             if !page.whole.isEmpty {
                 Text("Comments on the whole pull request").font(Type.section).accessibilityAddTraits(.isHeader).padding(.top, 6)
                 ForEach(page.whole) { box in
@@ -192,10 +207,10 @@ struct ReviewScreen: View {
         .bottomBar()
     }
 
-    private func run(_ action: Action) {
+    private func run(_ action: Action, done: String? = nil) {
         busy = true
         Task {
-            await store.act(action)
+            await store.act(action, done: done)
             busy = false
         }
     }

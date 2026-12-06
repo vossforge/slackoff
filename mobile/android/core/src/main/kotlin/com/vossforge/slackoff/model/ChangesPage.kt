@@ -55,7 +55,41 @@ fun Snapshot.merging(p: PullRequest): WayOn? {
     )
 }
 
-/** Whether she may close it from here: one of her own pull requests, published and still open. */
+/** "Run checks again" on the code host, while some failed, were cancelled or went stale; null otherwise. */
+fun rerunning(p: PullRequest): Offer? {
+    if (p.number == 0 || !p.checksAgain || p.rerunning) return null
+    return Offer("Run checks again", primary = false, action = Action("pr.rerunChecks", pr = p.id), done = "Asked ${Names.codeHost(p.host)} to run the checks again")
+}
+
+/**
+ * The assistant's tests of a published pull request, the owner's own or one under review: "Test it", or that it runs, and its last report.
+ * It runs the tests and lint on the head in a folder of its own and pushes and posts nothing.
+ *
+ * @property offer "Test it"; null while it runs.
+ * @property running "Testing…" while it runs; empty otherwise.
+ * @property report its last report; null when there is none.
+ */
+data class Testing(val offer: Offer? = null, val running: String = "", val report: Report? = null) {
+    /** @property head "The assistant tested abc123def456 5 min ago" */
+    data class Report(val head: String, val text: String, val problem: Boolean)
+
+    companion object {
+        const val NOTE = "The assistant runs the project's tests and lint on its latest commit, in a folder of its own. Nothing is pushed or posted."
+
+        /** Null for a local branch, or a merged or closed pull request. */
+        fun of(id: String, number: Int, state: String, testing: Boolean, tested: TestReport?, now: Instant): Testing? {
+            if (number == 0 || state == "merged" || state == "closed") return null
+            val report = tested?.let {
+                Testing.Report("The assistant tested " + it.commit.ifEmpty { "it" } + " " + Words.ago(it.time, now), it.text, it.problem)
+            }
+            if (testing) return Testing(running = "Testing…", report = report)
+            val label = if (tested == null) "Test it" else "Test it again"
+            return Testing(Offer(label, primary = false, action = Action("pr.test", pr = id), done = "The assistant is testing it"), report = report)
+        }
+    }
+}
+
+/** Whether the owner may close it from here: one of their own pull requests, published and still open. */
 fun canClose(p: PullRequest): Boolean = p.number > 0 && p.state != "merged" && p.state != "closed"
 
 /** A quiet Close, asked first: it stays on the code host and can be reopened there; the branch is kept. Null when it cannot be closed. */
@@ -203,6 +237,10 @@ data class ChangesPage(
     val checksEmpty: String = "",
     val checksNote: String = "",
     val checksWrong: Boolean = false,
+    /** A quiet pulse on the checks line: they run, or were just asked to run again. */
+    val checksRunning: Boolean = false,
+    /** "Test it" and the assistant's last report; null for a local branch or a merged pull request. */
+    val testing: Testing? = null,
     val testsLine: String? = null,
     val testsFailed: Boolean = false,
     val openThreads: List<ThreadLine> = emptyList(),
@@ -389,12 +427,15 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     val unfixed = siblings.sumOf { s.derived.prs[it.id]?.unfixedNotes ?: 0 }
     val approves = toApprove(p) && !p.approved && p.task.isNotEmpty()
     // a published pull request has its actions in one row under the title; a local branch keeps its ways at the bottom
-    val top = s.pullActions(p, now)
+    val testing = Testing.of(p.id, p.number, p.state, p.testing, p.tested, now)
+    val top = s.pullActions(p, now, listOfNotNull(rerunning(p), testing?.offer))
     val ways = if (p.number == 0) listOfNotNull(s.merging(p)) + s.fixingConflict(p, now) else emptyList()
 
     return head.copy(
-        actionNotes = top.notes,
+        actionNotes = top.notes + listOfNotNull(testing?.running?.takeIf { it.isNotEmpty() }),
         actions = top.offers,
+        testing = testing,
+        checksRunning = p.rerunning || p.checksState == "running",
         description = p.description,
         checks = p.checks.map {
             CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")
@@ -405,6 +446,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
             else -> "No checks ran on the code host."
         },
         checksNote = when {
+            p.rerunning -> "asked to run again"
             failed.isNotEmpty() -> "${failed.size} failing"
             p.checks.any { it.state == "running" } -> "running"
             p.checks.isNotEmpty() -> "all passed"
@@ -412,7 +454,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
             p.checksState == "unknown" -> "not readable with this token"
             else -> "none ran"
         },
-        checksWrong = failed.isNotEmpty(),
+        checksWrong = failed.isNotEmpty() && !p.rerunning,
         testsLine = tests,
         testsFailed = t?.tests == "failed",
         openThreads = threads.filter { it.status == "open" }.map { ThreadLine(it.id, it.file, s.person(it.person) + ": " + it.text) },

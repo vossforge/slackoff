@@ -19,7 +19,7 @@ import (
 
 // ownConflict is a code host's repository (a bare one in a folder) whose
 // branch mia/footer conflicts with main, the owner's checkout of it named
-// shop, and her pull request of that branch, which no task holds.
+// shop, and the owner's pull request of that branch, which no task holds.
 func ownConflict(t *testing.T) (f *fixture, agent *fakeAgent, remote string, p github.Pull) {
 	t.Helper()
 	f, agent = talking(t)

@@ -104,6 +104,10 @@ func (f *fakeGitHub) Close(_ context.Context, _ string, p host.Pull) error {
 	return f.changed("close " + hubID(p.Repo, p.Number))
 }
 
+func (f *fakeGitHub) RerunChecks(_ context.Context, _ string, p host.Pull) error {
+	return f.changed(fmt.Sprintf("rerun checks of %s at %s", hubID(p.Repo, p.Number), p.HeadCommit))
+}
+
 func (f *fakeGitHub) Whoami(_ context.Context, t string) (github.Account, error) {
 	f.asked = append(f.asked, t)
 	return f.account, f.err

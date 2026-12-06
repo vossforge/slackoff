@@ -163,6 +163,39 @@ struct RowCard<Content: View>: View {
 }
 
 /// A tinted box that holds what belongs together: a sentence and the button for it.
+/// A small dot that breathes quietly while something runs elsewhere.
+struct BreathingDot: View {
+    @State private var dim = false
+
+    var body: some View {
+        Circle().fill(Palette.clay).frame(width: 8, height: 8)
+            .opacity(dim ? 0.35 : 1)
+            .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: dim)
+            .onAppear { dim = true }
+            .accessibilityLabel("running")
+    }
+}
+
+/// The assistant's last report on the tests of a pull request: what passed, or what fails and where.
+struct TestReportView: View {
+    var report: Testing.Report
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(report.head).font(Type.small).foregroundStyle(Palette.soft)
+            if report.problem {
+                Text(report.text).font(Type.body).foregroundStyle(Palette.warn)
+            } else {
+                Text(report.text.marked).font(Type.body)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(report.problem ? Palette.warnSoft : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Palette.line))
+    }
+}
+
 struct Plate<Content: View>: View {
     var colour = Palette.raised
     @ViewBuilder var content: Content

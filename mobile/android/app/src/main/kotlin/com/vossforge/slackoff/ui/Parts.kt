@@ -8,7 +8,12 @@
 
 package com.vossforge.slackoff.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -65,6 +71,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.Role
@@ -90,6 +97,7 @@ import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Confirm
 import com.vossforge.slackoff.model.MarkdownBlock
 import com.vossforge.slackoff.model.Place
+import com.vossforge.slackoff.model.Testing
 import com.vossforge.slackoff.model.Turn
 
 /** The app, for every page under it. */
@@ -461,7 +469,7 @@ fun Page(modifier: Modifier = Modifier, scroll: androidx.compose.foundation.Scro
  * @param toggle when given, the fold is opened and closed by its owner: [open] is where it stands.
  */
 @Composable
-fun Fold(title: String, open: Boolean = false, wrong: Boolean = false, toggle: ((Boolean) -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Fold(title: String, open: Boolean = false, wrong: Boolean = false, busy: Boolean = false, toggle: ((Boolean) -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     var own by remember(title) { mutableStateOf(open) }
     val opened = if (toggle != null) open else own
     val colour = if (wrong) palette.warn else palette.ink
@@ -476,9 +484,30 @@ fun Fold(title: String, open: Boolean = false, wrong: Boolean = false, toggle: (
             Alignment.CenterVertically,
         ) {
             Chevron(opened, mark)
+            if (busy) BreathingDot()
             Text(title, style = Type.body, color = colour)
         }
         if (opened) content()
+    }
+}
+
+/** A small dot that breathes quietly while something runs elsewhere. */
+@Composable
+fun BreathingDot() {
+    val breath by rememberInfiniteTransition(label = "busy").animateFloat(1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "dot")
+    Box(Modifier.size(8.dp).graphicsLayer { alpha = breath }.background(palette.clay, CircleShape).semantics { contentDescription = "running" })
+}
+
+/** The assistant's last report on the tests of a pull request: what passed, or what fails and where. */
+@Composable
+fun TestReportView(report: Testing.Report) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier.fillMaxWidth().background(if (report.problem) palette.warnSoft else palette.surface, shape).border(1.dp, palette.line, shape).padding(12.dp),
+        Arrangement.spacedBy(6.dp),
+    ) {
+        Text(report.head, style = Type.small, color = palette.soft)
+        Text(if (report.problem) AnnotatedString(report.text) else marked(report.text, palette.raised), style = Type.body, color = if (report.problem) palette.warn else palette.ink)
     }
 }
 

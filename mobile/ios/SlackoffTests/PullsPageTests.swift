@@ -262,15 +262,15 @@ final class ChangesPageTests: XCTestCase {
     func testTheOwnersOwnConflictedPullRequestIsFixedByTheAssistantAndPushedAfterOneMoreYes() throws {
         let id = "lantern/web#388", asked = "2026-12-04T18:54:50Z"
         let ask = try XCTUnwrap(page(id, ownConflict()))
-        XCTAssertEqual(Array(ask.actions.dropLast()), [Offer(label: "Fix the conflict", primary: false, action: Action(type: "pr.fixConflicts", pr: id))])
+        XCTAssertEqual(Array(ask.actions.dropLast(2)), [Offer(label: "Fix the conflict", primary: false, action: Action(type: "pr.fixConflicts", pr: id))])
 
         let running = try XCTUnwrap(page(id, ownConflict(["asked": asked, "running": true, "step": "Merging main into mia/footer"])))
-        XCTAssertEqual(Array(running.actions.dropLast()), [])
+        XCTAssertEqual(Array(running.actions.dropLast(2)), [])
         XCTAssertTrue(running.actionNotes.contains("The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer"), "\(running.actionNotes)")
 
         let ready = try XCTUnwrap(page(id, ownConflict(["asked": asked, "ready": true, "files": ["footer.txt"], "tests": "passed", "diff": "+links"])))
         XCTAssertTrue(ready.actionNotes.contains("Fixed: 1 file resolved, the tests passed"), "\(ready.actionNotes)")
-        XCTAssertEqual(Array(ready.actions.dropLast()), [Offer(label: "Push the fix", confirm: Confirm(title: "Push the fix?", lines: [
+        XCTAssertEqual(Array(ready.actions.dropLast(2)), [Offer(label: "Push the fix", confirm: Confirm(title: "Push the fix?", lines: [
             "Autocomplete that knows where you live — lantern/web #388",
             "Fixed: 1 file resolved, the tests passed.",
             "• footer.txt",
@@ -280,16 +280,16 @@ final class ChangesPageTests: XCTestCase {
         let refused = "The push was refused: Permission to lantern/web.git denied to mia-example"
         let again = try XCTUnwrap(page(id, ownConflict(["asked": asked, "ready": true, "files": ["footer.txt"], "tests": "failed", "pushNote": refused])))
         XCTAssertEqual(again.actionNotes.filter { $0.contains("refused") }, [refused], "the refusal is one line")
-        XCTAssertEqual(Array(again.actions.dropLast()).first?.confirm?.warning, "The tests failed.")
+        XCTAssertEqual(Array(again.actions.dropLast(2)).first?.confirm?.warning, "The tests failed.")
 
         let failed = try XCTUnwrap(page(id, ownConflict(["asked": asked, "problem": "The assistant did not finish the merge."])))
         XCTAssertTrue(failed.actionNotes.contains("The assistant did not finish the merge."), "\(failed.actionNotes)")
-        XCTAssertEqual(Array(failed.actions.dropLast()).map(\.label), ["Try again"])
+        XCTAssertEqual(Array(failed.actions.dropLast(2)).map(\.label), ["Try again"])
     }
 
     func testAnOpenPullRequestHasAQuietCloseAtTheEndOfTheRowUnderItsTitleAskedFirst() throws {
         let p = try XCTUnwrap(page("lantern/api#405"))
-        XCTAssertEqual(p.actions.map(\.label), ["Merge into main", "Close"])
+        XCTAssertEqual(p.actions.map(\.label), ["Merge into main", "Test it", "Close"])
         let close = try XCTUnwrap(p.actions.last)
         XCTAssertFalse(close.primary)
         XCTAssertEqual(close.action, Action(type: "pr.close", pr: "lantern/api#405"))
@@ -312,13 +312,13 @@ final class ChangesPageTests: XCTestCase {
     func testAnApprovedPullRequestIsMergedAfterOneMoreYes() throws {
         let p = try XCTUnwrap(page("lantern/api#405"))
         XCTAssertEqual(p.turnText, "Approved; ready to merge")
-        XCTAssertEqual(Array(p.actions.dropLast()), [Offer(label: "Merge into main", confirm: Confirm(title: "Merge this pull request?", lines: [
+        XCTAssertEqual(Array(p.actions.dropLast(2)), [Offer(label: "Merge into main", confirm: Confirm(title: "Merge this pull request?", lines: [
             "Fix the one-cent bug accounting found — lantern/api #405",
             "It merges agent/LAN-187-tax-rounding into main, under your name.",
         ], yes: "Merge into main"), action: Action(type: "pr.merge", pr: "lantern/api#405"), done: "Merged into main")])
 
         let waits = try XCTUnwrap(page("lantern/docs#77"))
-        XCTAssertEqual(Array(waits.actions.dropLast()), [])
+        XCTAssertEqual(Array(waits.actions.dropLast(2)), [])
         XCTAssertEqual(waits.actionNotes, ["Not ready to merge: “Fix the one-cent bug accounting found” must merge first"])
         XCTAssertEqual(waits.turnText, "Approved; “Fix the one-cent bug accounting found” must merge first · “Fix the one-cent bug accounting found” must merge first")
 
@@ -328,8 +328,71 @@ final class ChangesPageTests: XCTestCase {
             pulls[3]["host"] = "GitLab"
             tree["pullRequests"] = pulls
         }))
-        XCTAssertEqual(Array(elsewhere.actions.dropLast())[0].confirm?.lines[1], "It merges agent/LAN-187-tax-rounding into release on GitLab, under your name.")
-        XCTAssertEqual(Array(elsewhere.actions.dropLast())[0].confirm?.warning, "Careful: release is not the repository's default branch (main).")
+        XCTAssertEqual(Array(elsewhere.actions.dropLast(2))[0].confirm?.lines[1], "It merges agent/LAN-187-tax-rounding into release on GitLab, under your name.")
+        XCTAssertEqual(Array(elsewhere.actions.dropLast(2))[0].confirm?.warning, "Careful: release is not the repository's default branch (main).")
+    }
+
+    /// lantern/api #405 as the owner's own data, with what [change] gives it.
+    private func ownPull(_ change: @escaping (inout [String: Any]) -> Void) -> Snapshot {
+        Fixture.changed { tree in
+            tree["app"] = ["name": "Slackoff", "mode": "real"]
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#405" }!
+            change(&pulls[at])
+            tree["pullRequests"] = pulls
+        }
+    }
+
+    func testFailedChecksAreRunAgainOnTheCodeHostAndTheChecksLinePulsesQuietlyMeanwhile() throws {
+        let p = try XCTUnwrap(page("lantern/api#405", ownPull {
+            $0["ci"] = ["state": "fail", "again": true, "checks": [["name": "unit tests", "state": "fail"]]]
+            $0["host"] = "GitHub"
+        }))
+        XCTAssertEqual(p.actions.first { $0.label == "Run checks again" },
+                       Offer(label: "Run checks again", primary: false, action: Action(type: "pr.rerunChecks", pr: "lantern/api#405"), done: "Asked GitHub to run the checks again"))
+        XCTAssertFalse(p.checksRunning)
+        XCTAssertTrue(p.checksWrong)
+
+        let passed = try XCTUnwrap(page("lantern/api#405"))
+        XCTAssertFalse(passed.actions.contains { $0.label == "Run checks again" }, "passed checks offer a run again")
+
+        let asked = try XCTUnwrap(page("lantern/api#405", ownPull { $0["ci"] = ["state": "fail", "rerunning": true, "checks": [["name": "unit tests", "state": "fail"]]] }))
+        XCTAssertFalse(asked.actions.contains { $0.label == "Run checks again" })
+        XCTAssertTrue(asked.checksRunning)
+        XCTAssertEqual(asked.checksNote, "asked to run again")
+        XCTAssertFalse(asked.checksWrong, "checks asked to run again are not shown as wrong")
+
+        let local = try XCTUnwrap(page("lantern/api@agent/LAN-204-saved-cards"))
+        XCTAssertNil(local.testing)
+        XCTAssertFalse(local.actions.contains { $0.label == "Run checks again" || $0.label == "Test it" })
+    }
+
+    func testTheAssistantTestsOnesOwnPullRequestAndItsReportStandsWithTheChecks() throws {
+        let p = try XCTUnwrap(page("lantern/api#405"))
+        XCTAssertEqual(p.testing?.offer, Offer(label: "Test it", primary: false, action: Action(type: "pr.test", pr: "lantern/api#405"), done: "The assistant is testing it"))
+        XCTAssertNil(p.testing?.report)
+
+        let running = try XCTUnwrap(page("lantern/api#405", ownPull { $0["testing"] = true }))
+        XCTAssertNil(running.testing?.offer)
+        XCTAssertEqual(running.testing?.running, "Testing…")
+        XCTAssertTrue(running.actionNotes.contains("Testing…"), "\(running.actionNotes)")
+        XCTAssertFalse(running.actions.contains { $0.action.type == "pr.test" })
+
+        let done = try XCTUnwrap(page("lantern/api#405", ownPull {
+            $0["tested"] = ["time": "2026-12-04T18:52:50Z", "commit": "abc123def456", "text": "All pass: make test and make lint."]
+        }))
+        XCTAssertEqual(done.testing?.offer?.label, "Test it again")
+        let report = try XCTUnwrap(done.testing?.report)
+        XCTAssertEqual(report.head, "The assistant tested abc123def456 5 min ago")
+        XCTAssertEqual(report.text, "All pass: make test and make lint.")
+        XCTAssertFalse(report.problem)
+
+        let stopped = try XCTUnwrap(page("lantern/api#405", ownPull {
+            $0["tested"] = ["time": "2026-12-04T18:52:50Z", "text": "The tests took longer than 30m0s and were stopped.", "problem": true]
+        }))
+        XCTAssertEqual(stopped.testing?.report?.problem, true)
+
+        XCTAssertNil(try XCTUnwrap(page("lantern/api#405", ownPull { $0["state"] = "merged" })).testing)
     }
 
     func testFailingChecksCanBeHandedToTheAssistant() throws {

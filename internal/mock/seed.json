@@ -404,7 +404,7 @@
       "ci": { "state": "fail", "checks": [
         { "name": "integration tests", "state": "fail", "link": "https://code.example.test/lantern/api/runs/8790", "detail": "TestPaymentTwice: the summary was sent 2 times, want 1. A repeated payment event thanks the buyer again. And again." },
         { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/api/runs/8789" }
-      ] },
+      ], "again": true },
       "reviewers": [ { "person": "jonas-weber", "verdict": "silent", "since": "@-3d" } ],
       "conflict": false, "link": "https://code.example.test/lantern/api/pull/398",
       "head": "agent/LAN-176-order-summary", "base": "main",

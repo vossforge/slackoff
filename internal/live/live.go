@@ -128,6 +128,10 @@ type Live struct {
 	rlook    repoLook            // the last list of repositories on GitHub
 	copies   copyState           // the copies of picked repositories being made
 	drafting map[string]bool     // the chat messages the assistant writes a reply to right now
+	reruns   map[string]rerun    // the pull requests whose checks the owner asked to run again
+
+	// tested is the assistant's last test report per pull request.
+	tested map[string]model.TestReport
 
 	tmu     sync.Mutex // one change to a task at a time
 	nmu     sync.Mutex // one change to what was learned at a time
@@ -359,6 +363,7 @@ func (l *Live) Facts() model.Facts {
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
 	l.fixFacts(&f)
+	l.testFacts(&f)
 	linkByKey(&f, in.ChatKeys)
 	l.pickFacts(&f, setup, &in)
 	l.copyFacts(&in)
@@ -501,6 +506,10 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.closePull(a)
 	case "pr.ask":
 		err = l.askPull(a)
+	case "pr.rerunChecks":
+		err = l.rerunChecks(a)
+	case "pr.test":
+		err = l.testPull(a)
 	case "pr.addReviewers":
 		err = l.askReviewers(a)
 	case "review.comment", "review.editDraft", "review.dropDraft":

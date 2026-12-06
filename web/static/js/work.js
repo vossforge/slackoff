@@ -5,7 +5,7 @@
 import { h, icon, ago, span, day, link, md, flash } from "./dom.js";
 import { openCode } from "./code.js";
 import { state, act, send, changed, prefs, person, task, pr, prView, taskView, prsOf, byId, watchTask, watchConversation, followConversation, loadDiff, loadExtras, dialog, notice, isOwn } from "./store.js";
-import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, askedUnder } from "./parts.js";
+import { turnLine, turnMark, rail, section, empty, fold, box, input, hostLink, taken, prName, stateBadge, reviewersLine, checkList, mergeControl, conflictControl, prActions, fixConflicts, checksLine, chat, withPicker, picked, diffView, allFiles, branches, replyBox, replyButton, closeReply, writeDocument, documentOpen, byTurn, isSend, sendKeys, command, askedUnder, checksRunning, rerunControl, testControl, testReport } from "./parts.js";
 import { lineQuote } from "./lineask.js";
 
 const changesOf = (id, thread) => "#/changes/" + encodeURIComponent(id) + (thread ? "?thread=" + encodeURIComponent(thread) : "");
@@ -405,7 +405,7 @@ export function changesPage(id, query) {
   const tests = query.tab === "tests";
   const tab = (on, href, label) => h("a", { class: on ? "tab on" : "tab", href, "aria-current": on ? "page" : null }, label);
   const checks = checkList(p), states = (p.ci?.checks || []).map((c) => c.state), failed = (p.ci?.checks || []).filter((c) => c.state === "fail"), failing = failed.length;
-  const checksNote = failing ? `${failing} failing` : states.includes("running") ? "running" : states.length ? "all passed" : local ? "start when it is published" : p.ci?.state === "unknown" ? "not readable with this token" : "none ran";
+  const checksNote = p.ci?.rerunning ? "asked to run again" : failing ? `${failing} failing` : states.includes("running") ? "running" : states.length ? "all passed" : local ? "start when it is published" : p.ci?.state === "unknown" ? "not readable with this token" : "none ran";
   const other = (x) => h("a", { class: x.id === id ? "pr-tab on" : "pr-tab", href: changesOf(x.id), "aria-current": x.id === id ? "page" : null },
     h("strong", {}, x.kind[0].toUpperCase() + x.kind.slice(1)), h("span", { class: "muted" }, x.repo), stateBadge(x));
 
@@ -414,7 +414,7 @@ export function changesPage(id, query) {
       p.task ? h("p", { class: "muted" }, h("a", { href: "#/task/" + p.task }, p.task), t ? " · " + t.title : "") : null,
       h("div", { class: "title-row" }, h("h1", {}, p.title), stateBadge(p), hostLink(p.link, p.host)),
       h("p", { class: "muted" }, prName(p), " · " + branches(p), p.baseWarning ? h("span", { class: "warn" }, " · " + p.baseWarning) : null),
-      prActions(p),
+      prActions(p, [rerunControl(p), testControl(p)]),
       p.reviewers?.length || canAsk(p) ? h("p", { class: "muted small row" }, p.reviewers?.length ? h("span", {}, "Reviewers: ", reviewersLine(p)) : null, canAsk(p) ? askReview(p) : null) : null),
     siblings.length > 1 ? h("nav", { class: "pr-tabs", "aria-label": "Pull requests of this task" }, siblings.map(other)) : null,
     v.turn === "assistant" ? workingPlaque(p, t) : h("div", { class: "banner with-action turn-" + v.turn },
@@ -424,8 +424,8 @@ export function changesPage(id, query) {
     publishBox(p),
     v.turn === "assistant" && (nothing || files === undefined || files === "loading") ? null : [
     p.description ? box("Description", md(p.description), { key: "desc:" + id, open: false, pad: true }) : null,
-    box("Checks", [checks.length ? checks : h("p", { class: "fact muted" }, local ? "They start when it is published." : "No checks ran on the code host."), t && checksLine(t) ? h("p", { class: "fact" }, checksLine(t)) : null],
-      { key: "checks:" + id, open: failing > 0, note: checksNote, tone: failing ? "warn" : checksNote === "all passed" ? "ok" : "", pad: true }),
+    box("Checks", [checks.length ? checks : h("p", { class: "fact muted" }, local ? "They start when it is published." : "No checks ran on the code host."), t && checksLine(t) ? h("p", { class: "fact" }, checksLine(t)) : null, testReport(p)],
+      { key: "checks:" + id, open: failing > 0 || !!p.tested, note: [checksRunning(p), checksRunning(p) ? " " : null, checksNote], tone: failing && !p.ci?.rerunning ? "warn" : checksNote === "all passed" ? "ok" : "", pad: true }),
     p.task ? h("div", { class: "tabs" }, tab(!tests, changesOf(id), "Changes"), tab(tests, changesOf(id) + "?tab=tests", "Tests")) : null,
     tests && p.task ? testsTab(p, t) : [
       openThreads.length ? fold("threads:" + id, `Open reviewer threads (${openThreads.length})`, () => h("ul", {}, openThreads.map((x) =>
@@ -560,6 +560,7 @@ export function reviewPage(id) {
               r.status === "ready" && !r.stale ? h("div", { class: "row" },
                 assistants ? null : h("button", { onclick: () => send(conv, { type: "review.ask", id, text: "Lay your remarks out as comments on the lines of the code." }) }, "Lay the remarks out by line"),
                 start("Review again", false)) : null])],
+    section("Tests", [h("div", { class: "row" }, h("p", { class: "muted grow" }, "The assistant runs the project's tests and lint on its latest commit, in a folder of its own. Nothing is pushed or posted."), testControl(r)), testReport(r)]),
     whole.length ? section("Comments on the whole pull request", whole.map(draftBox)) : null,
     section("Changes", [Array.isArray(state.diffs[id]) && state.diffs[id].length ? h("p", { class: "muted small row" }, allFiles(id)) : null, diffView(id, state.diffs[id], {
       under: (file, line, side) => [r.drafts.filter((d) => d.file === file && d.line === line && (d.side || "new") === side).map(draftBox), askedUnder(conv, file, line, side)],

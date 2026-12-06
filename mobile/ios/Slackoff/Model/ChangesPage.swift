@@ -98,7 +98,14 @@ extension Snapshot {
         return (notes, offers + more + (Self.closing(p).map { [$0] } ?? []))
     }
 
-    /// Whether she may close it from here: one of her own pull requests, published and still open.
+    /// "Run checks again" on the code host, while some failed, were cancelled or went stale; nil otherwise.
+    static func rerunning(_ p: PullRequest) -> Offer? {
+        guard p.number > 0, p.checksAgain, !p.rerunning else { return nil }
+        let there = p.host.isEmpty ? "the code host" : p.host
+        return Offer(label: "Run checks again", primary: false, action: Action(type: "pr.rerunChecks", pr: p.id), done: "Asked \(there) to run the checks again")
+    }
+
+    /// Whether the owner may close it from here: one of their own pull requests, published and still open.
     static func canClose(_ p: PullRequest) -> Bool { p.number > 0 && p.state != "merged" && p.state != "closed" }
 
     /// A quiet Close, asked first: it stays on the code host and can be reopened there; the branch is kept.
@@ -116,6 +123,35 @@ extension Snapshot {
         let files = fix.files.isEmpty ? "merged without conflicts" : fix.files.count == 1 ? "1 file resolved" : "\(fix.files.count) files resolved"
         let tests = ["passed": "the tests passed", "failed": "the tests failed", "none": "no tests were run"][fix.tests] ?? "the tests were not mentioned"
         return "Fixed: \(files), \(tests)"
+    }
+}
+
+/// The assistant's tests of a published pull request, the owner's own or one under review: "Test it", or that it runs, and its last report.
+/// It runs the tests and lint on the head in a folder of its own and pushes and posts nothing.
+struct Testing: Equatable, Sendable {
+    /// "Test it"; nil while it runs.
+    var offer: Offer?
+    /// "Testing…" while it runs; empty otherwise.
+    var running = ""
+    /// Its last report; nil when there is none.
+    var report: Report?
+
+    struct Report: Equatable, Sendable {
+        /// "The assistant tested abc123def456 5 min ago"
+        var head: String
+        var text: String
+        var problem: Bool
+    }
+
+    static let note = "The assistant runs the project's tests and lint on its latest commit, in a folder of its own. Nothing is pushed or posted."
+
+    /// Nil for a local branch, or a merged or closed pull request.
+    static func of(id: String, number: Int, state: String, testing: Bool, tested: TestReport?, now: Date) -> Testing? {
+        guard number > 0, state != "merged", state != "closed" else { return nil }
+        let report = tested.map { Report(head: "The assistant tested " + ($0.commit.isEmpty ? "it" : $0.commit) + " " + Words.ago($0.time, now: now), text: $0.text, problem: $0.problem) }
+        if testing { return Testing(running: "Testing…", report: report) }
+        return Testing(offer: Offer(label: tested == nil ? "Test it" : "Test it again", primary: false, action: Action(type: "pr.test", pr: id), done: "The assistant is testing it"),
+                       report: report)
     }
 }
 
@@ -166,6 +202,10 @@ struct ChangesPage: Equatable, Sendable {
     /// "2 failing", "all passed": the checks in two words.
     var checksNote = ""
     var checksWrong = false
+    /// The checks were asked to run again, or run now: the line pulses quietly.
+    var checksRunning = false
+    /// "Test it" and the assistant's last report on the tests; nil for a local branch.
+    var testing: Testing?
     var testsLine: String?
     var testsFailed = false
 
@@ -484,9 +524,10 @@ extension ChangesPage {
         checks = p.checks.map { CheckRow(glyph: Names.checkGlyphs[$0.state] ?? "○", name: $0.name, state: Self.checkWords[$0.state] ?? $0.state,
                                          failed: $0.state == "fail", why: $0.state == "fail" ? $0.detail : "") }
         checksEmpty = !checks.isEmpty ? "" : local ? "They start when it is published." : "No checks ran on the code host."
-        checksNote = !failed.isEmpty ? "\(failed.count) failing" : p.checks.contains { $0.state == "running" } ? "running" : !p.checks.isEmpty ? "all passed"
+        checksNote = p.rerunning ? "asked to run again" : !failed.isEmpty ? "\(failed.count) failing" : p.checks.contains { $0.state == "running" } ? "running" : !p.checks.isEmpty ? "all passed"
             : local ? "start when it is published" : p.checksState == "unknown" ? "not readable with this token" : "none ran"
-        checksWrong = !failed.isEmpty
+        checksWrong = !failed.isEmpty && !p.rerunning
+        checksRunning = p.rerunning || p.checksState == "running"
         if let t, let words = Names.tests[t.tests] { testsLine = words; testsFailed = t.tests == "failed" }
         if !p.task.isEmpty { tests = TestsTab(s, p, t, checks: checks, now: now) }
 
@@ -564,8 +605,9 @@ extension ChangesPage {
         }
         // a published pull request has its actions in one row under the title; a local branch keeps its ways at the bottom
         if p.number > 0 {
-            let top = s.pullActions(p, now: now)
-            actionNotes = top.notes
+            testing = Testing.of(id: p.id, number: p.number, state: p.state, testing: p.testing, tested: p.tested, now: now)
+            let top = s.pullActions(p, now: now, more: [Snapshot.rerunning(p), testing?.offer].compactMap { $0 })
+            actionNotes = top.notes + (testing.map { $0.running.isEmpty ? [] : [$0.running] } ?? [])
             actions = top.offers
             return
         }

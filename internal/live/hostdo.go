@@ -350,7 +350,7 @@ func (l *Live) mergePull(a action.Action) error {
 
 // closePull closes one of the owner's pull requests on its code host. The
 // branch stays, and the pull request can be reopened there; until the next
-// reading it is simply no longer among her open ones.
+// reading it is simply no longer among the owner's open ones.
 func (l *Live) closePull(a action.Action) error {
 	l.wmu.Lock()
 	defer l.wmu.Unlock()

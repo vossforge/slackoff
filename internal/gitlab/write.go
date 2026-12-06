@@ -417,3 +417,35 @@ func (c Client) Close(ctx context.Context, token string, p host.Pull) error {
 	}
 	return c.change(ctx, http.MethodPut, path, token, map[string]any{"state_event": "close"}, nil)
 }
+
+// RerunChecks runs a merge request's pipeline again: the latest one is
+// retried when it failed or was cancelled, which runs its failed and
+// cancelled jobs again, and a new one is started for the merge request when
+// it finished otherwise.
+func (c Client) RerunChecks(ctx context.Context, token string, p host.Pull) error {
+	path, ok := mrPath(p.Repo, p.Number)
+	if !ok {
+		return host.ErrUnreachable
+	}
+	var pipelines []struct {
+		ID     int64  `json:"id"`
+		Status string `json:"status"`
+	}
+	if _, err := c.get(ctx, path+"/pipelines?per_page=1", token, &pipelines); err != nil {
+		if errors.Is(err, host.ErrRefused) {
+			err = host.ErrNotAllowed
+		}
+		return err
+	}
+	if len(pipelines) == 0 || pipelines[0].ID <= 0 {
+		return host.Refused{Reason: "GitLab has no pipeline for this merge request to run again"}
+	}
+	last := pipelines[0]
+	switch last.Status {
+	case "failed", "canceled":
+		return c.change(ctx, http.MethodPost, "/projects/"+url.PathEscape(p.Repo)+"/pipelines/"+strconv.FormatInt(last.ID, 10)+"/retry", token, map[string]any{}, nil)
+	case "success", "skipped", "manual":
+		return c.change(ctx, http.MethodPost, path+"/pipelines", token, map[string]any{}, nil)
+	}
+	return host.Refused{Reason: "its pipeline is running already"}
+}

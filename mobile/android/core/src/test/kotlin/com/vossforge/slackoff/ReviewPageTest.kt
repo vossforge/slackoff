@@ -6,7 +6,9 @@
 
 package com.vossforge.slackoff
 
+import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.Changes
+import com.vossforge.slackoff.model.Offer
 import com.vossforge.slackoff.model.ReviewPage
 import com.vossforge.slackoff.model.ReviewPage.Again
 import com.vossforge.slackoff.model.ReviewPage.Assistant
@@ -134,5 +136,20 @@ class ReviewPageTest {
         )
         assertEquals("Replaces the spinner with skeleton cards. The spinner has been informed.", page.description)
         assertEquals(listOf<String?>("Your review is posted", "Your review is posted"), page.verdicts.map { it.done })
+    }
+
+    @Test
+    fun `the assistant tests a pull request under review and reports on this page`() {
+        val fresh = page({ it }, own = true)
+        assertEquals(Offer("Test it", primary = false, action = Action("pr.test", pr = "rr2"), done = "The assistant is testing it"), fresh.testing?.offer)
+
+        val running = page({ it.with("testing", json("true")) }, own = true)
+        assertNull(running.testing?.offer)
+        assertEquals("Testing…", running.testing?.running)
+
+        val tested = page({ it.with("tested", json("""{"time":"2026-12-04T18:52:50Z","commit":"abc123def456","text":"`make lint` fails in grid.ts:12."}""")) }, own = true)
+        assertEquals("Test it again", tested.testing?.offer?.label)
+        assertEquals("The assistant tested abc123def456 5 min ago", tested.testing?.report?.head)
+        assertEquals("`make lint` fails in grid.ts:12.", tested.testing?.report?.text)
     }
 }

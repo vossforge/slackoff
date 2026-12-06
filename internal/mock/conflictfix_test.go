@@ -96,3 +96,46 @@ func TestTheDemoFixOfATasksPullRequestIsTheTasksFix(t *testing.T) {
 		t.Fatalf("a task's pull request got a fix of its own: %+v", p.Fix)
 	}
 }
+
+// The demo runs the failed checks of an own pull request again: asked,
+// then running, then passed.
+func TestTheDemoRunsFailedChecksAgain(t *testing.T) {
+	const failing = "lantern/api#398"
+	h := newHarness(t, "")
+	if p := fixOf(h, failing); p.CI.State != model.CIFail || !p.CI.Again {
+		t.Fatalf("the seed's failing pull request: %+v", p.CI)
+	}
+	h.refused(action.Action{Type: "pr.rerunChecks", PR: "lantern/web#388"}, "No check failed")
+	h.mustDo(action.Action{Type: "pr.rerunChecks", PR: failing})
+	if p := fixOf(h, failing); !p.CI.Rerunning || p.CI.Again {
+		t.Fatalf("once asked: %+v", p.CI)
+	}
+	h.refused(action.Action{Type: "pr.rerunChecks", PR: failing}, "running already")
+	h.elapse()
+	if p := fixOf(h, failing); p.CI.State != model.CIOk || p.CI.Rerunning || p.CI.Again {
+		t.Fatalf("afterwards: %+v", p.CI)
+	}
+}
+
+// The demo tests an own pull request and one under review, and reports in
+// each one's conversation.
+func TestTheDemoTestsAPullRequest(t *testing.T) {
+	h := newHarness(t, "")
+	h.refused(action.Action{Type: "pr.test", PR: "lantern/web#9999"}, "")
+	h.mustDo(action.Action{Type: "pr.test", PR: ownConflicted})
+	if p := fixOf(h, ownConflicted); !p.Testing {
+		t.Fatal("the run does not show")
+	}
+	h.refused(action.Action{Type: "pr.test", PR: ownConflicted}, "testing it already")
+	h.mustDo(action.Action{Type: "pr.test", PR: "rr2"})
+	h.elapse()
+	if p := fixOf(h, ownConflicted); p.Testing || p.Tested == nil || p.Tested.Text == "" {
+		t.Fatalf("the run never ends, or has no report: %+v", p.Tested)
+	}
+	for _, conv := range []string{"pr:" + ownConflicted, "review:rr2"} {
+		c, _ := h.Conversation(conv)
+		if n := len(c.Turns); n < 2 || c.Turns[n-2].Role != "owner" || c.Turns[n-1].Role != "assistant" || c.State != model.ConvDone {
+			t.Errorf("%s: %+v", conv, c)
+		}
+	}
+}

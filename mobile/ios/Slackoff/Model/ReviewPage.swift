@@ -31,6 +31,8 @@ struct ReviewPage: Equatable, Sendable {
     var writing: Writing?
     /// What the owner can say about all of it, least first; the last one is the one the page expects.
     var verdicts: [Verdict] = []
+    /// "Test it" and the assistant's last report on the tests.
+    var testing: Testing?
 
     struct Asks: Equatable, Sendable {
         var who: String
@@ -107,6 +109,7 @@ struct ReviewPage: Equatable, Sendable {
         title = r.title
         explanation = r.explanation
         description = s.isOwn ? r.description : ""
+        testing = Testing.of(id: r.id, number: r.number, state: "", testing: r.testing, tested: r.tested, now: now)
 
         if r.judged {
             verdict = (r.verdict == "approve" ? "You approved this pull request " : "You asked for changes ") + Words.ago(r.verdictTime, now: now) + "."

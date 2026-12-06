@@ -109,6 +109,8 @@ data class Snapshot(
                             it.text("problem"), it.flag("ready"), it.text("pushNote"),
                         )
                     },
+                    checksAgain = p.part("ci").flag("again"), rerunning = p.part("ci").flag("rerunning"),
+                    testing = p.flag("testing"), tested = testReport(p["tested"]),
                 )
             },
             reviewerThreads = o.list("reviewerThreads") {
@@ -130,6 +132,7 @@ data class Snapshot(
                     drafts = r.list("drafts") { Draft(it.text("id"), it.text("file"), it.number("line"), it.text("side"), it.text("text"), it.flag("mine")) },
                     description = r.text("description"), headCommit = r.text("headCommit"), stale = r.flag("stale"),
                     summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"),
+                    testing = r.flag("testing"), tested = testReport(r["tested"]),
                 )
             },
             chat = o.part("chat").let { c ->
@@ -692,7 +695,26 @@ data class PullRequest(
     val review: String = "",
     /** The assistant's fix of the merge conflict of a pull request no task holds; null when none was asked. */
     val fix: ConflictFix? = null,
+    /** Some checks failed, were cancelled or went stale: they may be run again on the code host. */
+    val checksAgain: Boolean = false,
+    /** The owner asked the code host to run them again a moment ago, and it has not said yet that they run. */
+    val rerunning: Boolean = false,
+    /** The assistant runs its tests and lint right now, in a folder of its own. */
+    val testing: Boolean = false,
+    /** The assistant's last report on its tests; null when there is none. */
+    val tested: TestReport? = null,
 )
+
+/**
+ * What the assistant found when it ran a pull request's tests and lint.
+ *
+ * @property commit the head it tested, shortened.
+ * @property problem [text] says why there is no report.
+ */
+data class TestReport(val time: String = "", val commit: String = "", val text: String = "", val problem: Boolean = false)
+
+internal fun testReport(v: Any?): TestReport? =
+    (v as? JsonObject)?.let { TestReport(it.text("time"), it.text("commit"), it.text("text"), it.flag("problem")) }
 
 /**
  * The assistant's merge of the fresh base into a pull request's branch, made in a folder of its own.
@@ -824,6 +846,10 @@ data class ReviewRequest(
     val stale: Boolean = false,
     val summaryForAuthor: String = "",
     val tickets: List<String> = emptyList(),
+    /** The assistant runs its tests and lint right now. */
+    val testing: Boolean = false,
+    /** The assistant's last report on its tests. */
+    val tested: TestReport? = null,
 )
 
 /** A comment of a review that is not posted yet. `mine`: the owner wrote it; the others were drafted by the assistant. */
