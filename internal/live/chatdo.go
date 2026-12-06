@@ -28,7 +28,7 @@ import (
 //
 // A reply and a reaction go through the chat's connector inside the agent,
 // only when the owner presses the button: the run may read, and may use the
-// one tool that sends a message or the one that adds a reaction, nothing
+// one tool that sends a message, adds a reaction or removes one, nothing
 // else that changes. Where the agent has no such tool, the button is not
 // shown.
 
@@ -145,9 +145,9 @@ func (l *Live) hideChat(id string, hide bool) error {
 
 // --- through the connector ---
 
-// chatTools are the agent's tools that send a message and that add a
-// reaction in the team chat, by their names; empty where it has none.
-func chatTools(tools []string) (send, react string) {
+// chatTools are the agent's tools that send a message, add a reaction and
+// remove one in the team chat, by their names; empty where it has none.
+func chatTools(tools []string) (send, react, unreact string) {
 	for _, t := range tools {
 		if runner.ToolKind(t) != runner.ToolChanges {
 			continue
@@ -156,15 +156,18 @@ func chatTools(tools []string) (send, react string) {
 		has := func(words ...string) bool {
 			return slices.ContainsFunc(words, func(x string) bool { return slices.Contains(w, x) })
 		}
+		reaction := has("reaction", "reactions", "react")
 		switch {
+		case unreact == "" && reaction && has("remove", "delete"):
+			unreact = t
 		case has("draft", "drafts", "schedule", "scheduled", "delete", "update", "edit", "remove", "canvas"):
 		case send == "" && has("send", "post") && has("message", "reply"):
 			send = t
-		case react == "" && has("reaction", "reactions", "react") && !has("remove"):
+		case react == "" && reaction:
 			react = t
 		}
 	}
-	return send, react
+	return send, react, unreact
 }
 
 // chatPlace is the agent and the connectors a run in the team chat goes through.
@@ -214,7 +217,7 @@ func (l *Live) chatCannot() []string {
 	engine, _, err := l.pick("")
 	send, react := "", ""
 	if err == nil {
-		send, react = chatTools(l.knownTools(engine.ID))
+		send, react, _ = chatTools(l.knownTools(engine.ID))
 	}
 	if send == "" {
 		out = append(out, "reply")
@@ -295,7 +298,7 @@ func (l *Live) replyChat(a action.Action) error {
 	if err != nil {
 		return refuse("choose Claude Code or Codex first")
 	}
-	tool, _ := chatTools(l.knownTools(engine.ID))
+	tool, _, _ := chatTools(l.knownTools(engine.ID))
 	if tool == "" {
 		return refuse("the team chat's connector cannot send a message")
 	}
@@ -318,6 +321,8 @@ func (l *Live) replyChat(a action.Action) error {
 // emojiNames are the names the chat knows the app's reactions by.
 var emojiNames = map[string]string{"👍": "thumbsup", "✅": "white_check_mark", "👀": "eyes", "🙏": "pray", "❤️": "heart"}
 
+// reactChat puts the owner's reaction on a message. Another reaction of
+// the owner's is taken off first, so the message carries one.
 func (l *Live) reactChat(a action.Action) error {
 	name, ok := emojiNames[a.Text]
 	if !ok {
@@ -331,19 +336,68 @@ func (l *Live) reactChat(a action.Action) error {
 	if err != nil {
 		return refuse("choose Claude Code or Codex first")
 	}
-	_, tool := chatTools(l.knownTools(engine.ID))
+	_, tool, untool := chatTools(l.knownTools(engine.ID))
 	if tool == "" {
 		return refuse("the team chat's connector cannot add a reaction")
 	}
-	channel, ts, _ := strings.Cut(c.ID, "/")
-	what := fmt.Sprintf("Add the reaction %q (%s) to the message %s in the channel %s, as the owner.", name, a.Text, ts, channel)
 	l.smu.Lock()
 	defer l.smu.Unlock()
-	if err := l.sendInChat(tool, what); err != nil {
+	old := l.chatMarks()[c.ID].Reaction
+	if old == a.Text {
+		return nil
+	}
+	if old != "" {
+		if untool == "" {
+			return refuse("the team chat's connector cannot remove a reaction")
+		}
+		if err := l.takeReaction(c.ID, old, untool); err != nil {
+			return err
+		}
+	}
+	channel, ts, _ := strings.Cut(c.ID, "/")
+	if err := l.sendInChat(tool, fmt.Sprintf("Add the reaction %q (%s) to the message %s in the channel %s, as the owner.", name, a.Text, ts, channel)); err != nil {
 		return err
 	}
 	now := l.o.Now().UTC()
 	l.markChat(c.ID, func(m *chatMark) { m.Reaction, m.ReactedAt = a.Text, &now })
+	return nil
+}
+
+// unreactChat takes the owner's reaction off a message.
+func (l *Live) unreactChat(a action.Action) error {
+	c, _, ok := l.chatMessage(a.ID)
+	if !ok {
+		return refuse(chatGone)
+	}
+	l.smu.Lock()
+	defer l.smu.Unlock()
+	old := l.chatMarks()[c.ID].Reaction
+	if old == "" {
+		return nil
+	}
+	engine, _, err := l.pick("")
+	if err != nil {
+		return refuse("choose Claude Code or Codex first")
+	}
+	_, _, untool := chatTools(l.knownTools(engine.ID))
+	if untool == "" {
+		return refuse("the team chat's connector cannot remove a reaction")
+	}
+	return l.takeReaction(c.ID, old, untool)
+}
+
+// takeReaction removes one reaction of the owner's with the tool that
+// removes, and forgets it. The caller holds smu.
+func (l *Live) takeReaction(id, emoji, tool string) error {
+	channel, ts, _ := strings.Cut(id, "/")
+	name := emojiNames[emoji]
+	if name == "" {
+		name = emoji
+	}
+	if err := l.sendInChat(tool, fmt.Sprintf("Remove the owner's reaction %q (%s) from the message %s in the channel %s.", name, emoji, ts, channel)); err != nil {
+		return err
+	}
+	l.markChat(id, func(m *chatMark) { m.Reaction, m.ReactedAt = "", nil })
 	return nil
 }
 

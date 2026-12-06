@@ -21,10 +21,11 @@ const (
 	samsMessage = "D0456EFGH/1772361000.000300"
 	sendTool    = "mcp__claude_ai_Slack__slack_send_message"
 	reactTool   = "mcp__claude_ai_Slack__slack_add_reaction"
+	unreactTool = "mcp__claude_ai_Slack__slack_remove_reaction"
 )
 
 // slackTools are the tools a run of Claude Code lists for the chat's connector.
-var slackTools = []string{"mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Slack__slack_read_thread", sendTool, reactTool,
+var slackTools = []string{"mcp__claude_ai_Slack__slack_read_channel", "mcp__claude_ai_Slack__slack_read_thread", sendTool, reactTool, unreactTool,
 	"mcp__claude_ai_Slack__slack_delete_message", "mcp__claude_ai_Slack__slack_send_message_draft"}
 
 // readChatOnce is a source whose chat was read once with chatAnswer, by an
@@ -158,6 +159,67 @@ func TestAReactionIsAddedWithTheOneToolThatReacts(t *testing.T) {
 	before := len(agent.requests())
 	if err := f.do(t, action.Action{Type: "chat.react", ID: samsMessage, Text: "💣"}); err == nil || len(agent.requests()) != before {
 		t.Errorf("an unknown reaction was sent: %v", err)
+	}
+	// another emoji: the first is removed with the tool that removes, then the new one added
+	agent.answers = append(agent.answers, said(`{"done": true}`), said(`{"done": true}`))
+	if err := f.do(t, action.Action{Type: "chat.react", ID: samsMessage, Text: "👀"}); err != nil {
+		t.Fatal(err)
+	}
+	asked = agent.requests()
+	if gone, put := asked[len(asked)-2], asked[len(asked)-1]; !slices.Equal(gone.Send, []string{unreactTool}) || !strings.Contains(gone.Prompt, "thumbsup") ||
+		!slices.Equal(put.Send, []string{reactTool}) || !strings.Contains(put.Prompt, "eyes") {
+		t.Errorf("asked %+v then %+v", gone, put)
+	}
+	if m := chatItem(f.Facts(), samsMessage); m.Reaction != "👀" {
+		t.Errorf("after the change: %+v", m)
+	}
+
+	// taken off: the mark goes, and the same emoji again asks nothing
+	agent.answers = append(agent.answers, said(`{"done": true}`))
+	if err := f.do(t, action.Action{Type: "chat.unreact", ID: samsMessage}); err != nil {
+		t.Fatal(err)
+	}
+	if r := agent.requests()[len(agent.requests())-1]; !slices.Equal(r.Send, []string{unreactTool}) || !strings.Contains(r.Prompt, "eyes") {
+		t.Errorf("asked %+v", r)
+	}
+	if m := chatItem(f.Facts(), samsMessage); m.Reaction != "" || m.ReactedAt != nil {
+		t.Errorf("after removing: %+v", m)
+	}
+	before = len(agent.requests())
+	if err := f.do(t, action.Action{Type: "chat.unreact", ID: samsMessage}); err != nil || len(agent.requests()) != before {
+		t.Errorf("removing nothing asked the agent: %v", err)
+	}
+}
+
+func TestChatToolsFindTheToolThatRemovesAReaction(t *testing.T) {
+	send, react, unreact := chatTools(slackTools)
+	if send != sendTool || react != reactTool || unreact != unreactTool {
+		t.Errorf("send %q, react %q, unreact %q", send, react, unreact)
+	}
+	// in any order, and named the other way round
+	_, react, unreact = chatTools([]string{"mcp__chat__reactions_remove", "mcp__chat__reactions_add"})
+	if react != "mcp__chat__reactions_add" || unreact != "mcp__chat__reactions_remove" {
+		t.Errorf("react %q, unreact %q", react, unreact)
+	}
+}
+
+func TestWithoutAToolThatRemovesAReactionNothingIsRemoved(t *testing.T) {
+	f, agent := readChatOnce(t, []string{sendTool, reactTool})
+	agent.answers = append(agent.answers, said(`{"done": true}`))
+	if err := f.do(t, action.Action{Type: "chat.react", ID: samsMessage, Text: "👍"}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(agent.requests())
+	for _, a := range []action.Action{{Type: "chat.unreact", ID: samsMessage}, {Type: "chat.react", ID: samsMessage, Text: "👀"}} {
+		if err := f.do(t, a); err == nil || !strings.Contains(err.Error(), "cannot remove a reaction") {
+			t.Errorf("%s: %v", a.Type, err)
+		}
+	}
+	if len(agent.requests()) != before {
+		t.Error("the agent was asked without a tool that removes")
+	}
+	if m := chatItem(f.Facts(), samsMessage); m.Reaction != "👍" {
+		t.Errorf("the reaction changed: %+v", m)
 	}
 }
 

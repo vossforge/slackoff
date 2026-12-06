@@ -127,6 +127,33 @@ check(shown.includes("Hide this message"), "chat, cannot: no × to hide: " + sho
 check(!shown.includes("Create a task") && !shown.includes("Reply") && !shown.includes("React to the message") && !shown.includes("Reply with the assistant's help"), "chat, cannot: a button that cannot work is shown: " + shown);
 check(!said.includes("not possible"), "chat, cannot: Home says what is not possible: " + said);
 
+// a reaction takes seconds: the button shows the emoji dimmed and waits; the current one, pressed again, comes off
+{
+  const posted = [];
+  let answer;
+  globalThis.fetch = (path, init) => { posted.push(JSON.parse(init.body)); return new Promise((r) => { answer = r; }); };
+  const reply = (item) => answer({ status: 200, ok: true, json: async () => ({ snapshot: snap(ready, { chat: [asks.id], count: 1 }, { chat: { items: [item], lookedAt: now } }) }) });
+  const reactButton = () => all(draw()).find((e) => e.tag === "button" && e.getAttribute("aria-label") === "React to the message");
+  state.snap = snap(ready, { chat: [asks.id], count: 1 }, { chat: { items: [asks], lookedAt: now } });
+  state.open.popup = "react:" + asks.id;
+  all(draw()).find((e) => e.getAttribute("aria-label") === "React with 👍").on.click[0]();
+  let b = reactButton();
+  check(posted.at(-1)?.type === "chat.react" && posted.at(-1)?.text === "👍", "react: not sent: " + JSON.stringify(posted));
+  check(b.className.includes("pending") && b.getAttribute("disabled") !== null && text(b) === "👍", "react: the button does not show it is under way: " + b.className + " " + text(b));
+  reply({ ...asks, reaction: "👍", reactedAt: now });
+  await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0));
+  b = reactButton();
+  check(!b.className.includes("pending") && text(b) === "👍", "react: after it is done: " + b.className + " " + text(b));
+  state.open.popup = "react:" + asks.id;
+  const pop = all(draw());
+  check(pop.some((e) => e.tag === "button" && text(e) === "Remove"), "react: no Remove in the popup");
+  pop.find((e) => e.getAttribute("aria-label") === "Remove 👍").on.click[0]();
+  check(posted.at(-1)?.type === "chat.unreact" && posted.at(-1)?.id === asks.id, "react: pressing the current one does not remove it: " + JSON.stringify(posted.at(-1)));
+  reply(asks);
+  await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0));
+  check(text(reactButton()) === "☺", "react: the removed reaction is still shown");
+}
+
 // 6. a pull request whose branch names a task's tracker key leads to that task, and stays on Home
 state.snap = snap(ready, { pulls: ["pr-1"], count: 1 }, { pullRequests: [{ id: "pr-1", host: "GitHub", repo: "example-org/shop", number: 7, title: "Fix the cart total", task: "", key: "PAY-12" }] });
 page = draw();

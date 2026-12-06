@@ -967,6 +967,13 @@ func (m *Mock) do(a action.Action) error {
 		}
 		c.Reaction, c.ReactedAt = a.Text, &now
 
+	case "chat.unreact":
+		c := m.chatItem(a.ID)
+		if c == nil {
+			return errNotFound
+		}
+		c.Reaction, c.ReactedAt = "", nil
+
 	case "chat.hide", "chat.unhide":
 		for i := range m.st.Chat.Items {
 			if c := &m.st.Chat.Items[i]; c.ID == a.ID {

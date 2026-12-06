@@ -418,6 +418,14 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(try sent(Action(type: "chat.unhide", id: "c3")), ["type": "chat.unhide", "id": "c3"])
         XCTAssertEqual(try sent(Action(type: "chat.reply", id: "c3", text: "On it")), ["type": "chat.reply", "id": "c3", "text": "On it"])
         XCTAssertEqual(try sent(Action(type: "chat.react", id: "c3", text: "👀")), ["type": "chat.react", "id": "c3", "text": "👀"])
+        XCTAssertEqual(try sent(asks.choosing("👀")), ["type": "chat.react", "id": "c3", "text": "👀"])
+        XCTAssertEqual([asks.face(), asks.face(sending: "👀")], ["React", "👀"], "the emoji on its way shows on the button")
+        // the current reaction, pressed again, comes off; another takes its place
+        var reacted = asks
+        reacted.reaction = "👍"
+        XCTAssertEqual(try sent(reacted.choosing("👍")), ["type": "chat.unreact", "id": "c3"])
+        XCTAssertEqual(try sent(reacted.choosing("👀")), ["type": "chat.react", "id": "c3", "text": "👀"])
+        XCTAssertEqual([reacted.face(), reacted.face(sending: "")], ["👍", "👍"])
         XCTAssertEqual(try sent(Action(type: "chat.task", id: "c3", text: "Dark mode")), ["type": "chat.task", "id": "c3", "text": "Dark mode"])
     }
 

@@ -31,6 +31,7 @@ function leading(el, href, label) {
 }
 
 const REACTIONS = ["👍", "✅", "👀", "🙏", "❤️"]; // the same list the server accepts
+const reacting = new Map(); // message -> the emoji on its way ("" while one is taken off)
 const CHAT_KIND = { answered_me: " answered you", wants_work: " asks for work no task covers" };
 
 function chatCard(c) {
@@ -52,8 +53,24 @@ function chatCard(c) {
   const draft = () => { state.open[key] = true; state.open[wantKey] = true; act({ type: "chat.draft", id: c.id, text: (state.drafts[key] || "").trim() }); };
   if (state.open[wantKey] && c.draft && !c.drafting) { state.drafts[key] = c.draft; delete state.open[wantKey]; }
   const magic = () => h("button", { class: "icon-button round magic" + (c.drafting ? " spinning" : ""), disabled: !!c.drafting, title: c.drafting ? "The assistant is writing the reply…" : "The assistant writes the reply; you read it, change it and send it", "aria-label": "Reply with the assistant's help", onclick: draft }, icon("spark"));
-  const react = popup("react:" + c.id, { class: "icon-button round", title: "Put a reaction on the message", "aria-label": "React to the message" }, c.reaction || "☺",
-    () => h("div", { class: "reactions" }, REACTIONS.map((r) => h("button", { class: "reaction", "aria-label": "React with " + r, onclick: () => { state.open.popup = null; act({ type: "chat.react", id: c.id, text: r }, `${r} is on ${c.who.split(" ")[0]}'s message`); } }, r))));
+  // A reaction goes through the assistant and takes seconds: the button shows the emoji dimmed until it is on the message.
+  // The current one, pressed again or with Remove, comes off; another one takes its place.
+  const busy = reacting.get(c.id);
+  const reactWith = async (r) => {
+    state.open.popup = null;
+    reacting.set(c.id, r);
+    changed();
+    await act(r ? { type: "chat.react", id: c.id, text: r } : { type: "chat.unreact", id: c.id });
+    reacting.delete(c.id);
+    changed();
+  };
+  const react = popup("react:" + c.id, { class: "icon-button round" + (busy !== undefined ? " pending" : ""), disabled: busy !== undefined, "aria-busy": busy !== undefined ? "true" : null,
+    title: busy !== undefined ? "Sending…" : c.reaction ? "Change or remove your reaction" : "Put a reaction on the message", "aria-label": "React to the message" },
+  busy !== undefined ? busy || c.reaction || "☺" : c.reaction || "☺",
+  () => h("div", { class: "reactions" }, REACTIONS.map((r) => r === c.reaction
+    ? h("button", { class: "reaction chosen", "aria-pressed": "true", "aria-label": "Remove " + r, onclick: () => reactWith("") }, r)
+    : h("button", { class: "reaction", "aria-label": "React with " + r, onclick: () => reactWith(r) }, r)),
+  c.reaction ? h("button", { class: "subtle", onclick: () => reactWith("") }, "Remove") : null));
   const hide = async () => { // put away: nothing is needed, or it is dealt with elsewhere; a new message brings the card back
     if (await act({ type: "chat.hide", id: c.id })) notice("Hidden. It comes back if " + c.who.split(" ")[0] + " writes again", "info", { label: "Undo", run: () => act({ type: "chat.unhide", id: c.id }) });
   };

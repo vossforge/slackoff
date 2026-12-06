@@ -125,7 +125,7 @@ struct Talk: Equatable, Sendable {
     var drafting = false
     /// The reaction that is on the message already, or empty.
     var reaction = ""
-    /// "👍 is on Jonas's message": the name the reactions are reported with.
+    /// The person's first name, as the card says it.
     var first: String
     /// Said after the card was put away, with the way to bring it back.
     var hidden: String
@@ -139,6 +139,18 @@ struct Talk: Equatable, Sendable {
 
     /// The reactions the server accepts.
     static let reactions = ["👍", "✅", "👀", "🙏", "❤️"]
+
+    /// What a press on `pressed` in the reactions sends: the current one comes off, another takes its place.
+    func choosing(_ pressed: String) -> Action {
+        pressed == reaction ? Action(type: "chat.unreact", id: id) : Action(type: "chat.react", id: id, text: pressed)
+    }
+
+    /// The reaction button's face. While `sending` is on its way (an empty one: the current one coming off)
+    /// it shows that emoji; the button is dimmed meanwhile.
+    func face(sending: String? = nil) -> String {
+        let shown = sending.map { $0.isEmpty ? reaction : $0 } ?? reaction
+        return shown.isEmpty ? "React" : shown
+    }
 }
 
 extension ChatLook {

@@ -221,12 +221,14 @@ var specs = map[string]spec{
 	// a document for a project, written by the assistant: the project, the kind, optionally the task and the owner's wishes
 	"document.write": {need: []string{"scope", "mode"}, cut: CutMessage, max: MaxBody, picker: true, special: checkDocument},
 	// a reply written by the assistant for the owner to edit (text: a hint, optional), and an emoji on the message
-	"chat.draft":  {need: []string{"id"}, cut: CutMessage, max: MaxBody, picker: true},
-	"chat.react":  {need: []string{"id", "text"}, special: checkReaction},
-	"chat.hide":   {need: []string{"id"}},
-	"chat.unhide": {need: []string{"id"}},
-	"chat.task":   {need: []string{"id", "text"}, max: MaxTitle},
-	"thread.skip": {need: []string{"id"}},
+	"chat.draft": {need: []string{"id"}, cut: CutMessage, max: MaxBody, picker: true},
+	"chat.react": {need: []string{"id", "text"}, special: checkReaction},
+	// the owner's reaction taken off the message again
+	"chat.unreact": {need: []string{"id"}},
+	"chat.hide":    {need: []string{"id"}},
+	"chat.unhide":  {need: []string{"id"}},
+	"chat.task":    {need: []string{"id", "text"}, max: MaxTitle},
+	"thread.skip":  {need: []string{"id"}},
 	// a reviewer's comment handed to the assistant of the task: talk it over, fix it quickly, or fix it and check it
 	"thread.work":      {need: []string{"id", "mode"}, cut: CutMessage, max: MaxBody, picker: true, special: checkThreadWork},
 	"pr.merge":         {need: []string{"pr"}},

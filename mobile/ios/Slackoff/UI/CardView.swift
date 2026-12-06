@@ -148,6 +148,8 @@ private struct TalkView: View {
     /// The assistant was asked for a reply: what it writes goes into the box when it arrives.
     @State private var wanted = false
     @State private var busy = false
+    /// The reaction on its way ("" while the current one comes off): it goes through the assistant and takes seconds.
+    @State private var sending: String?
 
     private enum Open { case nothing, reply, task, reactions }
 
@@ -174,9 +176,10 @@ private struct TalkView: View {
             case .reactions:
                 Flow {
                     ForEach(Talk.reactions, id: \.self) { reaction in
-                        Button(reaction) { send(Action(type: "chat.react", id: talk.id, text: reaction), done: "\(reaction) is on \(talk.first)'s message") { close() } }
-                            .buttonStyle(PlainButton()).accessibilityLabel("React with " + reaction)
+                        Button(reaction) { choose(reaction) }
+                            .buttonStyle(PlainButton()).accessibilityLabel(reaction == talk.reaction ? "Remove " + reaction : "React with " + reaction)
                     }
+                    if !talk.reaction.isEmpty { Button("Remove") { choose(talk.reaction) }.buttonStyle(PlainButton()) }
                     Button("Cancel") { close() }.buttonStyle(PlainButton())
                 }
             case .nothing:
@@ -197,7 +200,8 @@ private struct TalkView: View {
                         helper
                     }
                     if talk.canReact {
-                        Button(talk.reaction.isEmpty ? "React" : talk.reaction) { open = .reactions }.buttonStyle(PlainButton())
+                        Button(talk.face(sending: sending)) { open = .reactions }.buttonStyle(PlainButton())
+                            .disabled(sending != nil).opacity(sending != nil ? 0.5 : 1)
                             .accessibilityLabel("React to the message")
                     }
                     if let pull = talk.pull { NavigationLink("Open the pull request", value: pull).buttonStyle(PlainButton()) }
@@ -237,6 +241,17 @@ private struct TalkView: View {
         open = .nothing
         text = ""
         wanted = false
+    }
+
+    /// The panel closes at once; the button waits dimmed until the chat took it, and an error is said as one line.
+    private func choose(_ pressed: String) {
+        guard sending == nil else { return }
+        open = .nothing
+        sending = pressed == talk.reaction ? "" : pressed
+        Task {
+            await store.act(talk.choosing(pressed))
+            sending = nil
+        }
     }
 
     private func send(_ action: Action, done: String, undo: Action? = nil, then: @escaping () -> Void) {

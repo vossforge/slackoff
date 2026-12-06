@@ -525,6 +525,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.replyChat(a)
 	case "chat.react":
 		err = l.reactChat(a)
+	case "chat.unreact":
+		err = l.unreactChat(a)
 	case "chat.draft":
 		err = l.draftChat(a)
 	case "chat.task":

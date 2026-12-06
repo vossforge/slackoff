@@ -559,8 +559,18 @@ func TestAReplyDraftedByTheAssistantAndAReaction(t *testing.T) {
 			t.Fatal("a message the owner reacted to still waits on Home")
 		}
 	}
+	// another emoji takes the place of the first; taken off, nothing is left
+	h.mustDo(action.Action{Type: "chat.react", ID: second.ID, Text: action.Reactions[2]})
+	if c := item(second.ID); c.Reaction != action.Reactions[2] {
+		t.Fatalf("after changing the reaction: %+v", c)
+	}
+	h.mustDo(action.Action{Type: "chat.unreact", ID: second.ID})
+	if c := item(second.ID); c.Reaction != "" || c.ReactedAt != nil {
+		t.Fatalf("after removing the reaction: %+v", c)
+	}
 	h.refused(action.Action{Type: "chat.draft", ID: "nope"}, "no longer exists")
 	h.refused(action.Action{Type: "chat.react", ID: "nope", Text: action.Reactions[0]}, "no longer exists")
+	h.refused(action.Action{Type: "chat.unreact", ID: "nope"}, "no longer exists")
 }
 
 func TestHidingAChatMessageAndBringingItBack(t *testing.T) {

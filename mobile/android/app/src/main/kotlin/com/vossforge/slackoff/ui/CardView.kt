@@ -143,6 +143,8 @@ private fun TalkView(talk: Talk) {
     val phone = LocalPhone.current
     val ways = LocalWays.current
     val busy = rememberBusy()
+    val reactBusy = rememberBusy()
+    var sending by remember(talk.id) { mutableStateOf<String?>(null) }
     var open by remember(talk.id) { mutableStateOf(Open.Nothing) }
     val text = rememberTextFieldState()
     // the assistant was asked for a reply: what it writes goes into the box when it arrives
@@ -186,9 +188,16 @@ private fun TalkView(talk: Talk) {
                 Text(talk.taskNote, style = Type.small, color = palette.soft)
             }
             Open.Reactions -> Flow {
-                for (reaction in Talk.reactions) {
-                    PlainButton(reaction, enabled = !busy.on) { send(talk.reacting(reaction), talk.reacted(reaction), null) }
+                // a reaction goes through the assistant and takes seconds: the panel closes, the button waits dimmed
+                val choose = { pressed: String ->
+                    open = Open.Nothing
+                    sending = if (pressed == talk.reaction) "" else pressed
+                    phone.run(reactBusy, { act(talk.choosing(pressed)) }) { sending = null }
                 }
+                for (reaction in Talk.reactions) {
+                    PlainButton(reaction, enabled = !reactBusy.on) { choose(reaction) }
+                }
+                if (talk.reaction.isNotEmpty()) PlainButton("Remove", enabled = !reactBusy.on) { choose(talk.reaction) }
                 PlainButton("Cancel", onClick = close)
             }
             Open.Nothing -> Flow {
@@ -206,7 +215,7 @@ private fun TalkView(talk: Talk) {
                     }
                     helper()
                 }
-                if (talk.canReact) PlainButton(talk.reaction.ifEmpty { "React" }) { open = Open.Reactions }
+                if (talk.canReact) PlainButton(talk.face(sending), enabled = sending == null) { open = Open.Reactions }
                 talk.pull?.let { pull -> PlainButton("Open the pull request") { ways.go(pull) } }
                 PlainButton("Hide", enabled = !busy.on) { send(talk.hiding, talk.hidden, talk.unhiding) }
             }

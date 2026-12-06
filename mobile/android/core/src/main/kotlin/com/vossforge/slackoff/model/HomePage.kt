@@ -87,7 +87,7 @@ data class HomeCard(
  * @property task the title the box for a new task starts with; null when the message asks for no work.
  * @property draft a reply the assistant wrote, to be changed and sent; [drafting] while it writes.
  * @property reaction the reaction that is on the message already, or empty.
- * @property first "👍 is on Jonas's message": the name the reactions are reported with.
+ * @property first the person's first name, as the card says it.
  * @property hidden said after the card was put away, with the way to bring it back.
  * @property pull the owner's pull request the message is about, at the comment it belongs to when that is known.
  * @property canReply the app can send a reply (and draft one) with the agent's connector; [canReact], a reaction. Without, the button is not shown.
@@ -122,8 +122,17 @@ data class Talk(
 
     fun reacting(reaction: String) = Action("chat.react", id = id, text = reaction)
 
-    /** "👍 is on Jonas's message" */
-    fun reacted(reaction: String) = "$reaction is on $first's message"
+    /** Takes the owner's reaction off the message. */
+    val unreacting get() = Action("chat.unreact", id = id)
+
+    /** What a press on [pressed] in the reactions sends: the current one comes off, another takes its place. */
+    fun choosing(pressed: String) = if (pressed == reaction) unreacting else reacting(pressed)
+
+    /**
+     * The reaction button's face. While [sending] is on its way (an empty one: the current one coming off)
+     * it shows that emoji; the button is dimmed meanwhile.
+     */
+    fun face(sending: String? = null) = (sending?.ifEmpty { reaction } ?: reaction).ifEmpty { "React" }
 
     fun making(title: String) = Action("chat.task", id = id, text = title)
 
