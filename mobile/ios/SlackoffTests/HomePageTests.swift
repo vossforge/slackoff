@@ -155,7 +155,7 @@ final class HomePageTests: XCTestCase {
         let colleagues = page.sections[3].cards
         XCTAssertEqual(colleagues[1].what, "Jonas Weber wrote to you")
         XCTAssertEqual(colleagues[1].facts, ["#platform", "3 hours ago"])
-        XCTAssertEqual(colleagues[1].pieces, [.quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")])
+        XCTAssertEqual(colleagues[1].pieces, [.quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?"), .conversation(id: "c4")])
         XCTAssertEqual(colleagues[0].what, "Viktor Brandt asks for work no task covers")
         XCTAssertEqual(colleagues[0].facts, ["direct message", "1 hour ago", "3 messages"], "three messages in a row are one, and say so quietly")
     }
@@ -173,7 +173,7 @@ final class HomePageTests: XCTestCase {
     func testAMessageShowsWhatWasSaidJustBefore() {
         let cards = page.sections[3].cards
         XCTAssertEqual(cards.first { $0.id == "chat:c3" }?.pieces[1], .muted("You wrote: Dark mode is planned for next quarter, after the checkout work."))
-        XCTAssertEqual(cards.first { $0.id == "chat:c4" }?.pieces.count, 1, "nothing before, nothing shown")
+        XCTAssertEqual(cards.first { $0.id == "chat:c4" }?.pieces.count, 2, "nothing before, nothing shown: the message and the way to the conversation")
         let asked = blocks(Fixture.changed { tree in
             var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
             let c4 = items.firstIndex { $0["id"] as? String == "c4" }!

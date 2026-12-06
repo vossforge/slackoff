@@ -126,6 +126,9 @@ func (s *Switch) Note(project, note string) (model.KnowledgeNote, bool) {
 	return s.current().Note(project, note)
 }
 func (s *Switch) Team() (model.Team, bool) { return s.current().Team() }
+func (s *Switch) ChatContext(id string, fresh bool) (model.ChatContext, error) {
+	return s.current().ChatContext(id, fresh)
+}
 
 // Do handles the actions about the mode itself and hands the rest on.
 func (s *Switch) Do(a action.Action) (source.Result, error) {

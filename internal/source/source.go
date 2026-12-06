@@ -41,6 +41,10 @@ type Provider interface {
 	// Team is the team lead's view, read on demand; false while it is off,
 	// and then nothing is read for it.
 	Team() (model.Team, bool)
+	// ChatContext is a waiting chat message as written and the messages
+	// around it, read when the owner opens it and kept in memory only; while
+	// the read runs it says Reading. An error means there is no such message.
+	ChatContext(id string, fresh bool) (model.ChatContext, error)
 	// Subscribe registers a function called after every change.
 	Subscribe(func())
 }

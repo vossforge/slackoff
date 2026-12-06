@@ -486,3 +486,14 @@ func TestTheSnapshotListsEachDocumentOnce(t *testing.T) {
 		t.Fatal("the demo has no notes to check")
 	}
 }
+
+func TestAChatMessageIsOpenedWithTheMessagesAroundIt(t *testing.T) {
+	ts, _ := newServer(t)
+	r := call(t, ts, "GET", "/api/chat?id=c4", "")
+	if r.status != 200 || !strings.Contains(r.raw, `"this":true`) || !strings.Contains(r.raw, "Rotating it now") {
+		t.Fatalf("opened: %d %.300s", r.status, r.raw)
+	}
+	if r := call(t, ts, "GET", "/api/chat?id=nope&fresh=1", ""); r.status != 404 || r.text("error") != "not_found" {
+		t.Errorf("an unknown message: %d %.200s", r.status, r.raw)
+	}
+}

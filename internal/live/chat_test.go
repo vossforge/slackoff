@@ -273,13 +273,13 @@ func TestAMessageKeepsTheExchangeJustBeforeIt(t *testing.T) {
 		t.Errorf("the prompt does not ask for the exchange before: %s", p)
 	}
 	long := strings.Repeat("word ", 40)
-	thread := `{"mine": true, "text": "Old one"}`
-	for range maxBefore + 2 {
-		thread += `, {"who": "Mia Example", "text": "` + long + `"}`
+	thread := `{"ts": "` + chatTS(100*time.Minute) + `", "mine": true, "text": "Old one"}`
+	for k := range maxBefore + 2 {
+		thread += `, {"ts": "` + chatTS(time.Duration(90-k)*time.Minute) + `", "who": "Mia Example", "text": "` + long + `"}`
 	}
 	data, err := keepHeard(chatNow)([]byte(`{"team_domain": "acme", "items": [
 	  {"kind": "wants_reply", "who": "Mia Example", "channel_id": "D0123ABCD", "ts": "`+chatTS(time.Hour)+`", "summary": "Asks for a look",
-	   "before": {"you": "Is it ready?", "you_asked": true, "them": "Almost, tests run.", "thread": [`+thread+`]}},
+	   "before": {"you": "Is it ready?", "you_ts": "`+chatTS(100*time.Minute)+`", "you_asked": true, "them": "Almost, tests run.", "thread": [`+thread+`]}},
 	  {"kind": "wants_reply", "who": "Sam Example", "channel_id": "C0123ABCD", "ts": "`+chatTS(2*time.Hour)+`", "summary": "Asks something", "before": {"you": "  ", "them": "x"}},
 	  {"kind": "wants_reply", "who": "Kim Example", "channel_id": "C0123ABCD", "ts": "`+chatTS(3*time.Hour)+`", "summary": "Asks something else", "before": null}]}`), nil)
 	if err != nil {

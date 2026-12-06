@@ -23,7 +23,7 @@ func TestMessagesInARowFromOnePersonAreOne(t *testing.T) {
 		return fmt.Sprintf(`{"kind": %q, "who": %q, "channel_id": %q, "ts": %q, "thread_ts": %q, "summary": %q%s}`, kind, who, ch, ts, thread, summary, more)
 	}
 	list := []string{
-		item("answered_me", "Mia Example", "D0123ABCD", "1772358000.000100", "", "Says the build is green", `, "before": {"you": "Asks about the build", "you_asked": true}, "keys": ["PAY-1"]`),
+		item("answered_me", "Mia Example", "D0123ABCD", "1772358000.000100", "", "Says the build is green", `, "before": {"you": "Asks about the build", "you_ts": "1772357000.000100", "you_asked": true}, "keys": ["PAY-1"]`),
 		item("wants_reply", "Mia Example", "D0123ABCD", "1772358100.000100", "", "Asks for a review", `, "keys": ["PAY-2"]`),
 		item("wants_work", "Mia Example", "D0123ABCD", "1772358200.000100", "", "Asks to update the docs", `, "before": {"you": "Not the first's"}`),
 		// in a thread of a channel: one run

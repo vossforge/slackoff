@@ -35,7 +35,10 @@ func (f *fakeSource) Note(string, string) (model.KnowledgeNote, bool) {
 	return model.KnowledgeNote{}, f.name == "demo"
 }
 func (f *fakeSource) Team() (model.Team, bool) { return model.Team{}, false }
-func (f *fakeSource) Subscribe(fn func())      { f.subs = append(f.subs, fn) }
+func (f *fakeSource) ChatContext(string, bool) (model.ChatContext, error) {
+	return model.ChatContext{}, errors.New("no such message")
+}
+func (f *fakeSource) Subscribe(fn func()) { f.subs = append(f.subs, fn) }
 func (f *fakeSource) Do(a action.Action) (source.Result, error) {
 	f.done = append(f.done, a.Type)
 	return source.Result{}, nil

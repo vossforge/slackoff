@@ -208,6 +208,9 @@ sealed interface CardPiece {
 
     /** A line that opens to say more. */
     data class More(val summary: String, val detail: String) : CardPiece
+
+    /** The conversation around a chat message: it opens to the messages, read from the chat when it is opened. */
+    data class Conversation(val id: String) : CardPiece
 }
 
 fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
@@ -448,6 +451,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 if (c.quote.isEmpty()) CardPiece.Text(c.text) else CardPiece.Quote(c.quote),
                 // what was said with them just before: one quiet line, the thread behind it
                 c.before.takeIf { it.isNotEmpty() }?.let { if (c.beforeThread.isEmpty()) CardPiece.Muted(it) else CardPiece.More(it, c.beforeThread) },
+                CardPiece.Conversation(c.id),
                 c.reply.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You replied: $it") },
                 c.reaction.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You reacted $it") },
             ),

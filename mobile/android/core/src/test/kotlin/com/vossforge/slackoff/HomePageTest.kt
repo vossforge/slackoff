@@ -9,6 +9,7 @@ package com.vossforge.slackoff
 import com.vossforge.slackoff.model.Action
 import com.vossforge.slackoff.model.ActLine
 import com.vossforge.slackoff.model.CardButton
+import com.vossforge.slackoff.model.CardPiece.Conversation
 import com.vossforge.slackoff.model.CardPiece.More
 import com.vossforge.slackoff.model.CardPiece.Muted
 import com.vossforge.slackoff.model.CardPiece.Quote
@@ -267,7 +268,8 @@ class HomePageTest {
         assertEquals("Jonas Weber wrote to you", colleagues[0].what)
         assertEquals(listOf("#platform", "3 hours ago"), colleagues[0].facts)
         assertEquals(
-            listOf(Quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")),
+            // the message as it is known, then the way to the conversation around it
+            listOf(Quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?"), Conversation("c4")),
             colleagues[0].pieces,
         )
         assertEquals("Viktor Brandt asks for work no task covers", colleagues[1].what)

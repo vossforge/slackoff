@@ -36,6 +36,11 @@ final class Store {
     private(set) var tickets: [String: TicketRead] = [:]
     /// The notes of projects whose pages were opened, by project and note.
     private(set) var notes: [String: NoteRead] = [:]
+    /// The conversations around chat messages that were opened, by the message's id; only in memory.
+    private(set) var chats: [String: ChatRead] = [:]
+    private var chatsReading: Set<String> = []
+    /// How long to wait between two asks while the server reads a conversation.
+    var chatPoll: Double = 2
     /// The team lead's view as last read; nil until its page asked for it.
     private(set) var team: TeamRead?
 
@@ -246,7 +251,7 @@ final class Store {
 
     /// What was read for single pages belongs to the server and the login it was read with.
     private func forgetPages() {
-        diffs = [:]; tips = [:]; talks = [:]; pending = []; notes = [:]; tickets = [:]; attaching = [:]; codes = [:]; team = nil
+        diffs = [:]; tips = [:]; talks = [:]; pending = []; notes = [:]; chats = [:]; tickets = [:]; attaching = [:]; codes = [:]; team = nil
     }
 
     // MARK: the ticket of a task
@@ -285,6 +290,36 @@ final class Store {
     }
 
     func note(project: String, note: String) -> NoteRead { notes[project + "/" + note] ?? .opening }
+
+    // MARK: the conversation around a chat message
+
+    /// Reads the conversation around a chat message when it is opened: once, kept in memory; `fresh` reads it again.
+    /// The server reads it from the chat in the background and says so: it is asked again every two seconds meanwhile.
+    func loadChat(_ id: String, fresh: Bool = false) async {
+        guard let backend, !chatsReading.contains(id) else { return }
+        if !fresh, case .read = chats[id] { return }
+        chatsReading.insert(id)
+        defer { chatsReading.remove(id) }
+        chats[id] = .reading
+        do {
+            var got = try await backend.chat(id, fresh: fresh)
+            var asked = 0
+            while got.reading && asked < 120 {
+                asked += 1
+                try? await Task.sleep(for: .seconds(chatPoll))
+                got = try await backend.chat(id, fresh: false)
+            }
+            chats[id] = got.reading || !got.error.isEmpty ? .failed : .read(got)
+        } catch ServerError.loginNeeded {
+            chats[id] = nil
+            signedOut()
+        } catch {
+            chats[id] = .failed
+        }
+    }
+
+    /// The conversation around a chat message, as far as it was read.
+    func around(_ id: String) -> ChatRead { chats[id] ?? .reading }
 
     // MARK: the team lead's view
 
