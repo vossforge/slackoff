@@ -31,6 +31,8 @@ function leading(el, href, label) {
 }
 
 const REACTIONS = ["👍", "✅", "👀", "🙏", "❤️"]; // the same list the server accepts
+// 👀 or ⏳ on a message: the owner is on it and still owes the answer, so the card stays, quietly marked
+export const LOOKING = "You're looking 👀";
 const reacting = new Map(); // message -> the emoji on its way ("" while one is taken off)
 /** A pull request's short name from its address: lantern/web#392. */
 const prRef = (href) => { const m = /^https:\/\/[^/]+\/(.+?)\/(?:pull|-\/merge_requests)\/(\d+)/.exec(href); return m ? m[1] + "#" + m[2] : "Pull request"; };
@@ -91,7 +93,7 @@ function chatCard(c) {
     before(c),
     conversation(c),
     c.reply ? h("p", { class: "muted" }, "You replied: " + c.reply) : null,
-    c.reaction ? h("p", { class: "muted" }, "You reacted " + c.reaction) : null,
+    c.looking ? h("p", { class: "muted" }, LOOKING) : c.reaction ? h("p", { class: "muted" }, "You reacted " + c.reaction) : null,
     state.open[key] ? replyBox(key, {
       placeholder: "Your reply to " + c.who.split(" ")[0], label: "Send", note: `Goes to ${c.where} as your own message.`,
       onSend: (text) => act({ type: "chat.reply", id: c.id, text }, sent), extra: magic(),

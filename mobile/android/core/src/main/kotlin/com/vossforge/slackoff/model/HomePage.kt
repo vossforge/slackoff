@@ -33,6 +33,8 @@ data class HomePage(
     companion object {
         /** The quiet mark on the one card to do first. */
         const val FIRST = "first"
+        /** The quiet line on a message the owner marked 👀 or ⏳: it still waits. */
+        const val LOOKING = "You're looking 👀"
     }
 }
 
@@ -486,7 +488,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 c.before.takeIf { it.isNotEmpty() }?.let { if (c.beforeThread.isEmpty()) CardPiece.Muted(it) else CardPiece.More(it, c.beforeThread) },
                 CardPiece.Conversation(c.id),
                 c.reply.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You replied: $it") },
-                c.reaction.takeIf { it.isNotEmpty() }?.let { CardPiece.Muted("You reacted $it") },
+                reacted(c)?.let { CardPiece.Muted(it) },
             ),
             talk = Talk(
                 id = c.id, reply = if (c.reply.isEmpty()) "Reply" else "Reply again", placeholder = "Your reply to $first",
@@ -514,3 +516,10 @@ private class Builder(val s: Snapshot, val now: Instant) {
 
 /** An address the app opens outside itself: only a secure one. */
 fun codeHostLink(link: String) = if (link.startsWith("https://")) link else ""
+
+/** The owner's reaction in one quiet line: "You're looking 👀" while they are on it, else "You reacted ✅". */
+fun reacted(c: ChatItem): String? = when {
+    c.looking -> HomePage.LOOKING
+    c.reaction.isNotEmpty() -> "You reacted ${c.reaction}"
+    else -> null
+}

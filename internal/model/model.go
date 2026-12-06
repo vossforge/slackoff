@@ -6,7 +6,10 @@
 // board are derived from them by package rules.
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // PR states.
 const (
@@ -872,6 +875,9 @@ type ChatItem struct {
 	// Reaction is the owner's emoji on the message, set from the app.
 	Reaction  string     `json:"reaction"`
 	ReactedAt *time.Time `json:"reactedAt"`
+	// Looking is the owner's mark that they are on it, not done: 👀 or ⏳
+	// on the message, in the chat or from the app. The message still waits.
+	Looking bool `json:"looking,omitempty"`
 	// HiddenAt is when the owner put the message away on Home; a newer message from the person brings it back.
 	HiddenAt *time.Time `json:"hiddenAt"`
 	// Before is the exchange with the person just before this message, in
@@ -1538,4 +1544,21 @@ type KnowledgeArchive struct {
 type LeftOut struct {
 	Name string `json:"name"`
 	Why  string `json:"why"`
+}
+
+// LookingEmoji says whether an emoji, by its character or its chat name
+// (eyes, :hourglass:, eyes::skin-tone-2), means "I am looking at it":
+// the owner is on it and still owes an answer. Any other reaction answers.
+func LookingEmoji(e string) bool {
+	e = strings.ToLower(strings.Trim(strings.TrimSpace(e), ":"))
+	if name, _, ok := strings.Cut(e, "::"); ok {
+		e = name // a skin tone
+	}
+	e = strings.TrimSuffix(e, "\ufe0f")
+	switch e {
+	case "👀", "👁", "⏳", "⌛", "🔍", "🔎",
+		"eyes", "eye", "hourglass", "hourglass_flowing_sand", "mag", "mag_right":
+		return true
+	}
+	return false
 }

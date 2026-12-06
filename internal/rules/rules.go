@@ -619,7 +619,7 @@ func Derive(f *model.Facts, now time.Time) Derived {
 			if c.PR == "" && (c.Task == "" || c.PRLink != "") {
 				h.Work = append(h.Work, c.ID)
 			}
-		} else if !answered(c.RepliedAt, c.Time) && !answered(c.ReactedAt, c.Time) { // a reply or a reaction from the app: nothing waits
+		} else if !answered(c.RepliedAt, c.Time) && (c.Looking || !answered(c.ReactedAt, c.Time)) { // a reply or a reaction from the app: nothing waits; 👀 still waits
 			h.Chat = append(h.Chat, c.ID)
 		}
 	}

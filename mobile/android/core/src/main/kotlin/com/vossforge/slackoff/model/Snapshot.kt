@@ -159,7 +159,7 @@ data class Snapshot(
                             it.text("reaction"), taskTitle = it.text("taskTitle"), link = it.text("link"), pr = it.text("pr"), prThread = it.text("prThread"),
                             draft = it.text("draft"), drafting = it.flag("drafting"), task = it.text("task"),
                             prLink = it.text("prLink"), ticket = it.text("ticket"), ticketLink = it.text("ticketLink"), ticketMine = it.flag("ticketMine"),
-                            count = it.long("count").toInt(),
+                            count = it.long("count").toInt(), looking = it.flag("looking"),
                         ).let { c -> chatBefore(it["before"] as? JsonObject, c.who).let { (line, thread) -> c.copy(before = line, beforeThread = thread) } }
                     },
                 )
@@ -1060,6 +1060,8 @@ data class ChatItem(
     val beforeThread: String = "",
     /** How many messages in a row from the person this one stands for, when more than one. */
     val count: Int = 0,
+    /** The owner marked it 👀 or ⏳: on it, the answer still owed. */
+    val looking: Boolean = false,
 )
 
 /** The exchange just before a message: "You asked: … · They answered: …", and the thread when it is more than that one line. */

@@ -83,7 +83,7 @@ func chatPrompt(use []string) string {
 
 Look at direct messages to the owner, messages that mention the owner, and replies in threads the owner started or wrote in, from the last 5 days; and answers to questions the owner asked, from the last 2 days.
 A search for mentions does not find direct messages: list the owner's direct message conversations (ids D…) and group direct messages (ids G…, also called mpim) that had a message in the last 5 days, and read each of them one by one.
-Leave out: bots and integrations, announcements, thanks, acknowledgements, messages of only emoji, a greeting with nothing else in it, and messages the owner already answered or reacted to. Never leave out a direct message for being short: a greeting with a question in it ("hi, got a minute?") waits for an answer. A link sent to the owner counts as a request to look at it; so does a pull request someone asks the owner to look at.
+Leave out: bots and integrations, announcements, thanks, acknowledgements, messages of only emoji, a greeting with nothing else in it, messages the owner already answered, and messages the owner reacted to with anything but a looking emoji. A looking emoji (eyes 👀, eye, hourglass ⏳, hourglass_flowing_sand, mag 🔍, mag_right) means the owner is on it and still owes the answer: keep that message, and name its reactions. Never leave out a direct message for being short: a greeting with a question in it ("hi, got a minute?") waits for an answer. A link sent to the owner counts as a request to look at it; so does a pull request someone asks the owner to look at.
 When one person sent several messages in a row in the same thread or direct message about the same subject after the owner last wrote there, give them as one item: the newest one's ts, "count" with how many there are, and a summary that covers all of them.
 A direct message conversation without threads holds several subjects one after another: it moves to another subject where the words turn to something else, or after a pause of a few hours. Messages about different subjects are separate items, each with its own summary and its own earlier exchange, even from the same person in the same conversation.
 
@@ -104,7 +104,7 @@ Answer with one JSON object of this shape, with at most %d items; when more wait
    "thread_ts": "the ts of the thread's first message, or empty",
    "topic_ts": "outside a thread: the ts of the first message about this message's subject, where the conversation turned to it from another subject or after a long pause (this message's own ts when it starts the subject); empty in a thread",
    "owner_last_ts": "the ts of the owner's own newest message in the same thread (for a message outside a thread: in its replies, or in the direct message conversation), or empty when the owner wrote none",
-   "owner_reacted": true when the owner put a reaction on this message, otherwise false,
+   "owner_reactions": ["the name of each emoji the owner put on this message, like eyes or white_check_mark; none when the owner put none"],
    "keys": ["each tracker issue key the message names, like PAY-12, or none"],
    "pulls": ["each pull or merge request the message links or names: its address as in the message (https://github.com/acme/shop/pull/12), or acme/shop#12 when it names one by number and the repository is clear, or #12 when only the number is; or none"],
    "summary": "what they want from the owner, in your own words, %d words at most",
@@ -125,14 +125,15 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		More   int    `json:"more"`
 		Items  []struct {
 			Kind, Who, Summary string
-			Channel            string `json:"channel_id"`
-			ChannelName        string `json:"channel_name"`
-			TS                 string `json:"ts"`
-			Thread             string `json:"thread_ts"`
-			Topic              string `json:"topic_ts"`
-			OwnerLast          string `json:"owner_last_ts"`
-			OwnerReacted       bool   `json:"owner_reacted"`
-			Count              int    `json:"count"`
+			Channel            string   `json:"channel_id"`
+			ChannelName        string   `json:"channel_name"`
+			TS                 string   `json:"ts"`
+			Thread             string   `json:"thread_ts"`
+			Topic              string   `json:"topic_ts"`
+			OwnerLast          string   `json:"owner_last_ts"`
+			OwnerReacted       bool     `json:"owner_reacted"` // the older shape: a reaction, which one not said
+			OwnerReactions     []string `json:"owner_reactions"`
+			Count              int      `json:"count"`
 			Keys               []string
 			Pulls              []string
 			Before             *struct {
@@ -175,7 +176,8 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		if kind != "wants_reply" && kind != "answered_me" && kind != "wants_work" {
 			continue
 		}
-		if last := strings.TrimSpace(i.OwnerLast); i.OwnerReacted || (slackTS.MatchString(last) && tsAfter(last, ts)) {
+		looking, reacted := ownerReactions(i.OwnerReactions, i.OwnerReacted)
+		if last := strings.TrimSpace(i.OwnerLast); reacted || (slackTS.MatchString(last) && tsAfter(last, ts)) {
 			continue // the owner answered it already, whatever the agent thought
 		}
 		id := ch + "/" + ts
@@ -184,7 +186,7 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 			continue
 		}
 		seen[id] = true
-		item := model.ChatItem{ID: id, Kind: kind, Who: oneLine(i.Who, 60), Where: where(ch, i.ChannelName), Time: tsTime(ts), Text: text}
+		item := model.ChatItem{ID: id, Kind: kind, Who: oneLine(i.Who, 60), Where: where(ch, i.ChannelName), Time: tsTime(ts), Text: text, Looking: looking}
 		if i.Count > 1 {
 			item.Count = min(i.Count, 99)
 		}
@@ -251,6 +253,23 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		rankChat(h.Items)
 	}
 	return json.Marshal(h)
+}
+
+// ownerReactions reads the owner's reactions on a message: looking when
+// they are all of the "I am on it" kind (👀, ⏳), so the message still
+// waits; reacted when any other one answers it. A reaction the agent did
+// not name (the older owner_reacted) answers, as it always did.
+func ownerReactions(names []string, any bool) (looking, reacted bool) {
+	for _, n := range names {
+		if strings.TrimSpace(n) == "" {
+			continue
+		}
+		if !model.LookingEmoji(n) {
+			return false, true
+		}
+		looking = true
+	}
+	return looking, any && !looking
 }
 
 // directChat says whether a message is in a direct message or a group direct

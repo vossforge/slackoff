@@ -1002,14 +1002,14 @@ func (m *Mock) do(a action.Action) error {
 		if c == nil {
 			return errNotFound
 		}
-		c.Reaction, c.ReactedAt = a.Text, &now
+		c.Reaction, c.ReactedAt, c.Looking = a.Text, &now, model.LookingEmoji(a.Text)
 
 	case "chat.unreact":
 		c := m.chatItem(a.ID)
 		if c == nil {
 			return errNotFound
 		}
-		c.Reaction, c.ReactedAt = "", nil
+		c.Reaction, c.ReactedAt, c.Looking = "", nil, false
 
 	case "chat.hide", "chat.unhide":
 		for i := range m.st.Chat.Items {

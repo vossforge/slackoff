@@ -437,6 +437,13 @@ private struct Builder {
     let now: Date
 
     private static let chatKinds = ["answered_me": " answered you", "wants_work": " asks for work no task covers"]
+    /// The quiet line on a message the owner marked 👀 or ⏳: it still waits.
+    static let looking = "You're looking 👀"
+
+    /// The owner's reaction in one quiet line: "You're looking 👀" while they are on it, else "You reacted ✅".
+    static func reacted(_ c: ChatItem) -> String? {
+        c.looking ? looking : c.reaction.isEmpty ? nil : "You reacted " + c.reaction
+    }
 
     func person(_ id: String) -> String { s.person(id) }
 
@@ -576,7 +583,7 @@ private struct Builder {
         if !c.before.isEmpty { card.pieces.append(c.beforeThread.isEmpty ? .muted(c.before) : .more(summary: c.before, detail: c.beforeThread)) }
         card.pieces.append(.conversation(id: c.id))
         if !c.reply.isEmpty { card.pieces.append(.muted("You replied: " + c.reply)) }
-        if !c.reaction.isEmpty { card.pieces.append(.muted("You reacted " + c.reaction)) }
+        if let reacted = Self.reacted(c) { card.pieces.append(.muted(reacted)) }
         let first = c.who.split(separator: " ").first.map(String.init) ?? c.who, demo = s.isDemo
         // what the app cannot do with these messages has no button: no tool sends it
         let pull = pullRequest(c.pr).map { Place.changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) }
