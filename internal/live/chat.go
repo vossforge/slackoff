@@ -136,8 +136,16 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 			} `json:"before"`
 		} `json:"items"`
 	}
-	if err := json.Unmarshal(answer, &got); err != nil || got.Items == nil {
+	var shape map[string]json.RawMessage
+	if err := json.Unmarshal(answer, &got); err != nil || json.Unmarshal(answer, &shape) != nil {
 		return nil, errors.New("the answer is not in the agreed shape")
+	}
+	// No items, or null, is a chat where nothing waits, when the answer
+	// says the chat was reached; an object without either is no answer.
+	if _, said := shape["connected"]; got.Items == nil && !said {
+		if _, listed := shape["items"]; !listed {
+			return nil, errors.New("the answer is not in the agreed shape")
+		}
 	}
 	domain := strings.ToLower(strings.TrimSpace(got.Domain))
 	if !slackDomain.MatchString(domain) {

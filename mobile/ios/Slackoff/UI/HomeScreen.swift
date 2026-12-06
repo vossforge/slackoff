@@ -64,6 +64,10 @@ struct HomeScreen: View {
                             .foregroundStyle(Palette.accent)
                             .accessibilityLabel(look.button.label)
                         }
+                        // why, and what to do, folded as in the browser
+                        if !look.why.isEmpty {
+                            Fold(ChatLook.details) { Text(look.why).font(Type.small).foregroundStyle(Palette.soft) }
+                        }
                     }
                     if let errors = page.errors {
                         NavigationLink(value: errors.to) {

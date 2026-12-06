@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.Phone
 import com.vossforge.slackoff.Shown
 import com.vossforge.slackoff.model.ActLine
+import com.vossforge.slackoff.model.ChatLook
 import com.vossforge.slackoff.model.HomePage
 import com.vossforge.slackoff.model.Own.HOME
 import com.vossforge.slackoff.model.Own.TEST_DATA
@@ -132,6 +133,8 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                             Text(look.text, Modifier.weight(1f), style = Type.small, color = if (look.warn) palette.warn else palette.soft)
                             IconButton(LineIcons.refresh, look.button.label, !look.looking, spinning = look.looking) { phone.launch { refreshContext() } }
                         }
+                        // why, and what to do, folded as in the browser
+                        if (look.why.isNotEmpty()) Fold(ChatLook.DETAILS) { Text(look.why, style = Type.small, color = palette.soft) }
                     }
                     page.errors?.let { errors -> LeadLink(errors.label, underline = true) { ways.go(errors.to) } }
                 }
