@@ -27,6 +27,7 @@ import com.vossforge.slackoff.model.HomeSection
 import com.vossforge.slackoff.model.Lead
 import com.vossforge.slackoff.model.Own
 import com.vossforge.slackoff.model.PickPart
+import com.vossforge.slackoff.model.Look
 import com.vossforge.slackoff.model.Place
 import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.Talk
@@ -292,6 +293,31 @@ class HomePageTest {
         assertEquals("👀", talk?.reaction)
         assertEquals("It happens to the best of us.", talk?.draft)
         assertEquals("the pull request the message is about opens at the comment it belongs to", Place.Changes("lantern/web#388", thread = "t1"), talk?.pull)
+    }
+
+    @Test
+    fun `an ask to look at a pull request shows its link and its ticket, the owner's or not`() {
+        fun look(mine: Boolean, pr: String = "") = blocks(
+            Fixture.changed { tree ->
+                tree.inside("chat") { chat ->
+                    chat.having("items", "c4") {
+                        it.with("prLink", "https://code.example.test/lantern/web/pull/392").with("ticket", if (mine) "LAN-204" else "LAN-240")
+                            .with("ticketLink", "https://tracker.example.test/browse/LAN-240").with("ticketMine", JsonPrimitive(mine)).with("pr", pr)
+                    }
+                }
+            },
+            Fixture.now,
+        ).sections.flatMap { it.cards }.first { it.id == "chat:c4" }
+        val theirs = look(mine = false)
+        assertEquals(Look("lantern/web#392", "https://code.example.test/lantern/web/pull/392", "LAN-240", "https://tracker.example.test/browse/LAN-240"), theirs.talk?.look)
+        assertEquals("someone else's ticket is shown as it is", "LAN-240", theirs.talk?.look?.ticketLabel)
+        assertEquals("and it leads to no task of the owner's", null, theirs.leads)
+        val mine = look(mine = true)
+        assertEquals("LAN-204, yours", mine.talk?.look?.ticketLabel)
+        assertEquals("the owner's ticket opens as their task", Place.Task("LAN-204"), mine.leads?.to)
+        val own = look(mine = true, pr = "lantern/web#388")
+        assertEquals("the owner's own pull request opens in the app, not on the code host", "", own.talk?.look?.link)
+        assertEquals(Place.Changes("lantern/web#388", thread = null), own.talk?.pull)
     }
 
     /** The fixture with more comments on its one pull request that waits for a reply. */

@@ -6,6 +6,7 @@ package mock
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1034,4 +1035,28 @@ func TestQueueingATaskForTheNight(t *testing.T) {
 	}
 	h.mustDo(action.Action{Type: "task.start", Task: "LAN-215"})
 	h.refused(action.Action{Type: "task.night", Task: "LAN-215"}, "already started")
+}
+
+// The test data has a colleague asking the owner to look at a pull request
+// whose ticket is someone else's: it is on Home with the link and the key.
+func TestSeedHasAnAskToReviewAPullRequestWhoseTicketIsNotTheOwners(t *testing.T) {
+	h := newHarness(t, "")
+	f, d := h.derived()
+	var ask *model.ChatItem
+	for i, c := range f.Chat.Items {
+		if c.PRLink != "" {
+			ask = &f.Chat.Items[i]
+		}
+	}
+	if ask == nil || ask.Ticket == "" || ask.TicketLink == "" || ask.TicketMine {
+		t.Fatalf("the ask to review = %+v", ask)
+	}
+	if !slices.Contains(d.Home.Chat, ask.ID) {
+		t.Errorf("home chat = %v: the ask to review is not on Home", d.Home.Chat)
+	}
+	for _, x := range f.Tasks {
+		if x.Key == ask.Ticket {
+			t.Errorf("%s is one of the owner's tasks: the ticket should be someone else's", x.Key)
+		}
+	}
 }

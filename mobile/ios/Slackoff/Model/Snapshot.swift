@@ -1374,6 +1374,12 @@ struct ChatItem: Decodable, Equatable, Sendable {
     /// The owner's pull request the message is about, and the reviewer's comment it belongs to, when known.
     var pr = ""
     var prThread = ""
+    /// The address of the pull request the message asks the owner to look at, the owner's own or someone else's.
+    var prLink = ""
+    /// The ticket that pull request is for, by its tracker key; where it is read, and whether it is assigned to the owner.
+    var ticket = ""
+    var ticketLink = ""
+    var ticketMine = false
     /// A reply the assistant wrote for the owner to change and send; `drafting` while it writes.
     var draft = ""
     var drafting = false
@@ -1387,6 +1393,10 @@ struct ChatItem: Decodable, Equatable, Sendable {
         link = c.read("link", or: "")
         pr = c.read("pr", or: "")
         prThread = c.read("prThread", or: "")
+        prLink = c.read("prLink", or: "")
+        ticket = c.read("ticket", or: "")
+        ticketLink = c.read("ticketLink", or: "")
+        ticketMine = c.read("ticketMine", or: false)
         draft = c.read("draft", or: "")
         drafting = c.read("drafting", or: false)
         id = c.read("id", or: "")

@@ -109,6 +109,26 @@ struct HomeCard: Equatable, Identifiable, Sendable {
 }
 
 /// What the owner can do about a colleague's message, right on its card.
+/// A pull request someone asks the owner to look at, and the ticket it is for: one quiet line on the message.
+struct Look: Equatable, Sendable {
+    /// The pull request's short name (lantern/web#392), opened at `link`; empty when it is the owner's own, which opens in the app.
+    var name: String
+    var link: String
+    /// The tracker's key, opened at `ticketLink` when that is known.
+    var ticket = ""
+    var ticketLink = ""
+    var mine = false
+
+    /// "LAN-240", or "LAN-240, yours".
+    var ticketLabel: String { mine ? ticket + ", yours" : ticket }
+
+    /// lantern/web#392 from the pull request's address.
+    static func nameOf(_ link: String) -> String {
+        guard let m = link.firstMatch(of: /^https:\/\/[^\/]+\/(.+?)\/(?:pull|-\/merge_requests)\/(\d+)/) else { return "Pull request" }
+        return "\(m.1)#\(m.2)"
+    }
+}
+
 struct Talk: Equatable, Sendable {
     var id: String
     /// "Reply", or "Reply again" after a reply was sent.
@@ -131,6 +151,8 @@ struct Talk: Equatable, Sendable {
     var hidden: String
     /// The owner's pull request the message is about, at the comment it belongs to when that is known.
     var pull: Place?
+    /// The pull request the message asks the owner to look at, on the code host, and its ticket.
+    var look: Look?
     /// Whether a reply and a reaction can be sent: not where the agent has no tool that sends them.
     var canReply = true
     var canReact = true
@@ -439,17 +461,28 @@ private struct Builder {
         if !c.reaction.isEmpty { card.pieces.append(.muted("You reacted " + c.reaction)) }
         let first = c.who.split(separator: " ").first.map(String.init) ?? c.who, demo = s.isDemo
         // what the app cannot do with these messages has no button: no tool sends it
+        let pull = pullRequest(c.pr).map { Place.changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) }
         let cannot = s.chat.cannot, wantsWork = c.kind == "wants_work" && c.task.isEmpty && !cannot.contains("task")
         card.talk = Talk(id: c.id, reply: c.reply.isEmpty ? "Reply" : "Reply again", placeholder: "Your reply to " + first,
                          note: "Goes to \(c.place) as your own message.", sent: demo ? "With the test data nothing is really sent" : "Your reply is sent",
                          task: wantsWork ? c.taskTitle : nil, taskDone: demo ? "The task is created in the test data" : "The task is created",
                          draft: c.draft, drafting: c.drafting, reaction: c.reaction, first: first,
                          hidden: "Hidden. It comes back if \(first) writes again",
-                         pull: pullRequest(c.pr).map { .changes($0.id, thread: s.reviewerThreads.first { $0.id == c.prThread }?.id) },
+                         pull: pull, look: look(c, own: pull != nil),
                          canReply: !cannot.contains("reply"), canReact: !cannot.contains("react"),
                          taskNote: demo ? "A new task in your tracker, with this message as its description." : "A new task, with this message as its description.")
         if !c.task.isEmpty { card.key = Lead(label: c.task, to: .task(c.task)) }
+        // the ticket of the pull request, when it is the owner's task, opens there
+        else if c.ticketMine, let lead = task(c.ticket, "Open " + c.ticket) { card.leads = lead }
         card.link = c.link
         return card
+    }
+
+    /// The pull request a message asks the owner to look at, and its ticket; the owner's own pull request opens in the app instead.
+    private func look(_ c: ChatItem, own: Bool) -> Look? {
+        let link = !own && c.prLink.hasPrefix("https://") ? c.prLink : ""
+        if link.isEmpty && c.ticket.isEmpty { return nil }
+        return Look(name: link.isEmpty ? "" : Look.nameOf(link), link: link, ticket: c.ticket,
+                    ticketLink: c.ticketLink.hasPrefix("https://") ? c.ticketLink : "", mine: c.ticketMine)
     }
 }

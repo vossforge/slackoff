@@ -171,6 +171,33 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(talk?.pull, .changes("lantern/web#388", thread: "t1"), "the pull request the message is about opens at the comment it belongs to")
     }
 
+    func testAnAskToLookAtAPullRequestShowsItsLinkAndItsTicketTheOwnersOrNot() {
+        func card(mine: Bool, pr: String = "") -> HomeCard? {
+            blocks(Fixture.changed { tree in
+                var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
+                let at = items.firstIndex { $0["id"] as? String == "c4" }!
+                items[at]["prLink"] = "https://code.example.test/lantern/web/pull/392"
+                items[at]["ticket"] = mine ? "LAN-204" : "LAN-240"
+                items[at]["ticketLink"] = "https://tracker.example.test/browse/LAN-240"
+                items[at]["ticketMine"] = mine
+                items[at]["pr"] = pr
+                chat["items"] = items
+                tree["chat"] = chat
+            }, now: Fixture.now).sections.flatMap(\.cards).first { $0.id == "chat:c4" }
+        }
+        let theirs = card(mine: false)
+        XCTAssertEqual(theirs?.talk?.look, Look(name: "lantern/web#392", link: "https://code.example.test/lantern/web/pull/392",
+                                                ticket: "LAN-240", ticketLink: "https://tracker.example.test/browse/LAN-240"))
+        XCTAssertEqual(theirs?.talk?.look?.ticketLabel, "LAN-240", "someone else's ticket is shown as it is")
+        XCTAssertNil(theirs?.leads, "and it leads to no task of the owner's")
+        let mine = card(mine: true)
+        XCTAssertEqual(mine?.talk?.look?.ticketLabel, "LAN-204, yours")
+        XCTAssertEqual(mine?.leads?.to, .task("LAN-204"), "the owner's ticket opens as their task")
+        let own = card(mine: true, pr: "lantern/web#388")
+        XCTAssertEqual(own?.talk?.look?.link, "", "the owner's own pull request opens in the app, not on the code host")
+        XCTAssertEqual(own?.talk?.pull, .changes("lantern/web#388", thread: nil))
+    }
+
     func testSeveralCommentsOnOnePullRequestMakeOneCard() {
         let s = Fixture.changed { tree in
             var threads = tree["reviewerThreads"] as! [[String: Any]]

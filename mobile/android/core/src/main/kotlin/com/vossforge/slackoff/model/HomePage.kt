@@ -80,6 +80,25 @@ data class HomeCard(
 }
 
 /**
+ * A pull request someone in the chat asks the owner to look at: one short line with its link and the ticket it is for.
+ * A ticket that is someone else's is shown as it is; one of the owner's says so in one word.
+ *
+ * @property name the pull request's short name (lantern/web#392), opened at [link]; empty when it is the owner's own, which opens in the app.
+ * @property ticket the tracker's key, opened at [ticketLink] when that is known.
+ */
+data class Look(val name: String, val link: String, val ticket: String = "", val ticketLink: String = "", val mine: Boolean = false) {
+    /** "LAN-240", or "LAN-240, yours". */
+    val ticketLabel get() = if (mine) "$ticket, yours" else ticket
+
+    companion object {
+        private val address = Regex("""^https://[^/]+/(.+?)/(?:pull|-/merge_requests)/(\d+)""")
+
+        /** lantern/web#392 from the pull request's address. */
+        fun nameOf(link: String) = address.find(link)?.let { "${it.groupValues[1]}#${it.groupValues[2]}" } ?: "Pull request"
+    }
+}
+
+/**
  * What the owner can do about a colleague's message, right on its card.
  *
  * @property reply "Reply", or "Reply again" after a reply was sent.
@@ -90,6 +109,7 @@ data class HomeCard(
  * @property first the person's first name, as the card says it.
  * @property hidden said after the card was put away, with the way to bring it back.
  * @property pull the owner's pull request the message is about, at the comment it belongs to when that is known.
+ * @property look the pull request someone asks the owner to look at, on the code host, and the ticket it is for.
  * @property canReply the app can send a reply (and draft one) with the agent's connector; [canReact], a reaction. Without, the button is not shown.
  * @property canReact see [canReply].
  */
@@ -107,6 +127,7 @@ data class Talk(
     val first: String,
     val hidden: String,
     val pull: Place? = null,
+    val look: Look? = null,
     val canReply: Boolean = true,
     val canReact: Boolean = true,
     /** Said under the box for a new task's title. */
@@ -395,6 +416,8 @@ private class Builder(val s: Snapshot, val now: Instant) {
         val first = c.who.split(" ").firstOrNull { it.isNotEmpty() } ?: c.who
         val demo = s.isDemo
         val cannot = s.chat.cannot // what the app cannot do with these messages: its button is not shown
+        val pull = pullRequest(c.pr)?.let { p -> Place.Changes(p.id, thread = s.reviewerThreads.firstOrNull { it.id == c.prThread }?.id) }
+        val task = c.task.ifEmpty { c.ticket.takeIf { c.ticketMine }.orEmpty() }
         // the person's own words say what there is to answer; the summary stands in when they are not known
         return HomeCard(
             "chat:$id", CardSource.Chat, c.who + (chatKinds[c.kind] ?: " wrote to you"),
@@ -410,12 +433,20 @@ private class Builder(val s: Snapshot, val now: Instant) {
                 task = c.taskTitle.takeIf { c.kind == "wants_work" && c.task.isEmpty() && "task" !in cannot }, taskDone = if (demo) "The task is created in the test data" else "The task is created",
                 draft = c.draft, drafting = c.drafting, reaction = c.reaction, first = first,
                 hidden = "Hidden. It comes back if $first writes again",
-                pull = pullRequest(c.pr)?.let { p -> Place.Changes(p.id, thread = s.reviewerThreads.firstOrNull { it.id == c.prThread }?.id) },
+                pull = pull,
+                look = look(c, own = pull != null),
                 canReply = "reply" !in cannot, canReact = "react" !in cannot,
                 taskNote = if (demo) "A new task in your tracker, with this message as its description." else "A new task, with this message as its description.",
             ),
-            leads = task(c.task, "Open ${c.task}"),
+            leads = task(task, "Open $task"),
             link = c.link,
         )
+    }
+
+    /** The pull request a message asks the owner to look at, and its ticket; the owner's own pull request opens in the app instead. */
+    private fun look(c: ChatItem, own: Boolean): Look? {
+        val link = c.prLink.takeIf { !own && it.startsWith("https://") }.orEmpty()
+        if (link.isEmpty() && c.ticket.isEmpty()) return null
+        return Look(if (link.isEmpty()) "" else Look.nameOf(link), link, c.ticket, c.ticketLink.takeIf { it.startsWith("https://") }.orEmpty(), c.ticketMine)
     }
 }

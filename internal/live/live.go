@@ -359,6 +359,8 @@ func (l *Live) Facts() model.Facts {
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
 	linkByKey(&f, in.ChatKeys)
+	system, ticket := l.ticketWhere(&f)
+	linkPulls(&f, in.ChatPulls, in.ChatKeys, system, ticket)
 	l.pickFacts(&f, setup, &in)
 	l.copyFacts(&in)
 	l.knowledge(&f, &in)

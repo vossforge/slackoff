@@ -55,6 +55,9 @@ type heard struct {
 	Threads map[string]string `json:"threads,omitempty"`
 	// Keys holds the tracker keys (PAY-12) a message names, by its id.
 	Keys map[string][]string `json:"keys,omitempty"`
+	// Pulls holds the pull requests a message links or names, by its id,
+	// in the shapes pullsOf keeps.
+	Pulls map[string][]string `json:"pulls,omitempty"`
 }
 
 var (
@@ -67,7 +70,7 @@ func chatPrompt(use []string) string {
 	return fmt.Sprintf(`Find the messages in the owner's team chat that wait for the owner, through the connector %s.
 
 Look at direct messages to the owner, messages that mention the owner, and replies in threads the owner started or wrote in, from the last 5 days; and answers to questions the owner asked, from the last 2 days.
-Leave out: bots and integrations, announcements, thanks, acknowledgements, messages of only emoji, greetings, and messages the owner already answered or reacted to. A link sent to the owner counts as a request to look at it.
+Leave out: bots and integrations, announcements, thanks, acknowledgements, messages of only emoji, greetings, and messages the owner already answered or reacted to. A link sent to the owner counts as a request to look at it; so does a pull request someone asks the owner to look at.
 
 Sort each one into a kind:
 - "wants_reply": someone asks the owner something or waits for their answer;
@@ -86,6 +89,7 @@ Answer with one JSON object of this shape, with at most %d items; when more wait
    "owner_last_ts": "the ts of the owner's own newest message in the same thread (for a message outside a thread: in its replies, or in the direct message conversation), or empty when the owner wrote none",
    "owner_reacted": true when the owner put a reaction on this message, otherwise false,
    "keys": ["each tracker issue key the message names, like PAY-12, or none"],
+   "pulls": ["each pull or merge request the message links or names: its address as in the message (https://github.com/acme/shop/pull/12), or acme/shop#12 when it names one by number and the repository is clear, or #12 when only the number is; or none"],
    "summary": "what they want from the owner, in your own words, %d words at most"}]}`, strings.Join(use, ", "), MaxChatItems, chatWords)
 }
 
@@ -107,6 +111,7 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 			OwnerLast          string `json:"owner_last_ts"`
 			OwnerReacted       bool   `json:"owner_reacted"`
 			Keys               []string
+			Pulls              []string
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(answer, &got); err != nil || got.Items == nil {
@@ -116,7 +121,7 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 	if !slackDomain.MatchString(domain) {
 		domain = "" // no links then, but the messages are still shown
 	}
-	h := heard{Items: []model.ChatItem{}, Threads: map[string]string{}, Keys: map[string][]string{}}
+	h := heard{Items: []model.ChatItem{}, Threads: map[string]string{}, Keys: map[string][]string{}, Pulls: map[string][]string{}}
 	seen := map[string]bool{}
 	for _, i := range got.Items {
 		ch, ts, thread := strings.TrimSpace(i.Channel), strings.TrimSpace(i.TS), strings.TrimSpace(i.Thread)
@@ -147,12 +152,16 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		if keys := keysOf(i.Keys, text); len(keys) > 0 {
 			h.Keys[id] = keys
 		}
+		if pulls := pullsOf(i.Pulls); len(pulls) > 0 {
+			h.Pulls[id] = pulls
+		}
 	}
 	rankChat(h.Items)
 	if len(h.Items) > MaxChatItems {
 		for _, c := range h.Items[MaxChatItems:] {
 			delete(h.Threads, c.ID)
 			delete(h.Keys, c.ID)
+			delete(h.Pulls, c.ID)
 		}
 		h.Items = h.Items[:MaxChatItems]
 	}
@@ -264,7 +273,7 @@ func (l *Live) chatFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		rankChat(f.Chat.Items)
 		l.markItems(f.Chat.Items)
 		f.Chat.Cannot = l.chatCannot()
-		in.ChatKeys = h.Keys
+		in.ChatKeys, in.ChatPulls = h.Keys, h.Pulls
 	}
 }
 

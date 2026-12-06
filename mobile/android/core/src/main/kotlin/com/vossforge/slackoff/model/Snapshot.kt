@@ -136,6 +136,7 @@ data class Snapshot(
                             it.text("id"), it.text("kind"), it.text("who"), it.text("where"), it.text("time"), it.text("text"), it.text("quote"), it.text("reply"),
                             it.text("reaction"), taskTitle = it.text("taskTitle"), link = it.text("link"), pr = it.text("pr"), prThread = it.text("prThread"),
                             draft = it.text("draft"), drafting = it.flag("drafting"), task = it.text("task"),
+                            prLink = it.text("prLink"), ticket = it.text("ticket"), ticketLink = it.text("ticketLink"), ticketMine = it.flag("ticketMine"),
                         )
                     },
                 )
@@ -830,6 +831,8 @@ data class Chat(
  * @property pr the owner's pull request the message is about, and in [prThread] the reviewer's comment it belongs to, when known.
  * @property draft a reply the assistant wrote for the owner to change and send; [drafting] while it writes.
  * @property task the task the message is about, by its key, when one is.
+ * @property prLink the code host's address of a pull request the message asks the owner to look at, whoever's it is;
+ *   [ticket] the tracker's key of the work it is for, at [ticketLink], and [ticketMine] when that is assigned to the owner.
  */
 data class ChatItem(
     val id: String,
@@ -848,6 +851,10 @@ data class ChatItem(
     val draft: String = "",
     val drafting: Boolean = false,
     val task: String = "",
+    val prLink: String = "",
+    val ticket: String = "",
+    val ticketLink: String = "",
+    val ticketMine: Boolean = false,
 )
 
 /** What the server's rules made of the facts. */

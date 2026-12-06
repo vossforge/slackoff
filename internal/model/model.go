@@ -704,6 +704,15 @@ type ChatItem struct {
 	Link      string `json:"link"`
 	PR        string `json:"pr"`
 	PRThread  string `json:"prThread"`
+	// PRLink is the code host's address of the pull request the message
+	// links or names, whoever wrote it: someone asks the owner to look at it.
+	PRLink string `json:"prLink,omitempty"`
+	// Ticket is the tracker's key of the work that pull request is for, with
+	// its address where it is known; TicketMine when it is assigned to the
+	// owner. One that is someone else's is shown all the same.
+	Ticket     string `json:"ticket,omitempty"`
+	TicketLink string `json:"ticketLink,omitempty"`
+	TicketMine bool   `json:"ticketMine,omitempty"`
 	// Reply is the owner's own answer, sent from the app.
 	Reply     string     `json:"reply"`
 	RepliedAt *time.Time `json:"repliedAt"`

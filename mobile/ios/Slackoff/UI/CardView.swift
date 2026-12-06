@@ -155,6 +155,7 @@ private struct TalkView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let look = talk.look { LookLine(look: look) }
             switch open {
             case .reply:
                 InputBox(placeholder: talk.placeholder, text: $text)
@@ -260,6 +261,33 @@ private struct TalkView: View {
             if await store.act(action, done: done, undo: undo) { then() }
             busy = false
         }
+    }
+}
+
+/// The pull request a colleague asks the owner to look at, and its ticket: one quiet line, both open on the web.
+private struct LookLine: View {
+    var look: Look
+
+    var body: some View {
+        Flow {
+            if let url = URL(string: look.link), !look.link.isEmpty {
+                Link(destination: url) { Text(look.name).underline() }
+                    .foregroundStyle(Palette.accent)
+                    .accessibilityLabel("Open the pull request " + look.name)
+            }
+            if !look.ticket.isEmpty {
+                if let url = URL(string: look.ticketLink), !look.ticketLink.isEmpty {
+                    Link(destination: url) { Text(look.ticket) }
+                        .foregroundStyle(Palette.accent)
+                        .accessibilityLabel("Open the ticket " + look.ticket)
+                } else {
+                    Text(look.ticket).foregroundStyle(Palette.soft)
+                }
+                if look.mine { Text(", yours").foregroundStyle(Palette.soft).accessibilityLabel("assigned to you") }
+            }
+        }
+        .font(Type.small)
+        .frame(minHeight: 44, alignment: .leading)
     }
 }
 

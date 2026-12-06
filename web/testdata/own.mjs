@@ -154,6 +154,24 @@ check(!said.includes("not possible"), "chat, cannot: Home says what is not possi
   check(text(reactButton()) === "☺", "react: the removed reaction is still shown");
 }
 
+// someone asks the owner to look at their pull request: its link and its ticket, with one quiet mark only when the ticket is the owner's
+{
+  const review = { id: "C0ACME01/1772366400.000200", kind: "wants_reply", who: "Sam Example", where: "#shop", time: now, text: "Can you look at my PR?",
+    prLink: "https://github.com/example-org/web/pull/392", ticket: "PAY-40", ticketLink: "https://example.atlassian.net/browse/PAY-40" };
+  state.snap = snap(ready, { chat: [review.id], count: 1 }, { chat: { items: [review], lookedAt: now } });
+  page = draw(); said = text(page);
+  const links = all(page).filter((e) => e.tag === "a");
+  const prLinks = links.filter((e) => e.getAttribute("href") === review.prLink);
+  check(prLinks.length === 1 && text(prLinks[0]) === "example-org/web#392", "review: not one link to the pull request: " + prLinks.map(text));
+  check(links.some((e) => e.getAttribute("href") === review.ticketLink && text(e) === "PAY-40"), "review: the ticket is not linked");
+  check(!said.includes("yours") && !/not (assigned|yours)/i.test(said), "review: a ticket that is not the owner's is marked: " + said);
+  calm(said, "review");
+  state.snap = snap(ready, { chat: [review.id], count: 1 }, { chat: { items: [{ ...review, ticketMine: true, ticket: "PAY-12" }], lookedAt: now }, tasks: [{ key: "PAY-12", title: "Round the tax" }] });
+  page = draw(); said = text(page);
+  check(said.includes("PAY-12, yours"), "review: the owner's ticket has no mark: " + said);
+  check(all(page).some((e) => e.tag === "a" && e.getAttribute("href") === "#/task/PAY-12"), "review: the owner's ticket does not lead to its task");
+}
+
 // 6. a pull request whose branch names a task's tracker key leads to that task, and stays on Home
 state.snap = snap(ready, { pulls: ["pr-1"], count: 1 }, { pullRequests: [{ id: "pr-1", host: "GitHub", repo: "example-org/shop", number: 7, title: "Fix the cart total", task: "", key: "PAY-12" }] });
 page = draw();

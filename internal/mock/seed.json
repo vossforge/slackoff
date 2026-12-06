@@ -520,7 +520,7 @@
       "status": "new", "time": "@-3h", "reviewStarted": null,
       "summaryForAuthor": null, "drafts": [], "stale": false, "verdict": null,
       "link": "https://code.example.test/lantern/web/pull/392",
-      "diff": "grid-skeletons.diff", "tickets": []
+      "diff": "grid-skeletons.diff", "tickets": ["LAN-240"]
     }
   ],
 
@@ -544,6 +544,12 @@
         "id": "c4", "kind": "wants_reply", "task": null, "who": "Jonas Weber", "where": "#platform", "time": "@-3h",
         "text": "Jonas asks who committed his GitHub token, and finds out himself.", "quote": "Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?",
         "link": "https://chat.example.test/archives/platform/p3004", "pr": null, "prThread": null
+      },
+      {
+        "id": "c5", "kind": "wants_reply", "task": null, "who": "Elif Kaya", "where": "#web", "time": "@-2h",
+        "text": "Elif asks you to review her skeleton loaders before standup.", "quote": "Could you look at my PR before standup? https://code.example.test/lantern/web/pull/392 It's LAN-240, the eternal spinner one 🙏",
+        "link": "https://chat.example.test/archives/web/p3005", "pr": null, "prThread": null,
+        "prLink": "https://code.example.test/lantern/web/pull/392", "ticket": "LAN-240", "ticketLink": "https://tracker.example.test/browse/LAN-240", "ticketMine": false
       }
     ],
     "discussions": [

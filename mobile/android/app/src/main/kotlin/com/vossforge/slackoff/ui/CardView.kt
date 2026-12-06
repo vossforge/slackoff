@@ -121,6 +121,22 @@ fun CardView(card: HomeCard, modifier: Modifier = Modifier) {
     }
 }
 
+/** The pull request someone asks the owner to look at, opened on the code host, and the ticket it is for: one short line. */
+@Composable
+private fun LookLine(look: com.vossforge.slackoff.model.Look) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (look.link.isNotEmpty()) LeadLink(look.name, underline = true, small = true) { runCatching { uri.openUri(look.link) } }
+        if (look.ticket.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (look.ticketLink.isNotEmpty()) LeadLink(look.ticket, underline = true, small = true) { runCatching { uri.openUri(look.ticketLink) } }
+                else Text(look.ticket, style = Type.small, color = palette.soft)
+                if (look.mine) Text(", yours", style = Type.small, color = palette.soft)
+            }
+        }
+    }
+}
+
 /** The box for an answer in the owner's own words, and the way to be asked later. */
 @Composable
 private fun OwnAnswer(question: String, busy: Busy) {
@@ -169,6 +185,7 @@ private fun TalkView(talk: Talk) {
         }
     }
     Column(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
+        talk.look?.let { LookLine(it) }
         when (open) {
             Open.Reply -> {
                 InputBox(text, talk.placeholder)

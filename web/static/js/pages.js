@@ -32,6 +32,8 @@ function leading(el, href, label) {
 
 const REACTIONS = ["👍", "✅", "👀", "🙏", "❤️"]; // the same list the server accepts
 const reacting = new Map(); // message -> the emoji on its way ("" while one is taken off)
+/** A pull request's short name from its address: lantern/web#392. */
+const prRef = (href) => { const m = /^https:\/\/[^/]+\/(.+?)\/(?:pull|-\/merge_requests)\/(\d+)/.exec(href); return m ? m[1] + "#" + m[2] : "Pull request"; };
 const CHAT_KIND = { answered_me: " answered you", wants_work: " asks for work no task covers" };
 
 function chatCard(c) {
@@ -74,7 +76,14 @@ function chatCard(c) {
   const hide = async () => { // put away: nothing is needed, or it is dealt with elsewhere; a new message brings the card back
     if (await act({ type: "chat.hide", id: c.id })) notice("Hidden. It comes back if " + c.who.split(" ")[0] + " writes again", "info", { label: "Undo", run: () => act({ type: "chat.unhide", id: c.id }) });
   };
-  return card("chat", c.who + (CHAT_KIND[c.kind] || " wrote to you"), [h("span", {}, c.where), h("span", {}, ago(c.time)), c.task ? h("a", { href: "#/task/" + c.task }, c.task) : null],
+  // the pull request someone asks the owner to look at, on the code host (the owner's own opens in the app, below),
+  // and the ticket it is for: one quiet mark when it is the owner's, nothing more when it is someone else's
+  const ticket = c.ticket ? h("span", {}, c.ticketMine && task(c.ticket) ? h("a", { href: "#/task/" + c.ticket }, c.ticket) : link(c.ticketLink, c.ticket, { title: "Open the ticket" }),
+    c.ticketMine ? h("span", { title: "Assigned to you" }, ", yours") : null) : null;
+  const facts = [h("span", {}, c.where), h("span", {}, ago(c.time)),
+    ticket || (c.task ? h("a", { href: "#/task/" + c.task }, c.task) : null),
+    c.prLink && !ownPR ? link(c.prLink, prRef(c.prLink), { title: "Open the pull request" }) : null];
+  return card("chat", c.who + (CHAT_KIND[c.kind] || " wrote to you"), facts,
     h("button", { class: "hide-card", title: "Hide: nothing is needed here", "aria-label": "Hide this message", onclick: hide }, "×"),
     // the person's own words say what there is to answer; the summary stands in when they are not known.
     // The message is also the way to the original: a click opens it in the chat.
