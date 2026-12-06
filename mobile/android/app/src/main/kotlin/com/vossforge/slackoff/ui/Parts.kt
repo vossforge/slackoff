@@ -611,6 +611,10 @@ internal object LineIcons {
     // as the iPhone's arrow.right and arrow.up.right
     val arrowRight = listOf("M2.5 8h11", "M9 3.5 13.5 8 9 12.5")
     val arrowOut = listOf("M4 12 12 4", "M5.5 4H12v6.5")
+    // a list of files: a folder, a file, and a bubble for comments
+    val folder = listOf("M2.2 4.2a1 1 0 0 1 1-1h3l1.4 1.5h5.2a1 1 0 0 1 1 1v6.3a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1Z")
+    val file = listOf("M4.2 2.2h5l2.6 2.6v9H4.2Z", "M9.2 2.2v2.6h2.6")
+    val chat = listOf("M4 2.5h8A1.5 1.5 0 0 1 13.5 4v5A1.5 1.5 0 0 1 12 10.5H7.5L4.5 13v-2.5H4A1.5 1.5 0 0 1 2.5 9V4A1.5 1.5 0 0 1 4 2.5Z")
 }
 
 /** One of the browser client's line icons, in thin round lines as there. */

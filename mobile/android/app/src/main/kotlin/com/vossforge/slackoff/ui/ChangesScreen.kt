@@ -316,14 +316,20 @@ private fun Code(
         }
         page.hint?.let { Text(it, style = Type.small, color = palette.soft) }
         if (page.noCode == null && page.files.isNotEmpty()) {
-            Flow {
-                PlainButton(CodeWords.ALL) { ways.go(Place.Code(page.id)) }
-                if (page.settled.isNotEmpty()) {
+            if (page.settled.isNotEmpty()) {
+                Flow {
                     Text(page.settled, Modifier.align(Alignment.CenterVertically), style = Type.small, color = palette.soft)
                     PlainButton(page.settledButton, onClick = toggleSettled)
                 }
             }
-            if (!tests) ChangedFiles(page.files, open, goFile)
+            if (!tests) {
+                ChangedFiles(
+                    page.files, open, goFile,
+                    comments = page.commentCounts,
+                    onTalk = { file -> page.openThreads.firstOrNull { it.file == file }?.let(goThread) },
+                    all = { ways.go(Place.Code(page.id)) },
+                )
+            }
         }
     }
     if (tests && page.tests != null) return

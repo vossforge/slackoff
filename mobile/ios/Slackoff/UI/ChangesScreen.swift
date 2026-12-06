@@ -258,6 +258,12 @@ struct ChangesScreen: View {
         .padding(.horizontal, 16)
     }
 
+    /// Shows a reviewer's open comment in the code.
+    private func show(_ line: ThreadLine) {
+        thread = nil // so that the same comment can be asked for again
+        Task { thread = line.id; open[line.file] = true }
+    }
+
     /// One quiet line above the code in place of a list: how many comments wait, and "next ›" going through them in the order of the code.
     /// A comment on no line shown here is named under it, with the way to it on the code host.
     @ViewBuilder
@@ -272,8 +278,7 @@ struct ChangesScreen: View {
                             let at = placed.firstIndex { $0.id == lastNext } ?? -1
                             let line = placed[(at + 1) % placed.count]
                             lastNext = line.id
-                            thread = nil // so that the same comment can be asked for again
-                            Task { thread = line.id; open[line.file] = true }
+                            show(line)
                         }
                         .font(Type.small.weight(.medium)).tint(Palette.accent)
                         .accessibilityHint("Shows the next open comment in the code")
@@ -302,13 +307,15 @@ struct ChangesScreen: View {
             }
             if let hint = page.hint { Text(hint).font(Type.small).foregroundStyle(Palette.soft) }
             if !page.files.isEmpty {
-                Flow {
-                    Button(CodePage.allFiles) { ways.go(.code(page.id, view: .allFiles)) }.buttonStyle(PlainButton())
-                        .accessibilityHint(Self.allFilesTitle)
-                    if !page.settled.isEmpty { Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
-                    Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44) }
+                if !page.settled.isEmpty {
+                    Flow {
+                        Text(page.settled).font(Type.small).foregroundStyle(Palette.soft)
+                        Button(page.settledButton) { showSettled.toggle() }.font(Type.small.weight(.medium)).foregroundStyle(Palette.accent).frame(minHeight: 44)
+                    }
                 }
-                ChangedFiles(files: page.files, open: $open) { goingTo = $0 }
+                ChangedFiles(files: page.files, open: $open, comments: page.commentCounts,
+                             onTalk: { file in if let line = page.openThreads.first(where: { $0.file == file }) { show(line) } },
+                             all: { ways.go(.code(page.id, view: .allFiles)) }) { goingTo = $0 }
             }
         }
         .padding(.horizontal, 16)

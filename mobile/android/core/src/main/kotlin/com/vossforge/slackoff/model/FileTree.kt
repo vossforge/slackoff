@@ -55,6 +55,9 @@ data class TreeRow(
     val title get() = if (folder) "$label/ · ${counted(true)}" else label
 }
 
+/** The changed files above a diff: the one folder over all of them, said once ([prefix], or null), and the rows under it. */
+data class ChangedList(val prefix: String?, val rows: List<TreeRow>)
+
 /** What a walk drew: the [rows], how many files [found] match, and how many of them the cap left out ([more]). */
 data class TreeRows(val rows: List<TreeRow>, val found: Int, val more: Int) {
     /** "And 5 more: …", or nothing. */
@@ -155,14 +158,32 @@ object FileTree {
         return TreeRows(out, found, maxOf(0, found - seen))
     }
 
+    /** The one folder everything is under, when there is one: its name is said once above the tree, which starts inside it. */
+    fun lone(top: Folder): Folder? = if (top.files.isEmpty() && top.folders.size == 1) top.folders[0] else null
+
+    /** A long chain of folders, shortened in the middle: "commonMain/…/lantern/client". */
+    fun shortName(name: String): String {
+        val parts = name.split('/')
+        return if (parts.size > 3) "${parts[0]}/…/${parts[parts.size - 2]}/${parts.last()}" else name
+    }
+
+    /** Open comments on a row: a file's own, a folder's all under it. [talk] counts them by file (`ChangesPage.commentCounts`). */
+    fun talkUnder(row: TreeRow, talk: Map<String, Int>): Int =
+        if (!row.folder) talk[row.path] ?: 0 else talk.entries.sumOf { (file, n) -> if (file.startsWith(row.path + "/")) n else 0 }
+
     /**
      * The changed files above a diff: a few flat by their whole names, more as
-     * the tree. [open] says whether the owner opened a folder (under [key]);
-     * [top] is the tree when it was built before.
+     * the tree, from inside the one folder over all when there is one. [open]
+     * says whether the owner opened a folder (under [key]); [top] is the tree
+     * when it was built before.
      */
-    fun rows(files: List<DiffFile>, open: (String) -> Boolean? = { null }, top: Folder? = null): List<TreeRow> {
-        if (files.size < 2) return emptyList()
-        if (!asTree(files)) return files.map { TreeRow(0, it.name, it.name, false, it.added, it.removed, changed = 1) }
-        return walk(top ?: of(files), { open(key(it)) }).rows
+    fun changedList(files: List<DiffFile>, open: (String) -> Boolean? = { null }, top: Folder? = null): ChangedList {
+        if (files.size < 2) return ChangedList(null, emptyList())
+        if (!asTree(files)) return ChangedList(null, files.map { TreeRow(0, it.name, it.name, false, it.added, it.removed, changed = 1) })
+        val all = top ?: of(files)
+        val lone = lone(all)
+        return ChangedList(lone?.path?.let { "$it/" }, walk(lone ?: all, { open(key(it)) }).rows)
     }
+
+    fun rows(files: List<DiffFile>, open: (String) -> Boolean? = { null }, top: Folder? = null): List<TreeRow> = changedList(files, open, top).rows
 }

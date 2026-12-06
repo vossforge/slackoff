@@ -833,15 +833,20 @@ const isTest = (name) => /(_test\.|\.test\.|\.spec\.|(^|\/)tests?\/)/.test(name)
  * A unified diff. `under(file, line)` returns what is shown under a line;
  * `editor(file, line)` returns the editor opened by activating a line.
  */
-/** The way to the code a pull request does not change: every file of the project, and from there a whole file or where a name is used. */
-export const allFiles = (id) => h("button", { title: "Every file of the project as this pull request leaves it. Double-click a name in the code to see where it is used", onclick: () => openCode(id) }, "All files");
+/** The way to the code a pull request does not change: every file of the project, and from there a whole file or where a name is used. Quiet, in the line above the files. */
+export const allFiles = (id) => h("button", { class: "quiet tree-all", title: "Every file of the project as this pull request leaves it. Double-click a name in the code to see where it is used", onclick: () => openCode(id) }, "All files");
 
-/** The changes of a pull request, file by file. code, when given, opens the code beyond the changes: a whole file or where a name is used. */
-export function diffView(id, files, { under, editor, marked, code }) {
+/**
+ * The changes of a pull request, file by file. code, when given, opens the
+ * code beyond the changes: a whole file or where a name is used. comments(path)
+ * counts the open comments of reviewers on a file or under a folder, shown on
+ * the files above; onTalk(path) opens the first on a file.
+ */
+export function diffView(id, files, { under, editor, marked, code, comments = null, onTalk = null }) {
   if (files === "loading" || !files) return h("p", { class: "loading", role: "status" }, "Loading the changes…");
   if (files === "failed") return empty("The changes could not be loaded.");
   if (!files.length) return empty("Nothing to show yet.");
-  return h("div", { class: "diff" }, changedFiles(id, files), files.map((f) => {
+  return h("div", { class: "diff" }, changedFiles(id, files, { all: code ? allFiles(id) : null, comments, onTalk }), files.map((f) => {
     const key = `file:${id}:${f.name}`;
     const openByDefault = !isTest(f.name) || marked(f.name);
     const total = f.added + f.removed, green = total ? Math.round((f.added / total) * 5) : 0;
@@ -881,6 +886,7 @@ const plusMinus = (added, removed) => h("span", { class: "diffstat", "aria-label
 /** Opens a file's diff and brings it into view. */
 export function jumpToFile(id, name) {
   state.open[`file:${id}:${name}`] = true;
+  state.open[`at:${id}`] = name; // marked in the list of files
   changed();
   setTimeout(() => {
     const all = document.querySelectorAll ? [...document.querySelectorAll(".diff > details")] : [];
@@ -889,27 +895,40 @@ export function jumpToFile(id, name) {
 }
 
 /**
- * The changed files above the diff. A few stay a flat list; more are folders
- * that fold, closed until opened, each with how many files changed under it
- * and its +/−. A folder that only holds one folder is one row with it
- * ("src/app/ui"). What is opened stays so while the page is open. A file's
- * name jumps to its diff. The tree is the one the code sheet uses too.
+ * The changed files above the diff, calm: a line with "All files" at its
+ * right (and, when every file is under one folder, that folder's name once);
+ * then a few files flat, or more as folders that fold, closed until opened,
+ * a closed folder with its +/−. A folder that only holds one folder is one row
+ * with it. What is opened stays so while the page is open. A file jumps to its
+ * diff; the one last jumped to is marked softly. A file or folder with open
+ * comments of reviewers says how many; on a file the count opens the first.
+ * The tree is the one the code sheet uses too.
  */
 const trees = new WeakMap(); // the files of a diff → their folders, built once
-export function changedFiles(id, files) {
-  if (files.length < 2) return null; // one file is its own list
+export function changedFiles(id, files, { all = null, comments = null, onTalk = null } = {}) {
+  const talk = comments || (() => 0), talkOn = onTalk;
+  if (files.length < 2) return all ? h("div", { class: "tree-head" }, h("span", {}), all) : null; // one file is its own list
+  const stat = (r) => plusMinus(r.added, r.removed);
   if (!asTree(files)) {
+    const at = state.open[`at:${id}`];
     return h("nav", { class: "file-tree flat", "aria-label": "Changed files" },
-      h("ul", {}, files.map((f) => h("li", { class: "tree-file" },
-        h("button", { class: "tree-link", title: f.name, onclick: () => jumpToFile(id, f.name) }, f.name), " ", plusMinus(f.added, f.removed)))));
+      all ? h("div", { class: "tree-head" }, h("span", {}), all) : null,
+      files.map((f) => {
+        const cut = f.name.lastIndexOf("/"), n = talk(f.name);
+        return h("button", { class: "tree-row tree-file" + (f.name === at ? " on" : ""), title: f.name, "aria-current": f.name === at ? "true" : null, onclick: () => jumpToFile(id, f.name) },
+          h("span", { class: "tree-icon", "aria-hidden": "true" }, icon("file")),
+          h("span", { class: "tree-name" }, cut > 0 ? h("span", { class: "tree-dirname" }, f.name.slice(0, cut + 1)) : null, f.name.slice(cut + 1)),
+          n ? h("span", { class: "tree-talk", title: n === 1 ? "1 open comment" : `${n} open comments`, "aria-label": n === 1 ? "1 open comment" : `${n} open comments`,
+            onclick: talkOn ? (e) => { e.stopPropagation(); talkOn(f.name); } : null }, icon("chat"), String(n)) : null,
+          h("span", { class: "tree-stat" }, stat(f)));
+      }));
   }
   if (!trees.has(files)) trees.set(files, fileTree(files));
   return h("nav", { class: "changed-files" }, treeView({
-    top: trees.get(files), label: "Changed files",
+    top: trees.get(files), label: "Changed files", head: all, talk, onTalk: talkOn,
     kept: { get: (path) => state.open[`tree:${id}:${path}`], set: (path, v) => { state.open[`tree:${id}:${path}`] = v; } },
-    go: (path) => jumpToFile(id, path),
-    folder: (r) => [h("span", { class: "muted" }, folderCount(r, true)), plusMinus(r.added, r.removed)],
-    file: (r) => plusMinus(r.added, r.removed),
+    go: (path) => jumpToFile(id, path), at: () => state.open[`at:${id}`],
+    folder: stat, file: stat,
   }));
 }
 

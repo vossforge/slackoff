@@ -55,8 +55,8 @@ export function openCode(id, first = {}) {
       top: fileTree(files, changedFiles), label: "All files", most: MOST_FILES, empty: "No file has this in its name.",
       kept: { get: (path) => kept.get(path), set: (path, v) => kept.set(path, v) },
       go: (file) => show({ file, line: 0 }),
-      folder: (r) => h("span", { class: "muted" }, folderCount(r)),
-      file: (r) => (r.changed ? h("span", { class: "code-changed" }, "changed") : null),
+      folder: (r) => folderCount(r),
+      file: (r) => (r.changed ? h("span", { class: "tree-dot", title: "Changed by the pull request", "aria-label": "changed" }) : null),
     });
     const box = h("input", { type: "text", class: "code-filter", placeholder: `Filter ${files.length} files by name`, "aria-label": "Filter the files by name",
       oninput: (e) => tree.draw(e.target.value),

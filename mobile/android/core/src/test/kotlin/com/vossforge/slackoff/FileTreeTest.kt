@@ -122,4 +122,28 @@ class FileTreeTest {
         assertTrue(search.more > 0)
         assertTrue(search.moreWords!!.startsWith("And ${search.more} more"))
     }
+
+    @Test
+    fun oneFolderOverAllIsSaidOnceAndALongChainIsShortened() {
+        val deep = listOf("a.kt", "b.kt", "api/c.kt", "model/d.kt", "model/e.kt", "ui/f.kt").map { DiffFile("client/shared/src/$it", 1, 0) }
+        val list = FileTree.changedList(deep)
+        assertEquals("client/shared/src/", list.prefix)
+        assertEquals(listOf("api", "model", "ui", "a.kt", "b.kt"), list.rows.map { it.label })
+        assertEquals(listOf(0, 0, 0, 0, 0), list.rows.map { it.depth })
+        assertEquals(null, FileTree.changedList(files).prefix)
+        assertEquals("src/app", FileTree.shortName("src/app"))
+        assertEquals("commonMain/…/lantern/client", FileTree.shortName("commonMain/kotlin/com/lantern/client"))
+    }
+
+    @Test
+    fun openCommentsAreCountedOnFilesAndTheFoldersOverThem() {
+        val talk = mapOf("src/app/ui/Card.tsx" to 2, "src/server/main.go" to 1, "src/serverx/z.go" to 1)
+        val rows = FileTree.rows(files, { if (it == FileTree.key("src") || it == FileTree.key("src/app/ui")) true else null })
+        val by = rows.associate { it.path to FileTree.talkUnder(it, talk) }
+        assertEquals(4, by["src"])
+        assertEquals(2, by["src/app/ui"])
+        assertEquals(2, by["src/app/ui/Card.tsx"])
+        assertEquals(0, by["src/app/ui/Button.tsx"])
+        assertEquals(1, by["src/server"])
+    }
 }

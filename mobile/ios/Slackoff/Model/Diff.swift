@@ -247,14 +247,36 @@ enum FileTree {
         return TreeRows(rows: out, found: found, more: max(0, found - seen))
     }
 
+    /// The one folder everything is under, when there is one: its name is said once above the tree, which starts inside it.
+    static func lone(_ top: Folder) -> Folder? { top.files.isEmpty && top.folders.count == 1 ? top.folders[0] : nil }
+
+    /// A long chain of folders, shortened in the middle: "commonMain/…/lantern/client".
+    static func shortName(_ name: String) -> String {
+        let parts = name.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        return parts.count > 3 ? "\(parts[0])/…/\(parts[parts.count - 2])/\(parts[parts.count - 1])" : name
+    }
+
+    /// Open comments on a row: a file's own, a folder's all under it. `talk` counts them by file.
+    static func talkUnder(_ row: TreeRow, _ talk: [String: Int]) -> Int {
+        if !row.folder { return talk[row.path] ?? 0 }
+        return talk.reduce(0) { $0 + ($1.key.hasPrefix(row.path + "/") ? $1.value : 0) }
+    }
+
     /// The changed files above a diff: a few flat by their whole names, more as
-    /// the tree. `open` says whether the owner opened a folder (under `key`);
-    /// `top` is the tree when it was built before.
-    static func rows(_ files: [DiffFile], open: (String) -> Bool? = { _ in nil }, top: Folder? = nil) -> [TreeRow] {
-        if files.count < 2 { return [] }
+    /// the tree, from inside the one folder over all when there is one (said
+    /// once, as `prefix`). `open` says whether the owner opened a folder (under
+    /// `key`); `top` is the tree when it was built before.
+    static func changedList(_ files: [DiffFile], open: (String) -> Bool? = { _ in nil }, top: Folder? = nil) -> (prefix: String?, rows: [TreeRow]) {
+        if files.count < 2 { return (nil, []) }
         if !asTree(files) {
-            return files.map { TreeRow(depth: 0, label: $0.name, path: $0.name, folder: false, added: $0.added, removed: $0.removed, changed: 1) }
+            return (nil, files.map { TreeRow(depth: 0, label: $0.name, path: $0.name, folder: false, added: $0.added, removed: $0.removed, changed: 1) })
         }
-        return walk(top ?? of(files), open: { open(key($0)) }).rows
+        let all = top ?? of(files)
+        let one = lone(all)
+        return (one.map { $0.path + "/" }, walk(one ?? all, open: { open(key($0)) }).rows)
+    }
+
+    static func rows(_ files: [DiffFile], open: (String) -> Bool? = { _ in nil }, top: Folder? = nil) -> [TreeRow] {
+        changedList(files, open: open, top: top).rows
     }
 }
