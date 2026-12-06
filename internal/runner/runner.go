@@ -127,20 +127,34 @@ type Result struct {
 // without a terminal, so the first turn of a run could go without their
 // tools: it is asked to wait for them, unless whoever started the app set
 // MCP_CONNECTION_NONBLOCKING themself.
+//
+// The "gemini" program refuses to run in a folder nobody marked as trusted,
+// and a run here has no person to say yes: the app picked the folder, so it
+// says the folder is trusted, unless whoever started the app said otherwise.
 func runEnv(req Request) []string {
 	wait := req.Engine == "claude-code" && !setIn(req.Env, "MCP_CONNECTION_NONBLOCKING")
 	if _, set := os.LookupEnv("MCP_CONNECTION_NONBLOCKING"); set {
 		wait = false
 	}
-	if len(req.Env) == 0 && !wait {
+	trust := req.Engine == "gemini" && !setIn(req.Env, geminiTrust)
+	if _, set := os.LookupEnv(geminiTrust); set {
+		trust = false
+	}
+	if len(req.Env) == 0 && !wait && !trust {
 		return nil
 	}
 	env := append(os.Environ(), req.Env...)
 	if wait {
 		env = append(env, "MCP_CONNECTION_NONBLOCKING=false")
 	}
+	if trust {
+		env = append(env, geminiTrust+"=true")
+	}
 	return env
 }
+
+// geminiTrust tells the "gemini" program that the folder of a run is trusted.
+const geminiTrust = "GEMINI_CLI_TRUST_WORKSPACE"
 
 // setIn says whether env names the variable.
 func setIn(env []string, name string) bool {

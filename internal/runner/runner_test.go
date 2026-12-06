@@ -379,6 +379,29 @@ func TestARunKeepsHowItsConnectorsStarted(t *testing.T) {
 	}
 }
 
+func TestGeminiTrustsTheFolderOfARun(t *testing.T) {
+	has := func(env []string, want string) bool {
+		for _, kv := range env {
+			if kv == want {
+				return true
+			}
+		}
+		return false
+	}
+	t.Setenv(geminiTrust, "")
+	os.Unsetenv(geminiTrust)
+	if env := runEnv(Request{Engine: "gemini"}); !has(env, geminiTrust+"=true") {
+		t.Errorf("gemini is not told the folder is trusted: %v", env)
+	}
+	if env := runEnv(Request{Engine: "gemini", Env: []string{geminiTrust + "=false"}}); has(env, geminiTrust+"=true") {
+		t.Errorf("a run that names it was overruled")
+	}
+	t.Setenv(geminiTrust, "false")
+	if env := runEnv(Request{Engine: "gemini"}); env != nil {
+		t.Errorf("what the app was started with was not kept: %v", env)
+	}
+}
+
 func TestClaudeCodeWaitsForItsConnectors(t *testing.T) {
 	const name = "MCP_CONNECTION_NONBLOCKING"
 	value := func(env []string) (string, bool) {
