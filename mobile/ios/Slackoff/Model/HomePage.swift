@@ -290,7 +290,8 @@ extension HomePage {
         chatLook = ChatLook(
             text: chat.looking ? "Looking, about a minute…"
                 : warning.map { "The last look failed: " + $0 }
-                ?? (chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now)),
+                // past the cap, how many more wait, quietly: they come on a later look
+                ?? (chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now) + (chat.more > 0 ? " · +\(chat.more) more" : "")),
             wrong: !chat.looking && warning != nil, looking: chat.looking,
             button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))))
 
@@ -464,7 +465,7 @@ private struct Builder {
         guard let c = s.chat.items.first(where: { $0.id == id }) else { return nil }
         // the person's own words say what there is to answer; the summary stands in when they are not known
         var card = HomeCard(id: "chat:" + id, source: .chat, what: c.who + (Self.chatKinds[c.kind] ?? " wrote to you"),
-                            facts: [c.place, Words.ago(c.time, now: now)].filter { !$0.isEmpty },
+                            facts: [c.place, Words.ago(c.time, now: now), c.count > 1 ? "\(c.count) messages" : ""].filter { !$0.isEmpty },
                             pieces: [c.quote.isEmpty ? .text(c.text) : .quote(c.quote)])
         // what was said with them just before: one quiet line, the thread behind it
         if !c.before.isEmpty { card.pieces.append(c.beforeThread.isEmpty ? .muted(c.before) : .more(summary: c.before, detail: c.beforeThread)) }

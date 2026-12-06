@@ -104,6 +104,13 @@ func (l *Live) markItems(items []model.ChatItem) {
 		if m, ok := marks[c.ID]; ok {
 			c.HiddenAt, c.Reply, c.RepliedAt, c.Reaction, c.ReactedAt, c.Draft, c.Task = m.Hidden, m.Reply, m.RepliedAt, m.Reaction, m.ReactedAt, m.Draft, m.Task
 		}
+		// messages in a row taken into one: one of them put away is that one put away,
+		// until a newer message comes (rules compares the time)
+		for _, older := range c.Merged {
+			if m, ok := marks[older]; ok && m.Hidden != nil && (c.HiddenAt == nil || m.Hidden.After(*c.HiddenAt)) {
+				c.HiddenAt = m.Hidden
+			}
+		}
 		c.Drafting = drafting[c.ID]
 	}
 	l.mu.Unlock()
@@ -130,16 +137,20 @@ func (l *Live) chatMessage(id string) (model.ChatItem, string, bool) {
 }
 
 func (l *Live) hideChat(id string, hide bool) error {
-	if _, _, ok := l.chatMessage(id); !ok && hide {
+	c, _, ok := l.chatMessage(id)
+	if !ok && hide {
 		return refuse(chatGone)
 	}
 	now := l.o.Now().UTC()
-	l.markChat(id, func(m *chatMark) {
-		m.Hidden = nil
-		if hide {
-			m.Hidden = &now
-		}
-	})
+	// messages in a row taken into one are put away, and back, together
+	for _, one := range append([]string{id}, c.Merged...) {
+		l.markChat(one, func(m *chatMark) {
+			m.Hidden = nil
+			if hide {
+				m.Hidden = &now
+			}
+		})
+	}
 	return nil
 }
 

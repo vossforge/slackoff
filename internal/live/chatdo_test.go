@@ -80,7 +80,8 @@ func TestAHiddenMessageStaysHiddenAfterANewRead(t *testing.T) {
 
 func TestAMessageTheOwnerAnsweredIsLeftOut(t *testing.T) {
 	item := func(ts, more string) string {
-		return `{"kind": "wants_reply", "who": "Mia Example", "channel_id": "C0123ABCD", "ts": "` + ts + `", "thread_ts": "1772350000.000200", "summary": "Asks about the fix"` + more + `}`
+		// each from another person: messages in a row from one person are taken into one
+		return `{"kind": "wants_reply", "who": "Person ` + ts[6:10] + `", "channel_id": "C0123ABCD", "ts": "` + ts + `", "thread_ts": "1772350000.000200", "summary": "Asks about the fix"` + more + `}`
 	}
 	answered := `{"connected": true, "team_domain": "acme", "items": [` +
 		item("1772358000.000100", `, "owner_last_ts": "1772358100.000100"`) + `,` + // the owner wrote after it

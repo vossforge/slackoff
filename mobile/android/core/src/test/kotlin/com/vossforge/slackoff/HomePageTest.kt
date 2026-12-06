@@ -260,7 +260,14 @@ class HomePageTest {
             colleagues[0].pieces,
         )
         assertEquals("Viktor Brandt asks for work no task covers", colleagues[1].what)
-        assertEquals(listOf("direct message", "1 hour ago"), colleagues[1].facts)
+        assertEquals("three messages in a row are one, and say so quietly", listOf("direct message", "1 hour ago", "3 messages"), colleagues[1].facts)
+    }
+
+    @Test
+    fun `past the cap the look at the chat says quietly how many more wait`() {
+        val more = blocks(Fixture.changed { t -> t.inside("chat") { it.with("more", kotlinx.serialization.json.JsonPrimitive(4)) } }, Fixture.now)
+        assertTrue(more.chatLook!!.text, more.chatLook!!.text.endsWith(" · +4 more"))
+        assertTrue(!page.chatLook!!.text.contains("more"))
     }
 
     @Test

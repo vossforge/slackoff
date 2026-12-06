@@ -80,7 +80,7 @@ function chatCard(c) {
   // and the ticket it is for: one quiet mark when it is the owner's, nothing more when it is someone else's
   const ticket = c.ticket ? h("span", {}, c.ticketMine && task(c.ticket) ? h("a", { href: "#/task/" + c.ticket }, c.ticket) : link(c.ticketLink, c.ticket, { title: "Open the ticket" }),
     c.ticketMine ? h("span", { title: "Assigned to you" }, ", yours") : null) : null;
-  const facts = [h("span", {}, c.where), h("span", {}, ago(c.time)),
+  const facts = [h("span", {}, c.where), h("span", {}, ago(c.time)), c.count > 1 ? h("span", {}, c.count + " messages") : null,
     ticket || (c.task ? h("a", { href: "#/task/" + c.task }, c.task) : null),
     c.prLink && !ownPR ? link(c.prLink, prRef(c.prLink), { title: "Open the pull request" }) : null];
   return card("chat", c.who + (CHAT_KIND[c.kind] || " wrote to you"), facts,
@@ -234,7 +234,8 @@ function pullCard(p) {
 function refresh(chat) {
   // only a chat that is set up and broken is named here; one not set up is Settings' business
   const note = chat.note ? (chat.note.broken ? chat.note : null) : chat.error ? { text: chat.error, broken: true } : null;
-  const text = chat.looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) : "";
+  // past the cap, how many more wait, quietly: they come on a later look
+  const text = chat.looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) + (chat.more > 0 ? " · +" + chat.more + " more" : "") : "";
   const go = !chat.looking && note?.link ? [" · ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
   return h("div", { class: "head-side" }, h("span", { class: note && !chat.looking ? "small warn-text" : "small muted", title: note?.detail || null }, text, go), refreshButton());
 }

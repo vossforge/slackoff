@@ -16,8 +16,8 @@ Object.assign(snapshot, {
     msg("m1", "Elif Kaya", { you: "Is the PR ready?", asked: true, them: "Almost, the tests run.",
       thread: [{ who: "Elif Kaya", text: "Pushed it." }, { mine: true, text: "Is the PR ready?" }, { who: "Elif Kaya", text: "Almost, the tests run." }] }),
     msg("m2", "Viktor Lang", { you: "Dark mode comes next quarter." }),
-    msg("m3", "Mia Example"),
-  ] },
+    { ...msg("m3", "Mia Example"), count: 3 },
+  ], lookedAt: now, more: 4 },
   derived: { home: { count: 3, chat: ["m1", "m2", "m3"], work: [], reviews: [], questions: [], approvals: [], messages: [], replies: [], merges: [], problems: [], pulls: [], plans: [] },
     prs: {}, tasks: {}, projects: {}, live: { state: "idle" } },
 });
@@ -35,4 +35,7 @@ check((text.match(/You (asked|wrote): /g) || []).length === 2, "a message with n
 const folds = document.querySelectorAll("details").filter((d) => d.textContent.includes("You asked:"));
 check(folds.length === 1 && !folds[0].open, "the thread is behind one closed toggle");
 check(!text.includes("Pushed it."), "the thread is not shown until it is opened");
+// messages in a row taken into one say how many, quietly; past the cap, how many more wait
+check((text.match(/\d messages(?! from)/g) || []).join() === "3 messages", "three messages in a row say so once: " + text.slice(0, 300));
+check(text.includes("· +4 more"), "past the cap the look says how many more wait");
 done();

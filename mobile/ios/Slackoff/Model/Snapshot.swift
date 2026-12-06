@@ -1326,11 +1326,14 @@ struct Chat: Decodable, Equatable, Sendable {
     var items: [ChatItem] = []
     /// What the app cannot do with these messages, so its button is not shown: "reply", "react", "task".
     var cannot: [String] = []
+    /// How many more messages wait than are shown, past the cap.
+    var more = 0
 
     init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
+        more = c.read("more", or: 0)
         lookedAt = c.read("lookedAt", or: "")
         looking = c.read("looking", or: false)
         error = c.read("error", or: "")
@@ -1391,6 +1394,8 @@ struct ChatItem: Decodable, Equatable, Sendable {
     /// What was said with the person just before the message, in one line, and its thread one message to a line; empty when nothing was.
     var before = ""
     var beforeThread = ""
+    /// How many messages in a row from the person this one stands for, when more than one.
+    var count = 0
 
     /// The exchange just before a message, as the server sends it.
     private struct Before: Decodable {
@@ -1404,6 +1409,7 @@ struct ChatItem: Decodable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         task = c.read("task", or: "")
+        count = c.read("count", or: 0)
         taskTitle = c.read("taskTitle", or: "")
         link = c.read("link", or: "")
         pr = c.read("pr", or: "")

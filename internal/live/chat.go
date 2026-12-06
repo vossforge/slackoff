@@ -60,6 +60,8 @@ type heard struct {
 	// Pulls holds the pull requests a message links or names, by its id,
 	// in the shapes pullsOf keeps.
 	Pulls map[string][]string `json:"pulls,omitempty"`
+	// More is how many more messages waited than were kept.
+	More int `json:"more,omitempty"`
 }
 
 var (
@@ -72,15 +74,18 @@ func chatPrompt(use []string) string {
 	return fmt.Sprintf(`Find the messages in the owner's team chat that wait for the owner, through the connector %s.
 
 Look at direct messages to the owner, messages that mention the owner, and replies in threads the owner started or wrote in, from the last 5 days; and answers to questions the owner asked, from the last 2 days.
-Leave out: bots and integrations, announcements, thanks, acknowledgements, messages of only emoji, greetings, and messages the owner already answered or reacted to. A link sent to the owner counts as a request to look at it; so does a pull request someone asks the owner to look at.
+A search for mentions does not find direct messages: list the owner's direct message conversations (ids D…) and group direct messages (ids G…, also called mpim) that had a message in the last 5 days, and read each of them one by one.
+Leave out: bots and integrations, announcements, thanks, acknowledgements, messages of only emoji, a greeting with nothing else in it, and messages the owner already answered or reacted to. Never leave out a direct message for being short: a greeting with a question in it ("hi, got a minute?") waits for an answer. A link sent to the owner counts as a request to look at it; so does a pull request someone asks the owner to look at.
+When one person sent several messages in a row in the same thread or direct message after the owner last wrote there, give them as one item: the newest one's ts, "count" with how many there are, and a summary that covers all of them.
 
 Sort each one into a kind:
 - "wants_reply": someone asks the owner something or waits for their answer;
 - "answered_me": someone answered a question the owner asked;
 - "wants_work": someone asks the owner to do a piece of work.
 
-Answer with one JSON object of this shape, with at most %d items; when more wait, keep the ones that waited longest:
+Answer with one JSON object of this shape, with at most %d items; when more wait, keep direct messages first, then the ones that waited longest, and say in "more" how many you left out:
 {"connected": true,
+ "more": 0,
  "team_domain": "the workspace's domain as in its links (acme for acme.slack.com)",
  "items": [{"kind": "wants_reply" or "answered_me" or "wants_work",
    "who": "the person's display name",
@@ -93,6 +98,7 @@ Answer with one JSON object of this shape, with at most %d items; when more wait
    "keys": ["each tracker issue key the message names, like PAY-12, or none"],
    "pulls": ["each pull or merge request the message links or names: its address as in the message (https://github.com/acme/shop/pull/12), or acme/shop#12 when it names one by number and the repository is clear, or #12 when only the number is; or none"],
    "summary": "what they want from the owner, in your own words, %d words at most",
+   "count": how many messages in a row of the person this item stands for, 1 when one,
    "before": the exchange just before this message, read from the same thread or the same direct message or channel: {"you": "what the owner last wrote to this person there before the message, in your own words, %d words at most", "you_asked": true when that was a question, "them": "what the person answered to it before this message, in your own words, or empty", "thread": [{"mine": true for the owner's own message, "who": "the writer's display name", "text": "in your own words, %d words at most"}, at most %d of the last messages before this one, oldest first]}; or null when the owner wrote nothing to this person there before}]}
 Read the earlier exchange from what you already read for these messages; do not look for more.`, strings.Join(use, ", "), MaxChatItems, chatWords, chatWords, chatWords, maxBefore)
 }
@@ -106,6 +112,7 @@ func keepHeard(now time.Time) func(answer []byte, _ json.RawMessage) (json.RawMe
 func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 	var got struct {
 		Domain string `json:"team_domain"`
+		More   int    `json:"more"`
 		Items  []struct {
 			Kind, Who, Summary string
 			Channel            string `json:"channel_id"`
@@ -114,6 +121,7 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 			Thread             string `json:"thread_ts"`
 			OwnerLast          string `json:"owner_last_ts"`
 			OwnerReacted       bool   `json:"owner_reacted"`
+			Count              int    `json:"count"`
 			Keys               []string
 			Pulls              []string
 			Before             *struct {
@@ -156,6 +164,9 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 		}
 		seen[id] = true
 		item := model.ChatItem{ID: id, Kind: kind, Who: oneLine(i.Who, 60), Where: where(ch, i.ChannelName), Time: tsTime(ts), Text: text}
+		if i.Count > 1 {
+			item.Count = min(i.Count, 99)
+		}
 		if domain != "" {
 			item.Link = slackLink(domain, ch, ts, thread)
 		}
@@ -188,16 +199,103 @@ func keepHeardAt(now time.Time, answer []byte) (json.RawMessage, error) {
 			h.Pulls[id] = pulls
 		}
 	}
+	mergeRuns(&h)
 	rankChat(h.Items)
+	h.More = min(max(got.More, 0), 999)
 	if len(h.Items) > MaxChatItems {
+		// past the cap, direct messages are kept first: they are the ones meant for the owner alone
+		sort.SliceStable(h.Items, func(a, b int) bool { return directChat(h.Items[a].ID) && !directChat(h.Items[b].ID) })
 		for _, c := range h.Items[MaxChatItems:] {
 			delete(h.Threads, c.ID)
 			delete(h.Keys, c.ID)
 			delete(h.Pulls, c.ID)
 		}
+		h.More += len(h.Items) - MaxChatItems
 		h.Items = h.Items[:MaxChatItems]
+		rankChat(h.Items)
 	}
 	return json.Marshal(h)
+}
+
+// directChat says whether a message is in a direct message or a group direct
+// message, by its id (channel/ts).
+func directChat(id string) bool { return strings.HasPrefix(id, "D") || strings.HasPrefix(id, "G") }
+
+// mergeRuns makes one message of several in a row from one person in the
+// same thread, or in the same direct message outside a thread: they all
+// came after the owner last wrote there (keepHeardAt left out the answered
+// ones), so one answer meets them all. The newest gives the id, the link
+// and the place a reply or a reaction goes; the summary covers them all,
+// the earlier exchange is the one before the first, and Merged names the
+// older ones, so putting it away puts them all away.
+func mergeRuns(h *heard) {
+	groups := map[string][]int{}
+	var order []string
+	for i, c := range h.Items {
+		ch, _, _ := strings.Cut(c.ID, "/")
+		thread := h.Threads[c.ID]
+		if thread == "" && !directChat(c.ID) {
+			continue // a channel's own messages are not one conversation with the owner
+		}
+		key := strings.ToLower(c.Who) + "|" + ch + "|" + thread
+		if groups[key] == nil {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], i)
+	}
+	gone := map[int]bool{}
+	for _, key := range order {
+		run := groups[key]
+		if len(run) < 2 {
+			continue
+		}
+		tsOf := func(i int) string { _, ts, _ := strings.Cut(h.Items[i].ID, "/"); return ts }
+		sort.SliceStable(run, func(a, b int) bool { return tsAfter(tsOf(run[b]), tsOf(run[a])) })
+		newest := run[len(run)-1]
+		m := h.Items[newest]
+		var texts []string
+		count := 0
+		for _, i := range run {
+			c := h.Items[i]
+			texts = append(texts, c.Text)
+			count += max(c.Count, 1)
+			if chatKindRank[c.Kind] < chatKindRank[m.Kind] {
+				m.Kind = c.Kind
+			}
+			if i == newest {
+				continue
+			}
+			m.Merged = append(m.Merged, c.ID)
+			m.Merged = append(m.Merged, c.Merged...)
+			for _, k := range h.Keys[c.ID] {
+				if !slices.Contains(h.Keys[m.ID], k) {
+					h.Keys[m.ID] = append(h.Keys[m.ID], k)
+				}
+			}
+			for _, p := range h.Pulls[c.ID] {
+				if !slices.Contains(h.Pulls[m.ID], p) {
+					h.Pulls[m.ID] = append(h.Pulls[m.ID], p)
+				}
+			}
+			delete(h.Threads, c.ID)
+			delete(h.Keys, c.ID)
+			delete(h.Pulls, c.ID)
+			gone[i] = true
+		}
+		m.Text = words(strings.Join(texts, "; "), 2*chatWords)
+		m.Count = min(count, 99)
+		if first := h.Items[run[0]]; first.Before != nil {
+			m.Before = first.Before
+		}
+		h.Items[newest] = m
+	}
+	kept := h.Items[:0]
+	for i, c := range h.Items {
+		if !gone[i] {
+			kept = append(kept, c)
+		}
+	}
+	h.Items = kept
 }
 
 // chatAge is how long a message of a kind is shown.
@@ -216,14 +314,16 @@ func tooOld(kind string, at, now time.Time) bool { return at.Before(now.Add(-cha
 // the one that waited longest first: a cap then drops the newest, which the
 // next look finds again, and never the one somebody waits on for days.
 func rankChat(items []model.ChatItem) {
-	rank := map[string]int{"wants_reply": 0, "wants_work": 1, "answered_me": 2}
 	sort.SliceStable(items, func(a, b int) bool {
-		if ra, rb := rank[items[a].Kind], rank[items[b].Kind]; ra != rb {
+		if ra, rb := chatKindRank[items[a].Kind], chatKindRank[items[b].Kind]; ra != rb {
 			return ra < rb
 		}
 		return items[a].Time.Before(items[b].Time)
 	})
 }
+
+// chatKindRank orders the kinds by what they want of the owner.
+var chatKindRank = map[string]int{"wants_reply": 0, "wants_work": 1, "answered_me": 2}
 
 // where names a channel for the owner.
 func where(channel, name string) string {
@@ -305,6 +405,7 @@ func (l *Live) chatFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		rankChat(f.Chat.Items)
 		l.markItems(f.Chat.Items)
 		f.Chat.Cannot = l.chatCannot()
+		f.Chat.More = h.More
 		in.ChatKeys, in.ChatPulls = h.Keys, h.Pulls
 	}
 }

@@ -142,7 +142,17 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(colleagues[1].facts, ["#platform", "3 hours ago"])
         XCTAssertEqual(colleagues[1].pieces, [.quote("Who knows why my GitHub token is committed in lantern/api? …oh. That was me. Rotating it now. Nobody saw this message, right?")])
         XCTAssertEqual(colleagues[0].what, "Viktor Brandt asks for work no task covers")
-        XCTAssertEqual(colleagues[0].facts, ["direct message", "1 hour ago"])
+        XCTAssertEqual(colleagues[0].facts, ["direct message", "1 hour ago", "3 messages"], "three messages in a row are one, and say so quietly")
+    }
+
+    func testPastTheCapTheLookAtTheChatSaysQuietlyHowManyMoreWait() {
+        let more = blocks(Fixture.changed { tree in
+            var chat = tree["chat"] as! [String: Any]
+            chat["more"] = 4
+            tree["chat"] = chat
+        }, now: Fixture.now)
+        XCTAssertTrue(more.chatLook?.text.hasSuffix(" · +4 more") == true, more.chatLook?.text ?? "")
+        XCTAssertFalse(page.chatLook?.text.contains("more") == true)
     }
 
     func testAMessageShowsWhatWasSaidJustBefore() {

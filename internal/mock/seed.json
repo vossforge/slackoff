@@ -539,6 +539,7 @@
         "id": "c3", "kind": "wants_work", "task": null, "who": "Viktor Brandt", "where": "direct message", "time": "@-1h",
         "text": "Viktor wants dark mode by tomorrow.", "quote": "We need dark mode TOMORROW!!!! A client saw it at a competitor. It is just colours, how hard can it be?", "taskTitle": "Dark mode by tomorrow (how hard can it be)",
         "link": "https://chat.example.test/archives/dm-viktor/p3003", "pr": null, "prThread": null,
+        "count": 3, "merged": ["dm-viktor/p3001", "dm-viktor/p3002"],
         "before": { "you": "Dark mode is planned for next quarter, after the checkout work.",
           "thread": [{ "mine": true, "text": "Dark mode is planned for next quarter, after the checkout work." }] }
       },

@@ -727,6 +727,12 @@ type ChatItem struct {
 	// Before is the exchange with the person just before this message, in
 	// the same thread or conversation; nil when there was none.
 	Before *ChatBefore `json:"before,omitempty"`
+	// Count is how many messages in a row from the person this one stands
+	// for, when more than one: the ID, link, reply and reaction are the
+	// newest's, the summary covers them all. Merged names the older ones it
+	// took in, so putting it away puts them all away.
+	Count  int      `json:"count,omitempty"`
+	Merged []string `json:"merged,omitempty"`
 }
 
 // ChatBefore is what the owner last wrote to the person before their
@@ -781,6 +787,8 @@ type Chat struct {
 	// Cannot names what the app cannot do with these messages, so its
 	// button is not shown: "reply", "react", "task".
 	Cannot []string `json:"cannot,omitempty"`
+	// More is how many more messages wait than are shown, past the cap.
+	More int `json:"more,omitempty"`
 }
 
 type Agent struct {

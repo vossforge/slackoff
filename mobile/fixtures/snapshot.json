@@ -1439,6 +1439,11 @@
   "items": [
    {
     "id": "c3",
+    "count": 3,
+    "merged": [
+     "dm-viktor/p3001",
+     "dm-viktor/p3002"
+    ],
     "before": {
      "you": "Dark mode is planned for next quarter, after the checkout work.",
      "thread": [

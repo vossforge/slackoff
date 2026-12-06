@@ -131,12 +131,14 @@ data class Snapshot(
                     lookedAt = c.text("lookedAt"), looking = c.flag("looking"), error = c.text("error"),
                     note = (c["note"] as? JsonObject)?.let { Chat.Note(it.text("text"), it.text("detail"), it.text("link"), it.text("label"), it.flag("broken")) },
                     cannot = c.texts("cannot"),
+                    more = c.long("more").toInt(),
                     items = c.list("items") {
                         ChatItem(
                             it.text("id"), it.text("kind"), it.text("who"), it.text("where"), it.text("time"), it.text("text"), it.text("quote"), it.text("reply"),
                             it.text("reaction"), taskTitle = it.text("taskTitle"), link = it.text("link"), pr = it.text("pr"), prThread = it.text("prThread"),
                             draft = it.text("draft"), drafting = it.flag("drafting"), task = it.text("task"),
                             prLink = it.text("prLink"), ticket = it.text("ticket"), ticketLink = it.text("ticketLink"), ticketMine = it.flag("ticketMine"),
+                            count = it.long("count").toInt(),
                         ).let { c -> chatBefore(it["before"] as? JsonObject, c.who).let { (line, thread) -> c.copy(before = line, beforeThread = thread) } }
                     },
                 )
@@ -812,6 +814,8 @@ data class Chat(
     val items: List<ChatItem> = emptyList(),
     val note: Note? = null,
     val cannot: List<String> = emptyList(),
+    /** How many more messages wait than are shown, past the cap. */
+    val more: Int = 0,
 ) {
     /** One short line on why the chat is not read; `detail` says why, `link` and `label` the one way to put it right. */
     data class Note(val text: String, val detail: String = "", val link: String = "", val label: String = "", val broken: Boolean = false)
@@ -860,6 +864,8 @@ data class ChatItem(
     /** What was said with the person just before the message, in one line, and its thread one message to a line; empty when nothing was. */
     val before: String = "",
     val beforeThread: String = "",
+    /** How many messages in a row from the person this one stands for, when more than one. */
+    val count: Int = 0,
 )
 
 /** The exchange just before a message: "You asked: … · They answered: …", and the thread when it is more than that one line. */

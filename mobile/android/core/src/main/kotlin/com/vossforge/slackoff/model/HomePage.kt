@@ -261,7 +261,8 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
         chat.looking -> "Looking, about a minute…"
         warning != null -> warning
         chat.lookedAt.isEmpty() -> ""
-        else -> "Last checked " + Words.ago(chat.lookedAt, now)
+        // past the cap, how many more wait, quietly: they come on a later look
+        else -> "Last checked " + Words.ago(chat.lookedAt, now) + (if (chat.more > 0) " · +${chat.more} more" else "")
     }
     val warns = !chat.looking && warning != null
     return HomePage(
@@ -423,7 +424,7 @@ private class Builder(val s: Snapshot, val now: Instant) {
         // the person's own words say what there is to answer; the summary stands in when they are not known
         return HomeCard(
             "chat:$id", CardSource.Chat, c.who + (chatKinds[c.kind] ?: " wrote to you"),
-            facts = listOf(c.place, Words.ago(c.time, now)).filter { it.isNotEmpty() },
+            facts = listOf(c.place, Words.ago(c.time, now), if (c.count > 1) "${c.count} messages" else "").filter { it.isNotEmpty() },
             pieces = listOfNotNull(
                 if (c.quote.isEmpty()) CardPiece.Text(c.text) else CardPiece.Quote(c.quote),
                 // what was said with them just before: one quiet line, the thread behind it
