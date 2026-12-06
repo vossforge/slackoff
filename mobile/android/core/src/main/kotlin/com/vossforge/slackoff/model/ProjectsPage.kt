@@ -213,7 +213,7 @@ data class ProjectPage(
         const val REFRESH = "Refresh"
         const val WRITING_OVERVIEW = "Writing the overview…"
         const val OVERVIEW_DONE = "The assistant is reading the project. Nothing is changed"
-        const val HIDE = "Hide"
+        const val HIDE = "Hide project"
         const val HIDDEN = " is hidden. Projects shows it again"
 
         /** The page of the app an address of the browser client names, as far as the app has it. */

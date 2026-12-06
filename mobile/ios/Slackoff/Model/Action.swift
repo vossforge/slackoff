@@ -126,13 +126,15 @@ struct CardButton: Equatable, Identifiable, Sendable {
     var confirm: Confirm?
     /// Said when the server took it.
     var done: String?
+    /// It starts the assistant: the choice of who does it is joined to the button, as one control.
+    var picks = false
     var id: String { label }
 }
 
 extension CardButton {
     /// Something that can be done to a pull request as a whole, as a button on a card.
     init(_ offer: Offer) {
-        self.init(label: offer.label, primary: offer.primary, does: .send(offer.action), confirm: offer.confirm, done: offer.done)
+        self.init(label: offer.label, primary: offer.primary, does: .send(offer.action), confirm: offer.confirm, done: offer.done, picks: offer.picks)
     }
 }
 

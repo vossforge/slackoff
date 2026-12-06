@@ -138,7 +138,7 @@ struct ProjectPage: Equatable, Sendable {
     static let refresh = "Refresh"
     static let writingOverview = "Writing the overview…"
     static let overviewDone = "The assistant is reading the project. Nothing is changed"
-    static let hideLabel = "Hide"
+    static let hideLabel = "Hide project"
     static let hidden = " is hidden. Projects shows it again"
 
     /// Asks the assistant to read the project and write its overview, with the model picked; it only reads.

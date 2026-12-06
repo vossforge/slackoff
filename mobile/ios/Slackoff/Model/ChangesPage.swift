@@ -50,7 +50,7 @@ extension Snapshot {
             }
             return [.offer(Offer(label: "Fix the conflict", primary: false, action: Action(type: "task.fixConflicts", task: t.key)))]
         }
-        let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: false, action: Action(type: "pr.fixConflicts", pr: p.id))) }
+        let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: false, action: Action(type: "pr.fixConflicts", pr: p.id), picks: true)) }
         guard let fix = p.fix else { return [ask("Fix the conflict")] }
         if fix.running {
             return [.note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now: now) + (fix.step.isEmpty ? "" : " · " + fix.step))]
@@ -150,7 +150,7 @@ struct Testing: Equatable, Sendable {
         guard number > 0, state != "merged", state != "closed" else { return nil }
         let report = tested.map { Report(head: "The assistant tested " + ($0.commit.isEmpty ? "it" : $0.commit) + " " + Words.ago($0.time, now: now), text: $0.text, problem: $0.problem) }
         if testing { return Testing(running: "Testing…", report: report) }
-        return Testing(offer: Offer(label: tested == nil ? "Test it" : "Test it again", primary: false, action: Action(type: "pr.test", pr: id), done: "The assistant is testing it"),
+        return Testing(offer: Offer(label: tested == nil ? "Test it" : "Test it again", primary: false, action: Action(type: "pr.test", pr: id), done: "The assistant is testing it", picks: true),
                        report: report)
     }
 }
@@ -165,6 +165,8 @@ struct Offer: Equatable, Sendable {
     var done: String?
     /// Where the app goes afterwards.
     var then: Place?
+    /// It starts the assistant: the choice of who does it is joined to the button, as one control.
+    var picks = false
 }
 
 struct ChangesPage: Equatable, Sendable {

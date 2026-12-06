@@ -201,10 +201,11 @@ sealed interface Deed {
  * @property primary the one the page expects: it is filled.
  * @property confirm asked before it is done, when it leaves the phone for good.
  * @property done said when the server took it.
+ * @property picks the assistant does it: the choice of who does it is joined to the button, as [Offer.picks].
  */
-data class CardButton(val label: String, val primary: Boolean = false, val does: Deed, val confirm: Confirm? = null, val done: String? = null) {
+data class CardButton(val label: String, val primary: Boolean = false, val does: Deed, val confirm: Confirm? = null, val done: String? = null, val picks: Boolean = false) {
     /** Something that can be done to a pull request as a whole, as a button on a card. */
-    constructor(offer: Offer) : this(offer.label, offer.primary, Deed.Send(offer.action), offer.confirm, offer.done)
+    constructor(offer: Offer) : this(offer.label, offer.primary, Deed.Send(offer.action), offer.confirm, offer.done, offer.picks)
 }
 
 /** The way from a card into the thing it is about, named in words. */

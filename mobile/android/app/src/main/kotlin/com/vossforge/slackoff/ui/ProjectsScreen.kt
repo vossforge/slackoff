@@ -196,9 +196,15 @@ fun ProjectScreen(id: String) {
                 chosen = it
                 prefs.edit().putString("projectView", it).apply()
             }
-            if (!page.hasOverview) {
-                if (page.overviewError.isNotEmpty()) Text(page.overviewError, style = Type.small, color = palette.soft)
-                OverviewButton(page)
+            if (!page.hasOverview && page.overviewError.isNotEmpty()) Text(page.overviewError, style = Type.small, color = palette.soft)
+            // the project's own actions in one row under its head, as the browser has them beside its title:
+            // Hide puts the project away, it leaves every page and Projects brings it back
+            Flow {
+                if (!page.hasOverview) OverviewButton(page)
+                page.hide?.let { hide ->
+                    val phone = LocalPhone.current
+                    PlainButton(ProjectPage.HIDE) { phone.launch { act(hide, page.name + ProjectPage.HIDDEN) } }
+                }
             }
             page.writeDocument?.let { DocumentForm(it, LocalLaunch.current.writeDocument == "yes") }
             when (view) {
@@ -208,10 +214,6 @@ fun ProjectScreen(id: String) {
             }
             if (view != "overview") Below(page)
             Documents(page)
-            page.hide?.let { hide ->
-                val phone = LocalPhone.current
-                Box(Modifier.padding(top = 12.dp)) { PlainButton(ProjectPage.HIDE) { phone.launch { act(hide, page.name + ProjectPage.HIDDEN) } } }
-            }
         }
     }
 }
@@ -526,9 +528,6 @@ private fun OverviewButton(page: ProjectPage) {
     val busy = rememberBusy()
     var picker by remember { mutableStateOf(Picker()) }
     val go = { phone.send(busy, page.writeOverview(picker), ProjectPage.OVERVIEW_DONE) { if (it) picker = Picker() } }
-    if (page.overviewButton == ProjectPage.REFRESH) {
-        Flow { PlainButton(page.overviewButton, enabled = !busy.on) { go() }; PickerButton(picker) { picker = it } }
-    } else {
-        StartButton(page.overviewButton, picker, enabled = !busy.on, choose = { picker = it }) { go() }
-    }
+    // one split button: filled to write the first one, outlined to refresh it
+    StartButton(page.overviewButton, picker, enabled = !busy.on, primary = page.overviewButton != ProjectPage.REFRESH, choose = { picker = it }) { go() }
 }

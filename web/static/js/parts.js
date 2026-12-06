@@ -550,13 +550,13 @@ const face = (kind) => (kind === "claude" ? mark("claude") : icon(kind));
  * Who answers and how hard it thinks: a round button with the agent's mark, the choice in a pop-up.
  * It applies to one request and is not remembered.
  */
-export function picker(key, joined = false) {
+export function picker(key, joined = false, look = "") {
   const model = state.drafts[key + ":model"] || "", effort = state.drafts[key + ":effort"] || "";
   const [, name, kind] = MODELS.find(([v]) => v === model) || MODELS[0];
   const says = `Model: ${name} · effort: ${EFFORTS.find(([v]) => v === effort)?.[1] || "Automatic"}`;
   const set = (what, v) => { state.drafts[key + ":" + what] = v; changed(); };
   const shown = joined ? [face(kind), h("span", {}, model ? name : "Auto"), h("span", { class: "caret", "aria-hidden": "true" }, "▾")] : face(kind);
-  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" : "") + (model || effort ? " chosen" : ""), title: says, "aria-label": says }, shown, () => [
+  return popup("pick:" + key, { class: "pick-button" + (joined ? " joined" + (look ? " " + look : "") : "") + (model || effort ? " chosen" : ""), title: says, "aria-label": says }, shown, () => [
     h("p", { class: "popup-title" }, "Who answers"),
     h("div", { role: "radiogroup", "aria-label": "Model", onkeydown: arrows }, MODELS.map(([v, text, k]) =>
       choice("radio", "Model:" + key, v, model === v, false, { class: model === v ? "pick-row on" : "pick-row", onclick: () => set("model", v) },
@@ -566,9 +566,14 @@ export function picker(key, joined = false) {
   ]);
 }
 
-/** A button that starts the assistant and, joined to it as one control, the choice of who does it. */
+/**
+ * A button that starts the assistant and, joined to it as one split button, the choice of who does it:
+ * the two halves share the button's look (filled, outlined or quiet), its height, one border and radius, and a thin divider.
+ */
 export function withPicker(key, button) {
-  return h("span", { class: "joined" }, button, picker(key, true));
+  const cls = " " + (button.className || "") + " ";
+  const look = cls.includes(" primary ") ? "primary" : cls.includes(" quiet ") ? "quiet" : "plain";
+  return h("span", { class: "joined " + look }, button, picker(key, true, look));
 }
 
 export function picked(key) {

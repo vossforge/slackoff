@@ -358,6 +358,7 @@ class ProjectsPageTest {
         assertEquals(Action("project.overview", scope = "other", model = "", effort = ""), own.writeOverview())
         assertEquals("the model picked travels", "opus", own.writeOverview(Picker(model = "opus")).model)
         assertEquals(Action("pick.set", scope = "shown", id = "other", mode = "hidden"), own.hide)
+        assertEquals("it says what it hides", "Hide project", ProjectPage.HIDE)
         assertEquals(ProjectPage.REFRESH, checkNotNull(project("checkout", Fixture.own)).overviewButton)
 
         val writing = Fixture.own.copy(projects = Fixture.own.projects.map { if (it.id == "other") it.copy(briefWriting = true) else it })

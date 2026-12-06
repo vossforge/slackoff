@@ -264,6 +264,7 @@ final class ProjectsPageTests: XCTestCase {
         picker.model = "opus"
         XCTAssertEqual(own.writeOverview(picker).model, "opus", "the model picked travels")
         XCTAssertEqual(own.hide, Action(type: "pick.set", id: "other", mode: "hidden", scope: "shown"))
+        XCTAssertEqual(ProjectPage.hideLabel, "Hide project", "it sits among the project's own actions, so it says what it hides")
         XCTAssertEqual(project("checkout", in: mine)?.overviewButton, ProjectPage.refresh)
 
         let writing = Fixture.changed { tree in
