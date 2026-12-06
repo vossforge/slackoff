@@ -13,12 +13,12 @@ const p = (id, name, extra = {}) => ({ id, name, focus: "", nextMeeting: null, d
 const counts = (n) => ({ done: 0, inReview: 0, inProgress: 0, notStarted: n, mine: 0 });
 Object.assign(snapshot, {
   capabilities: [...snapshot.capabilities, { id: "tasks", state: "ready", name: "Tasks" }],
-  projects: [p("shop", "Shop"), p("cycle-14", "Cycle 14"), p("docs", "docs")],
+  projects: [p("shop", "Shop"), p("receipts", "Receipts"), p("docs", "docs")],
   hiddenProjects: [{ id: "design-tokens", name: "design-tokens" }],
-  tasks: [{ key: "ENG-1", project: "shop", title: "Round the tax", stage: 0 }, { key: "ENG-2", project: "cycle-14", title: "Receipts", stage: 0 }],
+  tasks: [{ key: "ENG-1", project: "shop", title: "Round the tax", stage: 0 }, { key: "ENG-2", project: "receipts", title: "Receipts", stage: 0 }],
   stages: ["Not started", "Planned", "Building", "In review", "Merging", "Done"],
   derived: { home: { count: 0 }, prs: {}, tasks: { "ENG-1": { turn: "not_started", column: 0, text: "" }, "ENG-2": { turn: "not_started", column: 0, text: "" } },
-    projects: { shop: counts(1), "cycle-14": counts(1), docs: counts(0) }, live: { state: "idle" } },
+    projects: { shop: counts(1), "receipts": counts(1), docs: counts(0) }, live: { state: "idle" } },
 });
 
 await import("../static/js/app.js");
@@ -31,7 +31,7 @@ store.changed();
 await settle();
 let text = document.body.textContent;
 const cards = document.querySelectorAll(".cards").map((c) => c.textContent);
-check(cards[0]?.includes("Shop") && cards[0]?.includes("Cycle 14") && !cards[0]?.includes("docs"), "the projects with tasks are the cards: " + cards[0]);
+check(cards[0]?.includes("Shop") && cards[0]?.includes("Receipts") && !cards[0]?.includes("docs"), "the projects with tasks are the cards: " + cards[0]);
 const folds = document.querySelectorAll("details").map((d) => d.querySelector("summary")?.textContent);
 check(folds.includes("+1 quiet") && folds.includes("Hidden (1)"), "the quiet and the hidden wait behind folds: " + folds);
 check(!text.includes("design-tokens"), "the hidden project is not shown until its fold is opened");

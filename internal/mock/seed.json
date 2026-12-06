@@ -116,7 +116,7 @@
       }
     },
     { "id": "other", "name": "Other", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
-    { "id": "cycle-14", "name": "Cycle 14", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
+    { "id": "receipts", "name": "Receipts", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null },
     { "id": "docs", "name": "docs", "focus": "", "nextMeeting": null, "decisionsThisWeek": [], "notes": [], "brief": null }
   ],
 
@@ -321,7 +321,7 @@
       "updated": "@-6d", "link": "https://tracker.example.test/LAN-230"
     },
     {
-      "key": "LAN-250", "project": "cycle-14", "parent": null, "parentTitle": null,
+      "key": "LAN-250", "project": "receipts", "parent": null, "parentTitle": null,
       "title": "Make the receipts printable",
       "summary": "Receipts print as one long line.",
       "trackerState": "To do", "started": false, "closed": false,
@@ -329,7 +329,7 @@
       "updated": "@-2d", "link": "https://tracker.example.test/LAN-250"
     },
     {
-      "key": "LAN-251", "project": "cycle-14", "parent": null, "parentTitle": null,
+      "key": "LAN-251", "project": "receipts", "parent": null, "parentTitle": null,
       "title": "Dark mode for receipts",
       "summary": "Someone asked; nobody planned it yet.",
       "trackerState": "Backlog", "started": false, "closed": false,

@@ -100,22 +100,51 @@ type trackedIssue struct {
 	Parent      string     `json:"parent,omitempty"`
 	ParentTitle string     `json:"parentTitle,omitempty"`
 	Project     string     `json:"project,omitempty"` // where the key does not say it
-	// Group is the unit the work is planned in: a Linear project or cycle, a
-	// Jira sprint or epic, a milestone or an iteration; empty when none.
+	// Group is the project the work belongs to: a Linear project, a Jira
+	// epic or a milestone; empty when none. Never a sprint, a cycle or an
+	// iteration: those are times the work is planned in, not projects.
 	Group string `json:"group,omitempty"`
 	// Backlog says the task waits in the backlog, planned into no sprint,
 	// cycle or iteration.
 	Backlog bool `json:"backlog,omitempty"`
 }
 
-// groupWords say, for each tracker, what a task's group is: the unit its
-// work is planned in, which the pages show as a project.
+// groupWords say, for each tracker, what a task's group is: the project
+// its work belongs to, which the pages show as a project. A sprint, a cycle
+// or an iteration is not one: it is when the work is planned, and a task in
+// one belongs to its project, or to its parent's.
 var groupWords = map[string]string{
-	"linear":   "the name of its Linear project, or of its cycle (such as \"Cycle 14\") when it is in no project; empty when neither",
-	"jira":     "the name of the active sprint it is in, or of its epic when it is in no active sprint; empty when neither",
-	"gitlab":   "the title of its milestone or iteration, or empty",
-	"github":   "the title of its milestone, or empty",
-	"youtrack": "the name of its current sprint, or empty",
+	"linear": "the name of its Linear project, or of its parent issue's project when it is in none; empty when neither. Never its cycle",
+	"jira":   "the name of its epic, or of its parent's epic when it is a sub-task; empty when none. Never its sprint",
+	"gitlab": "the title of its milestone, or empty. Never its iteration",
+	"github": "the title of its milestone, or empty",
+}
+
+// groupKinds are the kinds of group the read may name; the timed ones are
+// not projects.
+var groupKinds = map[string]bool{"project": true, "epic": true, "milestone": true, "sprint": false, "cycle": false, "iteration": false}
+
+// timedGroup tells a sprint, a cycle or an iteration by its name, for a read
+// that did not say the kind: "Sprint 12", "Cycle 14", "Iteration 3", "Q3
+// Sprint 2", "Current sprint". A project that only has the word in it, as
+// "Billing cycle rework", stays a project.
+var timedGroup = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:sprint|cycle|iteration|спринт|цикл|итерация)\s*[#№:-]?\s*\d|^(?:(?:the|current|active|next|this|текущий|текущая)\s+)?(?:sprint|cycle|iteration|спринт|цикл|итерация)$`)
+
+// projectGroup is the group a task may be shown under as a project: none
+// when it is a sprint, a cycle or an iteration, by the kind the read named
+// or, without one, by its name.
+func projectGroup(name, kind string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	if ok, known := groupKinds[strings.ToLower(strings.TrimSpace(kind))]; known && !ok {
+		return ""
+	}
+	if timedGroup.MatchString(name) {
+		return ""
+	}
+	return name
 }
 
 var (
@@ -169,6 +198,7 @@ func trackerPrompt(set model.Settings, only ...string) func([]string) string {
 		}
 		if g, ok := groupWords[k.id]; ok {
 			project += "\n   \"group\": \"" + strings.ReplaceAll(g, `"`, `\"`) + "\","
+			project += "\n   \"groupKind\": \"project\" or \"epic\" or \"milestone\": what that group is, or empty,"
 		}
 		project += "\n   \"backlog\": true when it waits in the backlog, planned into no sprint, cycle or iteration, else false,"
 		return fmt.Sprintf(`Read the owner's tasks from %s through the connector %s.`+in+`
@@ -197,10 +227,10 @@ func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json
 		var got struct {
 			Site   string `json:"site"`
 			Issues []struct {
-				Key, Title, State, Category, Resolved, Parent, ParentTitle, Project, Group, Assignee string
-				Pulls                                                                                []string
-				Mine                                                                                 *bool // false: the tracker says someone else holds it, or nobody
-				Backlog                                                                              bool
+				Key, Title, State, Category, Resolved, Parent, ParentTitle, Project, Group, GroupKind, Assignee string
+				Pulls                                                                                           []string
+				Mine                                                                                            *bool // false: the tracker says someone else holds it, or nobody
+				Backlog                                                                                         bool
 			} `json:"issues"`
 		}
 		if err := json.Unmarshal(answer, &got); err != nil || got.Issues == nil {
@@ -223,7 +253,7 @@ func keepTracked(kind string, now time.Time) func([]byte, json.RawMessage) (json
 				Category: strings.ToLower(strings.TrimSpace(i.Category)), Project: oneLine(i.Project, 40), Backlog: i.Backlog,
 				Assignee: oneLine(i.Assignee, 80), Pulls: pullLinks(i.Pulls)}
 			if _, grouped := groupWords[t.System]; grouped {
-				it.Group = oneLine(i.Group, 60)
+				it.Group = oneLine(projectGroup(i.Group, i.GroupKind), 60)
 			}
 			switch it.Category {
 			case "todo", "started", "review", "testing":
@@ -295,9 +325,10 @@ func issueLink(t tracked, key string) string {
 // issueProject is the project an issue belongs to: from its key where the
 // key says it, otherwise as the tracker named it.
 func issueProject(t tracked, i trackedIssue, name string, names map[string]string) (id, label string) {
-	// the unit the work is planned in, by its own name, before the team or
-	// the project the key says
-	if g := projectID(i.Group); g != "" {
+	// the project the work belongs to, by its own name, before the team or
+	// the project the key says; never a sprint or a cycle, which a read kept
+	// from before may still name
+	if g := projectID(projectGroup(i.Group, "")); g != "" {
 		return g, i.Group
 	}
 	switch t.System {
@@ -309,7 +340,7 @@ func issueProject(t tracked, i trackedIssue, name string, names map[string]strin
 		p := path[strings.LastIndex(path, "/")+1:]
 		return p, p
 	}
-	label = i.Project
+	label = projectGroup(i.Project, "")
 	if projectID(label) == "" {
 		label = name
 	}

@@ -30,10 +30,12 @@ const groupedAnswer = "```json\n" + `{"connected": true, "site": "acme",
   {"key": "ENG-12", "title": "Coupons later", "state": "Backlog", "category": "todo", "group": "Checkout revamp", "backlog": true},
   {"key": "ENG-20", "title": "Some day", "state": "Backlog", "category": "todo", "group": "Ideas", "backlog": true},
   {"key": "ENG-21", "title": "In this cycle", "state": "Todo", "category": "todo", "group": "Cycle 14"},
-  {"key": "ENG-22", "title": "No group", "state": "Todo", "category": "todo"}
+  {"key": "ENG-22", "title": "No group", "state": "Todo", "category": "todo"},
+  {"key": "ENG-23", "title": "Planned by kind", "state": "Todo", "category": "todo", "group": "Winter push", "groupKind": "sprint"},
+  {"key": "ENG-24", "title": "A real project", "state": "Todo", "category": "todo", "group": "Billing cycle rework", "groupKind": "project"}
  ]}` + "\n```"
 
-func TestTrackerTasksAreGroupedByTheirProjectOrCycleAndTheBacklogIsLeftOut(t *testing.T) {
+func TestTrackerTasksAreGroupedByTheirProjectNeverACycleAndTheBacklogIsLeftOut(t *testing.T) {
 	f, agent, _ := withConnectors(t, "Linear")
 	agent.answers = []answer{said(groupedAnswer)}
 	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
@@ -56,8 +58,21 @@ func TestTrackerTasksAreGroupedByTheirProjectOrCycleAndTheBacklogIsLeftOut(t *te
 	if task(facts, "ENG-20") != nil || project(facts, "ideas") != nil {
 		t.Error("a project with only the backlog is shown")
 	}
-	if c := project(facts, "cycle-14"); c == nil || c.Name != "Cycle 14" {
-		t.Errorf("the cycle is not shown as a project")
+	if !strings.Contains(asked[0].Prompt, "Never its cycle") || !strings.Contains(asked[0].Prompt, `"groupKind"`) {
+		t.Error("the read is not told that a cycle is not a project")
+	}
+	for _, id := range []string{"cycle-14", "winter-push"} {
+		if project(facts, id) != nil {
+			t.Errorf("a cycle or a sprint is shown as a project: %s", id)
+		}
+	}
+	for _, key := range []string{"ENG-21", "ENG-23"} {
+		if g := task(facts, key); g == nil || g.Project != "ENG" {
+			t.Errorf("a task in a cycle is not with the tasks in no project: %+v", g)
+		}
+	}
+	if g := task(facts, "ENG-24"); g == nil || g.Project != "billing-cycle-rework" {
+		t.Errorf("a project with the word cycle in its name is lost: %+v", g)
 	}
 	if g := task(facts, "ENG-22"); g == nil || g.Project != "ENG" {
 		t.Errorf("a task in no group = %+v", g)
