@@ -407,6 +407,7 @@ func (l *Live) Facts() model.Facts {
 
 	l.work(&f, &in)
 	l.trackerFacts(&f, &in, in.Engine != "" && in.EngineOK)
+	l.placeOwnTasks(&f, in.OwnRepos)
 	l.chatFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.alertsFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.nightFacts(&f, &in)

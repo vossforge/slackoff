@@ -4,6 +4,7 @@
 package live
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -429,7 +430,6 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 	for _, p := range l.listed(kind.id) {
 		names[p.ID] = p.Name
 	}
-	into := l.repoOfProjects(f.Projects, kind.id)
 	// a unit only in the backlog is not shown: only one with a task of the
 	// owner's that is planned or under way
 	planned := map[string]bool{}
@@ -450,12 +450,6 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 		project, label := issueProject(t, i, kind.name, names)
 		if i.Backlog && i.Category == "todo" && !planned[project] {
 			continue
-		}
-		// a repository and its part of the tracker are one project
-		if r, ok := into[project]; ok {
-			project, label = r, r
-		} else if r, ok := into[issuePick(kind.id, i)]; ok && i.Group == "" {
-			project, label = r, r
 		}
 		if !projects[project] {
 			projects[project] = true
@@ -517,48 +511,93 @@ func (l *Live) readTracker(fresh bool) {
 	l.readFeed(k, feedRead{prompt: trackerPrompt(set, only...), keep: keepTracked(set.Tracker, l.o.Now().UTC())}, fresh)
 }
 
-// repoOfProjects says which of the tracker's projects are one with a
-// repository on the pages: one of the same name, or the one whose keys the
-// owner's pull requests there name most. By the project's id as the pages
-// or the picks have it.
-func (l *Live) repoOfProjects(projects []model.Project, kind string) map[string]string {
-	repos := map[string]string{}
-	for _, p := range projects {
-		repos[strings.ToLower(p.ID)] = p.ID
+// placeOwnTasks puts each task begun in the app into the tracker's
+// project its repository's work is in, for a project is the tracker's and
+// never the code host's: the one named as the repository is, else the one
+// whose tasks link most pull requests there or whose keys the owner's pull
+// requests there name most. A repository no project of the tracker's takes
+// stands for its tasks' project, and only while one of them is in it.
+func (l *Live) placeOwnTasks(f *model.Facts, own map[string]string) {
+	if len(own) == 0 {
+		return
 	}
-	out := map[string]string{}
-	if len(repos) == 0 {
-		return out
-	}
-	for _, p := range l.listed(kind) {
-		for _, name := range []string{p.ID, p.Name} {
-			if r, ok := repos[strings.ToLower(name)]; ok {
-				out[p.ID] = r
-			} else if r, ok := repos[projectID(name)]; ok {
-				out[p.ID] = r
-			}
+	hidden := l.picks().Shown
+	named := map[string]string{} // the tracker's projects by id and by name, as compared
+	for _, p := range f.Projects {
+		if hidden[p.ID] != model.PickHidden {
+			named[strings.ToLower(p.ID)] = p.ID
+			named[strings.ToLower(strings.TrimSpace(p.Name))] = p.ID
 		}
 	}
-	for id, r := range repos {
-		out[id] = r // a group named as the repository is
+	tally := map[string]map[string]int{} // repository → project → how much of its work is there
+	count := func(repo, project string, n int) {
+		if tally[repo] == nil {
+			tally[repo] = map[string]int{}
+		}
+		tally[repo][project] += n
 	}
-	l.mu.Lock()
-	acts := l.rlook.acts
-	l.mu.Unlock()
-	best := map[string]int{}
-	for _, a := range acts {
-		_, short, _ := strings.Cut(strings.ToLower(a.Name), "/")
-		r, ok := repos[short]
-		if !ok {
+	for _, t := range f.Tasks {
+		if _, mine := own[t.Key]; mine || named[strings.ToLower(t.Project)] == "" {
 			continue
 		}
-		for id, n := range keyProjects(kind, a.Keys) {
-			if _, named := out[id]; (!named || best[id] > 0) && n > best[id] {
-				out[id], best[id] = r, n
+		for _, u := range t.TrackerPulls {
+			if r := pullRepo(u); r != "" {
+				count(r, named[strings.ToLower(t.Project)], 1)
 			}
 		}
 	}
-	return out
+	if kind, ok := trackerKindOf(l.settings().Tracker); ok {
+		l.mu.Lock()
+		acts := l.rlook.acts
+		l.mu.Unlock()
+		for _, a := range acts {
+			_, short, _ := strings.Cut(strings.ToLower(a.Name), "/")
+			for id, n := range keyProjects(kind.id, a.Keys) {
+				if p := named[strings.ToLower(id)]; p != "" {
+					count(short, p, n)
+				}
+			}
+		}
+	}
+	added := map[string]bool{}
+	for i := range f.Tasks {
+		t := &f.Tasks[i]
+		repo, mine := own[t.Key]
+		if !mine {
+			continue
+		}
+		r := strings.ToLower(repo)
+		if p := cmp.Or(named[r], named[projectID(repo)]); p != "" {
+			t.Project = p
+			continue
+		}
+		best, most := "", 0
+		for p, n := range tally[r] {
+			if n > most || n == most && p < best {
+				best, most = p, n
+			}
+		}
+		if best != "" {
+			t.Project = best
+			continue
+		}
+		t.Project = repo
+		if !added[repo] && !slices.ContainsFunc(f.Projects, func(p model.Project) bool { return p.ID == repo }) {
+			added[repo] = true
+			f.Projects = append(f.Projects, model.Project{ID: repo, Name: repo, DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})
+		}
+	}
+}
+
+// pullRepo is the repository's short name in a pull request's address, in
+// lower case; empty when the address does not say it.
+func pullRepo(link string) string {
+	for _, sep := range []string{"/-/merge_requests/", "/pull/", "/pull-requests/"} {
+		if path, _, ok := strings.Cut(link, sep); ok {
+			return strings.ToLower(path[strings.LastIndex(path, "/")+1:])
+		}
+	}
+	return ""
 }
 
 // pullLinks keeps the addresses of pull requests a tracker links to a task:

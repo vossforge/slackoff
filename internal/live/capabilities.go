@@ -34,6 +34,8 @@ type Inputs struct {
 	ChatRead bool
 	// ChatKeys holds the tracker keys each message names, by its id.
 	ChatKeys map[string][]string
+	// OwnRepos holds the repository of each task begun in the app, by key.
+	OwnRepos map[string]string
 	// ChatPulls holds the pull requests each message links or names, by its id.
 	ChatPulls map[string][]string
 	// Alerts are the alert sources the owner named, and how their reads go.

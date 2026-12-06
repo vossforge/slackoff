@@ -185,8 +185,8 @@ func (l *Live) work(f *model.Facts, in *Inputs) {
 	in.ReposNamed, in.Repos = l.o.ReposDir != "" || len(repos) > 0, len(repos) // copies the app made count as a named folder
 	in.CanCopy = l.copyDir() != ""
 	for _, r := range repos {
+		// a repository is not a project: projects are the tracker's
 		f.Repositories = append(f.Repositories, model.Repository{Name: r.Name, Kind: "code", DefaultBranch: r.DefaultBranch})
-		f.Projects = append(f.Projects, model.Project{ID: r.Name, Name: r.Name, DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})
 	}
 	running := map[string]model.Agent{}
 	for _, a := range f.Assistant.Agents {
@@ -195,6 +195,7 @@ func (l *Live) work(f *model.Facts, in *Inputs) {
 		}
 	}
 	tasks, _ := l.o.Store.Tasks()
+	in.OwnRepos = map[string]string{}
 	prOf := map[string]string{}
 	for _, t := range tasks {
 		s := l.look(t, false)
@@ -205,6 +206,7 @@ func (l *Live) work(f *model.Facts, in *Inputs) {
 		mt := model.Task{Key: t.Key, Project: t.Repo, Title: t.Title, Summary: firstLine(t.Text, 200), Started: t.Phase != phaseNew,
 			Steps: []model.Step{}, Checks: model.Checks{Tests: t.Tests, Notes: append([]string{}, t.Checks...)}, Plan: t.Plan, Problem: t.Problem, Updated: t.Updated,
 			ConflictAskedAt: t.ConflictAsked}
+		in.OwnRepos[t.Key] = t.Repo // its project is found once the tracker is read
 		copy(mt.StageDates[:], t.Dates[:])
 		for _, st := range t.Steps {
 			mt.Steps = append(mt.Steps, model.Step{Text: st.Text, State: st.State, Time: st.Time})
