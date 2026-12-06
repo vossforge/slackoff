@@ -10,6 +10,7 @@ import (
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/rules"
 )
 
 // The test data's "What I work on": the same page as one's own data, with
@@ -98,9 +99,13 @@ func (m *Mock) showProject(id string, show bool) error {
 		m.st.Projects = slices.Delete(m.st.Projects, i, i+1)
 		m.st.Stowed = append(m.st.Stowed, p)
 		m.st.HiddenProjects = append(m.st.HiddenProjects, model.HiddenProject{ID: p.ID, Name: p.Name})
+		begun := map[string]bool{} // a ticket with a pull request is begun, whatever its ticket says
+		for _, t := range rules.Settle(&m.st.Facts) {
+			begun[t.Key] = t.Started
+		}
 		kept := m.st.Tasks[:0]
 		for _, t := range m.st.Tasks {
-			if t.Project == id && !t.Started {
+			if t.Project == id && !begun[t.Key] {
 				m.st.StowedTasks = append(m.st.StowedTasks, t)
 			} else {
 				kept = append(kept, t)
@@ -137,7 +142,7 @@ func (m *Mock) overviewOf(p *model.Project) *model.Brief {
 	b := &model.Brief{GeneratedAt: m.now().UTC(), About: p.Name + " as its tasks tell it.", OwnerPart: "You hold its open tasks.",
 		Needs: []model.BriefNeed{}, Blockers: []model.BriefBlocker{}, Decisions: []model.Decision{}, Threads: []model.BriefThread{}, Documents: []model.Artefact{}}
 	area := model.BriefArea{Name: "Tasks", Parts: []model.BriefPart{}}
-	for _, t := range m.st.Tasks {
+	for _, t := range rules.Settle(&m.st.Facts) { // a task with a pull request is begun, whatever its ticket says
 		if t.Project != p.ID || len(area.Parts) == 6 {
 			continue
 		}

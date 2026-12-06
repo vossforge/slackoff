@@ -9,6 +9,7 @@ import (
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/rules"
 )
 
 func shownProject(f model.Facts, id string) *model.Project {
@@ -26,10 +27,15 @@ func TestTheDemoHidesAProjectAndShowsItAgain(t *testing.T) {
 	if len(f.HiddenProjects) != 1 || shownProject(f, "receipts") == nil || shownProject(f, "docs") == nil {
 		t.Fatalf("the demo has no plain project, no quiet project or no hidden one: %+v", f.HiddenProjects)
 	}
-	tasks := len(f.Tasks)
+	tasks, receipts := len(f.Tasks), 0
+	for _, t := range rules.Settle(&f) { // begun work stays where it is; a pull request begins it
+		if t.Project == "receipts" && !t.Started {
+			receipts++
+		}
+	}
 	h.mustDo(action.Action{Type: "pick.set", Scope: "shown", ID: "receipts", Mode: model.PickHidden})
 	f = h.Facts()
-	if shownProject(f, "receipts") != nil || len(f.Tasks) != tasks-2 || !slices.ContainsFunc(f.HiddenProjects, func(p model.HiddenProject) bool { return p.ID == "receipts" }) {
+	if shownProject(f, "receipts") != nil || len(f.Tasks) != tasks-receipts || !slices.ContainsFunc(f.HiddenProjects, func(p model.HiddenProject) bool { return p.ID == "receipts" }) {
 		t.Fatal("the hidden project or its tasks are still shown")
 	}
 	h.mustDo(action.Action{Type: "pick.set", Scope: "shown", ID: "receipts", Mode: model.PickOther})
@@ -49,8 +55,18 @@ func TestTheDemoWritesAnOverview(t *testing.T) {
 	}
 	h.elapse()
 	p := shownProject(h.Facts(), "receipts")
-	if p.BriefWriting || p.Brief == nil || len(p.Brief.Areas) != 1 || len(p.Brief.Areas[0].Parts) != 2 {
+	if p.BriefWriting || p.Brief == nil || len(p.Brief.Areas) != 1 || len(p.Brief.Areas[0].Parts) != 6 {
 		t.Fatalf("the overview = %+v", p.Brief)
+	}
+	// a ticket whose pull request is open or merged is begun, whatever the tracker calls its state
+	for _, part := range p.Brief.Areas[0].Parts {
+		want := map[string]string{"LAN-250": "not_started", "LAN-251": "not_started"}[part.Tasks[0]]
+		if want == "" {
+			want = "in_progress"
+		}
+		if part.State != want {
+			t.Errorf("%s in the overview: %s, want %s", part.Tasks[0], part.State, want)
+		}
 	}
 	h.refused(action.Action{Type: "project.overview", Scope: "nope"}, "")
 }

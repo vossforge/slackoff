@@ -115,6 +115,8 @@ func TestSeedShowsEveryKindOfTurn(t *testing.T) {
 		"LAN-169": rules.Idle,
 		"LAN-215": rules.NotStarted, "LAN-230": rules.NotStarted, "LAN-150": rules.Done,
 		"LAN-250": rules.NotStarted, "LAN-251": rules.NotStarted,
+		// begun outside the app: what their pull requests say, whatever the tracker calls the state
+		"LAN-252": rules.Colleagues, "LAN-253": rules.Mine, "LAN-254": rules.Idle, "LAN-255": rules.Idle, "LAN-256": rules.Done,
 	}
 	seen := map[rules.Turn]bool{}
 	for key, turn := range want {
@@ -1107,5 +1109,47 @@ func TestEveryReviewOnHomeIsOneThatWaits(t *testing.T) {
 	}
 	if _, d := h.derived(); d.Home.Count != count-1 {
 		t.Errorf("count = %d, want %d", d.Home.Count, count-1)
+	}
+}
+
+func TestTicketsBegunOutsideTheAppStandWhereTheirPullRequestsAre(t *testing.T) {
+	h := newHarness(t, "")
+	f, d := h.derived()
+	f.Tasks = rules.Settle(&f) // as Derive sends them
+	for _, c := range []struct {
+		key   string
+		stage int
+		col   int
+	}{
+		{"LAN-252", 3, 3}, // "Code Review", its pull request waits for reviewers
+		{"LAN-253", 1, 1}, // "Ready for dev", yet changes were asked on its pull request: back at work
+		{"LAN-254", 5, 5}, // "QA": testing, by the kind of its state
+		{"LAN-255", 5, 5}, // "Waiting for deploy", its pull request merged
+	} {
+		tk, v := findTask(f, c.key), d.Tasks[c.key]
+		if !tk.Started || tk.Stage != c.stage || v.Column != c.col {
+			t.Errorf("%s: started %v, stage %d, column %d; want stage %d, column %d", c.key, tk.Started, tk.Stage, v.Column, c.stage, c.col)
+		}
+		for _, a := range v.Actions {
+			if a.Kind == "plan" {
+				t.Errorf("%s offers a plan for written code", c.key)
+			}
+		}
+	}
+	if v := d.Tasks["LAN-256"]; v.Column != -1 {
+		t.Errorf("a ticket the tracker cancelled is on the board: column %d", v.Column)
+	}
+	if v := d.Tasks["LAN-250"]; v.Turn != rules.NotStarted || v.Column != 0 {
+		t.Errorf("a ticket nobody began: %+v", v)
+	}
+	if p := d.Projects["receipts"]; p.NotStarted != 2 || p.InReview != 3 || p.InProgress != 1 || p.Done != 1 {
+		t.Errorf("the receipts' progress: %+v", p)
+	}
+
+	// starting one begun before keeps where it is: no plan is written
+	h.mustDo(action.Action{Type: "task.start", Task: "LAN-252"})
+	f = h.Facts()
+	if tk := findTask(f, "LAN-252"); !tk.Started || tk.Stage != 3 || tk.Plan != "" || slices.ContainsFunc(f.Assistant.Agents, func(a model.Agent) bool { return a.Task == "LAN-252" }) {
+		t.Errorf("started again from nothing: %+v, agents %v", tk, f.Assistant.Agents)
 	}
 }

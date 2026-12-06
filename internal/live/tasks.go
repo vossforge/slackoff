@@ -542,6 +542,31 @@ func (l *Live) startTask(a action.Action) error {
 		return refuse("%s", err.Error())
 	}
 	now := l.o.Now().UTC()
+	// the branch holds commits already, from before: the work is begun, and
+	// no plan is asked for code that is written. It goes on from there.
+	begun := t
+	begun.Branch, begun.Base = branch, r.DefaultBranch
+	if s := l.look(begun, true); s.Ahead > 0 {
+		l.done(taskScope(t.Key), tk)
+		_, err = l.update(t.Key, func(t *store.Task) {
+			t.Phase, t.Branch, t.Base, t.Author, t.Problem = phaseBuild, branch, r.DefaultBranch, engine.ID, ""
+			for _, i := range []int{0, 1} {
+				if t.Dates[i] == nil {
+					t.Dates[i] = &now
+				}
+			}
+			step(t, now, "Found its branch with work on it; no plan is needed", "done")
+		})
+		if err != nil {
+			return err
+		}
+		// said, not asked: nobody answers it, so the chat is not marked as being answered
+		turn := store.Turn{Role: "event", Text: "Task started from its branch " + branch + ", which holds work already. No plan is written: it goes on from there.", Time: now}
+		if err := l.o.Store.AddTurn(taskScope(t.Key), turn); err != nil {
+			return refuse("the task is started, but the chat could not be told")
+		}
+		return nil
+	}
 	_, err = l.update(t.Key, func(t *store.Task) {
 		t.Phase, t.Branch, t.Base, t.Author, t.Problem = phasePlan, branch, r.DefaultBranch, engine.ID, ""
 		if t.Dates[0] == nil {

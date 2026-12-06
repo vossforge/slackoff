@@ -184,3 +184,42 @@ func TestTheOverviewOfAProjectIsWrittenByAnAgentThatOnlyReads(t *testing.T) {
 		t.Errorf("after a failure the overview is %+v", p)
 	}
 }
+
+// A team names its states as it likes: whether a ticket is begun is the kind
+// of its state, and the name only picks the stage where a rule knows it.
+const statusAnswer = "```json\n" + `{"connected": true, "site": "acme",
+ "issues": [
+  {"key": "ENG-40", "title": "Ready but not begun", "state": "Ready for dev", "category": "todo", "group": "Billing"},
+  {"key": "ENG-41", "title": "Being built", "state": "Building", "category": "started", "group": "Billing"},
+  {"key": "ENG-42", "title": "Waits for a reviewer", "state": "Peer check", "category": "review", "group": "Billing"},
+  {"key": "ENG-43", "title": "Begun by the usual name", "state": "In Progress", "category": "todo", "group": "Billing"},
+  {"key": "ENG-44", "title": "With the testers", "state": "QA", "category": "testing", "group": "Billing"},
+  {"key": "ENG-45", "title": "Waits for the deploy", "state": "Waiting for deploy", "category": "testing", "group": "Billing"},
+  {"key": "ENG-46", "title": "Dropped", "state": "Canceled", "category": "done", "resolved": "2030-05-14T09:00:00Z", "group": "Billing"},
+  {"key": "ENG-47", "title": "Odd kind", "state": "Parked", "category": "somewhere", "group": "Billing"}
+ ]}` + "\n```"
+
+func TestATicketsStateIsReadByItsKindWhateverItIsCalled(t *testing.T) {
+	f, agent, _ := withConnectors(t, "Linear")
+	agent.answers = []answer{said(statusAnswer)}
+	choose(t, f, action.SettingsPatch{Tracker: ptr("linear")})
+	facts := settledFeed(t, f, feedTracker)
+	if p := readsOf(agent, "Linear")[0].Prompt; !strings.Contains(p, "never guessed from the name alone") || !strings.Contains(p, "cancelled is done") {
+		t.Error("the read is not told to answer the kind of the state")
+	}
+	for key, want := range map[string]struct {
+		started, closed bool
+		stage           int
+	}{
+		"ENG-40": {false, false, 0}, "ENG-41": {true, false, 1}, "ENG-42": {true, false, 3}, "ENG-43": {true, false, 1},
+		"ENG-44": {true, false, 5}, "ENG-45": {true, false, 5}, "ENG-47": {false, false, 0},
+	} {
+		g := task(facts, key)
+		if g == nil || g.Started != want.started || g.Closed != want.closed || g.Stage != want.stage {
+			t.Errorf("%s = %+v, want started %v at %d", key, g, want.started, want.stage)
+		}
+	}
+	if g := task(facts, "ENG-46"); g != nil && (!g.Closed || g.Started) {
+		t.Errorf("a cancelled ticket is open: %+v", g)
+	}
+}

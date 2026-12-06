@@ -292,9 +292,11 @@ func keepYouTrack(site string, issues []youtrack.Issue) (json.RawMessage, error)
 func youtrackCategory(state string) string {
 	s := strings.ToLower(state)
 	switch {
+	case strings.HasPrefix(s, "ready for"), strings.Contains(s, "to do"), strings.Contains(s, "backlog"), strings.HasPrefix(s, "open"), strings.HasPrefix(s, "submitted"):
+		return "todo" // "Ready for development" is not begun, whatever word follows
 	case strings.Contains(s, "review"):
 		return "review"
-	case strings.Contains(s, "test"), strings.Contains(s, "verif"), strings.Contains(s, "qa"):
+	case strings.Contains(s, "test"), strings.Contains(s, "verif"), strings.Contains(s, "qa"), strings.Contains(s, "deploy"), strings.Contains(s, "release"):
 		return "testing"
 	case strings.Contains(s, "progress"), strings.Contains(s, "develop"), strings.Contains(s, "doing"):
 		return "started"

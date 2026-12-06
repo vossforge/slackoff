@@ -178,6 +178,36 @@ final class TaskPageTests: XCTestCase {
         XCTAssertEqual(unfinished.did.first, "Testing the guest form with emoji in every field · unfinished · 14 min ago")
     }
 
+    func testATicketBegunOutsideTheAppGoesOnWhereItIsWithNoPlanToAskFor() throws {
+        // the server settles a ticket whose pull request is open: begun, at its stage, in its column
+        let begun = Fixture.changed { tree in
+            tree["tasks"] = (tree["tasks"] as! [[String: Any]]).map { t in
+                guard t["key"] as? String == "LAN-215" else { return t }
+                var t = t
+                t["started"] = true
+                t["stage"] = 3
+                return t
+            }
+            var derived = tree["derived"] as! [String: Any]
+            var views = derived["tasks"] as! [String: Any]
+            var view = views["LAN-215"] as! [String: Any]
+            view["turn"] = "colleagues"
+            view["text"] = "Waiting for a review"
+            view["column"] = 3
+            views["LAN-215"] = view
+            derived["tasks"] = views
+            tree["derived"] = derived
+        }
+        let p = try XCTUnwrap(page("LAN-215", begun))
+        XCTAssertEqual(p.turn.word, "Colleagues")
+        XCTAssertNil(p.button, "no plan is asked for, the code is written")
+        XCTAssertNil(p.night)
+        XCTAssertNil(p.planEdit)
+        XCTAssertFalse(p.planOpen)
+        XCTAssertEqual(p.stage, 3)
+        XCTAssertEqual(p.stages[p.stage], "Colleagues' review")
+    }
+
     func testATaskThatWasNotStartedOffersToStart() throws {
         let p = try XCTUnwrap(page("LAN-215"))
         XCTAssertEqual(p.turn.word, "Not started")

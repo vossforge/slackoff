@@ -16,6 +16,9 @@ import com.vossforge.slackoff.model.Snapshot
 import com.vossforge.slackoff.model.Turn
 import com.vossforge.slackoff.model.Words
 import com.vossforge.slackoff.model.taskPage
+import com.vossforge.slackoff.model.text
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -133,6 +136,28 @@ class TaskPageTest {
         assertNull("there is nothing to talk about before the task is started", p.chat)
         assertEquals(emptyList<String>(), p.stages)
         assertNull("a task that is not there has no page", page("LAN-999"))
+    }
+
+    @Test
+    fun `a ticket begun outside the app goes on where it is, with no plan to ask for`() {
+        // the server settles a ticket whose pull request is open: begun, at its stage, in its column
+        val begun = Fixture.changed { tree ->
+            val tasks = (tree.getValue("tasks") as JsonArray).map { t ->
+                t as JsonObject
+                if (t.text("key") == "LAN-215") t.with("started", JsonPrimitive(true)).with("stage", JsonPrimitive(3)) else t
+            }
+            tree.with("tasks", JsonArray(tasks)).inside("derived") { d ->
+                d.inside("tasks") { ts -> ts.inside("LAN-215") { it.with("turn", "colleagues").with("text", "Waiting for a review").with("column", JsonPrimitive(3)) } }
+            }
+        }
+        val p = checkNotNull(page("LAN-215", begun))
+        assertEquals("Colleagues", p.turn.word)
+        assertNull("no plan is asked for, the code is written", p.button)
+        assertNull(p.night)
+        assertNull(p.planEdit)
+        assertFalse(p.planOpen)
+        assertEquals(3, p.stage)
+        assertEquals("Colleagues' review", p.stages[p.stage])
     }
 
     @Test

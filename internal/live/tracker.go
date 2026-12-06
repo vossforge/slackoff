@@ -214,7 +214,7 @@ Answer with one JSON object of this shape:
    "assignee": "the name of whom it is assigned to, or empty",
    "pulls": ["the address of each pull or merge request the tracker links to it; none when it links none"],
    "state": "the name of its state, status or column in the tracker",
-   "category": "todo" or "started" or "review" or "testing" or "done",
+   "category": "todo" or "started" or "review" or "testing" or "done": the kind of its state as the tracker itself keeps it (the state's type, status category or workflow stage), never guessed from the name alone, as teams name their states as they like. Not begun yet (to do, backlog, ready for development) is todo; being worked on is started; in code review is review; being tested or waiting for a release is testing; finished or cancelled is done,
    "resolved": "when it was resolved, as 2026-03-01T12:00:00Z, or empty",%s
    "parent": "the key of its epic or parent task, or empty",
    "parentTitle": "the title of that parent, shortened, or empty"}]}`, where, strings.Join(use, ", "), MaxTrackerTasks, says[1], says[0], project)
@@ -373,8 +373,9 @@ func projectID(name string) string {
 
 // trackerStage turns the tracker's state into the stages of a task (SPEC
 // 5.2): by the owner's rules for this tracker (or its usual ones) where one
-// names the state, otherwise by its category: in progress 1, in review 3,
-// testing and done 5.
+// names the state, otherwise by the kind of the state, never by a name the
+// rules do not know (teams name their states as they like): in progress 1,
+// in review 3, testing and done 5, not begun yet 0.
 func trackerStage(rules []model.StageRule, state, category string) int {
 	for _, r := range rules {
 		if strings.EqualFold(strings.TrimSpace(r.State), strings.TrimSpace(state)) {
@@ -390,6 +391,19 @@ func trackerStage(rules []model.StageRule, state, category string) int {
 		return 5
 	}
 	return 0
+}
+
+// trackerBegun says whether the tracker's ticket is work begun: its kind
+// of state says so, or a rule puts its state past the start. Such a ticket
+// is not done from nothing, and its task does not start again with a plan.
+func trackerBegun(category string, stage int) bool {
+	switch category {
+	case "started", "review", "testing":
+		return true
+	case "done":
+		return false
+	}
+	return stage > 0
 }
 
 // stageRulesOf are the owner's rules for a tracker, or its usual ones.
@@ -486,8 +500,9 @@ func (l *Live) trackerFacts(f *model.Facts, in *Inputs, engineReady bool) {
 			projects[project] = true
 			added[project] = label
 		}
+		stage := trackerStage(rules, i.State, i.Category)
 		mt := model.Task{Key: i.Key, Project: project, Parent: i.Parent, ParentTitle: i.ParentTitle, Title: i.Title, Summary: i.Title,
-			TrackerState: i.State, Assignee: i.Assignee, TrackerPulls: i.Pulls, Stage: trackerStage(rules, i.State, i.Category), Closed: i.Category == "done", Steps: []model.Step{},
+			TrackerState: i.State, Assignee: i.Assignee, TrackerPulls: i.Pulls, Started: trackerBegun(i.Category, stage), Stage: stage, Closed: i.Category == "done", Steps: []model.Step{},
 			Checks: model.Checks{Notes: []string{}}, Updated: *s.At, Link: issueLink(t, i.Key)}
 		if i.Resolved != nil {
 			mt.StageDates[5] = i.Resolved
