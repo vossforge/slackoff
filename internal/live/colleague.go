@@ -85,9 +85,9 @@ func (l *Live) reviewJob(at found, id string, a action.Action, work playbook.Job
 		return job{}, false, err
 	}
 	rules += l.learnedRules(playbook.ColleagueReview, name, true)
-	use := playbook.Pick(engine.ID, work, model, effortFor(engine.ID, a.Effort))
+	use, note := l.choose(engine.ID, work, playbook.Signs{Text: a.Text}, playbook.Choice{Model: model, Effort: effortFor(engine.ID, a.Effort)})
 	return job{scope: reviewScope(id), engine: engine, program: program, kind: playbook.ColleagueReview, dir: dir, access: runner.ReadOnly,
-		work: work, rules: rules, also: also, model: use.Model, effort: use.Effort, shorten: !set.Schedule.NoCleanup}, here, nil
+		work: work, rules: rules, also: also, model: use.Model, effort: use.Effort, note: note, shorten: !set.Schedule.NoCleanup}, here, nil
 }
 
 // startReview has the assistant read a colleague's pull request and draft

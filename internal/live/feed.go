@@ -310,7 +310,7 @@ func (l *Live) feedOnce(k feed, r feedRead, fresh bool) {
 		fail("The assistant's rules could not be read.")
 		return
 	}
-	choice := playbook.For(engine.ID, playbook.Bulk)
+	choice, _ := l.choose(engine.ID, playbook.Bulk, playbook.Signs{}, playbook.Choice{})
 	res, err := l.o.Run(context.Background(), runner.Request{Engine: engine.ID, Program: program, Dir: l.o.WorkDir, Prompt: r.prompt(use),
 		Rules: rules, Model: choice.Model, Effort: choice.Effort, Access: runner.ReadOnly, Connectors: use, Tools: toolsOf(l.readTools(engine.ID), use), Commands: commands, Timeout: k.timeout, Env: l.agentEnv(engine.ID)}, func(string) {})
 	l.spend(engine.ID, res)

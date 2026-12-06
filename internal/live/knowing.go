@@ -156,14 +156,14 @@ func (l *Live) readKnowledge() error {
 	if err != nil {
 		return refuse("the assistant's rules could not be read")
 	}
-	use := playbook.For(engine.ID, playbook.Bulk)
+	use, note := l.choose(engine.ID, playbook.Bulk, playbook.Signs{Long: true}, playbook.Choice{}) // what the owner gave is summed up once, for every later answer
 	ctx, tk, err := l.begin(scopeKnowledge, "Reading what you gave it")
 	if err != nil {
 		return err
 	}
 	of := l.shelved()
 	j := job{scope: scopeKnowledge, engine: engine, program: program, kind: playbook.General, dir: shelf.Dir(), access: runner.ReadOnly,
-		work: playbook.Bulk, rules: rules, model: use.Model, effort: use.Effort}
+		work: playbook.Bulk, rules: rules, model: use.Model, effort: use.Effort, note: note}
 	go func() {
 		defer l.changed()
 		defer l.done(scopeKnowledge, tk)

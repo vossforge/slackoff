@@ -120,6 +120,7 @@ type Live struct {
 	repos    []repo.Repo      // the owner's repositories, as last found
 	reposAt  time.Time
 	looks    map[string]looked   // what was last seen in each task's folder
+	lacking  map[string]bool     // engine/model: the models the agent's account turned down
 	hubs     map[string]hub      // what was last read from each code host
 	feeds    map[string]bool     // the reads through a connector that run right now
 	plugs    map[string]plugged  // the last list of each agent's connectors
