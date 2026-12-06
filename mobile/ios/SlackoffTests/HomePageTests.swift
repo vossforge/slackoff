@@ -519,3 +519,68 @@ final class HomePageTests: XCTestCase {
         XCTAssertEqual(ProjectPage.place("#/review/" + "acme/web#392".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!), .review("acme/web#392"))
     }
 }
+
+/// A reviewer asked for changes: Home says what, short, and the pull request's page has all of it, as plain text. The review is made up.
+final class ChangesAskedTests: XCTestCase {
+    private let id = "lantern/api#398"
+    private lazy var at = ISO8601DateFormatter().string(from: Fixture.now.addingTimeInterval(-3 * 3600))
+    private func said(_ who: String, _ text: String) -> [String: Any] { ["person": who, "text": text, "time": at, "link": "https://example.com/c/" + who] }
+    private lazy var s = Fixture.changed { [self] tree in
+        let asked: [String: Any] = [
+            "person": "sam-okoro", "time": at, "summary": "Two things before it goes in.\nSee below.", "link": "https://example.com/review/1",
+            "threads": [
+                ["id": "t1", "file": "src/cart.go", "line": 11, "code": "+\ttotal := 0\n+\tfor _, x := range items {", "link": "https://example.com/t1",
+                 "comments": [said("sam-okoro", "Why start from zero here?"), said("ada", "The old total\nwas wrong.")]],
+                ["id": "t2", "file": "src/cart.go", "comments": [said("sam-okoro", "<b>Name</b> this better")]],
+                ["id": "t3", "file": "README.md", "line": 2, "comments": [said("sam-okoro", "A test, please")]],
+                ["id": "t4", "file": "empty.go", "comments": [[String: Any]]()],
+            ],
+        ]
+        tree["pullRequests"] = (tree["pullRequests"] as! [[String: Any]]).map { p in
+            guard p["id"] as? String == id else { return p }
+            var p = p
+            p["changesAsked"] = asked
+            p["state"] = "changes"
+            p["task"] = ""
+            return p
+        }
+        var d = tree["derived"] as! [String: Any], home = d["home"] as! [String: Any], prs = d["prs"] as! [String: Any], v = prs[id] as! [String: Any]
+        home["pulls"] = [id]
+        v["text"] = "sam-okoro asked for changes"
+        prs[id] = v
+        d["home"] = home
+        d["prs"] = prs
+        tree["derived"] = d
+    }
+
+    func testHomeQuotesTheReviewAndTheFirstTwoConversations() {
+        let card = HomePage(s, now: Fixture.now).sections.flatMap(\.cards).first { $0.id == "pull:" + id }!
+        XCTAssertEqual(card.what, "sam-okoro asked for changes")
+        XCTAssertTrue(card.facts.contains("3 hours ago"), "\(card.facts)")
+        XCTAssertEqual(Array(card.pieces.dropFirst()), [
+            .quote("Two things before it goes in. See below."),
+            .said(who: "src/cart.go:11", text: "Why start from zero here?"),
+            .said(who: "src/cart.go", text: "<b>Name</b> this better"),
+            .muted("1 more"),
+        ])
+    }
+
+    func testThePageHasEveryConversationWithItsCodeAndItsWayToTheCodeHost() {
+        let a = ChangesPage(s, id: id, changes: nil, now: Fixture.now)!.asked!
+        XCTAssertEqual(a.person, "sam-okoro")
+        XCTAssertEqual(a.time, "3 hours ago")
+        XCTAssertEqual(a.summary, "Two things before it goes in.\nSee below.")
+        XCTAssertEqual(a.link?.link, "https://example.com/review/1")
+        XCTAssertEqual(a.threads.count, 3, "a conversation nobody spoke in is none")
+        XCTAssertEqual(a.threads[0].place, "src/cart.go:11")
+        XCTAssertEqual(a.threads[0].code, "+\ttotal := 0\n+\tfor _, x := range items {")
+        XCTAssertEqual(a.threads[0].comments, [AskedComment(person: "sam-okoro", time: "3 hours ago", text: "Why start from zero here?"),
+                                               AskedComment(person: "ada", time: "3 hours ago", text: "The old total\nwas wrong.")])
+        XCTAssertEqual(a.threads[0].link?.link, "https://example.com/t1")
+        XCTAssertNil(a.threads[1].link, "no way where the code host gave none")
+    }
+
+    func testNothingIsAskedWithoutARequestForChanges() {
+        XCTAssertNil(ChangesPage(Fixture.snapshot, id: id, changes: nil, now: Fixture.now)!.asked)
+    }
+}

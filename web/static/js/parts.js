@@ -158,6 +158,38 @@ export function source(kind, host) {
   return h("span", { class: "src src-" + kind, role: "img", "aria-label": from, title: from }, drawn ? mark(drawn) : icon(kind));
 }
 
+// --- what a reviewer asked to change, as the code host keeps it; shown as plain text ---
+
+const askPlace = (th) => (th.file || "") + (th.file && th.line ? ":" + th.line : "");
+
+/** On a card: the review's words and the first two conversations, each on one short line, and how many more. */
+export function asksShort(a) {
+  if (!a) return null;
+  const threads = a.threads || [], more = threads.length - 2;
+  return [
+    a.summary ? h("p", { class: "one-line" }, "“" + a.summary + "”") : null,
+    threads.slice(0, 2).map((th) => h("p", { class: "one-line" }, askPlace(th) ? h("span", { class: "muted" }, askPlace(th) + " ") : null, "“" + (th.comments?.[0]?.text || "") + "”")),
+    more > 0 ? h("p", { class: "muted small" }, more + " more") : null,
+  ];
+}
+
+/** On the pull request's page: the whole review, each open conversation with its code, every comment and its way to the code host. */
+export function asksFull(p) {
+  const a = p.changesAsked;
+  if (!a) return null;
+  const there = "Open on " + (p.host || "the code host");
+  return box("What was asked", [
+    h("p", { class: "muted small" }, h("strong", {}, person(a.person)), " · " + ago(a.time), a.link ? [" · ", link(a.link, there)] : null),
+    a.summary ? h("p", { class: "asked-text" }, a.summary) : null,
+    (a.threads || []).map((th) => h("div", { class: "ask-thread" },
+      h("p", { class: "muted small" }, askPlace(th) ? h("code", {}, askPlace(th)) : null, th.link ? [askPlace(th) ? " · " : null, link(th.link, there)] : null),
+      th.code ? h("pre", { class: "ask-code" }, th.code) : null,
+      (th.comments || []).map((c) => h("div", { class: "ask-said" },
+        h("p", { class: "small" }, h("strong", {}, person(c.person)), h("span", { class: "muted" }, " · " + ago(c.time))),
+        h("p", { class: "asked-text" }, c.text))))),
+  ], { key: "asked:" + p.id, count: (a.threads || []).length || null, pad: true });
+}
+
 /** A small "↗" to the same pull request on its code host, among a card's facts. */
 export function outLink(href, host) {
   if (typeof href !== "string" || !href.startsWith("https://")) return null;

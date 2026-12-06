@@ -188,9 +188,44 @@ struct ChangesScreen: View {
         .padding(.horizontal, 16)
     }
 
+    /// What a reviewer asked: who and when, their words, and each open conversation with its code; all plain text.
+    @ViewBuilder
+    private func asked(_ a: ChangesAsked) -> some View {
+        Fold("What was asked" + (a.threads.isEmpty ? "" : " · \(a.threads.count)"), open: true) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(a.person + " · " + a.time).font(Type.small).foregroundStyle(Palette.soft)
+                if let out = a.link, let url = URL(string: out.link) {
+                    Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
+                }
+                if !a.summary.isEmpty { Text(verbatim: a.summary).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
+                ForEach(a.threads) { t in
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !t.place.isEmpty { Text(verbatim: t.place).font(.system(.footnote, design: .monospaced)).foregroundStyle(Palette.soft) }
+                        if !t.code.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                Text(verbatim: t.code).font(.system(.footnote, design: .monospaced)).foregroundStyle(Palette.soft).fixedSize()
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                            }
+                            .background(Palette.raised, in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        ForEach(Array(t.comments.enumerated()), id: \.offset) { _, c in
+                            Text(c.person + " · " + c.time).font(Type.small).foregroundStyle(Palette.soft)
+                            Text(verbatim: c.text).font(Type.body).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if let out = t.link, let url = URL(string: out.link) {
+                            Link(out.label, destination: url).font(Type.small.weight(.medium)).tint(Palette.accent)
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func about(_ page: ChangesPage) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let a = page.asked { asked(a) }
             if !page.description.isEmpty {
                 Fold("Description") { Text(page.description.marked).font(Type.body).frame(maxWidth: .infinity, alignment: .leading) }
             }

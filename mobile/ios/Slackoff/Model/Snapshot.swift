@@ -1128,12 +1128,15 @@ struct PullRequest: Decodable, Equatable, Sendable {
     var commits: [Commit] = []
     /// How many of them the code host does not have yet.
     var toPush = 0
+    /// What the latest reviewer who asked for changes asked; nil when nobody asks.
+    var changesAsked: ChangesAsk?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         id = c.read("id", or: "")
         task = c.read("task", or: "")
         key = c.read("key", or: "")
+        changesAsked = c.read("changesAsked", or: nil)
         review = c.read("review", or: "")
         number = c.read("number", or: 0)
         title = c.read("title", or: "")
@@ -1181,6 +1184,62 @@ struct PullRequest: Decodable, Equatable, Sendable {
             again = c.read("again", or: false)
             rerunning = c.read("rerunning", or: false)
         }
+    }
+}
+
+/// What a reviewer asked to change, as the code host keeps it: the review's words and the conversations on the code that are not resolved.
+struct ChangesAsk: Decodable, Equatable, Sendable {
+    var person = ""
+    var time = ""
+    var summary = ""
+    var link = ""
+    var threads: [AskThread] = []
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        person = c.read("person", or: "")
+        time = c.read("time", or: "")
+        summary = c.read("summary", or: "")
+        link = c.read("link", or: "")
+        threads = (c.read("threads", or: []) as [AskThread]).filter { !$0.comments.isEmpty }
+    }
+}
+
+/// One open conversation on the code: its place, the lines it is on (each with its mark), and what was said.
+struct AskThread: Decodable, Equatable, Sendable {
+    var id = ""
+    var file = ""
+    var line = 0
+    var code = ""
+    var comments: [AskComment] = []
+    var link = ""
+
+    /// "src/cart.go:12", or the file alone when the line is not known.
+    var place: String { line > 0 && !file.isEmpty ? "\(file):\(line)" : file }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        file = c.read("file", or: "")
+        line = c.read("line", or: 0)
+        code = c.read("code", or: "")
+        comments = c.read("comments", or: [])
+        link = c.read("link", or: "")
+    }
+}
+
+struct AskComment: Decodable, Equatable, Sendable {
+    var person = ""
+    var text = ""
+    var time = ""
+    var link = ""
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        person = c.read("person", or: "")
+        text = c.read("text", or: "")
+        time = c.read("time", or: "")
+        link = c.read("link", or: "")
     }
 }
 

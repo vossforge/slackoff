@@ -266,10 +266,31 @@ data class ChangesPage(
     val askReview: ReviewAsk? = null,
     /** The "Tests" tab beside "Changes"; null without a task. */
     val tests: TestsTab? = null,
+    /** What the latest reviewer who asked for changes asked, all of it; null when nobody asks. */
+    val asked: Asked? = null,
 )
 
 /** One commit of the branch; [note] is "not pushed · 5 min ago" while only the local folder has it, else just when. */
 data class CommitLine(val hash: String, val title: String, val note: String, val unpushed: Boolean = false)
+
+/** What a reviewer asked to change, as plain text: who and when, the review's words, and each open conversation. */
+data class Asked(val person: String, val time: String, val summary: String, val link: HostLink?, val threads: List<AskedThread>) {
+    companion object {
+        fun of(s: Snapshot, p: PullRequest, now: Instant): Asked? = p.changesAsked?.let { a ->
+            Asked(
+                s.person(a.person), Words.ago(a.time, now), a.summary.trim(), HostLink.of(a.link, p.host),
+                a.threads.map { t ->
+                    AskedThread(t.place, t.code, t.comments.map { AskedComment(s.person(it.person), Words.ago(it.time, now), it.text.trim()) }, HostLink.of(t.link, p.host))
+                },
+            )
+        }
+    }
+}
+
+/** One open conversation: where, the code it is on (each line with its mark), what was said, and the way to it on the code host. */
+data class AskedThread(val place: String, val code: String, val comments: List<AskedComment>, val link: HostLink?)
+
+data class AskedComment(val person: String, val time: String, val text: String)
 
 /** An approved branch: publishing is the owner's, so the page hands over the command; [toPush] says how many commits it sends. */
 data class Publish(val words: String, val command: String, val toPush: String = "") {
@@ -446,6 +467,7 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
         description = p.description,
         commits = p.commits.map { CommitLine(it.hash, it.title, (if (it.unpushed) "not pushed · " else "") + Words.ago(it.time, now), it.unpushed) },
         commitsNote = toPushLine(p.toPush),
+        asked = Asked.of(s, p, now),
         checks = p.checks.map {
             CheckRow(Names.checkGlyphs[it.state] ?: "○", it.name, checkWords[it.state] ?: it.state, failed = it.state == "fail", why = if (it.state == "fail") it.detail else "")
         },

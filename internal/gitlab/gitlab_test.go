@@ -169,6 +169,9 @@ func TestOneReadingTellsEverythingAboutAMergeRequest(t *testing.T) {
 		th.Text != "Still wondering." || !strings.HasSuffix(th.Link, "#note_502") || th.Outdated {
 		t.Errorf("the open conversation: %+v", th)
 	}
+	if s := p.Threads[0].Said; len(s) != 2 || s[0].Text != "Why round here?" || s[1].Text != "Still wondering." || s[0].Login != "sam-okoro" || !strings.HasSuffix(s[0].Link, "#note_501") || s[0].At.IsZero() {
+		t.Errorf("what was said in the open conversation: %+v", s)
+	}
 	if th := p.Threads[1]; !th.Resolved || !th.Old || th.File != "old.txt" || th.Line != 8 || !th.Outdated {
 		t.Errorf("the settled conversation: %+v", th)
 	}

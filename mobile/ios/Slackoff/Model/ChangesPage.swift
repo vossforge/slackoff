@@ -169,6 +169,41 @@ struct Offer: Equatable, Sendable {
     var picks = false
 }
 
+/// What a reviewer asked to change, as plain text: who and when, the review's words, and each open conversation.
+struct ChangesAsked: Equatable, Sendable {
+    var person: String
+    var time: String
+    var summary: String
+    var link: OutLink?
+    var threads: [AskedThread]
+
+    static func of(_ s: Snapshot, _ p: PullRequest, now: Date, there: String) -> ChangesAsked? {
+        guard let a = p.changesAsked else { return nil }
+        let out = { (link: String) in link.hasPrefix("https://") ? OutLink(label: "Open on " + there, link: link) : nil }
+        return ChangesAsked(person: s.person(a.person), time: Words.ago(a.time, now: now), summary: a.summary.trimmingCharacters(in: .whitespacesAndNewlines), link: out(a.link),
+                     threads: a.threads.map { t in
+                         AskedThread(id: t.id, place: t.place, code: t.code,
+                                     comments: t.comments.map { AskedComment(person: s.person($0.person), time: Words.ago($0.time, now: now), text: $0.text.trimmingCharacters(in: .whitespacesAndNewlines)) },
+                                     link: out(t.link))
+                     })
+    }
+}
+
+/// One open conversation: where, the code it is on (each line with its mark), what was said, and the way to it on the code host.
+struct AskedThread: Equatable, Sendable, Identifiable {
+    var id: String
+    var place: String
+    var code: String
+    var comments: [AskedComment]
+    var link: OutLink?
+}
+
+struct AskedComment: Equatable, Sendable {
+    var person: String
+    var time: String
+    var text: String
+}
+
 struct ChangesPage: Equatable, Sendable {
     var id = ""
     /// "LAN-198 · Address autocomplete": the task it belongs to, and the way there.
@@ -241,6 +276,8 @@ struct ChangesPage: Equatable, Sendable {
     var askReview: ReviewAsk?
     /// The tab of tests beside the changes, when the pull request belongs to a task.
     var tests: TestsTab?
+    /// What the latest reviewer who asked for changes asked, all of it; nil when nobody asks.
+    var asked: ChangesAsked?
 
     static let changesTab = "Changes"
     static let testsTab = "Tests"
@@ -503,6 +540,7 @@ extension ChangesPage {
         }
         onlyLocal = local
         if p.link.hasPrefix("https://") { hostLink = OutLink(label: "Open on " + there, link: p.link) }
+        asked = ChangesAsked.of(s, p, now: now, there: there)
         if p.number > 0, p.state != "draft", p.state != "merged" {
             let silent = Set(p.reviewers.filter { $0.verdict == "silent" }.map(\.person))
             var seen = Set<String>(), known: [String] = []
