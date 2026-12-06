@@ -50,7 +50,19 @@ func TestTheDemoFixesTheConflictOfAnOwnPullRequestAndPushesItWhenAsked(t *testin
 	h.refused(action.Action{Type: "pr.fixConflicts", PR: ownConflicted}, "no longer conflicts")
 }
 
-// The demo closes one of her own open pull requests and keeps nothing else
+// A question about a line of one's own published pull request goes to its
+// own conversation, task or not, and the demo's assistant answers there.
+func TestTheDemoAnswersAQuestionAboutALineOfOnesOwnPullRequest(t *testing.T) {
+	h := newHarness(t, "")
+	h.refused(action.Action{Type: "pr.ask", PR: "lantern/web#9999", Text: "Why?"}, "")
+	h.mustDo(action.Action{Type: "pr.ask", PR: ownConflicted, Text: "> a.go, line 3: x\nWhy?"})
+	c, _ := h.Conversation("pr:" + ownConflicted)
+	if len(c.Turns) != 1 || c.Turns[0].Role != "owner" || c.Turns[0].Text != "> a.go, line 3: x\nWhy?" || c.State != model.ConvWorking {
+		t.Fatalf("the conversation: %+v", c)
+	}
+}
+
+// The demo closes one of the owner's own open pull requests and keeps nothing else
 // of it; a merged one is refused.
 func TestTheDemoClosesAnOwnPullRequest(t *testing.T) {
 	h := newHarness(t, "")

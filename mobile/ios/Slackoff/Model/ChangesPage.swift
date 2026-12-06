@@ -403,14 +403,16 @@ struct NoteBox: Equatable, Identifiable, Sendable {
 struct Editor: Equatable, Sendable {
     var placeholder = ""
     var hint = ""
-    /// A comment for the assistant, answered under the line (a local branch) or in the task's chat.
+    /// A question for the assistant, answered under the line: a note on a local branch, pr.ask once published.
     var discuss = ""
     var discussDone: String?
-    /// A comment for colleagues on the code host.
+    /// A comment for colleagues on the code host, the button saying which.
     var comment = ""
     var commentDone: String?
     /// Where a posted comment goes, for the question before posting; empty when nothing is posted yet.
     var there = ""
+    /// Why the comment cannot be posted yet, said instead of posting; empty when it can.
+    var notYet = ""
     var onlyLocal = false
     var task = ""
     /// The button the page expects.
@@ -516,20 +518,23 @@ extension ChangesPage {
             }
         }
 
-        editor = Editor(onlyLocal: local, task: p.task)
-        if local { // only the assistant can answer on a local branch, so a comment is for it
-            editor.placeholder = "Your comment: the assistant answers here, under the line"
-            editor.hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted."
-            editor.discuss = "Comment"
-            // a note for colleagues is posted with the branch, which the app cannot do with one's own data yet
-            if !own { editor.comment = "Note for reviewers"; editor.commentDone = "Kept. It is posted when you publish this branch" }
+        // Both, always, the button saying where the words go: a comment posted on the code host, or a question the assistant answers under
+        // the line, task or not. On a local branch only the assistant can answer yet, so asking it comes first.
+        editor = Editor(placeholder: "Your comment, or a question for the assistant", discuss: "Ask the assistant", onlyLocal: local, task: p.task)
+        if local {
+            // with one's own data the owner publishes the branch, so nothing can wait to be posted with it
+            if own {
+                editor.comment = "Post on \(there)"
+                editor.notYet = "This branch is not published yet. Publish it first, then post your comment on \(there)."
+            } else {
+                editor.comment = "Post on \(there) with the branch"
+                editor.commentDone = "Kept. It is posted when you publish this branch"
+            }
             editor.first = editor.discuss
-        } else { // once published, a comment is for the people there
-            editor.placeholder = p.task.isEmpty ? "Your comment on this line" : "Your comment, or what to discuss about this line"
-            editor.comment = "Leave a comment"
+        } else {
+            editor.comment = "Post on \(there)"
             editor.commentDone = own ? "Your comment is posted" : nil
             editor.there = there
-            if !p.task.isEmpty { editor.discuss = "Discuss with the assistant"; editor.discussDone = "Sent. The assistant answers in the task's chat" }
             editor.first = editor.comment
         }
 

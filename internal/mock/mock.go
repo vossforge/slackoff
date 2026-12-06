@@ -1257,6 +1257,22 @@ func (m *Mock) do(a action.Action) error {
 		}
 		m.st.PullRequests = slices.DeleteFunc(m.st.PullRequests, func(p model.PullRequest) bool { return p.ID == a.PR })
 
+	case "pr.ask":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		if pr.Number == 0 {
+			return refuse("This branch is not published yet")
+		}
+		conv := "pr:" + pr.ID
+		m.say(conv, "owner", a.Text)
+		m.conversation(conv).State = model.ConvWorking
+		m.soon(ReplyDelay, func() {
+			m.say(conv, "assistant", "In the demo there is no real assistant, just a note pretending to be one. With your agents connected the answer about this line would appear here, under it.")
+			m.conversation(conv).State = model.ConvDone
+		})
+
 	case "task.release":
 		t := m.task(a.Task)
 		if t == nil {

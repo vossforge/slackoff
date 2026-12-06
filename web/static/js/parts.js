@@ -7,6 +7,7 @@ import { state, act, send, changed, prefs, person, pr as prById, prView, task, t
 import { attachTools, attachedRow, takeAttached, giveBack, takeFiles, sentFiles } from "./attach.js";
 import { selectedName, openCode } from "./code.js";
 import { fileTree, asTree } from "./filetree.js";
+import { lineAsks } from "./lineask.js";
 
 /** The name as a logo: "SlackOFF", the ending in round orange capitals. */
 export function logo(name) {
@@ -541,6 +542,16 @@ export function chatTools(scope, words = false) {
   const empty = !conversationOf(scope)?.turns?.length;
   return h("span", { class: "chat-tools" }, refreshButton(words ? "Refresh context" : ""),
     h("button", { class: words ? "quiet with-icon" : "icon-button", disabled: empty, title: "Start a new chat: what was said here is removed", "aria-label": words ? null : "New chat", onclick: fresh }, icon("newchat"), words ? "New chat" : null));
+}
+
+/** What was asked of the assistant about one line, and its answers, as boxes under the line. */
+export function askedUnder(conv, file, line, side) {
+  const c = conversationOf(conv);
+  return lineAsks(c?.turns, pendingFor(conv), file, line, side).map((a) => h("div", { class: "under note asked" },
+    h("p", {}, h("strong", {}, "You asked the assistant"), a.time ? h("span", { class: "muted" }, " · " + ago(a.time)) : null),
+    h("p", {}, a.question),
+    a.answer ? [h("p", {}, h("span", { class: "src src-spark" }, icon("spark")), h("strong", {}, " The assistant")), md(a.answer)]
+      : h("p", { class: "working", role: "status" }, h("span", { class: "src src-spark" }, icon("spark")), a.sending ? "Sending…" : c?.state === "working" ? "The assistant is answering…" : "No answer yet.")));
 }
 
 /**

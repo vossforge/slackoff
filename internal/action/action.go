@@ -253,6 +253,8 @@ var specs = map[string]spec{
 	"pr.pushFix":      {need: []string{"pr"}},
 	// the owner closes one of the owner's own pull requests on the code host; the branch stays
 	"pr.close": {need: []string{"pr"}},
+	// a question about one of the owner's own published pull requests, a line of it most often; read-only, with or without a task
+	"pr.ask": {need: []string{"pr", "text"}, cut: CutMessage, max: MaxBody, picker: true},
 
 	"mode.set":               {need: []string{"mode"}, special: checkMode},
 	"setup.engine":           {need: []string{"id"}},

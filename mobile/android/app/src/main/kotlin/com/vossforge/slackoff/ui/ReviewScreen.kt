@@ -127,6 +127,7 @@ fun ReviewScreen(id: String) {
                             for (box in page.drafts.filter { it.file == spot.file && it.line == spot.line && it.side == spot.side }) {
                                 UnderLine { DraftView(id, box) }
                             }
+                            for (a in askedUnder(page.scope, spot)) UnderLine { AskedView(a) }
                             val writing = page.writing
                             if (here && writing != null) UnderLine { ReviewLine(id, page.scope, spot, writing) { editing = null } }
                         }
@@ -290,13 +291,13 @@ private fun ReviewLine(review: String, scope: String, spot: Spot, writing: Revie
         }
         if (writing.ask.isNotEmpty()) {
             PlainButton(writing.ask, !busy.on && !empty) {
-                val question = ReviewPage.question(spot.file, spot.line, spot.code, text.typed)
+                val question = ReviewPage.question(spot.file, spot.line, spot.code, text.typed, spot.side)
                 phone.run(busy, { send(scope, Action("review.ask", id = review, text = question)) }) { if (it) close() }
             }
         }
         PlainButton("Close", !busy.on, close)
     }
-    Text(writing.hint, style = Type.small, color = palette.soft)
+    if (writing.hint.isNotEmpty()) Text(writing.hint, style = Type.small, color = palette.soft)
 }
 
 /** The question before a review is sent: what will be posted and where, a note to the author, and whether the comments on the code go with it. */

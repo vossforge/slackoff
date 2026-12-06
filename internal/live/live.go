@@ -499,6 +499,8 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.pushFix(a)
 	case "pr.close":
 		err = l.closePull(a)
+	case "pr.ask":
+		err = l.askPull(a)
 	case "pr.addReviewers":
 		err = l.askReviewers(a)
 	case "review.comment", "review.editDraft", "review.dropDraft":

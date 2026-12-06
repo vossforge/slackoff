@@ -89,6 +89,8 @@ struct ChangesScreen: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .safeAreaInset(edge: .bottom, spacing: 0) { if let page, !page.bare { bottom(page) } }
         .task(id: id) { await store.loadChanges(id) }
+        // the questions about a published pull request's lines, task or not, and their answers
+        .task(id: page?.onlyLocal == false ? id : nil) { if page?.onlyLocal == false { await store.followConversation(LineAsk.scope(id)) } }
         .refreshable {
             await store.refresh()
             await store.loadChanges(id)
@@ -260,6 +262,7 @@ struct ChangesScreen: View {
             ForEach(page.notes.filter { $0.file == spot.file && $0.line == spot.line && $0.side == spot.side }) { box in
                 UnderLine { NoteView(box: box) }
             }
+            if !page.onlyLocal { AskedUnder(scope: LineAsk.scope(page.id), spot: spot) }
             if here { UnderLine { LineEditor(pr: page.id, spot: spot, editor: page.editor, ask: { asked = $0 }, close: { editing = nil }) } }
         }
     }
@@ -481,7 +484,34 @@ private struct NoteView: View {
     }
 }
 
-/// The box under a line the owner tapped: a comment for the assistant, or for the people on the code host.
+/// The questions the owner asked the assistant about one line, each with its answer under it, as the conversation was last read.
+struct AskedUnder: View {
+    @Environment(Store.self) private var store
+    var scope: String
+    var spot: Spot
+
+    var body: some View {
+        let asks = LineAsk.asks(store.talks[scope], pending: store.pending.filter { $0.scope == scope }.map(\.text),
+                                file: spot.file, line: spot.line, side: spot.side, now: store.now)
+        ForEach(Array(asks.enumerated()), id: \.offset) { _, a in
+            UnderLine {
+                (Text(LineAsk.asked).fontWeight(.semibold) + Text(a.whenAsked.isEmpty ? "" : " · " + a.whenAsked).foregroundStyle(Palette.soft)).font(Type.small)
+                Text(a.question).font(Type.body)
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkles").font(.caption2).foregroundStyle(Palette.accent).accessibilityHidden(true)
+                    if a.answer.isEmpty {
+                        Text(a.status).font(Type.small).foregroundStyle(Palette.soft)
+                    } else {
+                        Text("The assistant").font(Type.small).fontWeight(.semibold)
+                    }
+                }
+                if !a.answer.isEmpty { MarkdownText(text: a.answer) }
+            }
+        }
+    }
+}
+
+/// The box under a line the owner tapped: a comment for the people on the code host, or a question for the assistant.
 private struct LineEditor: View {
     @Environment(Store.self) private var store
     var pr: String
@@ -518,14 +548,19 @@ private struct LineEditor: View {
         Action(type: type, text: text.trimmed, pr: pr, file: spot.file, line: spot.line, side: spot.side)
     }
 
-    /// With the assistant: on a local branch the dialogue lives under the line; once published, it is a question in the task's chat.
+    /// With the assistant, task or not: a note under the line on a local branch; once published, a question in the pull request's own
+    /// conversation, shown under the line it quotes. The assistant only reads.
     private func discuss() {
-        let quoted = "> \(spot.file), line \(spot.line): \(spot.code.trimmed.prefix(160))\n\(text.trimmed)"
-        send(editor.onlyLocal ? onLine("note.add") : Action(type: "task.message", task: editor.task, text: quoted), editor.onlyLocal ? nil : editor.discussDone)
+        if editor.onlyLocal { return send(onLine("note.add"), nil) }
+        let question = Action(type: "pr.ask", text: LineAsk.quote(file: spot.file, line: spot.line, side: spot.side, code: spot.code, text: text.trimmed), pr: pr)
+        close()
+        Task { [store, pr] in await store.send(LineAsk.scope(pr), question) }
     }
 
-    /// For people: on a local branch it is kept and posted with the branch; once published it goes to the code host after one more yes.
+    /// For people: on a local branch it is kept and posted with the branch, or, with one's own data, the page says why it cannot be yet;
+    /// once published it goes to the code host after one more yes.
     private func comment() {
+        if !editor.notYet.isEmpty { return store.say(editor.notYet, wrong: true) }
         let action = onLine("line.comment"), done = editor.commentDone
         guard !editor.there.isEmpty else { return send(action, done) }
         let confirm = Confirm(title: "Post this comment?", lines: ["It will be posted on \(editor.there) under your name, on line \(spot.line) of \(spot.file)."],

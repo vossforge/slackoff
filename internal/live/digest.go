@@ -185,6 +185,8 @@ func (l *Live) digest() string {
 			about = "task " + key + ": "
 		} else if id, ok := strings.CutPrefix(e.Conversation, reviewPrefix); ok {
 			about = "review of " + id + ": "
+		} else if id, ok := strings.CutPrefix(e.Conversation, pullPrefix); ok {
+			about = "pull request " + id + ": "
 		}
 		lately = append(lately, e.Time.Format("Monday 2 January")+": "+about+strings.Join(strings.Fields(e.Text), " "))
 	}

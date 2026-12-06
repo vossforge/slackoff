@@ -171,6 +171,7 @@ struct ReviewScreen: View {
             ForEach(page.drafts.filter { $0.file == spot.file && $0.line == spot.line && $0.side == spot.side }) { box in
                 UnderLine { DraftView(review: id, box: box) }
             }
+            AskedUnder(scope: page.scope, spot: spot)
             if here, let writing = page.writing {
                 UnderLine { ReviewLine(review: id, scope: page.scope, spot: spot, writing: writing, close: { editing = nil }) }
             }
@@ -269,7 +270,7 @@ private struct ReviewLine: View {
             .buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
             if !writing.ask.isEmpty {
                 Button(writing.ask) {
-                    let question = ReviewPage.question(file: spot.file, line: spot.line, code: spot.code, text: text.trimmed)
+                    let question = ReviewPage.question(file: spot.file, line: spot.line, code: spot.code, text: text.trimmed, side: spot.side)
                     run { await store.send(scope, Action(type: "review.ask", id: review, text: question)) }
                 }
                 .buttonStyle(PlainButton()).disabled(text.trimmed.isEmpty)
@@ -277,7 +278,7 @@ private struct ReviewLine: View {
             Button("Close", action: close).buttonStyle(PlainButton())
         }
         .disabled(busy)
-        Text(writing.hint).font(Type.small).foregroundStyle(Palette.soft)
+        if !writing.hint.isEmpty { Text(writing.hint).font(Type.small).foregroundStyle(Palette.soft) }
     }
 
     private func run(_ what: @escaping () async -> Bool) {

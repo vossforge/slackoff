@@ -50,8 +50,9 @@ class ReviewPageTest {
         assertNull(waiting.asks)
         assertEquals(Assistant.Fresh, waiting.assistant)
         assertEquals("review:rr2", waiting.scope)
-        assertEquals("a comment can be written; the assistant cannot be asked before it read the changes", ReviewPage.Writing(), waiting.writing)
-        assertEquals("", waiting.writing?.ask)
+        assertEquals("a comment can be written, and the assistant asked before it reviewed", ReviewPage.Writing(), waiting.writing)
+        assertEquals("Add to my review", waiting.writing?.add)
+        assertEquals("Ask the assistant", waiting.writing?.ask)
         assertEquals("nothing is sent before the changes were read", nothing, waiting.verdicts)
         assertNull(waiting.noCode)
 
@@ -76,7 +77,7 @@ class ReviewPageTest {
     fun `what the assistant drafted waits for the owner`() {
         val page = page({ it.with("status", "ready").with("drafts", drafts).with("summaryForAuthor", "Looks good. One small remark below.").with("host", "GitLab") })
         assertEquals("its remarks are laid out by line already", Assistant.Read(emptyList(), lay = false, again = true), page.assistant)
-        assertEquals("Ask the assistant instead", page.writing?.ask)
+        assertEquals("Ask the assistant", page.writing?.ask)
         assertEquals(listOf(DraftBox("d1", "checkout/address-form.ts", 14, by = "Your comment", text = "Why 250?")), page.drafts)
         assertEquals("a comment on a line that is not in the changes stands with those on the whole", listOf("d2", "d3"), page.whole.map { it.id })
         assertEquals("Drafted by the assistant", page.whole[0].by)

@@ -307,9 +307,10 @@ data class NoteBox(
 /**
  * What a new comment on a line can become.
  *
- * @property discuss a comment for the assistant, answered under the line (a local branch) or in the task's chat.
- * @property comment a comment for colleagues on the code host.
+ * @property discuss a question for the assistant, answered under the line: a note on a local branch, pr.ask once published.
+ * @property comment a comment for colleagues on the code host, the button saying which.
  * @property there where a posted comment goes, for the question before posting; empty when nothing is posted yet.
+ * @property notYet why the comment cannot be posted yet, said instead of posting; empty when it can.
  * @property first the button the page expects.
  */
 data class Editor(
@@ -320,6 +321,7 @@ data class Editor(
     val comment: String = "",
     val commentDone: String? = null,
     val there: String = "",
+    val notYet: String = "",
     val onlyLocal: Boolean = false,
     val task: String = "",
     val first: String = "",
@@ -450,33 +452,37 @@ fun changesPage(s: Snapshot, id: String, changes: Changes?, showSettled: Boolean
     )
 }
 
-/** What a comment on a line can become: on a local branch only the assistant can answer; once published, a comment is for the people there. */
+/**
+ * What a comment on a line can become, both always, the button saying where the words go: a comment posted on the code host, or a question
+ * the assistant answers under the line, task or not. On a local branch only the assistant can answer yet, so asking it comes first.
+ */
 private fun editor(p: PullRequest, own: Boolean, there: String): Editor {
     if (p.number == 0) {
         return Editor(
-            placeholder = "Your comment: the assistant answers here, under the line",
-            hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
-            discuss = "Comment",
-            // a note for colleagues is posted with the branch, which the app cannot do with one's own data yet
-            comment = if (own) "" else "Note for reviewers",
+            placeholder = PLACEHOLDER,
+            discuss = ASK,
+            // with one's own data the owner publishes the branch, so nothing can wait to be posted with it
+            comment = if (own) "Post on $there" else "Post on $there with the branch",
             commentDone = if (own) null else "Kept. It is posted when you publish this branch",
+            notYet = if (own) "This branch is not published yet. Publish it first, then post your comment on $there." else "",
             onlyLocal = true,
             task = p.task,
-            first = "Comment",
+            first = ASK,
         )
     }
-    val talks = p.task.isNotEmpty()
     return Editor(
-        placeholder = if (talks) "Your comment, or what to discuss about this line" else "Your comment on this line",
-        discuss = if (talks) "Discuss with the assistant" else "",
-        discussDone = if (talks) "Sent. The assistant answers in the task's chat" else null,
-        comment = "Leave a comment",
+        placeholder = PLACEHOLDER,
+        discuss = ASK,
+        comment = "Post on $there",
         commentDone = if (own) "Your comment is posted" else null,
         there = there,
         task = p.task,
-        first = "Leave a comment",
+        first = "Post on $there",
     )
 }
+
+private const val ASK = "Ask the assistant"
+private const val PLACEHOLDER = "Your comment, or a question for the assistant"
 
 /** The owner's yes to what is ready. With one's own data the app publishes nothing: the yes is recorded and the command to push is handed over. */
 private fun approval(s: Snapshot, p: PullRequest, ready: List<PullRequest>): Offer {

@@ -66,11 +66,11 @@ struct ReviewPage: Equatable, Sendable {
     }
 
     struct Writing: Equatable, Sendable {
-        var placeholder = "Your comment on this line"
+        var placeholder = "Your comment, or a question for the assistant"
         var add = "Add to my review"
-        /// "Ask the assistant instead"; empty while the assistant has not read the changes.
-        var ask = ""
-        var hint = "Nothing is posted until you send the review."
+        /// The same words as a question for the assistant, whenever the review can still be written.
+        var ask = "Ask the assistant"
+        var hint = ""
     }
 
     /// One way to send the review, and the question asked before it goes.
@@ -127,7 +127,7 @@ struct ReviewPage: Equatable, Sendable {
                 let ready = r.status == "ready" && !r.stale
                 assistant = .read(warnings: warnings, lay: ready && !r.drafts.contains { !$0.mine }, again: ready)
             }
-            writing = Writing(ask: r.status == "ready" ? "Ask the assistant instead" : "")
+            writing = Writing()
         }
 
         switch changes {
@@ -163,8 +163,67 @@ struct ReviewPage: Equatable, Sendable {
     }
 
     /// What the owner wrote about a line, as a question for the assistant: the line is quoted above the words.
-    static func question(file: String, line: Int, code: String, text: String) -> String {
-        "> \(file), line \(line): \(code.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))\n\(text)"
+    static func question(file: String, line: Int, code: String, text: String, side: String = "new") -> String {
+        LineAsk.quote(file: file, line: line, side: side, code: code, text: text)
+    }
+}
+
+/// One question about a line and what the assistant said to it.
+struct LineAsked: Equatable, Sendable {
+    var question: String
+    var answer = ""
+    var whenAsked = ""
+    /// No answer yet.
+    var waiting = false
+    /// Sent, and the conversation has not read it back yet.
+    var sending = false
+    /// The words in place of an answer that is not there; empty with an answer.
+    var status = ""
+}
+
+/// A question to the assistant about one line of a pull request. It goes to the pull request's conversation (or the review's) with the
+/// line quoted first, and the page puts the question and its answer back under the line by that quote, as web/static/js/lineask.js does.
+enum LineAsk {
+    static let asked = "You asked the assistant"
+
+    /// The first words of a question about a line; the same on the web.
+    static func head(file: String, line: Int, side: String) -> String {
+        "> \(file), \(side == "old" ? "removed line" : "line") \(line):"
+    }
+
+    /// The whole message: the line quoted with its code, then the question.
+    static func quote(file: String, line: Int, side: String, code: String, text: String) -> String {
+        "\(head(file: file, line: line, side: side)) \(code.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))\n\(text)"
+    }
+
+    /// The conversation in which a published pull request's lines are asked about, task or not.
+    static func scope(_ pr: String) -> String { "pr:" + pr }
+
+    /// The questions asked about one line, oldest first, each with the assistant's answer when it is there: the assistant's words between
+    /// the question and the next thing the owner said. `pending` are messages sent and not read back yet.
+    static func asks(_ talk: Conversation?, pending: [String], file: String, line: Int, side: String, now: Date) -> [LineAsked] {
+        let head = head(file: file, line: line, side: side)
+        func question(_ text: String) -> String {
+            guard let nl = text.firstIndex(of: "\n") else { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            return String(text[text.index(after: nl)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let turns = talk?.turns ?? []
+        var out: [LineAsked] = []
+        for (i, t) in turns.enumerated() where t.role == "owner" && t.text.hasPrefix(head) {
+            var said: [String] = []
+            for next in turns[(i + 1)...] {
+                if next.role == "owner" { break }
+                if next.role == "assistant", !next.text.isEmpty { said.append(next.text) }
+            }
+            out.append(LineAsked(
+                question: question(t.text), answer: said.joined(separator: "\n\n"), whenAsked: Words.ago(t.time, now: now), waiting: said.isEmpty,
+                status: !said.isEmpty ? "" : talk?.working == true ? "The assistant is answering…" : "No answer yet."
+            ))
+        }
+        for p in pending where p.hasPrefix(head) {
+            out.append(LineAsked(question: question(p), waiting: true, sending: true, status: "Sending…"))
+        }
+        return out
     }
 }
 

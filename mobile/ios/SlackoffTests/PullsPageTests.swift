@@ -101,9 +101,9 @@ final class ChangesPageTests: XCTestCase {
             draftNote: "The assistant drafted this reply:", placeholder: "Your reply to Priya Raman", canSkip: true,
             publishLines: ["It will be posted in the thread on the code host, under your name."])])
 
-        XCTAssertEqual(p.editor, Editor(placeholder: "Your comment, or what to discuss about this line", discuss: "Discuss with the assistant",
-                                        discussDone: "Sent. The assistant answers in the task's chat", comment: "Leave a comment", there: "the code host",
-                                        task: "LAN-198", first: "Leave a comment"))
+        XCTAssertEqual(p.editor, Editor(placeholder: "Your comment, or a question for the assistant", discuss: "Ask the assistant",
+                                        comment: "Post on the code host", there: "the code host",
+                                        task: "LAN-198", first: "Post on the code host"))
         XCTAssertEqual(p.offers, [], "nothing to approve or merge")
         XCTAssertEqual(p.bottomNotes, [])
     }
@@ -153,10 +153,9 @@ final class ChangesPageTests: XCTestCase {
             NoteBox.Said(mine: false, who: "Assistant", when: "1 day ago", text: "Fixed: a card now lives through the last day of its month. Added a test for that final day."),
         ], short: "A card expires at the end of its month, not on the 1st. Let it live."))
 
-        XCTAssertEqual(p.editor, Editor(placeholder: "Your comment: the assistant answers here, under the line",
-                                        hint: "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
-                                        discuss: "Comment", comment: "Note for reviewers", commentDone: "Kept. It is posted when you publish this branch",
-                                        onlyLocal: true, task: "LAN-204", first: "Comment"))
+        XCTAssertEqual(p.editor, Editor(placeholder: "Your comment, or a question for the assistant",
+                                        discuss: "Ask the assistant", comment: "Post on the code host with the branch", commentDone: "Kept. It is posted when you publish this branch",
+                                        onlyLocal: true, task: "LAN-204", first: "Ask the assistant"))
 
         XCTAssertEqual(p.offers, [Offer(label: "Approve", confirm: Confirm(title: "Approve and publish?", lines: [
             "These changes will be published under your name:",
@@ -195,7 +194,10 @@ final class ChangesPageTests: XCTestCase {
             "• Pay without finding the wallet — lantern/api, main ← agent/LAN-204-saved-cards",
             "• Explain saved cards to future us — lantern/docs, main ← agent/LAN-204-saved-cards",
         ], yes: "Approve"), action: Action(type: "task.approve", task: "LAN-204"), then: .task("LAN-204"))])
-        XCTAssertEqual(p.editor.comment, "", "a note for colleagues is posted with the branch, which the app does not do with own data")
+        XCTAssertEqual([p.editor.discuss, p.editor.comment], ["Ask the assistant", "Post on the code host"], "both, always, the assistant first on a local branch")
+        XCTAssertEqual(p.editor.first, "Ask the assistant")
+        XCTAssertEqual(p.editor.notYet, "This branch is not published yet. Publish it first, then post your comment on the code host.",
+                       "a comment cannot wait to be posted with the branch, which the owner publishes: it says why instead")
 
         let approved = Fixture.changed { tree in
             var pulls = tree["pullRequests"] as! [[String: Any]]
@@ -225,6 +227,36 @@ final class ChangesPageTests: XCTestCase {
             if let fix { pulls[at]["fix"] = fix }
             tree["pullRequests"] = pulls
         }
+    }
+
+    func testALineOfOnesOwnPublishedPullRequestIsPostedOnItsHostOrAskedAboutTaskOrNot() throws {
+        let p = try XCTUnwrap(page("lantern/web#388", ownConflict()))
+        XCTAssertEqual(p.editor, Editor(placeholder: "Your comment, or a question for the assistant", discuss: "Ask the assistant",
+                                        comment: "Post on GitHub", commentDone: "Your comment is posted", there: "GitHub", first: "Post on GitHub"))
+    }
+
+    func testAQuestionAboutALineIsQuotedAndStandsWithItsAnswer() {
+        XCTAssertEqual(LineAsk.head(file: "src/cart.ts", line: 3, side: "old"), "> src/cart.ts, removed line 3:")
+        XCTAssertEqual(LineAsk.quote(file: "src/cart.ts", line: 12, side: "new", code: "  total += tax  ", text: "Why here?"), "> src/cart.ts, line 12: total += tax\nWhy here?")
+        XCTAssertEqual(LineAsk.scope("lantern/web#388"), "pr:lantern/web#388")
+        let t0 = "2026-12-01T10:00:00Z", now = ISO8601DateFormatter().date(from: "2026-12-01T10:05:00Z")!
+        var talk = Conversation()
+        talk.state = "working"
+        talk.turns = [
+            Conversation.Said(role: "owner", text: "> src/cart.ts, line 12: total += tax\nWhy here?", time: t0),
+            Conversation.Said(role: "event", text: "Reading", time: t0),
+            Conversation.Said(role: "assistant", text: "Because the tax is added once.", time: t0),
+            Conversation.Said(role: "owner", text: "> src/cart.ts, line 120: x\nAnd this?", time: t0),
+            Conversation.Said(role: "owner", text: "> src/cart.ts, line 12: total += tax\nIs it rounded?", time: t0),
+        ]
+        let asks = LineAsk.asks(talk, pending: ["> src/cart.ts, line 12: total += tax\nThird?"], file: "src/cart.ts", line: 12, side: "new", now: now)
+        XCTAssertEqual(asks.map(\.question), ["Why here?", "Is it rounded?", "Third?"], "line 12, not line 120")
+        XCTAssertEqual(asks[0].answer, "Because the tax is added once.")
+        XCTAssertEqual(asks[0].whenAsked, "5 min ago")
+        XCTAssertEqual(asks[1].status, "The assistant is answering…")
+        XCTAssertTrue(asks[2].sending)
+        XCTAssertEqual(asks[2].status, "Sending…")
+        XCTAssertEqual(LineAsk.asks(talk, pending: [], file: "src/cart.ts", line: 12, side: "old", now: now).count, 0, "a removed line 12 is another line")
     }
 
     func testTheOwnersOwnConflictedPullRequestIsFixedByTheAssistantAndPushedAfterOneMoreYes() throws {

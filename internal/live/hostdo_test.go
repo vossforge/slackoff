@@ -108,7 +108,7 @@ func TestMergingNeedsTheRulesAndThenTheCodeHost(t *testing.T) {
 
 // Closing asks the code host under the owner's name and nothing else: the
 // branch is not touched. Until the next reading the pull request is no
-// longer among her open ones; a refusal is one line.
+// longer among the owner's open ones; a refusal is one line.
 func TestClosingAPullRequestAsksTheCodeHostAndKeepsTheBranch(t *testing.T) {
 	f := newLive(t)
 	reading(t, f, github.Pulls{Mine: []github.Pull{rounding()}})

@@ -86,9 +86,9 @@ class ChangesPageTest {
 
         assertEquals(
             Editor(
-                placeholder = "Your comment, or what to discuss about this line", discuss = "Discuss with the assistant",
-                discussDone = "Sent. The assistant answers in the task's chat", comment = "Leave a comment", there = "the code host",
-                task = "LAN-198", first = "Leave a comment",
+                placeholder = "Your comment, or a question for the assistant", discuss = "Ask the assistant",
+                comment = "Post on the code host", there = "the code host",
+                task = "LAN-198", first = "Post on the code host",
             ),
             p.editor,
         )
@@ -150,10 +150,9 @@ class ChangesPageTest {
 
         assertEquals(
             Editor(
-                placeholder = "Your comment: the assistant answers here, under the line",
-                hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
-                discuss = "Comment", comment = "Note for reviewers", commentDone = "Kept. It is posted when you publish this branch",
-                onlyLocal = true, task = "LAN-204", first = "Comment",
+                placeholder = "Your comment, or a question for the assistant",
+                discuss = "Ask the assistant", comment = "Post on the code host with the branch", commentDone = "Kept. It is posted when you publish this branch",
+                onlyLocal = true, task = "LAN-204", first = "Ask the assistant",
             ),
             p.editor,
         )
@@ -199,7 +198,12 @@ class ChangesPageTest {
             yes = "Approve",
         )
         assertEquals(listOf(Offer("Approve", confirm = asks, action = Action("task.approve", task = "LAN-204"), then = Place.Task("LAN-204"))), p.offers)
-        assertEquals("a note for colleagues is posted with the branch, which the app does not do with own data", "", p.editor.comment)
+        assertEquals("both, always, the assistant first on a local branch", listOf("Ask the assistant", "Post on the code host"), listOf(p.editor.discuss, p.editor.comment))
+        assertEquals("Ask the assistant", p.editor.first)
+        assertEquals(
+            "a comment cannot wait to be posted with the branch, which the owner publishes: it says why instead",
+            "This branch is not published yet. Publish it first, then post your comment on the code host.", p.editor.notYet,
+        )
 
         val command = "git push origin agent/LAN-204-saved-cards"
         val approved = Fixture.changed { tree -> tree.at("pullRequests", 0) { it.with("approved", json("true")).with("publish", command) } }
@@ -220,6 +224,18 @@ class ChangesPageTest {
             val own = it.with("task", "").with("yours", json("true")).with("conflict", json("true")).with("head", "mia/footer").with("host", "GitHub")
             if (fix == null) own else own.with("fix", json(fix))
         }
+    }
+
+    @Test
+    fun `a line of one's own published pull request is posted on its host or asked about, task or not`() {
+        val p = checkNotNull(page("lantern/web#388", ownConflict()))
+        assertEquals(
+            Editor(
+                placeholder = "Your comment, or a question for the assistant", discuss = "Ask the assistant",
+                comment = "Post on GitHub", commentDone = "Your comment is posted", there = "GitHub", first = "Post on GitHub",
+            ),
+            p.editor,
+        )
     }
 
     @Test

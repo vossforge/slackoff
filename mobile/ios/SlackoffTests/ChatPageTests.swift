@@ -148,8 +148,9 @@ final class ReviewPageTests: XCTestCase {
         XCTAssertNil(waiting.asks)
         XCTAssertEqual(waiting.assistant, .fresh)
         XCTAssertEqual(waiting.scope, "review:rr2")
-        XCTAssertEqual(waiting.writing, ReviewPage.Writing(), "a comment can be written; the assistant cannot be asked before it read the changes")
-        XCTAssertEqual(waiting.writing?.ask, "")
+        XCTAssertEqual(waiting.writing, ReviewPage.Writing(), "a comment can be written, and the assistant asked before it reviewed")
+        XCTAssertEqual(waiting.writing?.add, "Add to my review")
+        XCTAssertEqual(waiting.writing?.ask, "Ask the assistant")
         XCTAssertEqual(waiting.verdicts, [], "nothing is sent before the changes were read")
         XCTAssertNil(waiting.noCode)
 
@@ -171,7 +172,7 @@ final class ReviewPageTests: XCTestCase {
         let ready = request { $0["status"] = "ready"; $0["drafts"] = drafts; $0["summaryForAuthor"] = "Looks good. One small remark below."; $0["host"] = "GitLab" }
         let page = try XCTUnwrap(ReviewPage(ready, id: "rr2", changes: .files(Fixture.files), now: Fixture.now))
         XCTAssertEqual(page.assistant, .read(warnings: [], lay: false, again: true), "its remarks are laid out by line already")
-        XCTAssertEqual(page.writing?.ask, "Ask the assistant instead")
+        XCTAssertEqual(page.writing?.ask, "Ask the assistant")
         XCTAssertEqual(page.drafts, [ReviewPage.DraftBox(id: "d1", file: "checkout/address-form.ts", line: 14, by: "Your comment", text: "Why 250?")])
         XCTAssertEqual(page.whole.map(\.id), ["d2", "d3"], "a comment on a line that is not in the changes stands with those on the whole")
         XCTAssertEqual(page.whole[0].by, "Drafted by the assistant")

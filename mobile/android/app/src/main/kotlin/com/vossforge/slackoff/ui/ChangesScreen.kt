@@ -66,6 +66,8 @@ import com.vossforge.slackoff.model.ScenarioRow
 import com.vossforge.slackoff.model.TestsTab
 import com.vossforge.slackoff.model.Confirm
 import com.vossforge.slackoff.model.Editor
+import com.vossforge.slackoff.model.LineAsk
+import com.vossforge.slackoff.model.LineAsked
 import com.vossforge.slackoff.model.NoteBox
 import com.vossforge.slackoff.model.Offer
 import com.vossforge.slackoff.model.Place
@@ -94,6 +96,8 @@ fun ChangesScreen(first: String, firstThread: String? = null) {
     var tests by rememberSaveable { mutableStateOf(launch.changesTab == "tests") }
 
     LaunchedEffect(id) { phone.store.loadChanges(id) }
+    // the questions about a published pull request's lines, task or not, and their answers
+    LaunchedEffect(id, page?.onlyLocal) { if (page?.onlyLocal == false) phone.store.followConversation(LineAsk.scope(id)) }
 
     // a thread named on the way in: its file opens and the page goes to its line
     LaunchedEffect(id, thread, page?.files?.size) {
@@ -327,6 +331,7 @@ private fun Code(
                 for (t in page.threads.filter { it.file == spot.file && it.line == spot.line }) UnderLine { ThreadView(page, t) }
             }
             for (n in page.notes.filter { it.file == spot.file && it.line == spot.line && it.side == spot.side }) UnderLine { NoteView(n) }
+            if (!page.onlyLocal) for (a in askedUnder(LineAsk.scope(page.id), spot)) UnderLine { AskedView(a) }
             if (here) UnderLine { LineEditor(page.id, page.editor, spot) { edit(null) } }
         }
     }
@@ -560,6 +565,35 @@ private fun NoteView(box: NoteBox) {
     }
 }
 
+/** The questions about one line in a conversation, with their answers, as last read. */
+@Composable
+internal fun askedUnder(scope: String, spot: Spot): List<LineAsked> {
+    val shown = LocalShown.current
+    return LineAsk.asks(shown.talks[scope], shown.pending.filter { it.scope == scope }.map { it.text }, spot.file, spot.line, spot.side, shown.now)
+}
+
+/** A question the owner asked the assistant about a line, and its answer under it. */
+@Composable
+internal fun AskedView(a: LineAsked) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(LineAsk.ASKED) }
+            if (a.whenAsked.isNotEmpty()) withStyle(SpanStyle(color = palette.soft)) { append(" · " + a.whenAsked) }
+        },
+        style = Type.small,
+    )
+    Text(a.question, style = Type.body)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spark(12)
+        if (a.answer.isEmpty()) {
+            Text(a.status, style = Type.small, color = palette.soft)
+        } else {
+            Text("The assistant", style = Type.small, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    if (a.answer.isNotEmpty()) MarkdownText(a.answer)
+}
+
 /** The box for a new comment on a line: for the assistant, or for people. */
 @Composable
 private fun LineEditor(pr: String, editor: Editor, spot: Spot, close: () -> Unit) {
@@ -572,11 +606,16 @@ private fun LineEditor(pr: String, editor: Editor, spot: Spot, close: () -> Unit
 
     fun onLine(type: String) = Action(type, text = text.typed, pr = pr, file = spot.file, line = spot.line, side = spot.side)
     fun send(action: Action, done: String?) = phone.send(busy, action, done) { if (it) close() }
+    // with the assistant, task or not: a note under the line on a local branch; once published, a question in the pull request's own
+    // conversation, shown under the line it quotes. The assistant only reads.
     fun discuss() {
-        val quoted = "> ${spot.file}, line ${spot.line}: ${spot.code.trim().take(160)}\n${text.typed}"
-        if (editor.onlyLocal) send(onLine("note.add"), null) else send(Action("task.message", task = editor.task, text = quoted), editor.discussDone)
+        if (editor.onlyLocal) return send(onLine("note.add"), null)
+        val ask = Action("pr.ask", pr = pr, text = LineAsk.quote(spot.file, spot.line, spot.side, spot.code, text.typed))
+        close()
+        phone.launch { send(LineAsk.scope(pr), ask) }
     }
     fun comment() {
+        if (editor.notYet.isNotEmpty()) return phone.store.say(editor.notYet, wrong = true)
         val action = onLine("line.comment")
         if (editor.there.isEmpty()) return send(action, editor.commentDone)
         val confirm = Confirm(
