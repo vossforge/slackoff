@@ -66,6 +66,7 @@ func (l *Live) rulesFor(kind playbook.Kind, style string, roles ...string) (stri
 	if err != nil {
 		return "", nil, refuse("the assistant's rules could not be read")
 	}
+	rules += l.myRules(kind)
 	shelf := l.o.Knowledge
 	if shelf == nil || !playbook.Knows(kind) || len(shelf.List()) == 0 {
 		return rules, nil, nil
@@ -75,6 +76,15 @@ func (l *Live) rulesFor(kind playbook.Kind, style string, roles ...string) (stri
 		return "", nil, refuse("the assistant's rules could not be read")
 	}
 	return rules + "\n" + about, []string{shelf.Dir()}, nil
+}
+
+// myRules is the owner's standing rules for this kind of work, from
+// Settings. Every agent's rules pass through here, so they hold everywhere.
+func (l *Live) myRules(kind playbook.Kind) string {
+	if !playbook.Holds(kind) {
+		return ""
+	}
+	return playbook.Mine(l.settings().MyRules)
 }
 
 // knowledge fills in what the owner gave the assistant to know.

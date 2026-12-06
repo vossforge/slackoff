@@ -472,3 +472,49 @@ final class SystemPageTests: XCTestCase {
         XCTAssertNil(SystemPage.PlanLine.of(out, now: Fixture.now, zone: utc), "\"Not signed in\" says it already")
     }
 }
+
+/// Without the folder of repositories the phone says so where it matters, as the web does; the owner's own rules are shown, read only.
+final class ReposAndRulesTests: XCTestCase {
+    private func missing(container: Bool) -> Snapshot {
+        Fixture.changed { tree in
+            var setup = tree["setup"] as? [String: Any] ?? [:]
+            setup["reposMissing"] = true
+            setup["container"] = container
+            tree["setup"] = setup
+            tree["pullRequests"] = (tree["pullRequests"] as! [[String: Any]]).map { p in
+                guard p["id"] as? String == "lantern/web#388" else { return p }
+                var own = p
+                own["task"] = ""
+                own["conflict"] = true
+                own.removeValue(forKey: "fix")
+                return own
+            }
+        }
+    }
+
+    func testWithoutTheFolderTasksConflictFixesAndTheStudySaySoAndHow() throws {
+        let s = missing(container: true)
+        let compose = "In compose.yaml, uncomment the line under “The folder with your repositories”, put your folder before the colon, then run docker compose up -d."
+        XCTAssertEqual(TaskPage(s, key: "LAN-215", now: Fixture.now, zone: TimeZone(identifier: "UTC")!)?.problem,
+                       "No folder with your repositories is connected. Tasks won't work without it. " + compose)
+        let pr = try XCTUnwrap(s.pullRequests.first { $0.id == "lantern/web#388" })
+        XCTAssertEqual(s.fixingConflict(pr, now: Fixture.now), [.note("No folder with your repositories is connected. Conflict fixes won't work without it. " + compose)])
+        XCTAssertEqual(SystemPage(s, session: nil, offline: false, now: Fixture.now).learned?.missing,
+                       "No folder with your repositories is connected. Study my repositories won't work without it. " + compose)
+        XCTAssertEqual(ReposNote.of(missing(container: false), "Tasks"),
+                       "No folder with your repositories is connected. Tasks won't work without it. Name the folder on the web, or start the app with -repos and the folder.")
+    }
+
+    func testWithTheFolderNothingIsSaid() {
+        XCTAssertNil(TaskPage(Fixture.snapshot, key: "LAN-215", now: Fixture.now, zone: TimeZone(identifier: "UTC")!)?.problem)
+        XCTAssertNil(SystemPage(Fixture.snapshot, session: nil, offline: false, now: Fixture.now).learned?.missing)
+    }
+
+    func testTheOwnersRulesAreReadOnThePhone() {
+        let p = SystemPage(Fixture.own, session: nil, offline: false, now: Fixture.now)
+        XCTAssertEqual(p.myRules, "Tests go next to the code.\nNever change the generated files.")
+        XCTAssertEqual(MyRules.line(p.myRules), "2 lines · every agent gets them with each task, review and answer")
+        XCTAssertEqual(MyRules.line("  One.\n\n"), "1 line · every agent gets them with each task, review and answer")
+        XCTAssertEqual(MyRules.line(SystemPage(Fixture.snapshot, session: nil, offline: false, now: Fixture.now).myRules), MyRules.none)
+    }
+}

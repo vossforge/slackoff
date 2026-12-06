@@ -151,7 +151,7 @@ data class Snapshot(
                 Settings(
                     it.text("theme", "system"), it.texts("favourites"), it.texts("taskOrder"),
                     trackerSync = schedule.flag("trackerSync"), overnight = schedule.flag("overnight"), noCleanup = schedule.flag("noCleanup"),
-                    answerStyle = it.text("answerStyle"), tracker = it.text("tracker"), errorsFrom = it.text("errorsFrom"),
+                    answerStyle = it.text("answerStyle"), myRules = it.text("myRules"), tracker = it.text("tracker"), errorsFrom = it.text("errorsFrom"),
                     quietFrom = it.part("quietHours").text("from"), quietTo = it.part("quietHours").text("to"),
                     trackerAbout = it.text("trackerAbout"), trackerConnector = it.text("trackerConnector"), trackerEvery = it.number("trackerEvery"),
                     trackerStages = it.part("trackerStages").mapValues { (_, v) -> (v as? JsonArray).stageRules() },
@@ -238,6 +238,8 @@ data class Snapshot(
             setup = o.part("setup").let { u ->
                 Setup(
                     present = o["setup"] is JsonObject,
+                    container = u.flag("container"),
+                    reposMissing = u.flag("reposMissing"),
                     engine = u.text("engine"),
                     engines = u.list("engines") {
                         Setup.Engine(
@@ -308,6 +310,8 @@ data class Settings(
     val overnight: Boolean = false,
     val noCleanup: Boolean = false,
     val answerStyle: String = "",
+    /** The owner's own rules every agent gets with its work, like a CLAUDE.md of their own. */
+    val myRules: String = "",
     val tracker: String = "",
     val errorsFrom: String = "",
     val quietFrom: String = "",
@@ -491,6 +495,10 @@ data class Setup(
     val picks: Picks? = null,
     /** What the chosen agent says of its connectors; null before it was asked. */
     val plugs: Plugs? = null,
+    /** The app runs in its container. */
+    val container: Boolean = false,
+    /** No folder with the repositories is connected: tasks, conflict fixes and the study have nothing to work in. */
+    val reposMissing: Boolean = false,
 ) {
     /**
      * How the agent is signed in ("claude.ai", "yes", "other", "none"), and each connector it lists.

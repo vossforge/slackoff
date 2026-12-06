@@ -996,6 +996,7 @@ dialog.palette input:focus { box-shadow: none; border-color: var(--line); }
 .note-line > p { margin: 0; flex: 1 1 260px; min-width: 0; font-size: 14px; }
 .note-line > button { flex-shrink: 0; }
 .note-line > details.why { flex-basis: 100%; }
+.note-line > p.how { flex-basis: 100%; margin: 0; }
 details.why { margin: 2px 0 0; font-size: 13px; color: var(--soft); }
 details.why > summary { display: inline; padding: 0; font-weight: 400; color: var(--accent); }
 /* its label carries the same small chevron as every other fold, turned when open */

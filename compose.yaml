@@ -38,9 +38,13 @@ services:
       # SLACKOFF_BACKUP_DIR=/path docker compose up -d
       - ${SLACKOFF_BACKUP_DIR:-./backups}:/backup
       - agent:/agent            # the agents' own sign-ins, and what they installed for tests
-      # The repositories the agents work in: each task gets its own folder
-      # and branch inside the app's data. They commit there; you push.
-      # - ./repos:/repos
+      # The folder with your repositories. Without it tasks, conflict fixes
+      # and "Study my repositories" have nothing to work in. Uncomment the
+      # next line and put your folder before the colon (the folder that holds
+      # your clones, or one clone), then: docker compose up -d
+      # Each task still gets its own folder and branch inside the app's data;
+      # the agents commit there, you push.
+      # - ~/code:/repos
       # To let the agent change the app itself, give it a clone of its own,
       # not this folder: its commits would land in your working copy and
       # break your next git pull. Once: git clone <repo> ~/src/slackoff-self

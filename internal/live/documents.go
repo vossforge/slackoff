@@ -119,7 +119,7 @@ func (l *Live) writeDocument(a action.Action) error {
 	if err != nil {
 		return refuse("the assistant's rules could not be read")
 	}
-	rules += l.learnedRules(playbook.General, a.Scope, true)
+	rules += l.myRules(playbook.General) + l.learnedRules(playbook.General, a.Scope, true)
 	now := l.o.Now().UTC()
 	d := document{ID: fmt.Sprintf("doc-%d", now.UnixNano()), Project: a.Scope, Task: a.Task, Title: action.DocumentKinds[a.Mode] + ": " + strings.TrimPrefix(about, "the project "), Updated: now, Writing: true}
 	ctx, tk, err := l.begin(scopeDocument+d.ID, "Writing “"+d.Title+"”")

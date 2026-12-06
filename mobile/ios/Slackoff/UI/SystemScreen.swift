@@ -114,6 +114,7 @@ struct SystemScreen: View {
 
         SectionTitle("Settings").id("Answers")
         if let answers = page.answers { AnswersView(box: answers, saved: page.answerStyle ?? "") }
+        MyRulesView(rules: page.myRules)
         parts(page) // as on the web: what the assistant knows comes after how it answers
 
         SectionTitle("Your own data").id("Your own data")
@@ -201,6 +202,7 @@ struct SystemScreen: View {
             }
             if let shorter = page.shorter { SwitchRow(row: shorter) }
         }
+        MyRulesView(rules: page.myRules)
 
         parts(page)
 

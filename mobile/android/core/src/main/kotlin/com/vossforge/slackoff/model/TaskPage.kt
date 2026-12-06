@@ -177,6 +177,7 @@ fun taskPage(s: Snapshot, key: String, now: Instant, zone: ZoneId = ZoneId.syste
         } else {
             val queued = s.queue.any { it.task == key && it.whenever == "overnight" }
             waiting.copy(
+                problem = ReposNote.of(s, "Tasks"),
                 button = send("Start with a plan", "task.start"), buttonNote = "The assistant begins with a plan. You see the plan before any code is written.",
                 night = if (queued) null else CardButton("Plan overnight", does = Deed.Send(Action("task.night", task = key))),
                 nightNote = if (queued) "Queued for the night" else "",

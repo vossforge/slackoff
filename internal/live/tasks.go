@@ -67,16 +67,17 @@ func (l *Live) folder(key string) string { return filepath.Join(l.o.TasksDir, ke
 func (l *Live) repositories() []repo.Repo {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.o.ReposDir == "" && l.o.CopiesDir == "" {
+	dir := l.reposDir()
+	if dir == "" && l.o.CopiesDir == "" {
 		return nil
 	}
 	if l.reposAt.IsZero() || time.Since(l.reposAt) > reposEvery {
 		// the owner's folder, and the copies the app made itself; one folder is read once
 		var found []repo.Repo
-		if l.o.ReposDir != "" {
-			found = l.o.Repos(l.o.ReposDir)
+		if dir != "" {
+			found = l.o.Repos(dir)
 		}
-		if l.o.CopiesDir != "" && l.o.CopiesDir != l.o.ReposDir {
+		if l.o.CopiesDir != "" && l.o.CopiesDir != dir {
 			names := map[string]bool{}
 			for _, r := range found {
 				names[r.Name] = true
@@ -240,7 +241,7 @@ func ready(t store.Task, s looked) bool {
 
 func (l *Live) work(f *model.Facts, in *Inputs) {
 	repos := l.repositories()
-	in.ReposNamed, in.Repos = l.o.ReposDir != "" || len(repos) > 0, len(repos) // copies the app made count as a named folder
+	in.ReposNamed, in.Repos = l.reposDir() != "" || len(repos) > 0, len(repos) // copies the app made count as a named folder
 	in.CanCopy = l.copyDir() != ""
 	for _, r := range repos {
 		// a repository is not a project: projects are the tracker's

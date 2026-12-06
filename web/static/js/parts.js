@@ -285,6 +285,21 @@ export function closeReply(key) {
 }
 
 /** A command to run in a terminal, with a button that copies it. */
+/**
+ * The folder with the owner's repositories is missing: one calm line where it gets in the way (tasks, conflict fixes, the study of the
+ * repositories), that what does not work without it, and how to give it. what names that, as a subject: "Tasks", "Conflict fixes".
+ */
+export function reposNote(what) {
+  const setup = state.snap?.setup;
+  if (!setup?.reposMissing) return null;
+  return h("div", { class: "note-line repos-missing", role: "status" },
+    h("p", {}, "No folder with your repositories is connected. " + what + " won't work without it."),
+    setup.container ? null : h("button", { type: "button", onclick: () => { state.flow = { step: "repos", alone: true }; changed(); } }, "Name the folder"),
+    h("p", { class: "muted small how" }, setup.container
+      ? ["In compose.yaml, uncomment the line under “The folder with your repositories”, put your folder before the colon, then run ", h("code", {}, "docker compose up -d"), "."]
+      : ["Or start the app with ", h("code", {}, "-repos"), " and the folder."]));
+}
+
 export function command(text) {
   return h("div", { class: "cmd" }, h("code", {}, text),
     h("button", { type: "button", class: "quiet", onclick: () => navigator.clipboard?.writeText(text).then(() => notice("Copied"), () => notice("Copying is not allowed here; select the text instead", "error")) }, "Copy"));
@@ -630,6 +645,8 @@ const SIX_HOURS = 6 * 3600 * 1000;
 /** The way out of a merge conflict: a task's assistant fixes its own branch; a pull request no task holds gets a fix of its own, pushed only when the owner says so. */
 export function conflictControl(p) {
   if (!p.conflict) return null;
+  const missing = reposNote("Conflict fixes");
+  if (missing && !p.fix?.ready && !p.fix?.running) return missing;
   return p.task ? fixConflicts(task(p.task)) : ownFix(p);
 }
 

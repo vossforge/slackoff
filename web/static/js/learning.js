@@ -7,7 +7,7 @@
 // them. Shown on the Assistant page.
 import { h, ago, md } from "./dom.js";
 import { state, act, changed, dialog } from "./store.js";
-import { box, input, isSend, sendKeys } from "./parts.js";
+import { box, input, isSend, sendKeys, reposNote } from "./parts.js";
 
 /** One note, folded: what it says, and the ways to correct it or have it written again. */
 function note(n, studying) {
@@ -33,12 +33,12 @@ function note(n, studying) {
   return box(n.name, body, { key, open: false, pad: true, note: when });
 }
 
-/** The button that starts the study, and the notes once there are any. Nothing where the app knows no repositories. */
+/** The button that starts the study, and the notes once there are any. Where the app knows no repositories, the line that says how to give them. */
 export function learned() {
-  const le = state.snap?.learned;
-  if (!le) return null;
+  const le = state.snap?.learned, missing = reposNote("Study my repositories");
+  if (!le) return missing;
   const notes = [...le.repos, le.voice, le.chat].filter(Boolean), any = notes.some((n) => n.text || n.problem);
-  return h("div", { class: "knowledge" },
+  return h("div", { class: "knowledge" }, missing,
     h("p", { class: "muted" }, "From your code, the review comments on it and your own Slack messages: how the code is written, what reviewers ask for, what not to copy, and how you write. The assistant follows these notes in every task, review and message. Correct them where they are wrong. What it reads goes to its provider, like the rest of its work."),
     le.repos.length || le.studying ? h("div", { class: "row" }, le.studying
       ? [h("span", { class: "working", role: "status" }, h("span", { class: "dot working" }), le.studying),

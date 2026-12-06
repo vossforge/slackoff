@@ -201,6 +201,19 @@ func run() error {
 		if err != nil {
 			return err
 		}
+		switch {
+		case *inContainer && repos != "" && !mountedHere(repos):
+			// The image has an empty /repos; without a folder of the host
+			// mounted there, copies made in it would be lost with the
+			// container, and the app says the folder is missing.
+			repos = ""
+		case repos == "" && !*inContainer:
+			if named, ok, _ := st.Meta(live.MetaReposDir); ok {
+				if fi, err := os.Stat(named); err == nil && fi.IsDir() {
+					repos = named
+				}
+			}
+		}
 		speech := *voiceModel
 		if found, _ := filepath.Glob(filepath.Join(dir, "models", "ggml-*.bin")); speech == "" && len(found) > 0 {
 			speech = found[0]
@@ -332,6 +345,29 @@ func (l *hostList) Set(v string) error {
 func insideContainer() bool {
 	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
 		if _, err := os.Stat(marker); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// mountedHere says whether a folder is a mount point of its own, as Linux
+// lists them in /proc/self/mountinfo. Where that cannot be read, it says
+// yes: better no warning than a wrong one.
+func mountedHere(dir string) bool {
+	data, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return true
+	}
+	return mountPoint(string(data), dir)
+}
+
+// mountPoint says whether mountinfo lists dir as a mount point (the fifth
+// field; a space in it is written \040).
+func mountPoint(mountinfo, dir string) bool {
+	dir = filepath.Clean(dir)
+	for _, line := range strings.Split(mountinfo, "\n") {
+		if f := strings.Fields(line); len(f) > 4 && strings.ReplaceAll(f[4], `\040`, " ") == dir {
 			return true
 		}
 	}

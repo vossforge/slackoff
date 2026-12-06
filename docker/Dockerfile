@@ -80,7 +80,17 @@ RUN useradd --create-home --home-dir /agent --shell /bin/bash --uid 1001 agent \
  && chmod 0440 /etc/sudoers.d/agent \
  && mkdir -p /data /repos /backup \
  && chown agent:agent /data /repos /backup \
- && chmod 0700 /data /backup
+ && chmod 0700 /data /backup \
+ && install -d -o agent -g agent -m 0700 /agent/.aws /agent/.aws/cli /agent/.aws/cli/cache /agent/.aws/sso /agent/.aws/sso/cache \
+ && install -d -o agent -g agent -m 0755 /agent/.config /agent/.cache
+
+# The folders above are made here, owned by agent, because a file mounted
+# into one of them (~/.aws/config, a folder in ~/.aws/sso/cache) makes
+# Docker create the missing parent folders owned by root. The tools there
+# could not then write their own caches: the AWS CLI fails every call after
+# a sign-in. A fresh agent volume gets them from the image; an older one is
+# fixed once, see "Files mounted into the agent's home" in
+# docs/configuration.md.
 
 COPY --from=build /out/slackoff /usr/local/bin/slackoff
 # The Go toolchain, so that Apply can build the app from its own code (-source)

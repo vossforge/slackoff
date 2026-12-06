@@ -194,6 +194,8 @@ fun Snapshot.pullActions(p: PullRequest, now: Instant, more: List<Offer> = empty
  */
 fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
     if (!p.conflict) return emptyList()
+    // without the folder of repositories there is nothing to fix the conflict in
+    if (p.fix?.running != true && p.fix?.ready != true) ReposNote.of(this, "Conflict fixes")?.let { return listOf(WayOn.Note(it)) }
     if (p.task.isNotEmpty()) {
         val t = tasks.firstOrNull { it.key == p.task } ?: return emptyList()
         val asked = Words.instant(t.conflictAskedAt)?.takeIf { Duration.between(it, now) < conflictAskedFor }
