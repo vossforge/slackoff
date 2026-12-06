@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,46 +61,30 @@ data class Spot(val file: String, val line: Int, val side: String, val code: Str
 }
 
 /**
- * The changed files above the diff: a few in a flat list, more by folder, a
- * folder with how many files changed under it and its +/−, and one that only
- * holds one folder named with it ("src/app/ui"). A folder folds, and stays
- * so while the page is open ([open], under [FileTree.key]). A file goes to its diff.
+ * The changed files above the diff: a few in a flat list, more by folder,
+ * closed until opened, a folder with how many files changed under it and its
+ * +/−, and one that only holds one folder named with it ("src/app/ui"). What
+ * is opened stays so while the page is open ([open], under [FileTree.key]).
+ * A file goes to its diff. The tree is the code sheet's too ([FileTreeRows]).
  */
 @Composable
 fun ChangedFiles(files: List<DiffFile>, open: SnapshotStateMap<String, Boolean>, go: (String) -> Unit) {
-    val rows = FileTree.rows(files) { open[it] }
+    val top = remember(files) { FileTree.of(files) }
+    val rows = FileTree.rows(files, { open[it] }, top)
     if (rows.isEmpty()) return
     val good = palette.good
     val warn = palette.warn
-    Column(Modifier.fillMaxWidth().semantics { contentDescription = "Changed files" }) {
-        for (r in rows) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) { if (r.folder) open[FileTree.key(r.path)] = !r.open else go(r.path) }
-                    .then(if (r.folder) Modifier.semantics { stateDescription = if (r.open) "open" else "closed" } else Modifier)
-                    .heightIn(min = 40.dp)
-                    .padding(start = (r.depth * 14).dp),
-                Arrangement.spacedBy(8.dp),
-                Alignment.CenterVertically,
-            ) {
-                if (r.folder) Chevron(r.open)
-                Text(
-                    r.title,
-                    Modifier.weight(1f),
-                    style = Type.small.copy(fontFamily = FontFamily.Monospace, fontWeight = if (r.folder) FontWeight.SemiBold else FontWeight.Normal),
-                    color = if (r.folder) palette.ink else palette.accent,
-                )
-                Text(
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(color = good)) { append("+${r.added}") }
-                        withStyle(SpanStyle(color = warn)) { append(" −${r.removed}") }
-                    },
-                    Modifier.semantics { contentDescription = "${r.added} added, ${r.removed} removed" },
-                    style = Type.small.copy(fontFamily = FontFamily.Monospace),
-                )
-            }
-        }
+    FileTreeRows(rows, "Changed files", toggle = { open[FileTree.key(it.path)] = !it.open }, go = go) { r ->
+        if (r.folder) TreeCount(r, changesOnly = true)
+        Spacer(Modifier.weight(1f))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = good)) { append("+${r.added}") }
+                withStyle(SpanStyle(color = warn)) { append(" −${r.removed}") }
+            },
+            Modifier.semantics { contentDescription = "${r.added} added, ${r.removed} removed" },
+            style = Type.small.copy(fontFamily = FontFamily.Monospace),
+        )
     }
 }
 

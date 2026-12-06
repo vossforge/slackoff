@@ -195,10 +195,23 @@ final class Store {
     func askPanel(_ page: String) -> AskPanel? { snapshot.flatMap { AskPanel($0, page: page) } }
 
     /// One view of the code of a pull request in words.
-    func code(_ id: String, _ view: CodeView, filter: String = "") -> CodePage {
+    func code(_ id: String, _ view: CodeView, filter: String = "", open: (String) -> Bool? = { _ in nil }) -> CodePage {
         let diff: [DiffFile] = if case .files(let f) = diffs[id] { f } else { [] }
-        return CodePage(view, read: codes[Self.codeKey(id, view)] ?? .reading, diff: diff, filter: filter)
+        let read = codes[Self.codeKey(id, view)] ?? .reading
+        var tree: Folder?
+        if case .allFiles = view, case .read(let code) = read {
+            // built once for a project's files, not at each key typed in the filter
+            let changed = Set(diff.map(\.name))
+            if let kept = fileTrees[id], kept.files == code.files, kept.changed == changed { tree = kept.top } else {
+                let top = FileTree.ofNames(code.files, changed: changed)
+                fileTrees[id] = (code.files, changed, top)
+                tree = top
+            }
+        }
+        return CodePage(view, read: read, diff: diff, filter: filter, tree: tree, open: open)
     }
+
+    @ObservationIgnored private var fileTrees: [String: (files: [String], changed: Set<String>, top: Folder)] = [:]
 
     /// "12 min ago": when the data on screen was read.
     var updated: String { Words.ago(snapshot?.fetchedAt ?? "", now: now) }
