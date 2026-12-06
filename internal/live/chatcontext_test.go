@@ -83,7 +83,7 @@ func TestAMessageOutsideAThreadIsReadWithItsConversation(t *testing.T) {
 	if got.Thread || len(got.Messages) != 1 || !got.Messages[0].This {
 		t.Errorf("read: %+v", got)
 	}
-	if r := agent.requests()[len(agent.requests())-1]; !strings.Contains(r.Prompt, "latest messages of the conversation D0456EFGH") {
+	if r := agent.requests()[len(agent.requests())-1]; !strings.Contains(r.Prompt, "only the messages about the same subject as this message") {
 		t.Errorf("asked %q", r.Prompt)
 	}
 }
@@ -117,18 +117,18 @@ func TestOnlyTheNewestMessagesAroundTheOneThatWaitsAreKept(t *testing.T) {
 		b.WriteString(`{"ts": "17723500` + string(rune('0'+i/10)) + string(rune('0'+i%10)) + `.000100", "who": "Mia Example", "text": "` + strings.Repeat("x", 5000) + `"}`)
 	}
 	b.WriteString(`]}`)
-	got, err := keepContext([]byte(b.String()), "C0123ABCD/1772350005.000100", false)
+	got, err := keepContext([]byte(b.String()), "C0123ABCD/1772350005.000100", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got.Messages) != contextSize+1 || !got.Messages[5].This || len([]rune(got.Messages[0].Text)) > contextText+1 {
 		t.Errorf("an old message: %d %+v", len(got.Messages), got.Messages[5].This)
 	}
-	got, _ = keepContext([]byte(b.String()), "C0123ABCD/1772350029.000100", false)
+	got, _ = keepContext([]byte(b.String()), "C0123ABCD/1772350029.000100", false, "")
 	if len(got.Messages) != contextSize+1 || !got.Messages[contextSize].This {
 		t.Errorf("the newest: %d", len(got.Messages))
 	}
-	if _, err := keepContext([]byte(`<html>`), "C0123ABCD/1772350005.000100", false); err == nil {
+	if _, err := keepContext([]byte(`<html>`), "C0123ABCD/1772350005.000100", false, ""); err == nil {
 		t.Error("an answer that is no JSON was kept")
 	}
 }
