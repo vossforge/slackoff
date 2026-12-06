@@ -41,6 +41,9 @@ final class ChatPageTests: XCTestCase {
         XCTAssertTrue(ChatPage.firstParagraph("Only one.") == ("Only one.", ""))
         XCTAssertEqual(ChatPage.restOfAnswer, "The rest of the answer")
         let full = ChatPage(Fixture.taskTalk, now: now, zone: utc)
+        for line in full.lines {
+            if case .answer(_, _, _, let rest, _) = line { XCTAssertEqual(rest, "", "by default the whole answer is shown, with no fold") }
+        }
         let short = ChatPage(Fixture.taskTalk, now: now, zone: utc, full: false)
         XCTAssertEqual(short.lines.count, full.lines.count)
         for (long, cut) in zip(full.lines, short.lines) {

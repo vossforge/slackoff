@@ -1640,7 +1640,13 @@
      }
     ],
     "days": null,
-    "source": "#alerts"
+    "source": "#alerts",
+    "reaction": {
+     "by": "Dana",
+     "kind": "emoji",
+     "emoji": ":eyes:",
+     "text": "Dana · :eyes:"
+    }
    }
   ]
  },

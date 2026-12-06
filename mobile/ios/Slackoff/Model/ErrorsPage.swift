@@ -23,9 +23,9 @@ struct ErrorsPage: Equatable, Sendable {
         var label: String
     }
 
-    static let filterNames = [("open", "All"), ("new", "Nobody reacted"), ("reacted", "Somebody reacted"), ("mine", "With my mark"), ("hidden", "Hidden")]
+    static let filterNames = [("open", "All"), ("new", "Nobody reacted"), ("reacted", "Taken"), ("mine", "With my mark"), ("hidden", "Hidden")]
     private static let marks = [("on_it", "On it", "I am on it"), ("checked", "Checked", "Checked"), ("fine", "Hide", "Fine, hide")]
-    private static let states = ["new": "Nobody reacted", "reacted": "Somebody reacted", "hidden": "Hidden"]
+    private static let states = ["new": "Nobody reacted", "reacted": "Taken", "hidden": "Hidden"]
 
     init() {}
 
@@ -54,7 +54,7 @@ struct ErrorsPage: Equatable, Sendable {
                 let last = g.alerts.map(\.time).max { (Words.date($0) ?? .distantPast) < (Words.date($1) ?? .distantPast) } ?? ""
                 return ErrorRow(
                     id: g.id, title: g.title, text: g.text, times: "\(g.alerts.count)×", last: Words.ago(last, now: now),
-                    state: kind == "mine" ? Self.marks.first { $0.0 == g.mark }?.2 ?? g.mark : Self.states[kind] ?? "", kind: kind,
+                    state: kind == "mine" ? Self.marks.first { $0.0 == g.mark }?.2 ?? g.mark : kind == "reacted" && !g.taken.isEmpty ? g.taken : Self.states[kind] ?? "", kind: kind,
                     logs: Self.secure(g.logs), alert: Self.secure(g.alerts.first?.link ?? ""),
                     // one press sets a mark, pressing the same one again takes it off
                     marks: kind == "hidden" ? [] : Self.marks.map { mark, label, _ in
@@ -109,7 +109,7 @@ struct ErrorRow: Equatable, Identifiable, Sendable {
     var times: String
     /// "3 hours ago": when it was last raised.
     var last: String
-    /// "Nobody reacted", "Somebody reacted", "Hidden", or the owner's own mark in words.
+    /// "Nobody reacted", who took it ("Anna replied", or "Taken"), "Hidden", or the owner's own mark in words.
     var state: String
     var kind: String // new, reacted, mine, hidden
     var logs: String?

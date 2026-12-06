@@ -249,8 +249,16 @@ function signInSteps(id) {
     command(signInCommand(id)));
 }
 
-/** What the chosen agent has now: how it is signed in, and each connector it lists with its state. */
-export function agentPlugs(id) {
+/** Whether the agent is signed in and every connector it lists is connected: Settings then folds them into one line. */
+export function plugsFine(p) {
+  return !!p && !p.checking && !p.problem && (p.signed === "claude.ai" || p.signed === "yes") && p.list.length > 0 && p.list.every((c) => c.state === "connected");
+}
+
+/**
+ * What the chosen agent has now: how it is signed in, and each connector it lists with its state.
+ * calm: when some connectors do not work, only those are open and the ones that work are folded.
+ */
+export function agentPlugs(id, calm = false) {
   const p = state.snap?.setup?.plugs;
   if (!p || (id && p.engine !== id)) return null;
   const name = AGENTS[p.engine]?.name || "The agent";
@@ -266,15 +274,21 @@ export function agentPlugs(id) {
     h("p", { class: "small" }, h("strong", {}, "Connectors"), looking ? h("span", { class: "muted" }, " · looking…") : null),
     signed ? h("p", { class: "small" }, h("strong", { class: "state-" + signed[0] }, name + ": "), signed[1]) : null,
     p.problem ? h("p", { class: "small warn" }, p.problem) : null,
-    p.list.length ? h("ul", { class: "plain small" }, p.list.map((c) => {
-      const [word, tone] = PLUG[c.state] || ["Listed", ""];
-      return h("li", { class: "line-item" }, h("span", { class: "dot state-" + (tone || "ok") }), " ",
-        c.claudeAI ? c.name.replace(/^claude\.ai /, "") : c.name, c.claudeAI ? h("span", { class: "muted" }, " · from claude.ai") : null,
-        " · ", h("strong", { class: tone ? "state-" + tone : "" }, word));
-    })) : (looking ? null : h("p", { class: "small muted" }, "None")),
+    p.list.length ? plugList(calm ? p.list.filter((c) => c.state !== "connected") : p.list) : (looking ? null : h("p", { class: "small muted" }, "None")),
+    calm && p.list.some((c) => c.state !== "connected") && p.list.some((c) => c.state === "connected")
+      ? fold("plugs:ok", `${p.list.filter((c) => c.state === "connected").length} connected ✓`, () => plugList(p.list.filter((c) => c.state === "connected")), "quiet-fold") : null,
     p.note ? h("p", { class: "small" }, p.note) : null,
     p.signed === "other" ? signInBox(p.engine) : null,
     again);
+}
+
+function plugList(list) {
+  return h("ul", { class: "plain small" }, list.map((c) => {
+    const [word, tone] = PLUG[c.state] || ["Listed", ""];
+    return h("li", { class: "line-item" }, h("span", { class: "dot state-" + (tone || "ok") }), " ",
+      c.claudeAI ? c.name.replace(/^claude\.ai /, "") : c.name, c.claudeAI ? h("span", { class: "muted" }, " · from claude.ai") : null,
+      " · ", h("strong", { class: tone ? "state-" + tone : "" }, word));
+  }));
 }
 
 export function connectionsList(id) {

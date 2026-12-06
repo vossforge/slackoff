@@ -26,8 +26,16 @@ final class PretendServer: Backend, @unchecked Sendable {
         set { lock.withLock { _actAnswer = newValue } }
     }
 
+    private var _actTakes: UInt64 = 0
+    /// How long the server takes to answer what the owner did, in nanoseconds.
+    var actTakes: UInt64 {
+        get { lock.withLock { _actTakes } }
+        set { lock.withLock { _actTakes = newValue } }
+    }
+
     func act(_ action: Action) async throws -> Snapshot {
         lock.withLock { _acted.append(action) }
+        if actTakes > 0 { try? await Task.sleep(nanoseconds: actTakes) }
         return try actAnswer.get()
     }
 
@@ -466,6 +474,65 @@ final class StoreTests: XCTestCase {
         store.pause()
     }
 
+    func testTheRefreshButtonTurnsFromThePressOnUntilTheReadingIsOver() async {
+        let server = server!
+        let clock = MovingClock(Fixture.now)
+        let store = Store(remembered: defaults, clock: { clock.now }, connectTo: { _ in server })
+        _ = await store.connect("127.0.0.1")
+        XCTAssertFalse(store.refreshing)
+        func at(_ time: String, looking: Bool) -> Snapshot {
+            Fixture.changed { tree in
+                tree["fetchedAt"] = time
+                var chat = tree["chat"] as? [String: Any] ?? [:]
+                chat["looking"] = looking
+                tree["chat"] = chat
+            }
+        }
+
+        // pressed: it turns before the server has answered, and Home says it is looking
+        server.actTakes = 300_000_000
+        server.actAnswer = .success(at("2026-12-04T18:58:10Z", looking: true))
+        let pressed = Task { await store.refreshContext() }
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertTrue(store.refreshing, "it turns at once")
+        XCTAssertEqual(store.home?.chatLook?.text, "Looking, about a minute…")
+        XCTAssertEqual(store.home?.chatLook?.looking, true)
+        // the server says it reads: it goes on turning until the reading is over
+        let took = await pressed.value
+        XCTAssertTrue(took)
+        XCTAssertEqual(server.acted, [Action(type: "context.refresh")])
+        XCTAssertTrue(store.refreshing)
+        server.actTakes = 0
+        server.actAnswer = .success(at("2026-12-04T18:58:40Z", looking: false))
+        _ = await store.act(Action(type: "message.sent", id: "m1")) // the next news: the reading is over
+        XCTAssertFalse(store.refreshing, "it stops once the reading is over")
+
+        // the reading was over by the time the server answered: it stops
+        server.actAnswer = .success(at("2026-12-04T18:59:00Z", looking: false))
+        let over = await store.refreshContext()
+        XCTAssertTrue(over)
+        XCTAssertFalse(store.refreshing)
+
+        // the server refuses: it stops, and the refusal is said
+        server.actAnswer = .failure(.refused("Not now"))
+        let refused = await store.refreshContext()
+        XCTAssertFalse(refused)
+        XCTAssertFalse(store.refreshing)
+        XCTAssertEqual(store.notice, Store.Notice(text: "Not now", wrong: true))
+
+        // no answer for three minutes: it stops turning all the same
+        server.actTakes = 2_000_000_000
+        let stuck = Task { await store.refreshContext() }
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertTrue(store.refreshing)
+        clock.now = Fixture.now.addingTimeInterval(181)
+        server.snapshotAnswer = .failure(.unreachable)
+        await store.open() // the clock on the screen moves on
+        XCTAssertFalse(store.refreshing, "three minutes at most")
+        stuck.cancel()
+        store.pause()
+    }
+
     func testTheAppsOwnCodeIsAppliedAndTheAnswerIsShown() async {
         let store = store()
         _ = await store.connect("127.0.0.1")
@@ -560,6 +627,13 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(store.fullAnswers, "whole answers until the owner chooses")
         store.fullAnswers = false
         XCTAssertFalse(self.store().fullAnswers, "the choice is remembered")
+        store.fullAnswers = true
+        XCTAssertTrue(self.store().fullAnswers)
+    }
+
+    func testAnOlderShortChoiceIsNotCarriedOver() {
+        defaults.set(false, forKey: "fullAnswers")
+        XCTAssertTrue(store().fullAnswers, "whole answers, as on the web")
     }
 
     func testWhatTheServerDoesNotTakeIsSaidInWords() async {

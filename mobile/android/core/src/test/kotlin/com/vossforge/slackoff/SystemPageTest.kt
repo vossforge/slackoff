@@ -35,7 +35,7 @@ class ErrorsPageTest {
         assertEquals("Alerts of the last 7 days, read 35 min ago", page.note)
         assertFalse(page.failed)
         assertNull(page.nothing)
-        assertEquals(listOf("All 3", "Nobody reacted 1", "Somebody reacted 1", "With my mark 1", "Hidden 0"), page.filters.map { it.label })
+        assertEquals(listOf("All 3", "Nobody reacted 1", "Taken 1", "With my mark 1", "Hidden 0"), page.filters.map { it.label })
         assertEquals(listOf("payment-timeout", "search-index-lag", "image-resize-oom"), page.rows.map { it.id })
         val first = page.rows[0]
         assertEquals("Payment provider fell asleep mid-payment", first.title)
@@ -49,7 +49,7 @@ class ErrorsPageTest {
         assertEquals(listOf("I am on it", "mine", "9 hours ago"), listOf(page.rows[1].state, page.rows[1].kind, page.rows[1].last))
         assertEquals(listOf(true, false, false), page.rows[1].marks.map { it.on })
         assertEquals("pressing the same mark again takes it off", Action("error.mark", id = "search-index-lag", mark = ""), page.rows[1].marks[0].action)
-        assertEquals(listOf("Somebody reacted", "3 days ago"), listOf(page.rows[2].state, page.rows[2].last))
+        assertEquals(listOf("Dana · :eyes:", "3 days ago"), listOf(page.rows[2].state, page.rows[2].last))
     }
 
     @Test

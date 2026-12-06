@@ -169,7 +169,7 @@ sealed interface CardPiece {
     data class More(val summary: String, val detail: String) : CardPiece
 }
 
-fun homePage(s: Snapshot, now: Instant): HomePage {
+fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val lists = s.derived.home
     val build = Builder(s, now)
     val live = s.derived.live
@@ -225,19 +225,20 @@ fun homePage(s: Snapshot, now: Instant): HomePage {
     val chat = s.chat
     // a failed read warns only when the server's note does: one it tries again by itself is not news
     val warning = chat.warning
+    val looking = chat.looking || refreshing // pressed here: it turns at once, before the server says so
     val looked = when {
-        chat.looking -> "Looking, about a minute…"
+        looking -> "Looking, about a minute…"
         warning != null -> warning
         chat.lookedAt.isEmpty() -> ""
         else -> "Last checked " + Words.ago(chat.lookedAt, now)
     }
-    val warns = !chat.looking && warning != null
+    val warns = !looking && warning != null
     return HomePage(
         summary = summary,
         nothing = idle.takeIf { summary.isEmpty() },
         looked = looked,
         lookFailed = warns,
-        chatLook = ChatLook(looked, warns, chat.looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh))),
+        chatLook = ChatLook(looked, warns, looking, CardButton(ChatLook.TITLE, does = Deed.Send(ChatLook.refresh))),
         live = liveLine,
         errors = s.errorsLead,
         // something is read: the same Home as the test data's, and one line when the owner must act

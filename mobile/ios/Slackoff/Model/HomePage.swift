@@ -187,7 +187,7 @@ enum CardPiece: Equatable, Sendable {
 }
 
 extension HomePage {
-    init(_ s: Snapshot, now: Date) {
+    init(_ s: Snapshot, now: Date, refreshing: Bool = false) {
         let lists = s.derived.home
         let build = Builder(s: s, now: now)
         let live = s.derived.live
@@ -248,11 +248,12 @@ extension HomePage {
 
         // only a chat that is set up and broken is named here; one not set up is Settings' business
         let chat = s.chat, warning = chat.warning
+        let looking = chat.looking || refreshing // pressed here: it turns at once, before the server says so
         chatLook = ChatLook(
-            text: chat.looking ? "Looking, about a minute…"
+            text: looking ? "Looking, about a minute…"
                 : warning.map { "The last look failed: " + $0 }
                 ?? (chat.lookedAt.isEmpty ? "" : "Last checked " + Words.ago(chat.lookedAt, now: now)),
-            wrong: !chat.looking && warning != nil, looking: chat.looking,
+            wrong: !looking && warning != nil, looking: looking,
             button: CardButton(label: ChatLook.again, does: .send(Action(type: "context.refresh"))))
 
         // What to do first comes first: what blocks others, what is broken, what is close to done,

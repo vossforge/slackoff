@@ -457,11 +457,40 @@ function ownWords(text) {
   return [quote.length ? h("blockquote", {}, quote.join("\n")) : null, rest ? h("p", {}, rest) : null];
 }
 
+// A button that starts slow work spins the moment it is pressed, not only once the server says it is working.
+// It stops when the work it started is over, when the server refuses it, or after three minutes at most.
+const PRESS_LIMIT = 3 * 60 * 1000;
+const pressedAt = {}; // key -> { at, seen }: pressedAt, and whether the server has said it is working since
+
+/** Whether the work behind `key` is under way: the server says so, or it was just pressedAt and has not finished. */
+export function underWay(key, busy) {
+  const p = pressedAt[key];
+  if (!p) return !!busy;
+  if (busy) p.seen = true;
+  else if (p.seen || Date.now() - p.at > PRESS_LIMIT) { delete pressedAt[key]; return false; }
+  return true;
+}
+
+/** Send `action` for the button `key`, spinning at once. `busy()` reads whether the server is still at it. */
+export async function press(key, action, busy) {
+  const p = pressedAt[key] = { at: Date.now(), seen: false };
+  changed();
+  setTimeout(() => { if (pressedAt[key] === p) { delete pressedAt[key]; changed(); } }, PRESS_LIMIT);
+  const ok = await act(action);
+  if (pressedAt[key] === p && (!ok || !busy())) { delete pressedAt[key]; changed(); }
+  return ok;
+}
+
+const looking = () => !!state.snap?.chat?.looking;
+
+/** Whether the chat, the code host and the tracker are being read again. */
+export const refreshing = () => underWay("refresh", looking());
+
 /** Reads the chat, the code host and the tracker again. With a label it is a quiet button with words. */
 export function refreshButton(label = "", what = "Read the chat, the code host and the tracker again") {
-  const looking = state.snap.chat.looking;
-  return h("button", { class: (label ? "quiet with-icon" : "icon-button") + (looking ? " spinning" : ""), disabled: looking, title: what, "aria-label": label ? null : what, onclick: () => act({ type: "context.refresh" }) },
-    icon("refresh"), label ? (looking ? "Looking, about a minute…" : label) : null);
+  const busy = refreshing();
+  return h("button", { class: (label ? "quiet with-icon" : "icon-button") + (busy ? " spinning" : ""), disabled: busy, title: what, "aria-label": label ? null : what, onclick: () => press("refresh", { type: "context.refresh" }, looking) },
+    icon("refresh"), label ? (busy ? "Looking, about a minute…" : label) : null);
 }
 
 /**

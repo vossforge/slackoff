@@ -9,7 +9,7 @@
 import { h, link, span } from "./dom.js";
 import { state, act, changed, dialog, notice, signOut, followConversation, isOwn } from "./store.js";
 import { part, setting, input, command, fold, why, noteLine, box, chat, chatTools, themeSwitch } from "./parts.js";
-import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs, agentHelp, connectionsList, tokenForm, isCodeHost, signInBox } from "./setup.js";
+import { AGENTS, CLAUDE_CONNECTORS, inBox, forTerminal, agentPlugs, plugsFine, agentHelp, connectionsList, tokenForm, isCodeHost, signInBox } from "./setup.js";
 import { answerStyle, backupRow, demoTabs, diagnostics, lastNight } from "./pages.js";
 import { can, capsPart, toDemo } from "./own.js";
 import { pickParts } from "./pick.js";
@@ -219,18 +219,21 @@ const OWN = {
     const s = state.snap, st = s.settings, setup = s.setup;
     const agent = AGENTS[setup.engine]?.name || "your agent";
     const check = () => act({ type: "integration.check" }, "Checked");
+    // the agent's connectors: all of them working is one quiet line, the list and the help behind it; a link to the part opens it
+    const plugs = () => [setup.plugs ? agentPlugs(undefined, true) : null,
+      fold("inside", "What to connect, and how", () => h("div", {},
+        h("p", { class: "small" }, `Tracker, chat, mail, calendar and documents are read through ${agent}'s connectors, set up in ${agent}.`),
+        connectionsList(setup.engine)))];
+    if (lit === "connectors") state.open["plugs:all"] ??= true;
     return [
       // what works and what does not; Home says one line at most
-      part("status", lit, "What works", capsPart()),
+      part("status", lit, "What works", capsPart(lit)),
       part("agents", lit, "Agent", agentRows(setup), h("div", { class: "row" }, h("button", { onclick: check }, "Check again"))),
       part("hosts", lit, "Code hosts", hostRows()),
       part("tracker", lit, "Task tracker", trackerPart(st, setup, agent)),
       part("errors", lit, "Errors", alertsPart(st, setup)),
       part("connectors", lit, agent + "'s connectors",
-        setup.plugs ? agentPlugs() : null,
-        fold("inside", "What to connect, and how", () => h("div", {},
-          h("p", { class: "small" }, `Tracker, chat, mail, calendar and documents are read through ${agent}'s connectors, set up in ${agent}.`),
-          connectionsList(setup.engine)))),
+        plugsFine(setup.plugs) ? fold("plugs:all", `${setup.plugs.list.length} connected ✓`, () => h("div", {}, plugs()), "quiet-fold") : plugs()),
     ];
   },
   scope(lit) {

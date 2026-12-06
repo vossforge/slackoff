@@ -42,6 +42,8 @@ data class SystemPage(
     val settings: Lead? = null,
     /** What works and what does not; own data only. Home says one line at most. */
     val works: Works? = null,
+    /** The agent's connectors, when it said which it has; own data only. */
+    val plugs: PlugsPart? = null,
 ) {
     /** The line about how the assistant answers; null where there is no assistant to talk to. */
     fun answers(full: Boolean): String? = answerStyle?.let { Answers.line(full, it) }
@@ -54,6 +56,33 @@ data class SystemPage(
 
     /** `chip`: "In use", "Answers when picked", or nothing. */
     data class AgentRow(val id: String, val name: String, val text: String, val chip: String = "", val button: CardButton? = null)
+
+    /**
+     * The agent's connectors: all of them working ([fine]) is one quiet line; otherwise only the ones that do not work are open.
+     * @property note "Not signed in", or why the list could not be read; empty when neither.
+     */
+    data class PlugsPart(val fine: Boolean, val note: String, val broken: List<PlugRow>, val working: List<PlugRow>) {
+        /** "3 connected ✓". */
+        val line get() = "${working.size} connected ✓"
+
+        /** `word`: "Connected", "Needs a sign-in", "Not answering". */
+        data class PlugRow(val name: String, val word: String)
+
+        companion object {
+            private val WORDS = mapOf("connected" to "Connected", "sign-in" to "Needs a sign-in", "failed" to "Not answering", "off" to "Switched off")
+            private val SIGNED = mapOf("other" to "API key: no claude.ai connectors", "none" to "Not signed in")
+
+            fun of(p: Setup.Plugs): PlugsPart {
+                val row = { c: Setup.Plug -> PlugRow(c.name.removePrefix("claude.ai "), WORDS[c.state] ?: "Listed") }
+                val (working, broken) = p.list.partition { it.state == "connected" }
+                return PlugsPart(
+                    fine = !p.checking && p.problem.isEmpty() && (p.signed == "claude.ai" || p.signed == "yes") && p.list.isNotEmpty() && broken.isEmpty(),
+                    note = p.problem.ifEmpty { SIGNED[p.signed].orEmpty() },
+                    broken = broken.map(row), working = working.map(row),
+                )
+            }
+        }
+    }
 
     data class Fact(val title: String, val text: String = "", val wrong: Boolean = false)
 
@@ -180,6 +209,7 @@ fun systemPage(s: Snapshot, session: SessionInfo?, offline: Boolean, now: Instan
         learned = learnedPart(s, now),
         settings = Lead("Open Settings", Place.Settings),
         works = Own.works(s),
+        plugs = s.setup.plugs?.let(SystemPage.PlugsPart::of),
         insideTitle = "Connect your tools inside $agent",
         inside = "The app reads your tracker, team chat, mail, calendar and documents through $agent's own connectors. " +
             "They are connected in $agent, not here: what is not connected there is not read.",

@@ -75,13 +75,24 @@ export function ownHome() {
     h("div", { class: "row" }, h("button", { onclick: toDemo }, "Test data")));
 }
 
-/** Every part, in Settings under Connections: what needs the owner first, then what works; what is not set up is folded. */
-export function capsPart() {
+/**
+ * Every part, in Settings under Connections. When nothing needs the owner it is one quiet line, the list behind it;
+ * otherwise only what needs them is open, what works is folded, and so is what is not set up.
+ * A link to this part (lit "status") opens the fold.
+ */
+export function capsPart(lit) {
   const ORDER = ["needs", "waits", "ready", "later", "optional"];
   const list = (state.snap.capabilities || []).map((c, i) => [c, i])
     .sort(([a, i], [b, j]) => (ORDER.indexOf(look(a)) - ORDER.indexOf(look(b))) || i - j).map(([c]) => c);
-  const set = list.filter((c) => c.state !== "optional" || c.act), unset = list.filter((c) => c.state === "optional" && !c.act);
-  return [set.map(capRow), unset.length ? fold("caps:unset", `Not set up · ${unset.length}`, () => h("div", {}, unset.map(capRow))) : null];
+  const todo = list.filter((c) => look(c) === "needs" || look(c) === "waits"), works = list.filter((c) => look(c) === "ready");
+  const offered = list.filter((c) => c.state === "optional" && c.act), unset = list.filter((c) => (c.state === "optional" && !c.act) || look(c) === "later");
+  const notSet = unset.length ? fold("caps:unset", `Not set up · ${unset.length}`, () => h("div", {}, unset.map(capRow))) : null;
+  if (lit === "status") state.open["caps:works"] ??= true; // a link to it opens it
+  if (!todo.length && works.length) {
+    return fold("caps:works", "Everything works ✓", () => h("div", {}, works.map(capRow), offered.map(capRow), notSet), "quiet-fold");
+  }
+  return [todo.map(capRow), offered.map(capRow),
+    works.length ? fold("caps:works", `Works · ${works.length}`, () => h("div", {}, works.map(capRow))) : null, notSet];
 }
 
 // A copy is made without a step of the owner's; only one that failed has a button.

@@ -113,6 +113,31 @@ const rows = capsPart();
 const listed = text(rows);
 check(listed.includes("Chat") && listed.includes("Slack: sign-in ended"), "settings: the broken part is not listed");
 check(!listed.includes("The token was revoked") || all(rows).some((e) => e.tag === "details"), "settings: a reason is shown without a toggle");
+// only what needs the owner is open; what works is one fold, and so is what is not set up
+check(listed.includes("Works · 3") && !listed.includes("Pull requests"), "settings: what works is not folded: " + listed);
+// nothing needs the owner: one quiet line, the list behind it, and a link to the part opens it
+state.snap = snap([...ready, cap("errors", "Errors", "optional")]);
+newDrawing();
+let quiet = capsPart(), quietSaid = text(quiet);
+check(quiet.tag === "details" && !quiet.open && quietSaid === "Everything works ✓", "settings, all fine: not one closed line: " + quietSaid);
+state.open = {};
+newDrawing();
+quiet = capsPart("status"); quietSaid = text(quiet);
+check(quiet.open && quietSaid.includes("Pull requests") && quietSaid.includes("Not set up · 1"), "settings, all fine: a link to the part does not open it: " + quietSaid);
+state.open = {};
+
+// the agent's connectors: all working is one line; one that fails is shown alone, the working ones folded
+const { agentPlugs, plugsFine } = await import("../static/js/setup.js");
+const plug = (name, st) => ({ name, state: st });
+const plugs = (list, more = {}) => ({ engine: "claude-code", signed: "claude.ai", checked: true, list, ...more });
+check(plugsFine(plugs([plug("Slack", "connected"), plug("Linear", "connected")])), "connectors: all working is not fine");
+check(!plugsFine(plugs([plug("Slack", "connected"), plug("Linear", "sign-in")])), "connectors: one needing a sign-in is fine");
+check(!plugsFine(plugs([plug("Slack", "connected")], { signed: "none" })) && !plugsFine(plugs([])), "connectors: not signed in, or none, is fine");
+state.snap = snap(ready, {}, { setup: { engine: "claude-code", engines: [{ id: "claude-code" }], plugs: plugs([plug("Slack", "connected"), plug("Linear", "failed"), plug("Notion", "connected")]) } });
+newDrawing();
+const plugSaid = text(agentPlugs(undefined, true));
+check(plugSaid.includes("Linear") && !plugSaid.includes("Slack") && plugSaid.includes("2 connected ✓"), "connectors: the failing one is not alone: " + plugSaid);
+check(text(agentPlugs()).includes("Slack"), "connectors: the full list lost one");
 
 // 5. a message from the chat: always the small × to put it away; a button the app cannot do with the agent's connector is not there
 const asks = { id: "C0ACME01/1772366400.000100", kind: "wants_work", who: "Mia Example", where: "#shop", time: now, text: "Can you fix the cart total?", taskTitle: "Fix the cart total" };
@@ -152,5 +177,17 @@ for (const w of ["missing customer address", "app/invoice.py:42 in create", "bil
 check(!full.includes("No details"), "errors: details there, and still \"No details\"");
 check(all(errorDetails(groups[0])).some((e) => e.tag === "a" && e.getAttribute("href") === "https://acme.sentry.io/issues/4501/"), "errors: no link to the source");
 check(text(errorDetails(groups[3])).includes("No details from #alerts"), "errors: no line that the source gave no details");
+
+// 8. errors: who took one and how is said in its row; "Taken" when the source did not say
+const { errors } = await import("../static/js/pages.js");
+groups.push(
+  { id: "a5", title: "Login is slow", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "#alerts", reaction: { by: "Anna", kind: "reply", text: "Anna replied" } },
+  { id: "a6", title: "Export failed", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "#alerts", reaction: { by: "Ivan", kind: "emoji", emoji: ":eyes:", text: "Ivan · :eyes:" } },
+  { id: "a7", title: "Webhook retried", text: "One alert on 5 December.", reacted: true, alerts: [alert(now)], source: "Sentry (acme/backend)", reaction: { kind: "resolved", mine: true, text: "You reacted" } });
+state.snap = snap(ready, {}, { errors: { groups } });
+const errorsPage = text(errors());
+for (const w of ["Anna replied", "Ivan · :eyes:", "You reacted", "Taken 4"]) check(errorsPage.includes(w), `errors: the page lacks "${w}": ${errorsPage}`);
+check(!errorsPage.includes("Somebody reacted"), "errors: still \"Somebody reacted\"");
+check(errorsPage.split("Taken").length - 1 === 2, "errors: \"Taken\" is the filter and the row whose source did not say who");
 
 if (failed) { console.log(failed + " failed"); process.exit(1); }

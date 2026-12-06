@@ -23,6 +23,7 @@ import com.vossforge.slackoff.model.ChangesPage
 import com.vossforge.slackoff.model.ChatPage
 import com.vossforge.slackoff.model.Conversation
 import com.vossforge.slackoff.model.ErrorsPage
+import com.vossforge.slackoff.model.ChatLook
 import com.vossforge.slackoff.model.HomePage
 import com.vossforge.slackoff.model.Moment
 import com.vossforge.slackoff.model.NoteRead
@@ -114,6 +115,14 @@ sealed class CodeRead {
  * @property notes the notes of projects whose pages were opened, by project and note.
  * @property team the team lead's view as last read, once its page was opened.
  */
+/** A press of a button that starts slow work: when, and whether the server has said it is working since. */
+data class Pressed(val at: Instant, val seen: Boolean = false) {
+    companion object {
+        /** A press that never hears back stops turning after this long. */
+        val LIMIT: Duration = Duration.ofMinutes(3)
+    }
+}
+
 data class Shown(
     val address: ServerAddress? = null,
     val snapshot: Snapshot? = null,
@@ -140,11 +149,18 @@ data class Shown(
     val knowledgeOpen: Boolean = false,
     /** Why notifications could not be turned on, or why they went off; null when nothing went wrong. */
     val notifyProblem: String? = null,
+    /** Reading everything again was pressed and has not finished; the button turns from the press on, not only once the server says so. */
+    val refreshPressed: Pressed? = null,
 ) {
     val needsLogin get() = session?.needsLogin ?: false
 
+    /** Reading the chat, the code host and the tracker again is under way: the server says so, or it was just pressed (three minutes at most). */
+    val refreshing: Boolean
+        get() = snapshot?.chat?.looking == true ||
+            refreshPressed != null && Duration.between(refreshPressed.at, now) < Pressed.LIMIT
+
     /** Home in words, as of now. */
-    val home: HomePage? get() = snapshot?.let { homePage(it, now) }
+    val home: HomePage? get() = snapshot?.let { homePage(it, now, refreshing) }
 
     /** The owner's projects in words; with `all`, every project in short. */
     fun projects(all: Boolean = false): ProjectsPage = snapshot?.let { projectsPage(it, all) } ?: ProjectsPage()
@@ -571,6 +587,18 @@ class Store(
     /** Sends one thing the owner did. Says whether the server took it; a refusal is always put into words. */
     suspend fun act(action: Action, done: String? = null, undo: Action? = null): Boolean = sent(done, undo) { act(action) }
 
+    /**
+     * Reads the chat, the code host and the tracker again. The button turns at once; it stops when the
+     * server has read them, when it refuses (said as any refusal), or after three minutes at most.
+     */
+    suspend fun refreshContext(): Boolean {
+        val press = Pressed(clock())
+        change { copy(refreshPressed = press, now = press.at) }
+        val ok = act(ChatLook.refresh)
+        change { if (refreshPressed?.at == press.at && (!ok || snapshot?.chat?.looking != true)) copy(refreshPressed = null) else this }
+        return ok
+    }
+
     /** Applies the assistant's change to the app's own code ("apply"), or forgets a failed try ("dismiss"). */
     suspend fun applyCode(what: String): Boolean = sent(null, null) { applyCode(what) }
 
@@ -779,7 +807,11 @@ class Store(
         if (isLate(snap, shown.value.snapshot)) return
         val at = clock()
         lastHeard = at
-        change { copy(snapshot = snap, session = session?.copy(mode = snap.app.mode), offline = false, loaded = true, now = at) }
+        change {
+            // a press of the refresh button lasts until the server has been seen reading and then stops
+            val press = refreshPressed?.let { if (snap.chat.looking) it.copy(seen = true) else if (it.seen) null else it }
+            copy(snapshot = snap, session = session?.copy(mode = snap.app.mode), offline = false, loaded = true, now = at, refreshPressed = press)
+        }
         rereadChanges()
     }
 

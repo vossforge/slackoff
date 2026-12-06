@@ -807,6 +807,20 @@ type ErrorGroup struct {
 	// the error, nil when it said nothing more than the title.
 	Source string       `json:"source"`
 	Detail *ErrorDetail `json:"detail,omitempty"`
+	// Reaction is who took the error where it was raised, and how; nil
+	// when the source did not say (Reacted may still be true).
+	Reaction *ErrorReaction `json:"reaction,omitempty"`
+}
+
+// ErrorReaction is the last reaction to an error where it was raised.
+type ErrorReaction struct {
+	By    string `json:"by,omitempty"`    // the person's name as the source shows it
+	Kind  string `json:"kind"`            // emoji, reply, acknowledged, assigned, resolved, commented
+	Emoji string `json:"emoji,omitempty"` // as :eyes:, for an emoji
+	Mine  bool   `json:"mine,omitempty"`  // the owner's own
+	// Text says it in a few words for the pages: "Anna replied",
+	// "Ivan · :eyes:", "You reacted".
+	Text string `json:"text"`
 }
 
 // ErrorDay is how many alerts of one error came on one day.
