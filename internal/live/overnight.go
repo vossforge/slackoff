@@ -49,6 +49,7 @@ func (l *Live) Night(stop <-chan struct{}) {
 			return
 		case <-t.C:
 			l.nightTick(l.o.Now())
+			l.knowledgeTick(l.o.Now())
 		}
 	}
 }

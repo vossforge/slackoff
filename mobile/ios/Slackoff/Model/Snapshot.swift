@@ -781,6 +781,33 @@ struct Project: Decodable, Equatable, Sendable {
     var briefWriting = false
     /// Why the last overview asked for could not be written.
     var briefError = ""
+    /// The owner's own note about the project, from the connected notes; nil when none matches.
+    var own: OwnNote?
+
+    /// The note the project goes with: the one found or chosen, and the ones to choose among when several match.
+    struct OwnNote: Decodable, Equatable, Sendable {
+        var path = ""
+        var text = ""
+        /// The owner chose it on the project page.
+        var chosen = false
+        var choices: [String] = []
+
+        init(path: String = "", text: String = "", chosen: Bool = false, choices: [String] = []) {
+            self.path = path
+            self.text = text
+            self.chosen = chosen
+            self.choices = choices
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            path = c.read("path", or: "")
+            text = c.read("text", or: "")
+            chosen = c.read("chosen", or: false)
+            choices = c.read("choices", or: [])
+        }
+    }
+
     /// Where it was found: "tracker", "document", or both.
     var from: [String] = []
     /// What a document of the owner's tells of it; nil when none does.
@@ -944,6 +971,7 @@ struct Project: Decodable, Equatable, Sendable {
         nextMeeting = c.read("nextMeeting", or: nil)
         briefWriting = c.read("briefWriting", or: false)
         briefError = c.read("briefError", or: "")
+        own = c.read("own", or: nil)
         from = c.read("from", or: [])
         known = c.read("known", or: nil)
         decisionsThisWeek = c.read("decisionsThisWeek", or: [])
@@ -1028,6 +1056,8 @@ struct WorkTask: Decodable, Equatable, Sendable {
     var documents: [Document] = []
     /// What closing the task would remove from the computer; nil where a task cannot be closed from the app.
     var closing: Closing?
+    /// The owner's notes that went with the assistant's work on it.
+    var knowledgeNotes: [String] = []
 
     struct Artefact: Decodable, Equatable, Sendable {
         var kind = ""
@@ -1061,6 +1091,7 @@ struct WorkTask: Decodable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Field.self)
         key = c.read("key", or: "")
+        knowledgeNotes = c.read("knowledgeNotes", or: [])
         project = c.read("project", or: "")
         parentTitle = c.read("parentTitle", or: "")
         trackerState = c.read("trackerState", or: "")
@@ -1694,6 +1725,8 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
     var testing = false
     /// The assistant's last report on its tests; nil when there is none.
     var tested: TestReport?
+    /// The owner's notes that went with the assistant's review.
+    var knowledgeNotes: [String] = []
     /// Asked of a team the owner is in, not in person: shown quietly, it waits for nobody in particular.
     var forTeam = false
 
@@ -1747,6 +1780,7 @@ struct ReviewRequest: Decodable, Equatable, Sendable {
         tickets = c.read("tickets", or: [])
         link = c.read("link", or: "")
         testing = c.read("testing", or: false)
+        knowledgeNotes = c.read("knowledgeNotes", or: [])
         tested = c.read("tested", or: nil)
         forTeam = c.read("forTeam", or: false)
         id = c.read("id", or: "")

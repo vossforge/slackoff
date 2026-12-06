@@ -176,6 +176,7 @@ private fun ColumnScope.TaskContent(page: TaskPage) {
             page.doing?.let { Text(it, style = Type.body) }
             page.tests?.let { Text(it, style = Type.body, color = if (page.testsFailed) palette.warn else palette.soft) }
             for (n in page.notes) Text("• $n", style = Type.body, color = palette.soft)
+            if (page.notesWent.isNotEmpty()) Text(page.notesWent, style = Type.small, color = palette.soft)
             for (line in page.did) Text(line, style = Type.body)
         }
     }

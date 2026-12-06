@@ -239,9 +239,9 @@ func (l *Live) study(id string) error {
 	if !ok {
 		return refuse("%s was not found on this machine", engine.Name)
 	}
-	rules, err := playbook.Rules(playbook.General, "") // the notes are read by agents, so the owner's taste in answers does not apply
+	rules, also, err := l.rulesFor(playbook.General, "") // the notes are read by agents, so the owner's taste in answers does not apply
 	if err != nil {
-		return refuse("the assistant's rules could not be read")
+		return err
 	}
 	ctx, tk, err := l.begin(scopeLearning, "Studying your repositories")
 	if err != nil {
@@ -250,7 +250,7 @@ func (l *Live) study(id string) error {
 	// The strongest model reads the code: a wrong rule here is repeated in every task.
 	use, _ := l.choose(engine.ID, playbook.Review, playbook.Signs{}, playbook.Choice{})
 	reader := job{scope: scopeLearning, engine: engine, program: program, kind: playbook.General, access: runner.ReadOnly,
-		work: playbook.Review, rules: rules, model: use.Model, effort: use.Effort}
+		work: playbook.Review, rules: rules, also: also, model: use.Model, effort: use.Effort}
 	writer := reader
 	writer.model, writer.effort, writer.work = "", "", playbook.Words
 	if g, known := agents.Known(playbook.Writer(engine.ID, l.hasGemini())); known && g.ID != engine.ID {
@@ -428,7 +428,7 @@ func (l *Live) studyChat(ctx context.Context, tk *talk, asked bool) {
 		return
 	}
 	l.studies(tk, "How you write in the chat")
-	answer, err := l.chatRun(ctx, at, playbook.General, "", fmt.Sprintf(chatStyleRequest, strings.Join(at.use, ", "), chatSample), nil, chatTimeout)
+	answer, err := l.chatRun(ctx, at, playbook.General, plainRules(playbook.General), nil, fmt.Sprintf(chatStyleRequest, strings.Join(at.use, ", "), chatSample), nil, chatTimeout)
 	if ctx.Err() != nil {
 		return
 	}

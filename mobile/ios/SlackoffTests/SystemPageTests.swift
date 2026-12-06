@@ -358,6 +358,46 @@ final class SystemPageTests: XCTestCase {
         XCTAssertTrue(wrong.opensByItself, "a problem to read opens the fold whatever was remembered")
     }
 
+    func testAConnectedNotesFolderSaysWhenItWasReadAndCanBeReadAgain() throws {
+        func box(_ change: @escaping (inout [String: Any]) -> Void) throws -> KnowledgeBox {
+            try XCTUnwrap(SystemPage(Fixture.ownChanged { tree in
+                var k = tree["knowledge"] as! [String: Any]
+                change(&k)
+                tree["knowledge"] = k
+            }, session: nil, offline: false, now: ownNow).knowledge)
+        }
+        let none = try box { _ in }
+        XCTAssertNil(none.folder, "an older server sends no folder")
+        let linked = try box { k in
+            var copy = (k["archives"] as! [[String: Any]])[0]
+            copy["id"] = "notes"
+            copy["folder"] = "/srv/notes"
+            copy["files"] = 12
+            k["archives"] = (k["archives"] as! [[String: Any]]) + [copy]
+            k["folder"] = ["path": "/srv/notes", "readAt": "2026-03-01T11:00:00Z", "every": 30]
+            k["main"] = ["notes/projects", "notes/decisions"]
+        }
+        let f = try XCTUnwrap(linked.folder)
+        XCTAssertEqual(f.path, "/srv/notes")
+        XCTAssertTrue(f.text.hasPrefix("12 files · read "), f.text)
+        XCTAssertTrue(f.text.hasSuffix("read again every 30 minutes; never changed"), f.text)
+        XCTAssertEqual(f.main, "Main folders: notes/projects, notes/decisions")
+        XCTAssertEqual(f.sync?.does, .send(Action(type: "knowledge.sync")))
+        XCTAssertEqual(f.disconnect?.does, .send(Action(type: "knowledge.remove", id: "notes")))
+        XCTAssertFalse(linked.archives.contains { $0.id == "notes" }, "the folder's copy is not listed as an upload")
+        XCTAssertFalse(linked.opensByItself)
+
+        let failing = try box { k in
+            k["folder"] = ["path": "/srv/notes", "problem": "The folder could not be read."]
+            k["syncing"] = true
+        }
+        XCTAssertEqual(failing.folder?.problem, "▲ The folder could not be read.")
+        XCTAssertEqual(failing.folder?.text, "not read yet")
+        XCTAssertNil(failing.folder?.sync, "no second reading while one runs")
+        XCTAssertEqual(failing.folder?.syncing, "Reading the folder…")
+        XCTAssertTrue(failing.opensByItself)
+    }
+
     func testWhatWorksIsListedWithWhatNeedsTheOwnerFirst() {
         let page = SystemPage(Fixture.ownChanged { tree in
             tree["capabilities"] = [

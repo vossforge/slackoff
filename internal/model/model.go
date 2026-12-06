@@ -130,6 +130,9 @@ type Project struct {
 	Documents    []Document `json:"documents"`
 	BriefWriting bool       `json:"briefWriting,omitempty"`
 	BriefError   string     `json:"briefError,omitempty"`
+	// Own is the owner's own note about the project, from what they gave
+	// the assistant to know; absent when none could be found.
+	Own *ProjectNote `json:"own,omitempty"`
 	// From says where the project was found, quietly shown on it:
 	// FromTracker, FromDocument, or both. Empty for a repository that stands
 	// for the project of the tasks begun in it, and in older answers.
@@ -137,6 +140,16 @@ type Project struct {
 	// Known is what the owner's documents say of it; nil when they say
 	// nothing.
 	Known *KnownProject `json:"known,omitempty"`
+}
+
+// ProjectNote is the owner's own note about a project and how it was found.
+type ProjectNote struct {
+	Path   string `json:"path"`             // on the shelf: notes/projects/shop.md; empty while the owner should choose
+	Text   string `json:"text,omitempty"`   // what it says, cut short
+	Chosen bool   `json:"chosen,omitempty"` // the owner chose it
+	// Choices are the notes the owner may pick from: the ones that could
+	// be it when there are several, else the project notes there are.
+	Choices []string `json:"choices"`
 }
 
 // Where a project was found.
@@ -317,6 +330,9 @@ type Task struct {
 	// Closing says what closing the task would remove from this machine;
 	// absent where a task cannot be closed from the app.
 	Closing *Closing `json:"closing,omitempty"`
+	// KnowledgeNotes are the owner's notes that went with the last request
+	// about the task, as paths in what they gave the assistant to know.
+	KnowledgeNotes []string `json:"knowledgeNotes,omitempty"`
 }
 
 // Closing is what the owner is told before a task is closed. Safe: nothing
@@ -633,8 +649,11 @@ type ReviewRequest struct {
 	Host             string         `json:"host,omitempty"` // the code host it was read from, as shown to the owner
 	Diff             string         `json:"diff,omitempty"`
 	Tickets          []string       `json:"tickets"`
-	Testing          bool           `json:"testing,omitempty"` // the assistant runs its tests and lint right now
-	Tested           *TestReport    `json:"tested,omitempty"`  // its last report
+	// KnowledgeNotes are the owner's notes that went with the review, as
+	// paths in what they gave the assistant to know.
+	KnowledgeNotes []string    `json:"knowledgeNotes,omitempty"`
+	Testing        bool        `json:"testing,omitempty"` // the assistant runs its tests and lint right now
+	Tested         *TestReport `json:"tested,omitempty"`  // its last report
 	// ForTeam: asked of a team the owner is in, not of the owner in person;
 	// it is shown, quietly, and does not wait for the owner.
 	ForTeam bool `json:"forTeam,omitempty"`
@@ -1619,6 +1638,22 @@ type Knowledge struct {
 	// is one of the projects shown, the tracker's of the same name or
 	// tickets, or one of its own (MergeKnown).
 	Projects []KnownProject `json:"projects,omitempty"`
+	// Folder is the folder of notes on this machine the knowledge is read
+	// from, when the owner connected one; it is read, never changed.
+	Folder  *KnowledgeFolder `json:"folder,omitempty"`
+	Syncing bool             `json:"syncing,omitempty"` // the folder is being read again now
+	// Main are the folders the owner marked as main: they come first and
+	// are read in full. Folders are those that can be marked.
+	Main    []string `json:"main"`
+	Folders []string `json:"folders"`
+}
+
+// KnowledgeFolder is the owner's notes folder the knowledge is read from.
+type KnowledgeFolder struct {
+	Path    string     `json:"path"`
+	ReadAt  *time.Time `json:"readAt"`            // when it was last read
+	Every   int        `json:"every"`             // minutes between readings
+	Problem string     `json:"problem,omitempty"` // why the last reading failed
 }
 
 // Learned is what an assistant wrote down after studying the owner's
@@ -1653,6 +1688,7 @@ type KnowledgeArchive struct {
 	Skipped int       `json:"skipped"`        // left out: not text, too large, or unsafe
 	Left    []LeftOut `json:"left,omitempty"` // the first of them, each with why
 	Added   time.Time `json:"added"`
+	Folder  string    `json:"folder,omitempty"` // the folder on this machine it is a copy of
 }
 
 // LeftOut is a file of an archive that was not kept, and why.

@@ -53,6 +53,8 @@ type state struct {
 	// demo shows it; turned off later, it stays off. A state saved before
 	// the demo showed it has none and is turned on once.
 	TeamShown bool `json:"teamShown,omitempty"`
+	// ProjectNotes are the notes the owner chose as their projects' own, by project.
+	ProjectNotes map[string]string `json:"projectNotes,omitempty"`
 	// Stowed are the projects the owner hid, with their tasks, to be shown
 	// again as they were.
 	Stowed      []model.Project `json:"stowed,omitempty"`
@@ -194,6 +196,7 @@ func (m *Mock) Facts() model.Facts {
 		for j := range f.Projects[i].Notes {
 			f.Projects[i].Notes[j].Markdown = ""
 		}
+		f.Projects[i].Own = m.ownNote(f.Projects[i])
 	}
 	if f.Knowledge != nil { // the projects the notes tell of are projects too
 		model.MergeKnown(&f, f.Knowledge.Projects)
@@ -1706,6 +1709,18 @@ func (m *Mock) do(a action.Action) error {
 
 	case "knowledge.read":
 		return m.readKnowledge()
+
+	case "knowledge.folder":
+		return m.linkFolder(a.Text)
+
+	case "knowledge.sync":
+		return m.syncFolder()
+
+	case "knowledge.main":
+		return m.markMain(a.Text)
+
+	case "project.note":
+		return m.chooseNote(a.Scope, a.Text)
 
 	case "learn.study":
 		return m.study(a.ID)

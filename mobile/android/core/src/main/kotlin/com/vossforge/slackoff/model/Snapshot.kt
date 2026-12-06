@@ -106,6 +106,7 @@ data class Snapshot(
                     artefacts = t.list("artefacts") { Artefact(it.text("kind"), it.text("label"), it.text("link"), it.text("date"), it.text("mentionedIn")) },
                     documents = t.list("documents") { it.document() },
                     closing = (t["closing"] as? JsonObject)?.let { Closing(it.flag("safe"), it.text("text")) },
+                    knowledgeNotes = t.texts("knowledgeNotes"),
                 )
             },
             pullRequests = o.list("pullRequests", ::pullRequest),
@@ -130,7 +131,7 @@ data class Snapshot(
                     drafts = r.list("drafts") { Draft(it.text("id"), it.text("file"), it.number("line"), it.text("side"), it.text("text"), it.flag("mine")) },
                     description = r.text("description"), headCommit = r.text("headCommit"), stale = r.flag("stale"),
                     summaryForAuthor = r.text("summaryForAuthor"), tickets = r.texts("tickets"), link = r.text("link"),
-                    testing = r.flag("testing"), tested = testReport(r["tested"]), forTeam = r.flag("forTeam"),
+                    testing = r.flag("testing"), tested = testReport(r["tested"]), forTeam = r.flag("forTeam"), knowledgeNotes = r.texts("knowledgeNotes"),
                 )
             },
             askedMissing = o.part("codeHost").text("asked"),
@@ -268,9 +269,11 @@ data class Snapshot(
             },
             knowledge = (o["knowledge"] as? JsonObject)?.let { k ->
                 Knowledge(
-                    archives = k.list("archives") { Knowledge.Archive(it.text("id"), it.text("name"), it.number("files"), it.long("bytes"), it.number("skipped"), it.text("added")) },
+                    archives = k.list("archives") { Knowledge.Archive(it.text("id"), it.text("name"), it.number("files"), it.long("bytes"), it.number("skipped"), it.text("added"), it.text("folder")) },
                     summary = k.text("summary"), summaryAt = k.text("summaryAt"), stale = k.flag("stale"), reading = k.flag("reading"),
                     problem = k.text("problem"), maxUpload = k.long("maxUpload"), pretend = k.flag("pretend"),
+                    folder = (k["folder"] as? JsonObject)?.let { f -> Knowledge.Folder(f.text("path"), f.text("readAt"), f.number("every"), f.text("problem")) },
+                    syncing = k.flag("syncing"), main = k.texts("main"),
                 )
             },
             learned = (o["learned"] as? JsonObject)?.let { l ->
@@ -373,8 +376,18 @@ data class Knowledge(
     val maxUpload: Long = 0,
     /** The test data: a chosen file stays on the phone, and only its name and size are sent. */
     val pretend: Boolean = false,
+    /** The owner's notes folder on the server's machine, read and never changed; null when none is connected. */
+    val folder: Folder? = null,
+    /** The folder is being read again now. */
+    val syncing: Boolean = false,
+    /** The folders the owner marked as main: read first and in full. */
+    val main: List<String> = emptyList(),
 ) {
-    data class Archive(val id: String, val name: String, val files: Int, val bytes: Long, val skipped: Int, val added: String)
+    /** [folder] is set on the archive that is a copy of the notes folder. */
+    data class Archive(val id: String, val name: String, val files: Int, val bytes: Long, val skipped: Int, val added: String, val folder: String = "")
+
+    /** Where the notes folder is, when it was last read, how often it is read again, and why the last reading failed. */
+    data class Folder(val path: String, val readAt: String = "", val every: Int = 0, val problem: String = "")
 }
 
 /**
@@ -622,6 +635,8 @@ data class Project(
     val briefWriting: Boolean = false,
     /** Why the last overview asked for could not be written. */
     val briefError: String = "",
+    /** The project's own note from what the owner gave the assistant to know; null when there is none to show or choose. */
+    val own: OwnNote? = null,
     /** Where it was found: "tracker", "document", or both. */
     val from: List<String> = emptyList(),
     /** What a document of the owner's tells of it; null when none does. */
@@ -636,6 +651,15 @@ data class KnownProject(
     val tickets: List<String> = emptyList(),
     val people: List<String> = emptyList(),
 )
+
+/**
+ * A project's own note among the owner's notes.
+ *
+ * @property path where it is among them; empty while the owner has to choose among [choices].
+ * @property chosen the owner chose it; else the app found it by the project's name or key.
+ * @property choices the notes the owner may choose from.
+ */
+data class OwnNote(val path: String = "", val text: String = "", val chosen: Boolean = false, val choices: List<String> = emptyList())
 
 /**
  * Something to read about a project or a task: a Drive file, a ticket's attachment, a file of the code, a note, a page.
@@ -741,6 +765,8 @@ data class WorkTask(
     val documents: List<Document> = emptyList(),
     /** What closing it now would mean; null when the server says nothing. */
     val closing: Closing? = null,
+    /** The owner's notes that went with the assistant's last request about it. */
+    val knowledgeNotes: List<String> = emptyList(),
 )
 
 data class Artefact(val kind: String, val label: String, val link: String, val date: String = "", val mentionedIn: String = "")
@@ -1024,6 +1050,8 @@ data class ReviewRequest(
     val testing: Boolean = false,
     /** The assistant's last report on its tests. */
     val tested: TestReport? = null,
+    /** The owner's notes that went with the assistant's review. */
+    val knowledgeNotes: List<String> = emptyList(),
     /** Asked of a team the owner is in, not in person: shown quietly, it waits for nobody in particular. */
     val forTeam: Boolean = false,
 )
@@ -1250,6 +1278,7 @@ private fun JsonObject.project() = Project(
     notes = list("notes") { ProjectNote(it.text("id"), it.text("title"), it.text("updated"), it.text("task"), it.flag("writing")) },
     documents = list("documents") { it.document() },
     briefWriting = flag("briefWriting"), briefError = text("briefError"),
+    own = (this["own"] as? JsonObject)?.let { OwnNote(it.text("path"), it.text("text"), it.flag("chosen"), it.texts("choices")) },
     from = texts("from"),
     known = (this["known"] as? JsonObject)?.let { KnownProject(it.text("name"), it.text("goal"), it.text("file"), it.texts("tickets"), it.texts("people")) },
     brief = (this["brief"] as? JsonObject)?.let { b ->

@@ -135,9 +135,20 @@ data class ProjectPage(
     val overviewError: String = "",
     /** Puts the project away: it leaves every page and is not proposed again. */
     val hide: Action? = null,
+    /** The project's own note among the owner's notes, quietly; null when there is none to show or choose. */
+    val ownNote: OwnNoteLine? = null,
     /** Where the project was found, said quietly; null when nothing says. */
     val source: Source? = null,
 ) {
+    /**
+     * [label] is "Note: projects/shop.md", opened in place to [text]; empty while the owner has to
+     * pick one of [choices]. [free] leaves the choice to the app again.
+     */
+    data class OwnNoteLine(val label: String, val text: String, val choices: List<Choice> = emptyList(), val free: Choice? = null)
+
+    /** One note the owner may choose; [on] is the one chosen now. */
+    data class Choice(val label: String, val on: Boolean, val action: Action)
+
     /**
      * @property from "From the tracker · a document: notes/x.md".
      * @property goal what the document says it is for, when the page does not say it already.
@@ -347,8 +358,34 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
         overviewWriting = p.briefWriting,
         overviewError = p.briefError,
         hide = Action("pick.set", scope = "shown", id = id, mode = "hidden"),
+        ownNote = p.own?.let { ownNoteLine(id, it) },
     )
 }
+
+/** The words for letting the app find a project's note again. */
+const val LET_APP_FIND = "Let the app find it"
+
+/**
+ * A project's own note as its page shows it. The choices are offered while the owner has to choose,
+ * once the owner chose, and when several notes could be it.
+ */
+internal fun ownNoteLine(project: String, n: OwnNote): ProjectPage.OwnNoteLine? {
+    if (n.path.isEmpty() && n.choices.isEmpty()) return null
+    fun choose(path: String) = Action("project.note", scope = project, text = path)
+    val offered = if (n.path.isEmpty() || n.chosen || n.choices.size > 1) n.choices else emptyList()
+    return ProjectPage.OwnNoteLine(
+        label = if (n.path.isEmpty()) "" else "Note: " + notePath(n.path),
+        text = n.text,
+        choices = offered.map { ProjectPage.Choice(it, it == n.path, choose(it)) },
+        free = if (n.chosen) ProjectPage.Choice(LET_APP_FIND, false, choose("")) else null,
+    )
+}
+
+/** A note's path without its archive's name in front: "projects/shop.md". */
+internal fun notePath(path: String): String = if (path.count { it == '/' } >= 2) path.substringAfter('/') else path
+
+/** The owner's notes that went with the assistant's request, in one quiet line; empty for none. */
+fun notesWent(paths: List<String>): String = if (paths.isEmpty()) "" else "With your notes: " + paths.joinToString(", ")
 
 /** A note of a project as the server gives it at `api/note`. */
 data class NoteText(val title: String = "", val updated: String = "", val markdown: String = "") {

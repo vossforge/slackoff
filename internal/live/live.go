@@ -143,6 +143,8 @@ type Live struct {
 	drafting   map[string]bool          // the chat messages the assistant writes a reply to right now
 	contexts   chatContexts             // the messages around a chat message, read when the owner opens it
 	reruns     map[string]rerun         // the pull requests whose checks the owner asked to run again
+	placed     map[string][]string      // the project of each task begun in the app
+	syncing    bool                     // the owner's notes folder is being read again right now
 
 	// tested is the assistant's last test report per pull request.
 	tested map[string]model.TestReport
@@ -435,6 +437,7 @@ func (l *Live) Facts() model.Facts {
 	l.knowledge(&f, &in)
 	l.learnedFacts(&f)
 	l.documentFacts(&f)
+	l.projectNotes(&f)
 	l.overviewFacts(&f)
 	l.hideProjects(&f)
 	setupKinds(setup, chosen)
@@ -603,6 +606,14 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.removeKnowledge(a.ID)
 	case "knowledge.read":
 		err = l.readKnowledge()
+	case "knowledge.folder":
+		err = l.linkFolder(a.Text)
+	case "knowledge.sync":
+		err = l.syncFolder(true)
+	case "knowledge.main":
+		err = l.markMain(a.Text)
+	case "project.note":
+		err = l.chooseNote(a.Scope, a.Text)
 	case "learn.study":
 		err = l.study(a.ID)
 	case "learn.edit":

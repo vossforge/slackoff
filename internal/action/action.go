@@ -203,6 +203,10 @@ var specs = map[string]spec{
 	"knowledge.try":    {need: []string{"text"}, cut: 200}, // the test data's stand-in for giving a file: its name, and its size in bytes
 	"knowledge.remove": {need: []string{"id"}},
 	"knowledge.read":   {},
+	// a folder of notes on this machine, read and never changed: its full path; then read again now; and the folders that come first, one per line
+	"knowledge.folder": {need: []string{"text"}, max: 1000},
+	"knowledge.sync":   {},
+	"knowledge.main":   {max: 4000},
 	// study the repositories and the reviews in them; with an id, one note again
 	"learn.study": {},
 	// the owner's own wording of one note; an empty text removes it
@@ -226,6 +230,8 @@ var specs = map[string]spec{
 	"document.write": {need: []string{"scope", "mode"}, cut: CutMessage, max: MaxBody, picker: true, special: checkDocument},
 	// the overview of a project written by the assistant, which only reads; asked again, written anew
 	"project.overview": {need: []string{"scope"}, picker: true},
+	// which of the owner's notes is the project's own; an empty text lets the app find it
+	"project.note": {need: []string{"scope"}, max: 1000},
 	// a reply written by the assistant for the owner to edit (text: a hint, optional), and an emoji on the message
 	"chat.draft": {need: []string{"id"}, cut: CutMessage, max: MaxBody, picker: true},
 	"chat.react": {need: []string{"id", "text"}, special: checkReaction},

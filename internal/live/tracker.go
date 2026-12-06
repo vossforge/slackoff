@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vossforge/slackoff/internal/model"
+	"github.com/vossforge/slackoff/internal/store"
 )
 
 // This file reads the owner's tasks from the tracker connected inside the
@@ -652,6 +653,7 @@ func (l *Live) placeOwnTasks(f *model.Facts, own map[string]string) {
 		}
 	}
 	added := map[string]bool{}
+	defer l.keepPlaced(f, own)
 	for i := range f.Tasks {
 		t := &f.Tasks[i]
 		repo, mine := own[t.Key]
@@ -679,6 +681,32 @@ func (l *Live) placeOwnTasks(f *model.Facts, own map[string]string) {
 			f.Projects = append(f.Projects, model.Project{ID: repo, Name: repo, DecisionsThisWeek: []model.Decision{}, Notes: []model.KnowledgeNote{}})
 		}
 	}
+}
+
+// keepPlaced remembers the project each task begun in the app was put in,
+// by its id and its name, so the owner's notes about it can go along.
+func (l *Live) keepPlaced(f *model.Facts, own map[string]string) {
+	names := map[string]string{}
+	for _, p := range f.Projects {
+		names[p.ID] = p.Name
+	}
+	placed := map[string][]string{}
+	for _, t := range f.Tasks {
+		if _, mine := own[t.Key]; mine && t.Project != "" {
+			placed[t.Key] = []string{t.Project, names[t.Project]}
+		}
+	}
+	l.mu.Lock()
+	l.placed = placed
+	l.mu.Unlock()
+}
+
+// placedIn is the project a task begun in the app was put in, by its id and
+// name, with its repository's name.
+func (l *Live) placedIn(t store.Task) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string{t.Repo}, l.placed[t.Key]...)
 }
 
 // pullRepo is the repository's short name in a pull request's address, in

@@ -276,19 +276,27 @@ const chatNotKnown = "the team chat's tools are not known yet: they are learned 
 // errNotDone is a reply or a reaction the agent says it could not make.
 var errNotDone = errors.New("not done")
 
+// plainRules are the rules of a kind of work without what the owner gave
+// the assistant to know: for reads whose answer is data for the app, where
+// the summary would only cost. chatRun reads them itself when they are "".
+func plainRules(kind playbook.Kind) string {
+	rules, _ := playbook.Rules(kind, "")
+	return rules
+}
+
 // chatRun asks the agent to do one thing in the chat and answers the JSON
 // object it gave. send names the one tool that changes something it may use.
-func (l *Live) chatRun(ctx context.Context, at chatPlace, kind playbook.Kind, rules, prompt string, send []string, timeout time.Duration) ([]byte, error) {
+func (l *Live) chatRun(ctx context.Context, at chatPlace, kind playbook.Kind, rules string, also []string, prompt string, send []string, timeout time.Duration) ([]byte, error) {
 	if rules == "" {
 		var err error
-		if rules, err = playbook.Rules(kind, ""); err != nil {
-			return nil, refuse("the assistant's rules could not be read")
+		if rules, also, err = l.rulesFor(kind, ""); err != nil {
+			return nil, err
 		}
 		rules += l.myRules(kind)
 	}
 	choice, _ := l.choose(at.engine.ID, playbook.Bulk, playbook.Signs{}, playbook.Choice{})
 	res, err := l.o.Run(ctx, runner.Request{Engine: at.engine.ID, Program: at.program, Dir: l.o.WorkDir, Prompt: prompt, Rules: rules, Model: choice.Model, Effort: choice.Effort,
-		Access: runner.ReadOnly, Connectors: at.use, Tools: at.tools, Send: send, Timeout: timeout, Env: l.agentEnv(at.engine.ID)}, func(string) {})
+		Access: runner.ReadOnly, Also: also, Connectors: at.use, Tools: at.tools, Send: send, Timeout: timeout, Env: l.agentEnv(at.engine.ID)}, func(string) {})
 	l.ran(at.engine.ID, res, err)
 	switch {
 	case errors.Is(err, runner.ErrSignIn):
@@ -315,7 +323,7 @@ func (l *Live) sendInChat(tool, what string) error {
 		return refuse("the team chat's connector cannot do this")
 	}
 	prompt := fmt.Sprintf("%s\n\nUse only the tool %s, once. Answer with one JSON object: {\"done\": true} when it is done, {\"done\": false} when not.", what, tool)
-	answer, err := l.chatRun(ctx, at, playbook.ChatSend, "", prompt, []string{tool}, chatSendTimeout)
+	answer, err := l.chatRun(ctx, at, playbook.ChatSend, "", nil, prompt, []string{tool}, chatSendTimeout)
 	if err != nil && !errors.Is(err, errNotDone) {
 		return err
 	}
@@ -476,10 +484,10 @@ func (l *Live) draftChat(a action.Action) error {
 	}
 	l.drafting[c.ID] = true
 	l.mu.Unlock()
-	rules, err := playbook.Rules(playbook.Connector, "")
+	rules, also, err := l.rulesFor(playbook.Connector, "") // a reply in the owner's name gets what they gave the assistant to know
 	if err != nil {
 		l.stopDrafting(c.ID)
-		return refuse("the assistant's rules could not be read")
+		return err
 	}
 	rules += l.learnedRules(playbook.Connector, "", true) + playbook.ChatVoice(l.learned()[chatVoiceID].Text)
 	channel, ts, _ := strings.Cut(c.ID, "/")
@@ -502,7 +510,7 @@ The owner reads the reply, changes it and sends it themselves. Write it in the l
 	go func() {
 		defer l.changed()
 		defer l.stopDrafting(c.ID)
-		answer, err := l.chatRun(context.Background(), at, playbook.Connector, rules, prompt, nil, chatTimeout)
+		answer, err := l.chatRun(context.Background(), at, playbook.Connector, rules, also, prompt, nil, chatTimeout)
 		var got struct {
 			Draft string `json:"draft"`
 		}

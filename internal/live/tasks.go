@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/vossforge/slackoff/internal/action"
 	"github.com/vossforge/slackoff/internal/agents"
 	"github.com/vossforge/slackoff/internal/diff"
+	"github.com/vossforge/slackoff/internal/knowledge"
 	"github.com/vossforge/slackoff/internal/model"
 	"github.com/vossforge/slackoff/internal/playbook"
 	"github.com/vossforge/slackoff/internal/repo"
@@ -264,7 +266,7 @@ func (l *Live) work(f *model.Facts, in *Inputs) {
 		}
 		mt := model.Task{Key: t.Key, Project: t.Repo, Title: t.Title, Summary: firstLine(t.Text, 200), Started: t.Phase != phaseNew,
 			Steps: []model.Step{}, Checks: model.Checks{Tests: t.Tests, Notes: append([]string{}, t.Checks...)}, Plan: t.Plan, Problem: t.Problem, Updated: t.Updated,
-			ConflictAskedAt: t.ConflictAsked}
+			ConflictAskedAt: t.ConflictAsked, KnowledgeNotes: t.Notes}
 		in.OwnRepos[t.Key] = t.Repo // its project is found once the tracker is read
 		copy(mt.StageDates[:], t.Dates[:])
 		for _, st := range t.Steps {
@@ -461,6 +463,11 @@ func (l *Live) taskJob(t store.Task, engine agents.Engine, kind playbook.Kind, w
 		return job{}, err
 	}
 	rules += l.learnedRules(kind, t.Repo, false)
+	notes, attached := l.matchNotes(knowledge.Query{Keys: knowledge.TicketKeys(t.Title, t.Text, t.Branch), Projects: l.placedIn(t), Repo: t.Repo, Branch: t.Branch})
+	rules += notes
+	if !slices.Equal(attached, t.Notes) {
+		l.update(t.Key, func(t *store.Task) { t.Notes = attached })
+	}
 	// the model by the size of the task: its words, and for building its plan
 	signs := playbook.Signs{Text: t.Title + "\n" + t.Text, Failed: failedLast(t)}
 	if work == playbook.Build {

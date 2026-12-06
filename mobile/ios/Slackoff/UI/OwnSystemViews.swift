@@ -151,7 +151,22 @@ struct KnowledgeView: View {
 
     var body: some View {
         RowCard {
-            if box.archives.isEmpty { EmptyLine(box.files) }
+            if box.archives.isEmpty && box.folder == nil { EmptyLine(box.files) }
+            if let f = box.folder {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(f.path).font(Type.title).textSelection(.enabled)
+                        Text(f.text).font(Type.small).foregroundStyle(Palette.soft)
+                        if let main = f.main { Text(main).font(Type.small).foregroundStyle(Palette.soft) }
+                        if let syncing = f.syncing { Text(syncing).font(Type.small).foregroundStyle(Palette.soft) }
+                        if let problem = f.problem { Text(problem).font(Type.small).foregroundStyle(Palette.warn) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let disconnect = f.disconnect { ActButton(button: disconnect) }
+                }
+                .padding(.top, 6)
+                if let sync = f.sync { ActButton(button: sync).padding(.top, 4) }
+            }
             ForEach(box.archives) { a in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {

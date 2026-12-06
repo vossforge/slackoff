@@ -1089,6 +1089,48 @@ func TestAFileGivenToTheDemoIsListedAndNeverKept(t *testing.T) {
 	}
 }
 
+func TestTheDemoPretendsToConnectANotesFolder(t *testing.T) {
+	h := newHarness(t, "")
+	h.refused(action.Action{Type: "knowledge.sync"}, "No folder")
+	h.refused(action.Action{Type: "knowledge.folder", Text: "notes"}, "full path")
+	h.mustDo(action.Action{Type: "knowledge.folder", Text: "/srv/notes"})
+	k := h.Facts().Knowledge
+	if k.Folder == nil || k.Folder.Path != "/srv/notes" || k.Folder.ReadAt == nil || len(k.Archives) != 1 || k.Archives[0].Folder == "" || len(k.Folders) == 0 {
+		t.Fatalf("after connecting: %+v", k)
+	}
+	project := k.Folders[len(k.Folders)-1]
+	h.mustDo(action.Action{Type: "knowledge.main", Text: project + "\n" + project})
+	if k = h.Facts().Knowledge; len(k.Main) != 1 || k.Main[0] != project {
+		t.Fatalf("the main folders: %q", k.Main)
+	}
+	h.refused(action.Action{Type: "knowledge.main", Text: "elsewhere"}, "not a folder")
+	h.mustDo(action.Action{Type: "knowledge.sync"})
+
+	// each project shows its own note, and the owner may pick another
+	f := h.Facts()
+	own := f.Projects[0].Own
+	if own == nil || own.Path != k.Archives[0].ID+"/projects/"+f.Projects[0].ID+".md" || own.Text == "" || own.Chosen {
+		t.Fatalf("the project's note: %+v", own)
+	}
+	other := f.Projects[1].Own.Path
+	h.mustDo(action.Action{Type: "project.note", Scope: f.Projects[0].ID, Text: other})
+	if own = h.Facts().Projects[0].Own; own.Path != other || !own.Chosen {
+		t.Fatalf("after choosing: %+v", own)
+	}
+	h.refused(action.Action{Type: "project.note", Scope: f.Projects[0].ID, Text: "elsewhere.md"}, "not among")
+	h.mustDo(action.Action{Type: "project.note", Scope: f.Projects[0].ID})
+	if own = h.Facts().Projects[0].Own; own.Chosen {
+		t.Fatalf("found again: %+v", own)
+	}
+	h.mustDo(action.Action{Type: "knowledge.remove", ID: k.Archives[0].ID})
+	if k = h.Facts().Knowledge; k.Folder != nil || len(k.Main) != 0 || len(k.Folders) != 0 {
+		t.Fatalf("after letting go: %+v", k)
+	}
+	if own := h.Facts().Projects[0].Own; own != nil {
+		t.Fatalf("a note with no folder: %+v", own)
+	}
+}
+
 func TestQueueingATaskForTheNight(t *testing.T) {
 	h := newHarness(t, "")
 	before := len(h.Facts().Queue)

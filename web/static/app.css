@@ -87,12 +87,19 @@ label.button.file.busy { opacity: 0.5; cursor: progress; }
 .knowledge > p { margin: 0 0 8px; }
 .knowledge > .row { margin: 8px 0; flex-wrap: wrap; }
 .knowledge .row-item .grow { min-width: 0; }
+.knowledge-folder input[type=text] { min-width: 0; flex: 1 1 16em; }
+.main-folders { margin: 4px 0 0; max-height: 18em; overflow-y: auto; }
+.main-folders li { padding: 2px 0; }
+.main-folders label { display: flex; gap: 6px; align-items: baseline; cursor: pointer; }
 /* the Assistant page: under the chat, after a clear gap and on the page's own left edge, one line that opens to the files */
 .assistant-layout ~ .block { margin-top: 24px; min-width: 0; }
 .knowledge-fold { min-width: 0; }
 .knowledge-fold > summary { display: list-item; padding: 0; font-size: 14px; font-weight: 600; line-height: 1.4; }
 .knowledge-fold > summary > .muted { font-weight: 400; }
 .knowledge-fold[open] > summary { margin-bottom: 8px; }
+.own-note > summary { display: list-item; padding: 0; font-weight: 400; }
+.own-note > .block { margin-top: 6px; font-size: 14px; }
+.own-note select { font-size: 13px; }
 button[aria-pressed="true"] { border-color: var(--clay); font-weight: 600; }
 textarea, input[type="text"], input[type="password"], input[type="search"], input:not([type]), select {
   width: 100%; padding: 9px 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius);

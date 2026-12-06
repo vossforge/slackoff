@@ -207,6 +207,8 @@ struct TaskPage: Equatable, Sendable {
     var tests: String?
     var testsFailed = false
     var notes: [String] = []
+    /// The owner's notes that went with the assistant's work, in one quiet line; empty for none.
+    var notesWent = ""
     /// Having the assistant write a document about the task: where the web offers it, and while none is being written.
     var writeDocument: DocumentAsk?
     /// "The assistant is writing “Handover”…" while a document asked for from this page is written.
@@ -406,5 +408,6 @@ extension TaskPage {
         tests = Names.tests[t.tests]
         testsFailed = t.tests == "failed"
         notes = t.notes
+        notesWent = ProjectPage.notesWent(t.knowledgeNotes)
     }
 }
