@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -367,18 +367,40 @@ export function projects(all) {
             h("p", { class: "muted" }, `${g.done + g.inReview + g.inProgress + g.notStarted} tasks · ${g.mine} waiting for you`)));
       }));
   }
-  const starred = s.projects.filter((p) => fav.includes(p.id)), mine = starred.length ? starred : s.projects; // nothing starred yet: show them all rather than an empty page
+  const starred = s.projects.filter((p) => fav.includes(p.id)), shown = starred.length ? starred : s.projects; // nothing starred yet: show them all rather than an empty page
+  const mine = shown.filter((p) => !isQuiet(p)), still = shown.filter(isQuiet), hidden = s.hiddenProjects || [];
   return h("div", {},
     h("header", { class: "page-head" }, h("h1", {}, starred.length ? "My projects" : "Projects"), starred.length ? go("#/projects/all", "All projects") : null),
-    !mine.length ? empty("No projects yet.") : null,
-    h("div", { class: "cards" }, mine.map((p) => {
+    !shown.length ? empty("No projects yet.") : null,
+    projectCards(mine),
+    still.length ? fold("projects:quiet", `+${still.length} quiet`, () => projectCards(still)) : null,
+    hidden.length ? fold("projects:hidden", `Hidden (${hidden.length})`, () => hidden.map((x) => h("p", { class: "line-item" },
+      h("span", { class: "grow" }, x.name), h("button", { class: "quiet", onclick: () => act({ type: "pick.set", scope: "shown", id: x.id, mode: "other" }, x.name + " is shown again") }, "Show")))) : null);
+}
+
+/** A project with no task and no overview is quiet: it waits behind a fold, out of the way. */
+export function isQuiet(p) {
+  const g = state.snap.derived.projects[p.id];
+  return !p.brief && !p.briefWriting && !(g && g.done + g.inReview + g.inProgress + g.notStarted);
+}
+
+function projectCards(list) {
+  const s = state.snap;
+  return h("div", { class: "cards" }, list.map((p) => {
       const g = s.derived.projects[p.id];
       return h("a", { class: "card", href: "#/project/" + p.id },
         h("h2", {}, p.name), h("p", {}, p.focus),
         h("p", {}, g.mine ? h("strong", {}, `${g.mine} waiting for you`) : h("span", { class: "muted" }, "Nothing waits for you")),
         progressBar(g),
         p.nextMeeting ? h("p", { class: "muted small" }, `${p.nextMeeting.title} · ${day(p.nextMeeting.time)}`) : null);
-    })));
+  }));
+}
+
+/** Asks the assistant to read the project and write its overview; it only reads. Asked again, it is written anew. */
+function overviewButton(p) {
+  const key = "overview:" + p.id;
+  return withPicker(key, h("button", { class: p.brief ? "quiet" : "", onclick: () => act({ type: "project.overview", scope: p.id, ...picked(key) }, "The assistant is reading the project. Nothing is changed") },
+    p.brief ? "Refresh" : "Write overview"));
 }
 
 function ordered(tasks) {
@@ -411,8 +433,10 @@ const LIST_ORDER = ["mine", "problem", "assistant", "decision", "colleagues", "i
 
 function brief(p) {
   const b = p.brief;
-  if (!b) return empty(p.notes.length ? "No overview has been written yet." : "No overview yet. With your agents connected, one can be written from this project's tasks.");
-  return h("div", {},
+  const doing = p.briefWriting ? h("p", { class: "line-item", role: "status" }, h("span", { class: "dot working" }), " Writing the overview…")
+    : p.briefError ? h("p", { class: "muted small" }, p.briefError) : null;
+  if (!b) return h("div", {}, doing, p.briefWriting ? null : h("div", { class: "row" }, overviewButton(p)));
+  return h("div", {}, doing,
     section("What it is", h("p", {}, b.about), h("p", {}, b.ownerPart)),
     // What others owe comes first and in full: what the owner owes is already on Home and on every other board.
     b.blockers?.length ? box("Waiting for others", b.blockers.map((x) => waitRow(p.id, { who: x.who, name: x.who, about: x.text, reminded: x.reminded, meta: x.since ? "since " + day(x.since) : "" })),
@@ -423,7 +447,7 @@ function brief(p) {
     b.areas?.length ? section("Parts of the project", b.areas.map((a) => h("div", {}, h("h3", {}, a.name),
       a.parts.map((x) => h("p", { class: "line-item" }, h("strong", {}, x.name), " — ", x.what, " ", h("span", { class: "muted" }, "· " + x.state.replace("_", " "))))))) : null,
     b.decisions?.length ? section("Decisions", b.decisions.map((x) => h("p", { class: "line-item" }, x.text, h("span", { class: "muted" }, x.reason ? " — " + x.reason : "", x.source ? " · " + x.source : "")))) : null,
-    h("p", { class: "muted small" }, "Written " + ago(b.generatedAt)));
+    h("div", { class: "row" }, h("span", { class: "muted small" }, "Written " + ago(b.generatedAt)), p.briefWriting ? null : overviewButton(p)));
 }
 
 /** The deadline of a project: one line with the date as a tag, red when it is two weeks away or closer. */
@@ -445,7 +469,7 @@ function newTask(project) {
 export function project(id) {
   const s = state.snap, p = byId(s.projects, id);
   if (!p) return empty("This project no longer exists.");
-  const written = !isOwn() || !!p.brief; // one's own projects have no overview until something writes one; documents can be asked for in both
+  const written = !isOwn() || !!p.brief || !!p.briefWriting; // one's own projects have no overview until one is asked for; documents can be asked for in both
   const view = written ? prefs.get("projectView", "board") : prefs.get("projectView", "board") === "list" ? "list" : "board";
   const tasks = ordered(s.tasks.filter((t) => t.project === id));
   const tab = (name, label) => choice("tab", "projectView", name, view === name, false, { class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
@@ -478,7 +502,7 @@ export function project(id) {
   return h("div", {},
     h("header", { class: "page-head" },
       h("div", { class: "head-line" }, h("div", { class: "title-row" }, h("h1", {}, p.name), star(id)),
-        !documentOpen(id) ? h("span", { class: "row head-actions" }, writeDocument(id)) : null), // a page action; its form opens under the head
+        !documentOpen(id) ? h("span", { class: "row head-actions" }, !written ? overviewButton(p) : null, writeDocument(id)) : null), // page actions; the document's form opens under the head
       documentOpen(id) ? writeDocument(id) : null,
       h("p", {}, p.focus),
       p.brief?.deadline ? deadline(p.brief.deadline) : null,
@@ -497,7 +521,9 @@ export function project(id) {
     !(p.brief?.documents?.length || p.notes.length) ? null : section("Documents",
       (p.brief?.documents || []).map((x) => h("p", { class: "line-item" }, link(x.link, x.label))),
       p.notes.map((n) => n.writing ? h("p", { class: "line-item" }, h("span", { class: "dot working" }), " ", n.title, h("span", { class: "muted" }, " · the assistant is writing it…"))
-        : h("p", { class: "line-item" }, h("a", { href: `#/note/${id}/${n.id}` }, n.title), h("span", { class: "muted" }, (n.task ? " · " + n.task : "") + " · updated " + day(n.updated))))));
+        : h("p", { class: "line-item" }, h("a", { href: `#/note/${id}/${n.id}` }, n.title), h("span", { class: "muted" }, (n.task ? " · " + n.task : "") + " · updated " + day(n.updated))))),
+    // put away: it leaves every page and is not proposed again; Projects brings it back
+    h("p", { class: "row" }, h("button", { class: "quiet small", onclick: () => act({ type: "pick.set", scope: "shown", id, mode: "hidden" }, p.name + " is hidden. Projects shows it again") }, "Hide")));
 }
 
 export function note(projectId, noteId) {

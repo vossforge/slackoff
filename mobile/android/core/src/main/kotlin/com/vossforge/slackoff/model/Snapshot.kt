@@ -36,6 +36,8 @@ data class Snapshot(
     /** The stages a task goes through, in order, as the server names them. */
     val stages: List<String> = emptyList(),
     val projects: List<Project> = emptyList(),
+    /** The projects the owner put away: shown nowhere but in the list they are brought back from. */
+    val hiddenProjects: List<HiddenProject> = emptyList(),
     /** What the owner wrote under lines of code: notes for the assistant, comments for colleagues. */
     val lineNotes: List<LineNote> = emptyList(),
     val repositories: List<Repository> = emptyList(),
@@ -187,6 +189,7 @@ data class Snapshot(
             },
             stages = o.texts("stages"),
             projects = o.list("projects", JsonObject::project),
+            hiddenProjects = o.list("hiddenProjects") { HiddenProject(it.text("id"), it.text("name")) },
             lineNotes = o.list("lineNotes") { n ->
                 LineNote(
                     n.text("id"), n.text("pr"), n.text("file"), n.number("line"), n.text("side"), n.text("text"), n.text("status"), n.text("time"),
@@ -555,7 +558,14 @@ data class Project(
     val decisionsThisWeek: List<Dated> = emptyList(),
     val notes: List<ProjectNote> = emptyList(),
     val brief: Brief? = null,
+    /** The assistant is writing its overview. */
+    val briefWriting: Boolean = false,
+    /** Why the last overview asked for could not be written. */
+    val briefError: String = "",
 )
+
+/** A project the owner put away. */
+data class HiddenProject(val id: String, val name: String)
 
 /** Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why). */
 data class Dated(val text: String = "", val time: String = "", val source: String = "", val reason: String = "")
@@ -993,6 +1003,7 @@ private fun JsonObject.project() = Project(
     nextMeeting = dated("nextMeeting"),
     decisionsThisWeek = list("decisionsThisWeek") { it.dated() },
     notes = list("notes") { ProjectNote(it.text("id"), it.text("title"), it.text("updated"), it.text("task"), it.flag("writing")) },
+    briefWriting = flag("briefWriting"), briefError = text("briefError"),
     brief = (this["brief"] as? JsonObject)?.let { b ->
         Brief(
             generatedAt = b.text("generatedAt"), about = b.text("about"), ownerPart = b.text("ownerPart"), deadline = b.dated("deadline"),

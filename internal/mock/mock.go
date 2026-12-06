@@ -53,6 +53,10 @@ type state struct {
 	// demo shows it; turned off later, it stays off. A state saved before
 	// the demo showed it has none and is turned on once.
 	TeamShown bool `json:"teamShown,omitempty"`
+	// Stowed are the projects the owner hid, with their tasks, to be shown
+	// again as they were.
+	Stowed      []model.Project `json:"stowed,omitempty"`
+	StowedTasks []model.Task    `json:"stowedTasks,omitempty"`
 }
 
 // Mock implements source.Source.
@@ -947,6 +951,28 @@ func (m *Mock) do(a action.Action) error {
 							t.Artefacts = append(t.Artefacts, model.Artefact{Kind: "document", Label: title, Link: "#/note/" + project + "/" + id, Date: &when})
 						}
 					}
+				}
+			}
+		})
+
+	case "project.overview":
+		var p *model.Project
+		for i := range m.st.Projects {
+			if m.st.Projects[i].ID == a.Scope {
+				p = &m.st.Projects[i]
+			}
+		}
+		if p == nil {
+			return errNotFound
+		}
+		p.BriefWriting, p.BriefError = true, ""
+		agent, project := "overview:"+p.ID, p.ID
+		m.startAgent(agent, "", "Writing the overview of "+p.Name)
+		m.soon(ReviewDelay, func() {
+			m.stopAgent(agent)
+			for i := range m.st.Projects {
+				if p := &m.st.Projects[i]; p.ID == project {
+					p.BriefWriting, p.Brief = false, m.overviewOf(p)
 				}
 			}
 		})

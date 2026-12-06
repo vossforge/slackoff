@@ -37,6 +37,7 @@ const (
 
 	pickRepo    = "repo"
 	pickProject = "project"
+	pickShown   = "shown"
 )
 
 // pickStore is what is kept: the state of every repository and project
@@ -45,6 +46,11 @@ const (
 type pickStore struct {
 	Repos    map[string]string            `json:"repos,omitempty"`
 	Projects map[string]map[string]string `json:"projects,omitempty"`
+	// Shown holds the projects of the pages the owner hid, by their id;
+	// Was what hiding one did to the picks behind it, to be undone when it
+	// is shown again: "repo:owner/name" or "project:kind:id" to its state.
+	Shown map[string]string `json:"shown,omitempty"`
+	Was   map[string]string `json:"was,omitempty"`
 }
 
 func (l *Live) picks() pickStore {
@@ -95,6 +101,18 @@ func (p *pickStore) pick(scope, kind, id, state string) error {
 			p.Repos = map[string]string{}
 		}
 		states = p.Repos
+	case pickShown:
+		id = strings.TrimSpace(id)
+		if id == "" || len(id) > 200 {
+			return refuse("this project no longer exists")
+		}
+		if state == model.PickWorking {
+			return refuse("a project is shown or hidden")
+		}
+		if p.Shown == nil {
+			p.Shown = map[string]string{}
+		}
+		states = p.Shown
 	case pickProject:
 		var ok bool
 		if id, ok = projectKey(kind, id); !ok {
@@ -130,10 +148,36 @@ func (l *Live) setPick(scope, id, state string) error {
 		}
 		kind = k.id
 	}
+	name := id
+	if scope == pickShown {
+		if k, ok := trackerKindOf(l.settings().Tracker); ok {
+			kind = k.id
+		}
+		if state == model.PickHidden {
+			all := l.Facts().Projects
+			i := slices.IndexFunc(all, func(p model.Project) bool { return p.ID == id })
+			if i < 0 {
+				return refuse("this project no longer exists")
+			}
+			name = all[i].Name
+		}
+	}
+	var behind [2][]string
+	if scope == pickShown {
+		behind[0], behind[1] = l.behind(id, kind)
+	}
 	l.pmu.Lock()
 	p := l.picks()
 	before := strings.Join(workingIDs(p.Projects[kind]), "\n")
 	err := p.pick(scope, kind, id, state)
+	if err == nil && scope == pickShown {
+		p.hideBehind(behind, kind, state == model.PickHidden)
+		if state == model.PickHidden {
+			p.Was["name:"+id] = name // to be listed when its tracker no longer shows it
+		} else {
+			delete(p.Was, "name:"+id)
+		}
+	}
 	if err == nil {
 		var data []byte
 		if data, err = json.Marshal(p); err == nil {
@@ -144,7 +188,7 @@ func (l *Live) setPick(scope, id, state string) error {
 		}
 	}
 	l.pmu.Unlock()
-	if err == nil && scope == pickProject && before != strings.Join(workingIDs(p.Projects[kind]), "\n") {
+	if err == nil && scope != pickRepo && before != strings.Join(workingIDs(p.Projects[kind]), "\n") {
 		l.readTracker(true)
 	}
 	// a repository picked to work on gets its copy here at once
@@ -712,4 +756,99 @@ func (l *Live) workedOn(s site) func(repo string) bool {
 	}
 	p := l.picks()
 	return func(repo string) bool { return p.repoState(repo) == model.PickWorking }
+}
+
+// --- a project of the pages hidden by the owner ---
+
+// behind are the picks a project of the pages stands for: the repositories
+// on GitHub of its name, and the tracker's project of its id or its name.
+// Hiding it hides them, so it is not read nor proposed again.
+func (l *Live) behind(id, kind string) (repos, projects []string) {
+	name := strings.ToLower(id)
+	l.mu.Lock()
+	for _, r := range append(slices.Clip(l.rlook.list.Repos), l.rlook.found...) {
+		if _, short, _ := strings.Cut(strings.ToLower(r.Name), "/"); short == name || strings.EqualFold(r.Name, id) {
+			repos = append(repos, strings.ToLower(r.Name))
+		}
+	}
+	l.mu.Unlock()
+	for _, p := range l.listed(kind) {
+		if strings.EqualFold(p.ID, id) || projectID(p.Name) == projectID(id) {
+			projects = append(projects, p.ID)
+		}
+	}
+	if k, ok := projectKey(kind, id); ok && kind != "" && !slices.Contains(projects, k) {
+		if _, picked := l.picks().Projects[kind][k]; picked {
+			projects = append(projects, k)
+		}
+	}
+	return repos, projects
+}
+
+// hideBehind hides the picks behind a project of the pages, keeping what
+// they were; shown again, they are as they were.
+func (p *pickStore) hideBehind(behind [2][]string, kind string, hide bool) {
+	if p.Was == nil {
+		p.Was = map[string]string{}
+	}
+	one := func(scope, key, id string, states map[string]string) {
+		if hide {
+			if _, kept := p.Was[key]; !kept {
+				p.Was[key] = stateOr(states[id])
+			}
+			_ = p.pick(scope, kind, id, model.PickHidden)
+			return
+		}
+		if was, kept := p.Was[key]; kept {
+			_ = p.pick(scope, kind, id, was)
+			delete(p.Was, key)
+		}
+	}
+	for _, r := range behind[0] {
+		one(pickRepo, "repo:"+r, r, p.Repos)
+	}
+	for _, id := range behind[1] {
+		if kind != "" {
+			one(pickProject, "project:"+kind+":"+id, id, p.Projects[kind])
+		}
+	}
+}
+
+// hideProjects takes the projects the owner hid off the pages, with the
+// tracker's tasks in them, so that they count nowhere; the tasks begun in
+// the app stay where they are. What is hidden is listed to be shown again.
+func (l *Live) hideProjects(f *model.Facts) {
+	picks := l.picks()
+	hidden := picks.Shown
+	if len(hidden) == 0 {
+		return
+	}
+	gone := map[string]bool{}
+	kept := f.Projects[:0]
+	for _, p := range f.Projects {
+		if hidden[p.ID] == model.PickHidden {
+			gone[p.ID] = true
+			f.HiddenProjects = append(f.HiddenProjects, model.HiddenProject{ID: p.ID, Name: p.Name})
+			continue
+		}
+		kept = append(kept, p)
+	}
+	f.Projects = kept
+	// hidden with the picks behind it, it may no longer be read at all
+	for id, state := range hidden {
+		if state == model.PickHidden && !gone[id] {
+			gone[id] = true
+			f.HiddenProjects = append(f.HiddenProjects, model.HiddenProject{ID: id, Name: nameOr(picks.Was["name:"+id], id)})
+		}
+	}
+	slices.SortFunc(f.HiddenProjects, func(a, b model.HiddenProject) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	tasks := f.Tasks[:0]
+	for _, t := range f.Tasks {
+		if !gone[t.Project] || t.Started {
+			tasks = append(tasks, t)
+		}
+	}
+	f.Tasks = tasks
 }

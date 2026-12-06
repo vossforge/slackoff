@@ -126,6 +126,12 @@ type Project struct {
 	BriefError        string          `json:"briefError,omitempty"`
 }
 
+// HiddenProject is a project the owner put away, by its id and name.
+type HiddenProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type Brief struct {
 	GeneratedAt time.Time      `json:"generatedAt"`
 	About       string         `json:"about"`
@@ -1065,11 +1071,14 @@ type Facts struct {
 	Learned   *Learned   `json:"learned,omitempty"`
 	// CodeHost says how fresh the pull requests read from the code host
 	// are; missing where none is connected.
-	CodeHost         *CodeHost             `json:"codeHost,omitempty"`
-	Owner            Owner                 `json:"owner"`
-	People           []Person              `json:"people"`
-	Repositories     []Repository          `json:"repositories"`
-	Projects         []Project             `json:"projects"`
+	CodeHost     *CodeHost    `json:"codeHost,omitempty"`
+	Owner        Owner        `json:"owner"`
+	People       []Person     `json:"people"`
+	Repositories []Repository `json:"repositories"`
+	Projects     []Project    `json:"projects"`
+	// HiddenProjects are the projects the owner put away: shown nowhere
+	// but in the list they are brought back from.
+	HiddenProjects   []HiddenProject       `json:"hiddenProjects,omitempty"`
 	Tasks            []Task                `json:"tasks"`
 	PullRequests     []PullRequest         `json:"pullRequests"`
 	LineNotes        []LineNote            `json:"lineNotes"`

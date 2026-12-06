@@ -24,6 +24,8 @@ struct Snapshot: Decodable, Equatable, Sendable {
     /// The names of the stages a task goes through, first to last.
     var stages: [String] = []
     var projects: [Project] = []
+    /// The projects the owner put away: shown nowhere but in the list they are brought back from.
+    var hiddenProjects: [HiddenProject] = []
     /// What the owner wrote under lines of code: notes for the assistant, comments for colleagues.
     var lineNotes: [LineNote] = []
     var repositories: [Repository] = []
@@ -70,6 +72,7 @@ struct Snapshot: Decodable, Equatable, Sendable {
         app = c.read("app", or: AppInfo())
         stages = c.read("stages", or: [])
         projects = c.read("projects", or: [])
+        hiddenProjects = c.read("hiddenProjects", or: [])
         lineNotes = c.read("lineNotes", or: [])
         repositories = c.read("repositories", or: [])
         agents = c.read("assistant", or: Assistant()).agents
@@ -599,6 +602,23 @@ struct Person: Decodable, Equatable, Sendable {
     }
 }
 
+/// A project the owner put away.
+struct HiddenProject: Decodable, Equatable, Sendable {
+    var id = ""
+    var name = ""
+
+    init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Field.self)
+        id = c.read("id", or: "")
+        name = c.read("name", or: "")
+    }
+}
+
 struct Project: Decodable, Equatable, Sendable {
     var id = ""
     var name = ""
@@ -610,6 +630,10 @@ struct Project: Decodable, Equatable, Sendable {
     var notes: [Note] = []
     /// The overview the assistant wrote from the project's tasks; nil until there is one.
     var brief: Brief?
+    /// The assistant is writing its overview.
+    var briefWriting = false
+    /// Why the last overview asked for could not be written.
+    var briefError = ""
 
     /// Something with a day: a meeting (`title`), a deadline (`what`), a decision (`text`, with where it was made and why).
     struct Dated: Decodable, Equatable, Sendable {
@@ -741,6 +765,8 @@ struct Project: Decodable, Equatable, Sendable {
         name = c.read("name", or: "")
         focus = c.read("focus", or: "")
         nextMeeting = c.read("nextMeeting", or: nil)
+        briefWriting = c.read("briefWriting", or: false)
+        briefError = c.read("briefError", or: "")
         decisionsThisWeek = c.read("decisionsThisWeek", or: [])
         notes = c.read("notes", or: [])
         brief = c.read("brief", or: nil)

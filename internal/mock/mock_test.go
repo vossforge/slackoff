@@ -114,6 +114,7 @@ func TestSeedShowsEveryKindOfTurn(t *testing.T) {
 		"LAN-176": rules.Problem, "LAN-223": rules.Decision,
 		"LAN-169": rules.Idle,
 		"LAN-215": rules.NotStarted, "LAN-230": rules.NotStarted, "LAN-150": rules.Done,
+		"LAN-250": rules.NotStarted, "LAN-251": rules.NotStarted,
 	}
 	seen := map[rules.Turn]bool{}
 	for key, turn := range want {

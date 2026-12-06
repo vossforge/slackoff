@@ -220,6 +220,8 @@ var specs = map[string]spec{
 	"remind": {need: []string{"scope", "id", "about", "text"}, max: CutMessage},
 	// a document for a project, written by the assistant: the project, the kind, optionally the task and the owner's wishes
 	"document.write": {need: []string{"scope", "mode"}, cut: CutMessage, max: MaxBody, picker: true, special: checkDocument},
+	// the overview of a project written by the assistant, which only reads; asked again, written anew
+	"project.overview": {need: []string{"scope"}, picker: true},
 	// a reply written by the assistant for the owner to edit (text: a hint, optional), and an emoji on the message
 	"chat.draft": {need: []string{"id"}, cut: CutMessage, max: MaxBody, picker: true},
 	"chat.react": {need: []string{"id", "text"}, special: checkReaction},
@@ -281,7 +283,8 @@ func checkPickSearch(a *Action) error {
 }
 
 // What can be picked, and the states it can be in.
-var pickScopes = set("repo", "project")
+// "shown" is a project as the pages show it: shown, or hidden by the owner.
+var pickScopes = set("repo", "project", "shown")
 var pickModes = set(model.PickWorking, model.PickOther, model.PickHidden)
 
 func checkPickScope(a *Action) error {
@@ -297,6 +300,9 @@ func checkPick(a *Action) error {
 	}
 	if !pickModes[a.Mode] {
 		return errors.New("a repository or a project is worked on, among the others, or hidden")
+	}
+	if a.Scope == "shown" && a.Mode == model.PickWorking {
+		return errors.New("a project is shown or hidden")
 	}
 	if utf8.RuneCountInString(a.ID) > MaxName*2 {
 		return errors.New("the name is too long")
