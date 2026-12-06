@@ -9,6 +9,11 @@
 package com.vossforge.slackoff.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -597,8 +602,10 @@ fun LineIcon(paths: List<String>, size: Int = 16, colour: Color = palette.ink, m
 
 /** A square button with only an icon; [label] is what it says to a screen reader. */
 @Composable
-fun IconButton(paths: List<String>, label: String, enabled: Boolean = true, press: () -> Unit) {
+fun IconButton(paths: List<String>, label: String, enabled: Boolean = true, spinning: Boolean = false, press: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
+    // slow work under way: the icon turns, as in the browser
+    val turn = if (spinning) rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "turn").value else 0f
     Box(
         Modifier
             .size(48.dp)
@@ -609,7 +616,7 @@ fun IconButton(paths: List<String>, label: String, enabled: Boolean = true, pres
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(36.dp).background(palette.surface, shape).border(1.dp, palette.lineStrong, shape), contentAlignment = Alignment.Center) {
-            LineIcon(paths, 18, palette.soft)
+            Box(Modifier.rotate(turn)) { LineIcon(paths, 18, palette.soft) }
         }
     }
 }

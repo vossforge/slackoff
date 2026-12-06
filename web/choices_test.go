@@ -52,3 +52,16 @@ func TestTheChatThatChangesTheAppOffersToApplyIt(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// The refresh button spins the moment it is pressed, and stops when the
+// reading is over or the server refuses. It needs node.
+func TestTheRefreshButtonSpinsAtOnce(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	out, err := exec.Command(node, "testdata/refreshing.mjs").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

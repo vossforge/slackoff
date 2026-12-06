@@ -6,7 +6,7 @@ import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
 import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, signOut, isOwn } from "./store.js";
-import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
+import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, isSend, sendKeys, TURN, choice, arrows } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
 import { pickParts } from "./pick.js";
@@ -192,9 +192,10 @@ function pullCard(p) {
 function refresh(chat) {
   // only a chat that is set up and broken is named here; one not set up is Settings' business
   const note = chat.note ? (chat.note.broken ? chat.note : null) : chat.error ? { text: chat.error, broken: true } : null;
-  const text = chat.looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) : "";
-  const go = !chat.looking && note?.link ? [" · ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
-  return h("div", { class: "head-side" }, h("span", { class: note && !chat.looking ? "small warn-text" : "small muted", title: note?.detail || null }, text, go), refreshButton());
+  const looking = refreshing();
+  const text = looking ? "Looking…" : note ? note.text : chat.lookedAt ? "Checked " + ago(chat.lookedAt) : "";
+  const go = !looking && note?.link ? [" · ", note.link.startsWith("#") ? h("a", { href: note.link }, note.label) : link(note.link, note.label)] : null;
+  return h("div", { class: "head-side" }, h("span", { class: note && !looking ? "small warn-text" : "small muted", title: note?.detail || null }, text, go), refreshButton());
 }
 
 export function home() {
@@ -282,7 +283,7 @@ export function pulls() {
   const host = s.codeHost, from = host?.names || "the code host"; // one's own data: how fresh the reading of the code host is
   return h("div", {},
     h("header", { class: "page-head" }, h("div", { class: "head-line" }, h("h1", {}, "My pull requests"),
-      host ? h("div", { class: "head-side" }, h("span", { class: "small muted" }, host.readAt ? `Read from ${from} ` + ago(host.readAt) : host.reading ? `Reading ${from}…` : ""), refreshButton("", `Read ${from} again`)) : null),
+      host ? h("div", { class: "head-side" }, h("span", { class: "small muted" }, host.reading || refreshing() ? `Reading ${from}…` : host.readAt ? `Read from ${from} ` + ago(host.readAt) : ""), refreshButton("", `Read ${from} again`)) : null),
       host?.problem ? h("p", { class: "warn" }, host.problem) : null,
       open.length ? h("p", { class: "muted" }, mine ? `${mine} of ${open.length} wait for you.` : "None of them waits for you.", " The rest is with reviewers or the assistant.") : null),
     !open.length && !requests.length ? empty(host?.reading ? `Reading your pull requests from ${from}…` : "No open pull requests and nobody is asking for your review.") : null,

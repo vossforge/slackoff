@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import com.vossforge.slackoff.Phone
 import com.vossforge.slackoff.Shown
 import com.vossforge.slackoff.model.ActLine
-import com.vossforge.slackoff.model.ChatLook
 import com.vossforge.slackoff.model.HomePage
 import com.vossforge.slackoff.model.Own.HOME
 import com.vossforge.slackoff.model.Own.TEST_DATA
@@ -131,7 +130,7 @@ fun HomeScreen(phone: Phone, shown: Shown, card: String? = null) {
                         // how fresh it is, and the one icon that reads it all again, as in the browser
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(look.text, Modifier.weight(1f), style = Type.small, color = if (look.warn) palette.warn else palette.soft)
-                            IconButton(LineIcons.refresh, look.button.label, !look.looking) { phone.launch { act(ChatLook.refresh) } }
+                            IconButton(LineIcons.refresh, look.button.label, !look.looking, spinning = look.looking) { phone.launch { refreshContext() } }
                         }
                     }
                     page.errors?.let { errors -> LeadLink(errors.label, underline = true) { ways.go(errors.to) } }

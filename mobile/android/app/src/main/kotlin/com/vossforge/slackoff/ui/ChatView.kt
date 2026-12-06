@@ -313,7 +313,7 @@ fun AssistantScreen() {
     val busy = rememberBusy()
     val asking = rememberAsking()
     val page = shown.assistant
-    val looking = shown.snapshot?.chat?.looking ?: false
+    val looking = shown.refreshing // from the press on, not only once the server says so
     val launch = LocalLaunch.current
     ChatScroll(null, "general", "Ask about your work or about this app", startPicker = launch.picker == "yes", make = { Action("ask", text = it, scope = "general", page = "Assistant") }) {
         Text("Assistant", Modifier.semantics { heading() }, style = Type.heading)
@@ -354,7 +354,7 @@ fun AssistantScreen() {
         // what the conversation offers beside itself: read everything again, or start from nothing
         Flow {
             PlainButton(if (looking) "Looking, about a minute…" else "Refresh context", enabled = !looking && !busy.on) {
-                phone.send(busy, Action("context.refresh"))
+                phone.launch { refreshContext() }
             }
             PlainButton("New chat", enabled = !shown.chat("general").empty) {
                 asking.ask(Confirm("Start a new chat?", listOf("Everything said in this chat is removed. The next question starts from nothing."), yes = "Start a new chat")) {
