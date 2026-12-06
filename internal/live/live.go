@@ -20,6 +20,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -193,7 +196,52 @@ func New(o Options) (*Live, error) {
 	l := &Live{o: o, engines: o.Detect(), talks: map[string]*talk{}, waiting: map[string][]job{}, looks: map[string]looked{}, hubs: map[string]hub{},
 		feeds: map[string]bool{}, plugs: map[string]plugged{}, signs: map[string]signLook{}}
 	l.recover()
+	l.settingsFromSource(true)
 	return l, nil
+}
+
+// SourceSettings is the file a change to the app leaves at the root of the
+// app's code for values the owner gave in the conversation: the address of
+// a sheet, an id. They never go into the code, which may be public, and
+// the agent never sets them through the running app. The file holds the
+// body of a settings change, {"settings": {...}}; the next start (pressing
+// Apply) checks it like any change from the pages, makes it and deletes
+// the file. It is also tried as soon as a change in the background ends:
+// a value for a setting the running app already knows is set at once, and
+// one for a setting the change adds waits for Apply. Git ignores the file.
+const SourceSettings = ".slackoff-settings.json"
+
+func (l *Live) settingsFromSource(atStart bool) {
+	if l.o.SourceDir == "" {
+		return
+	}
+	file := filepath.Join(l.o.SourceDir, SourceSettings)
+	body, err := os.ReadFile(file)
+	if err != nil {
+		return
+	}
+	p, err := action.ParseSettings(body)
+	if err != nil && !atStart && strings.HasPrefix(err.Error(), "unknown setting") {
+		return // a setting of the change itself: it is known once the change is applied
+	}
+	_ = os.Remove(file) // used once: what the owner changes later is not undone at the next start
+	if err == nil {
+		err = l.updateSettings(p)
+	}
+	if err != nil {
+		l.event(scopeApp, "The settings the change left were not used: "+err.Error()+".")
+		return
+	}
+	var raw struct {
+		Settings map[string]json.RawMessage `json:"settings"`
+	}
+	_ = json.Unmarshal(body, &raw)
+	keys := make([]string, 0, len(raw.Settings))
+	for k := range raw.Settings {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	l.event(scopeApp, "Set from the conversation: "+strings.Join(keys, ", ")+".")
 }
 
 func (l *Live) Name() string { return "Your own connections" }

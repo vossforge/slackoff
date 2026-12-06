@@ -218,6 +218,23 @@ func workFor(kind playbook.Kind) playbook.Job {
 	return playbook.Question
 }
 
+// askedAgain says the owner asks again in a conversation because what they
+// asked for did not come: see playbook.AskedAgain. The turns are the ones
+// before this message.
+func askedAgain(asked string, turns []store.Turn) bool {
+	var earlier []string
+	since := ""
+	for _, t := range turns {
+		switch t.Role {
+		case "owner":
+			earlier, since = append(earlier, t.Text), ""
+		case "assistant", "event":
+			since += t.Text + "\n"
+		}
+	}
+	return playbook.AskedAgain(asked, earlier, since)
+}
+
 // place says, for a scope, which rules apply, where the agent works and how
 // much it may do there.
 func (l *Live) place(scope string) (playbook.Kind, string, runner.Access, error) {
@@ -368,9 +385,11 @@ func (l *Live) ask(a action.Action) error {
 	}
 	// The right model for the job, unless the owner named one for this message.
 	// A lookup keeps the agent's default; a question that needs reasoning,
-	// or one asked again after a failed answer, gets a stronger model.
+	// or one asked again after a failed or empty answer, gets a stronger model.
 	conv, _, _ := l.o.Store.Conversation(a.Scope)
-	use, note := l.choose(engine.ID, workFor(kind), playbook.Signs{Text: a.Text, Failed: conv.State == model.ConvError},
+	turns, _ := l.o.Store.Turns(a.Scope)
+	failed := conv.State == model.ConvError || askedAgain(a.Text, turns)
+	use, note := l.choose(engine.ID, workFor(kind), playbook.Signs{Text: a.Text, Failed: failed},
 		playbook.Choice{Model: name, Effort: effortFor(engine.ID, a.Effort)})
 	j := job{scope: a.Scope, engine: engine, program: program, kind: kind, dir: dir, access: runner.ReadOnly, work: workFor(kind), also: also,
 		rules: rules, talker: true, asked: a.Text, workRules: workRules, workAccess: access,

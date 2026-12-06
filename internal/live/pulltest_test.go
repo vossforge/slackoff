@@ -5,6 +5,7 @@ package live
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -201,5 +202,30 @@ func TestATestRunThatCannotFetchSaysWhy(t *testing.T) {
 	}
 	if len(agent.requests()) != 0 {
 		t.Errorf("the assistant ran: %+v", agent.requests())
+	}
+}
+
+func TestATestRunAfterAFailedOneGetsAStrongerModel(t *testing.T) {
+	f, agent := testable(t)
+	ended := func() bool {
+		for _, r := range f.Facts().ReviewRequests {
+			if r.ID == gifts {
+				return !r.Testing && r.Tested != nil
+			}
+		}
+		return false
+	}
+	agent.answers = append(agent.answers, says(runner.Result{}, errors.New("the agent stopped")))
+	if err := f.do(t, action.Action{Type: "pr.test", PR: gifts}); err != nil {
+		t.Fatal(err)
+	}
+	until(t, "the failed run ends", ended)
+	var req runner.Request
+	var footer string
+	agent.answers = append(agent.answers, tests(t, &req, &footer))
+	until(t, "a second run is possible", func() bool { return f.do(t, action.Action{Type: "pr.test", PR: gifts}) == nil })
+	until(t, "the second run ends", func() bool { return req.Prompt != "" })
+	if got := models(agent.requests()); len(got) != 2 || got[0] != "sonnet" || got[1] != "fable" {
+		t.Errorf("the runs were made with %q", got)
 	}
 }

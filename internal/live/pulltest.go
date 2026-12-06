@@ -119,12 +119,16 @@ func (l *Live) testPull(a action.Action) error {
 		return err
 	}
 	rules += l.learnedRules(playbook.Task, r.Name, false)
-	use := playbook.Pick(engine.ID, playbook.Build, name, effortFor(engine.ID, a.Effort))
+	// After a run that ended without a report, the next one gets a stronger model.
+	l.mu.Lock()
+	failed := l.tested[a.PR].Problem
+	l.mu.Unlock()
+	use, note := l.choose(engine.ID, playbook.Build, playbook.Signs{Failed: failed}, playbook.Choice{Model: name, Effort: effortFor(engine.ID, a.Effort)})
 	folder := filepath.Join(l.o.TasksDir, "test-"+strings.Trim(fixFolderName.ReplaceAllString(strings.ToLower(a.PR), "-"), "-"))
 	// It may run the project's commands; it may not push (no branch of its
 	// own, no token) and may not post on the code host.
 	j := job{scope: scope, engine: engine, program: program, kind: playbook.Task, dir: folder, access: runner.Write, work: playbook.Build,
-		rules: rules, model: use.Model, effort: use.Effort}
+		rules: rules, model: use.Model, effort: use.Effort, note: note, owned: name != ""}
 
 	// The run has a place of its own, apart from the conversation, so the
 	// owner can go on asking there meanwhile; the report arrives in it.

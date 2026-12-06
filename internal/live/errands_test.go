@@ -5,6 +5,8 @@ package live
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -238,28 +240,64 @@ func TestOnlyOneBackgroundAgentChangesAFolderAtATime(t *testing.T) {
 	}
 }
 
-func TestWorkLostInARestartIsSaid(t *testing.T) {
+func TestWorkInterruptedByARestartStartsAgainOnce(t *testing.T) {
 	f, agent := talking(t)
 	counting, started, _ := held("never", "w-1")
-	agent.answers = append(agent.answers, says(runner.Result{Answer: handsOver, Session: "s-1"}, nil), counting)
+	recounting, restarted, _ := held("never", "w-2")
+	agent.answers = append(agent.answers, says(runner.Result{Answer: handsOver, Session: "s-1"}, nil), counting, recounting)
 	if err := f.do(t, action.Action{Type: "ask", Scope: "general", Text: "How many tests do we have?"}); err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	again, err := New(f.o) // the app starts anew on the same data; the agent of before is gone
+	// The app starts anew on the same data (pressing Apply does that); the agent of before is gone.
+	again, err := New(f.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-restarted
+	c, _ := again.Conversation("general")
+	if got := spoken(c); !strings.HasSuffix(got, "event: The app was restarted while the assistant worked in the background on “Count the tests”. It starts again.\n") ||
+		len(c.Background) != 1 || c.Background[0].About != "Count the tests" || c.Background[0].ID == "general#bg1" {
+		t.Errorf("after the restart:\n%s\n%+v", got, c.Background)
+	}
+	resumed := agent.requests()[2]
+	if !strings.HasPrefix(resumed.Prompt, "Count the tests\nCount the test functions") || !strings.Contains(resumed.Prompt, "started again now") ||
+		!strings.Contains(resumed.Rules, "You work in the background") || resumed.Session != "" {
+		t.Errorf("started again with %+v", resumed)
+	}
+
+	// Under way at a second restart too, it is said to be lost and not started a third time.
+	third, err := New(f.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ = third.Conversation("general")
+	if got := spoken(c); !strings.HasSuffix(got, "event: The app was restarted while the assistant worked in the background on “Count the tests”. Ask for it again.\n") || len(c.Background) != 0 {
+		t.Errorf("after the second restart:\n%s", got)
+	}
+	if fourth, _ := New(f.o); fourth != nil {
+		if c2, _ := fourth.Conversation("general"); len(c2.Turns) != len(c.Turns) {
+			t.Error("the loss was said twice")
+		}
+	}
+	if n := len(agent.requests()); n != 3 {
+		t.Errorf("%d requests: the work was started more than twice", n)
+	}
+	_, _ = again.Do(action.Action{Type: "assistant.stop"})
+	f.do(t, action.Action{Type: "assistant.stop"})
+}
+
+func TestWorkThatWentOnByItselfIsLostInARestart(t *testing.T) {
+	f, _ := talking(t)
+	f.noteErrand("general#bg4", "general", "The earlier answer")
+	again, err := New(f.o)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c, _ := again.Conversation("general")
-	if got := spoken(c); !strings.HasSuffix(got, "event: The app was restarted while the assistant worked in the background on “Count the tests”. Ask for it again.\n") || len(c.Background) != 0 {
+	if got := spoken(c); !strings.HasSuffix(got, "event: The app was restarted while the assistant worked in the background on “The earlier answer”. Ask for it again.\n") {
 		t.Errorf("after the restart:\n%s", got)
 	}
-	if second, _ := New(f.o); second != nil {
-		if c2, _ := second.Conversation("general"); len(c2.Turns) != len(c.Turns) {
-			t.Error("the loss was said twice")
-		}
-	}
-	f.do(t, action.Action{Type: "assistant.stop"})
 }
 
 func TestWhatTheTalkingAgentHandsOver(t *testing.T) {
@@ -273,5 +311,135 @@ func TestWhatTheTalkingAgentHandsOver(t *testing.T) {
 		if shown != c.shown || title != c.title || brief != c.brief || ok != (c.brief != "") {
 			t.Errorf("handedOver(%q) = %q, %q, %q, %v", c.answer, shown, title, brief, ok)
 		}
+	}
+}
+
+func TestAChangeToTheAppGoesToTheStrongestModelWithTheConversation(t *testing.T) {
+	f, agent := talking(t)
+	f.o.SourceDir = t.TempDir()
+	agent.answers = append(agent.answers,
+		says(runner.Result{Answer: "Started.\n\n## In the background\nSheets in Finance\nRead the linked sheet in the Finance tab.", Session: "s-1"}, nil),
+		says(runner.Result{Answer: "The Finance tab reads the sheet now. Press Apply.", Session: "w-1"}, nil))
+	asked := "Добавь во вкладку Финансы чтение гугл-таблицы по ссылке, колонки дата и сумма"
+	if err := f.do(t, action.Action{Type: "ask", Scope: "app", Text: asked}); err != nil {
+		t.Fatal(err)
+	}
+	settled(t, f, "app")
+	talk, work := agent.requests()[0], agent.requests()[1]
+	if talk.Model != "sonnet" {
+		t.Errorf("the talking agent should answer fast: %q", talk.Model)
+	}
+	if work.Model != "fable" || work.Effort != "high" || work.Access != runner.Write {
+		t.Errorf("the change was made with %q at %q", work.Model, work.Effort)
+	}
+	if !strings.HasPrefix(work.Prompt, "Sheets in Finance") || !strings.Contains(work.Prompt, "## The conversation this work came from") || !strings.Contains(work.Prompt, "Owner: "+asked) {
+		t.Errorf("the background agent did not see the conversation:\n%s", work.Prompt)
+	}
+
+	// The owner's own model is kept.
+	agent.answers = append(agent.answers,
+		says(runner.Result{Answer: "Started.\n\n## In the background\nA darker header\nMake the header darker.", Session: "s-1"}, nil),
+		says(runner.Result{Answer: "Darker.", Session: "w-2"}, nil))
+	if err := f.do(t, action.Action{Type: "ask", Scope: "app", Text: "Make the header darker.", Model: "sonnet"}); err != nil {
+		t.Fatal(err)
+	}
+	settled(t, f, "app")
+	if got := agent.requests()[3]; got.Model != "sonnet" {
+		t.Errorf("the owner's model became %q", got.Model)
+	}
+}
+
+func TestAskingAgainAfterANonResultGetsAStrongerModel(t *testing.T) {
+	f, agent := talking(t)
+	f.o.SourceDir = t.TempDir()
+	agent.answers = append(agent.answers,
+		says(runner.Result{Answer: "Sign-in needed: the app's settings endpoint only accepts the change from a signed-in owner.", Session: "s-1"}, nil),
+		says(runner.Result{Answer: "Looking again.", Session: "s-1"}, nil))
+	for _, text := range []string{"Добавь парсинг гугл таблиц во вкладку Финансы", "Ну так сделай это"} {
+		if err := f.do(t, action.Action{Type: "ask", Scope: "app", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		settled(t, f, "app")
+	}
+	if got := models(agent.requests()); len(got) != 2 || got[0] != "sonnet" || got[1] != "fable" {
+		t.Errorf("asked again after a non-result with %q", got)
+	}
+}
+
+func TestWhatTheOwnerGaveIsFoundWordForWord(t *testing.T) {
+	got := givenFacts([]string{
+		"Таблица тут: https://docs.google.com/spreadsheets/d/1AbC_x-9/edit#gid=0, вкладка «OE review».",
+		"See SO-142 and the sheet https://docs.google.com/spreadsheets/d/1AbC_x-9/edit#gid=0 again.",
+		`Call the button "Update from sheet". "This is a long sentence in quotes that is not a name of anything at all, really."`,
+	})
+	want := []string{"https://docs.google.com/spreadsheets/d/1AbC_x-9/edit#gid=0", "“OE review”", "SO-142", "“Update from sheet”"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("found %q, want %q", got, want)
+	}
+	if givenFacts([]string{"Make the buttons rounder."}) != nil {
+		t.Error("facts in a request without any")
+	}
+}
+
+func TestTheBuilderGetsWhatTheOwnerGaveEarlier(t *testing.T) {
+	f, agent := talking(t)
+	f.o.SourceDir = t.TempDir()
+	sheet := "https://docs.google.com/spreadsheets/d/1AbC_x-9/edit"
+	agent.answers = append(agent.answers,
+		says(runner.Result{Answer: "I see the sheet.", Session: "s-1"}, nil),
+		says(runner.Result{Answer: "Started.\n\n## In the background\nSheet in OE review\nPull the sheet into the OE review tab.", Session: "s-1"}, nil),
+		says(runner.Result{Answer: "Done. Press Apply.", Session: "w-1"}, nil))
+	for _, text := range []string{"Вот таблица для вкладки «OE review»: " + sheet, "Подтягивай её автоматически"} {
+		if err := f.do(t, action.Action{Type: "ask", Scope: "app", Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		settled(t, f, "app")
+	}
+	work := agent.requests()[2]
+	if !strings.Contains(work.Prompt, "## What the owner gave in the conversation") || !strings.Contains(work.Prompt, "- "+sheet+"\n") || !strings.Contains(work.Prompt, "“OE review”") {
+		t.Errorf("the builder was not given the sheet:\n%s", work.Prompt)
+	}
+}
+
+func TestAValueTheOwnerGaveIsSetFromTheFileAChangeLeaves(t *testing.T) {
+	f, agent := talking(t)
+	f.o.SourceDir = t.TempDir()
+	file := filepath.Join(f.o.SourceDir, SourceSettings)
+	// The change leaves a value for a setting the running app knows: it is set when the change ends.
+	agent.answers = append(agent.answers,
+		says(runner.Result{Answer: "Started.\n\n## In the background\nDark\nUse the dark theme.", Session: "s-1"}, nil),
+		func(context.Context, runner.Request, func(string)) (runner.Result, error) {
+			return runner.Result{Answer: "Done.", Session: "w-1"}, os.WriteFile(file, []byte(`{"settings":{"theme":"dark"}}`), 0o600)
+		})
+	if err := f.do(t, action.Action{Type: "ask", Scope: "app", Text: "Сделай тёмную тему, ты знаешь какую"}); err != nil {
+		t.Fatal(err)
+	}
+	c := settled(t, f, "app")
+	until(t, "the setting is made", func() bool { return f.settings().Theme == "dark" })
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Error("the file is kept after its values were set")
+	}
+	c, _ = f.Conversation("app")
+	if got := spoken(c); !strings.Contains(got, "event: Set from the conversation: theme.\n") {
+		t.Errorf("the chat:\n%s", got)
+	}
+
+	// A setting the change adds is not known before Apply: the file waits for the next start.
+	os.WriteFile(file, []byte(`{"settings":{"oeSheet":"https://docs.google.com/spreadsheets/d/1"}}`), 0o600)
+	f.settingsFromSource(false)
+	if _, err := os.Stat(file); err != nil {
+		t.Error("a value for a setting of the change was dropped before Apply")
+	}
+	// At the start the app does not know it either: the file is dropped and that is said, once.
+	again, err := New(f.o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Error("a file that cannot be used is read at every start")
+	}
+	c, _ = again.Conversation("app")
+	if got := spoken(c); !strings.Contains(got, "event: The settings the change left were not used: unknown setting: \"oeSheet\".\n") {
+		t.Errorf("the chat:\n%s", got)
 	}
 }

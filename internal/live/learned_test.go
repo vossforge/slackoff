@@ -189,7 +189,7 @@ func TestWordsForPeopleAreWrittenByGeminiWhenItIsThere(t *testing.T) {
 	if r := asked[len(asked)-1]; r.Engine != "claude-code" || !strings.Contains(r.Rules, "# Writing for other people") || !strings.Contains(r.Rules, "# Writing a message") {
 		t.Errorf("without Gemini: %s, rules for people %v", r.Engine, strings.Contains(r.Rules, "# Writing for other people"))
 	}
-	if uses := f.Facts().Setup.Models; len(uses) != 6 || uses[4].Model != "the agent's default" {
+	if uses := f.Facts().Setup.Models; len(uses) != 7 || uses[4].Model != "the agent's default" {
 		t.Errorf("which model does what: %+v", uses)
 	}
 

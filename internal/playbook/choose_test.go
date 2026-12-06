@@ -151,6 +151,7 @@ func TestTheModelsAreShownCalmly(t *testing.T) {
 		Bulk:     "Haiku, Sonnet for long ones",
 		Words:    "the agent's default",
 		Question: "the agent's default, Fable for harder ones",
+		Change:   "Fable",
 	}
 	for _, u := range Uses(claudeCode, false) {
 		if u.Model != want[u.Job] {
@@ -164,5 +165,63 @@ func TestTheModelsAreShownCalmly(t *testing.T) {
 	}
 	if u := Uses(codex, false)[1]; u.Model != "medium effort, high effort for large changes" {
 		t.Errorf("Codex build: %q", u.Model)
+	}
+}
+
+func TestRussianSignsChooseTheModel(t *testing.T) {
+	for _, text := range []string{
+		"Сделай миграцию таблицы заказов на новую схему",
+		"Добавь вход через гугл с авторизацией по токену",
+		"Перепиши модуль оплаты",
+	} {
+		if c := Adapt(claudeCode, Build, Signs{Text: text}); c != (Choice{"fable", "high"}) {
+			t.Errorf("%q: %+v", text, c)
+		}
+	}
+	if c := Adapt(claudeCode, Build, Signs{Text: "Покажи дату на странице счёта"}); c != (Choice{"sonnet", "medium"}) {
+		t.Errorf("a small change in Russian: %+v", c)
+	}
+	if c := Adapt(claudeCode, Plan, Signs{Text: "Исправь опечатку в подвале"}); c != (Choice{"sonnet", "high"}) {
+		t.Errorf("a typo in Russian: %+v", c)
+	}
+	if c := Adapt(claudeCode, Question, Signs{Text: "Почему вкладка не загружает таблицу?"}); c.Model != "fable" {
+		t.Errorf("a hard question in Russian: %+v", c)
+	}
+	if c := Adapt(claudeCode, Question, Signs{Text: "Какая версия стоит?"}); c.Model != "" {
+		t.Errorf("a lookup in Russian: %+v", c)
+	}
+}
+
+func TestAChangeToTheAppGetsTheStrongestModel(t *testing.T) {
+	if c := Adapt(claudeCode, Change, Signs{Text: "Добавь парсинг гугл-таблиц во вкладку"}); c != (Choice{"fable", "high"}) {
+		t.Errorf("Claude Code: %+v", c)
+	}
+	if c := Adapt(codex, Change, Signs{Text: "Add a column"}); c != (Choice{Effort: "high"}) {
+		t.Errorf("Codex: %+v", c)
+	}
+}
+
+func TestAskingAgainCountsAsAFailure(t *testing.T) {
+	first := "Добавь во вкладку Финансы парсинг гугл таблицы по ссылке"
+	if AskedAgain(first, nil, "") {
+		t.Error("the first message of a conversation")
+	}
+	if !AskedAgain("Я же просила: добавь парсинг гугл таблиц во вкладку финансы", []string{first}, "Started in the background.") {
+		t.Error("the same request again, in other endings")
+	}
+	if AskedAgain("Теперь поменяй цвет кнопки на синий", []string{first}, "Готово: вкладка читает таблицу. Press Apply.") {
+		t.Error("a new request after a result")
+	}
+	for _, since := range []string{
+		"Sign-in needed: the app's settings endpoint only accepts the change from a signed-in owner.",
+		"Not done in the background: Google Sheets. The assistant could not finish: exit 1.",
+		"К сожалению, не удалось подключиться к таблице.",
+	} {
+		if !AskedAgain("ну и?", []string{first}, since) {
+			t.Errorf("after %q", since)
+		}
+	}
+	if c := Adapt(claudeCode, Build, Signs{Text: "ну и?", Failed: AskedAgain("ну и?", []string{first}, "Не получилось.")}); c.Model != "fable" {
+		t.Errorf("a failed run is not escalated: %+v", c)
 	}
 }
