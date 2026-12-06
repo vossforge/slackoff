@@ -105,6 +105,12 @@ data class Snapshot(
                     description = p.text("description"), updated = p.text("updated"), conflict = p.flag("conflict"), unpublished = p.text("unpublished"),
                     approved = p.flag("approved"), baseWarning = p.text("baseWarning"), yours = p.flag("yours"), tip = p.text("tip"), publish = p.text("publish"),
                     link = p.text("link"), key = p.text("key"), review = p.text("review"),
+                    fix = (p["fix"] as? JsonObject)?.let {
+                        ConflictFix(
+                            it.text("asked"), it.flag("running"), it.text("step"), it.texts("files"), it.text("tests"), it.text("diff"),
+                            it.text("problem"), it.flag("ready"), it.text("pushNote"),
+                        )
+                    },
                 )
             },
             reviewerThreads = o.list("reviewerThreads") {
@@ -714,6 +720,31 @@ data class PullRequest(
     val key: String = "",
     /** What the branch's rules say about reviews: "required" when they want one it lacks, "none" when no rule wants one, empty when not known. */
     val review: String = "",
+    /** The assistant's fix of the merge conflict of a pull request no task holds; null when none was asked. */
+    val fix: ConflictFix? = null,
+)
+
+/**
+ * The assistant's merge of the fresh base into a pull request's branch, made in a folder of its own.
+ * Nothing is pushed until the owner presses "Push the fix".
+ *
+ * @property step what it does now, while it runs.
+ * @property files the files whose conflicts it resolved.
+ * @property tests "passed", "failed" or "none".
+ * @property problem why there is no fix, in one sentence.
+ * @property ready the merge is committed and can be pushed.
+ * @property pushNote why the last push was refused, in one line.
+ */
+data class ConflictFix(
+    val asked: String = "",
+    val running: Boolean = false,
+    val step: String = "",
+    val files: List<String> = emptyList(),
+    val tests: String = "",
+    val diff: String = "",
+    val problem: String = "",
+    val ready: Boolean = false,
+    val pushNote: String = "",
 )
 
 /** `detail` says why it failed, in the code host's words. */

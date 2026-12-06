@@ -84,6 +84,8 @@ data class HomeCard(
         is WayOn.Note -> copy(pieces = pieces + CardPiece.Muted(way.text))
         null -> this
     }
+
+    fun add(ways: List<WayOn>): HomeCard = ways.fold(this) { card, way -> card.add(way) }
 }
 
 /**

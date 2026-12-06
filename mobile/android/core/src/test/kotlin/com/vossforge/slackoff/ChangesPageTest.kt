@@ -86,9 +86,9 @@ class ChangesPageTest {
 
         assertEquals(
             Editor(
-                placeholder = "Your comment, or what to discuss about this line", discuss = "Discuss with the assistant",
-                discussDone = "Sent. The assistant answers in the task's chat", comment = "Leave a comment", there = "the code host",
-                task = "LAN-198", first = "Leave a comment",
+                placeholder = "Your comment, or a question for the assistant", discuss = "Ask the assistant",
+                comment = "Post on the code host", there = "the code host",
+                task = "LAN-198", first = "Post on the code host",
             ),
             p.editor,
         )
@@ -150,10 +150,9 @@ class ChangesPageTest {
 
         assertEquals(
             Editor(
-                placeholder = "Your comment: the assistant answers here, under the line",
-                hint = "The assistant answers your comment here; you can reply, resolve it or reopen it. Nothing is posted.",
-                discuss = "Comment", comment = "Note for reviewers", commentDone = "Kept. It is posted when you publish this branch",
-                onlyLocal = true, task = "LAN-204", first = "Comment",
+                placeholder = "Your comment, or a question for the assistant",
+                discuss = "Ask the assistant", comment = "Post on the code host with the branch", commentDone = "Kept. It is posted when you publish this branch",
+                onlyLocal = true, task = "LAN-204", first = "Ask the assistant",
             ),
             p.editor,
         )
@@ -199,7 +198,12 @@ class ChangesPageTest {
             yes = "Approve",
         )
         assertEquals(listOf(Offer("Approve", confirm = asks, action = Action("task.approve", task = "LAN-204"), then = Place.Task("LAN-204"))), p.offers)
-        assertEquals("a note for colleagues is posted with the branch, which the app does not do with own data", "", p.editor.comment)
+        assertEquals("both, always, the assistant first on a local branch", listOf("Ask the assistant", "Post on the code host"), listOf(p.editor.discuss, p.editor.comment))
+        assertEquals("Ask the assistant", p.editor.first)
+        assertEquals(
+            "a comment cannot wait to be posted with the branch, which the owner publishes: it says why instead",
+            "This branch is not published yet. Publish it first, then post your comment on the code host.", p.editor.notYet,
+        )
 
         val command = "git push origin agent/LAN-204-saved-cards"
         val approved = Fixture.changed { tree -> tree.at("pullRequests", 0) { it.with("approved", json("true")).with("publish", command) } }
@@ -214,6 +218,79 @@ class ChangesPageTest {
         assertEquals(listOf(command), taskPage(approved, "LAN-204", Fixture.now)?.publishes?.map { it.command })
     }
 
+    /** lantern/web #388 as the owner's own pull request that no task holds, conflicting with main. */
+    private fun ownConflict(fix: String? = null) = Fixture.changed { tree ->
+        tree.asOwn().having("pullRequests", "lantern/web#388") {
+            val own = it.with("task", "").with("yours", json("true")).with("conflict", json("true")).with("head", "mia/footer").with("host", "GitHub")
+            if (fix == null) own else own.with("fix", json(fix))
+        }
+    }
+
+    @Test
+    fun `a line of one's own published pull request is posted on its host or asked about, task or not`() {
+        val p = checkNotNull(page("lantern/web#388", ownConflict()))
+        assertEquals(
+            Editor(
+                placeholder = "Your comment, or a question for the assistant", discuss = "Ask the assistant",
+                comment = "Post on GitHub", commentDone = "Your comment is posted", there = "GitHub", first = "Post on GitHub",
+            ),
+            p.editor,
+        )
+    }
+
+    @Test
+    fun `the owner's own conflicted pull request is fixed by the assistant and pushed after one more yes`() {
+        val ask = checkNotNull(page("lantern/web#388", ownConflict()))
+        assertEquals(listOf(Offer("Fix the conflict", primary = false, action = Action("pr.fixConflicts", pr = "lantern/web#388"))), ask.actions.dropLast(1))
+
+        val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Merging main into mia/footer"}""")))
+        assertEquals(nothing, running.actions.dropLast(1))
+        assertTrue(running.actionNotes.toString(), "The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer" in running.actionNotes)
+
+        val ready = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","ready":true,"files":["footer.txt"],"tests":"passed","diff":"+links"}""")))
+        assertTrue(ready.actionNotes.toString(), "Fixed: 1 file resolved, the tests passed" in ready.actionNotes)
+        val push = Confirm(
+            "Push the fix?",
+            listOf(
+                "Autocomplete that knows where you live — lantern/web #388",
+                "Fixed: 1 file resolved, the tests passed.",
+                "• footer.txt",
+                "It pushes the merge of main into mia/footer to mia/footer only on GitHub, under your name. Never forced, and never to main.",
+            ),
+            yes = "Push the fix",
+        )
+        assertEquals(listOf(Offer("Push the fix", confirm = push, action = Action("pr.pushFix", pr = "lantern/web#388"), done = "Pushed the fix to mia/footer")), ready.actions.dropLast(1))
+
+        val refused = "The push was refused: Permission to lantern/web.git denied to mia-example"
+        val again = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","ready":true,"files":["footer.txt"],"tests":"failed","pushNote":"$refused"}""")))
+        assertEquals("the refusal is one line", 1, again.actionNotes.count { it.contains("refused") })
+        assertTrue(again.actionNotes.toString(), refused in again.actionNotes)
+        assertEquals("The tests failed.", again.actions.dropLast(1).single().confirm?.warning)
+
+        val failed = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","problem":"The assistant did not finish the merge."}""")))
+        assertTrue(failed.actionNotes.toString(), "The assistant did not finish the merge." in failed.actionNotes)
+        assertEquals(listOf("Try again"), failed.actions.dropLast(1).map { it.label })
+    }
+
+    @Test
+    fun `an open pull request has a quiet Close at the end of the row under its title, asked first`() {
+        val p = checkNotNull(page("lantern/api#405"))
+        val close = p.actions.last()
+        assertEquals(listOf("Merge into main", "Close"), p.actions.map { it.label })
+        assertEquals(false, close.primary)
+        assertEquals(Action("pr.close", pr = "lantern/api#405"), close.action)
+        val asks = checkNotNull(close.confirm) { "Close does not ask first" }
+        assertEquals("Close this pull request?", asks.title)
+        assertEquals("Fix the one-cent bug accounting found — lantern/api #405", asks.lines[0])
+        assertTrue(asks.lines[1], asks.lines[1].contains("can be reopened there") && asks.lines[1].contains("is kept"))
+        assertEquals("Close it", asks.yes)
+        assertEquals("the bottom holds no pull request action", nothing, p.offers)
+
+        val merged = checkNotNull(page("lantern/api#405", Fixture.changed { tree -> tree.at("pullRequests", 3) { it.with("state", "merged") } }))
+        assertEquals(nothing, merged.actions)
+        assertEquals(emptyList<String>(), merged.actionNotes)
+    }
+
     @Test
     fun `an approved pull request is merged after one more yes`() {
         val p = checkNotNull(page("lantern/api#405"))
@@ -223,19 +300,19 @@ class ChangesPageTest {
             listOf("Fix the one-cent bug accounting found — lantern/api #405", "It merges agent/LAN-187-tax-rounding into main, under your name."),
             yes = "Merge into main",
         )
-        assertEquals(listOf(Offer("Merge into main", confirm = asks, action = Action("pr.merge", pr = "lantern/api#405"), done = "Merged into main")), p.offers)
+        assertEquals(listOf(Offer("Merge into main", confirm = asks, action = Action("pr.merge", pr = "lantern/api#405"), done = "Merged into main")), p.actions.dropLast(1))
 
         val waits = checkNotNull(page("lantern/docs#77"))
-        assertEquals(nothing, waits.offers)
-        assertEquals(listOf("“Fix the one-cent bug accounting found” must merge first"), waits.bottomNotes)
+        assertEquals(nothing, waits.actions.dropLast(1))
+        assertEquals(listOf("Not ready to merge: “Fix the one-cent bug accounting found” must merge first"), waits.actionNotes)
         assertEquals(
             "Approved; “Fix the one-cent bug accounting found” must merge first · “Fix the one-cent bug accounting found” must merge first",
             waits.turnText,
         )
 
         val elsewhere = checkNotNull(page("lantern/api#405", Fixture.changed { tree -> tree.at("pullRequests", 3) { it.with("base", "release").with("host", "GitLab") } }))
-        assertEquals("It merges agent/LAN-187-tax-rounding into release on GitLab, under your name.", elsewhere.offers[0].confirm?.lines?.get(1))
-        assertEquals("Careful: release is not the repository's default branch (main).", elsewhere.offers[0].confirm?.warning)
+        assertEquals("It merges agent/LAN-187-tax-rounding into release on GitLab, under your name.", elsewhere.actions[0].confirm?.lines?.get(1))
+        assertEquals("Careful: release is not the repository's default branch (main).", elsewhere.actions[0].confirm?.warning)
     }
 
     @Test

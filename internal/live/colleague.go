@@ -166,6 +166,38 @@ func (l *Live) askReview(a action.Action) error {
 	return l.put(j)
 }
 
+// pullPrefix names the conversation about one of the owner's own published
+// pull requests, with or without a task: a question about a line, a test run.
+const pullPrefix = "pr:"
+
+func pullScope(id string) string { return pullPrefix + id }
+
+// askPull is the owner's question about one of the owner's own published
+// pull requests, most often about one line of it. An agent that only reads
+// answers it in the pull request's own conversation, in the owner's copy of
+// the repository when there is one. Nothing is written or posted.
+func (l *Live) askPull(a action.Action) error {
+	at, err := l.ownPull(a.PR)
+	if err != nil {
+		return err
+	}
+	scope := pullScope(a.PR)
+	usual := l.engine()
+	if conv, ok, _ := l.o.Store.Conversation(scope); ok && conv.Engine != "" {
+		usual = conv.Engine
+	}
+	j, _, err := l.reviewJob(at, a.PR, a, playbook.Question, usual)
+	if err != nil {
+		return err
+	}
+	name := at.site.pullID(at.pull.Repo, at.pull.Number)
+	j.scope = scope
+	j.prompt = fmt.Sprintf("This question is about %s, a pull request the owner wrote (branch %s into %s). Read its changes and code; change nothing and post nothing.\n\n%s",
+		name, at.pull.Head, at.pull.Base, a.Text)
+	j.asked = a.Text
+	return l.put(j)
+}
+
 // reviewRead takes out of the assistant's answer what the app keeps for
 // the review (a note for the author, comments by line) and returns what
 // the conversation shows. The first reading replaces the assistant's

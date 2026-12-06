@@ -1244,6 +1244,72 @@ func (m *Mock) do(a action.Action) error {
 			m.conversation(conv).State = model.ConvDone
 		})
 
+	case "pr.fixConflicts":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		if pr.Task != "" {
+			return m.do(action.Action{Type: "task.fixConflicts", Task: pr.Task})
+		}
+		if !pr.Conflict {
+			return refuse("It no longer conflicts with %s", pr.Base)
+		}
+		if pr.Fix != nil && pr.Fix.Running {
+			return refuse("The assistant is fixing it already")
+		}
+		id, head, base := pr.ID, pr.Head, pr.Base
+		pr.Fix = &model.ConflictFix{Asked: now, Running: true, Step: "Merging " + base + " into " + head}
+		conv := "conflict:" + id
+		m.startAgent(conv, "", "Resolving the merge conflict of "+head)
+		m.soon(NoteFixDelay, func() {
+			m.stopAgent(conv)
+			if pr := m.pr(id); pr != nil && pr.Fix != nil && pr.Fix.Asked.Equal(now) {
+				pr.Fix.Running, pr.Fix.Step, pr.Fix.Ready = false, "", true
+				pr.Fix.Files, pr.Fix.Tests = []string{"src/footer.tsx"}, "passed"
+				pr.Fix.Diff = demoFixDiff
+			}
+		})
+
+	case "pr.pushFix":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		if pr.Fix == nil || pr.Fix.Running || !pr.Fix.Ready {
+			return refuse("There is no fix to push; ask the assistant for one first")
+		}
+		pr.Conflict, pr.Fix, pr.Updated = false, nil, now
+
+	case "pr.close":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		switch {
+		case pr.Number == 0:
+			return refuse("This branch is not published yet")
+		case pr.State == model.PRMerged:
+			return refuse("It is already merged")
+		}
+		m.st.PullRequests = slices.DeleteFunc(m.st.PullRequests, func(p model.PullRequest) bool { return p.ID == a.PR })
+
+	case "pr.ask":
+		pr := m.pr(a.PR)
+		if pr == nil {
+			return errNotFound
+		}
+		if pr.Number == 0 {
+			return refuse("This branch is not published yet")
+		}
+		conv := "pr:" + pr.ID
+		m.say(conv, "owner", a.Text)
+		m.conversation(conv).State = model.ConvWorking
+		m.soon(ReplyDelay, func() {
+			m.say(conv, "assistant", "In the demo there is no real assistant, just a note pretending to be one. With your agents connected the answer about this line would appear here, under it.")
+			m.conversation(conv).State = model.ConvDone
+		})
+
 	case "task.release":
 		t := m.task(a.Task)
 		if t == nil {
@@ -1506,3 +1572,15 @@ func set[T any](dst *T, src *T) {
 		*dst = *src
 	}
 }
+
+// demoFixDiff is what the assistant's merge of a conflicted branch changed, in the demo.
+const demoFixDiff = `diff --cc src/footer.tsx
+--- a/src/footer.tsx
++++ b/src/footer.tsx
+@@@ -1,3 -1,3 +1,3 @@@
+  export const links = [
+- 	"home", "about",
+ -	"home", "help",
+++	"home", "about", "help",
+  ];
+`

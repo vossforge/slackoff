@@ -4,9 +4,11 @@
 // Package repo is what the app itself does with git: it finds the owner's
 // repositories, gives every task its own folder and branch (a worktree, so
 // the owner's own checkout is never touched), and reads what a branch holds.
-// It only reads and creates local things. It never pushes; it fetches only
-// to make a copy of a picked repository (copy.go), and it deletes one thing only: a task's own folder and branch, when the owner
-// closes the task.
+// It only reads and creates local things. It fetches only to make a copy
+// of a picked repository (copy.go) and to fix a pull request's merge
+// conflict (fix.go); it pushes only that fix, when the owner presses for
+// it. It deletes a task's own folder and branch, when the owner closes the
+// task, and a fix's folder.
 package repo
 
 import (

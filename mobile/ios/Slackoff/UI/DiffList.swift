@@ -16,6 +16,52 @@ struct Spot: Equatable {
 
     /// The name the line goes by when the page scrolls to it.
     var mark: String { "\(file):\(side):\(line)" }
+
+    /// The name a file's own row goes by, for going to its diff from the list of files.
+    static func head(_ file: String) -> String { "head:" + file }
+}
+
+/// The changed files above the diff: a few in a flat list, more by folder, a
+/// folder with how many files changed under it and its +/−, and one that only
+/// holds one folder named with it ("src/app/ui"). A folder folds, and stays so
+/// while the page is open (in `open`, under `FileTree.key`). A file goes to its diff.
+struct ChangedFiles: View {
+    var files: [DiffFile]
+    @Binding var open: [String: Bool]
+    var go: (String) -> Void
+
+    var body: some View {
+        let rows = FileTree.rows(files) { open[$0] }
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { row in
+                    Button {
+                        if row.folder { open[FileTree.key(row.path)] = !row.open } else { go(row.path) }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if row.folder {
+                                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Palette.clay)
+                                    .rotationEffect(.degrees(row.open ? 90 : 0)).accessibilityHidden(true)
+                            }
+                            Text(row.title).font(.system(.footnote, design: .monospaced).weight(row.folder ? .semibold : .regular))
+                                .foregroundStyle(row.folder ? Palette.ink : Palette.accent).multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            (Text("+\(row.added)").foregroundStyle(Palette.good) + Text(" −\(row.removed)").foregroundStyle(Palette.warn))
+                                .font(.system(.footnote, design: .monospaced))
+                                .accessibilityLabel("\(row.added) added, \(row.removed) removed")
+                        }
+                        .padding(.leading, CGFloat(row.depth * 14))
+                        .frame(minHeight: 40)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(row.folder ? (row.open ? "open" : "closed") : "")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Changed files")
+        }
+    }
 }
 
 struct DiffList<Under: View>: View {
@@ -67,6 +113,7 @@ struct DiffList<Under: View>: View {
             }
             .overlay(alignment: .top) { Palette.line.frame(height: 1) }
             .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
+            .id(Spot.head(file.name))
         }
     }
 

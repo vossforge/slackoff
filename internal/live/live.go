@@ -359,6 +359,7 @@ func (l *Live) Facts() model.Facts {
 	l.alertsFacts(&f, &in, in.Engine != "" && in.EngineOK)
 	l.nightFacts(&f, &in)
 	l.codeHost(&f, &in)
+	l.fixFacts(&f)
 	linkByKey(&f, in.ChatKeys)
 	system, ticket := l.ticketWhere(&f)
 	linkPulls(&f, in.ChatPulls, in.ChatKeys, system, ticket)
@@ -499,6 +500,14 @@ func (l *Live) Do(a action.Action) (source.Result, error) {
 		err = l.workOnThread(a)
 	case "pr.merge":
 		err = l.mergePull(a)
+	case "pr.fixConflicts":
+		err = l.fixPull(a)
+	case "pr.pushFix":
+		err = l.pushFix(a)
+	case "pr.close":
+		err = l.closePull(a)
+	case "pr.ask":
+		err = l.askPull(a)
 	case "pr.addReviewers":
 		err = l.askReviewers(a)
 	case "review.comment", "review.editDraft", "review.dropDraft":

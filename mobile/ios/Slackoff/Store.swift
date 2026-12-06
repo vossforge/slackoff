@@ -553,7 +553,7 @@ final class Store {
     }
 
     /// Says one sentence to the owner.
-    func say(_ text: String) { notice = Notice(text: text) }
+    func say(_ text: String, wrong: Bool = false) { notice = Notice(text: text, wrong: wrong) }
 
     func dismissNotice() { notice = nil }
 

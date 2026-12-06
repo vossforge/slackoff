@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vossforge.slackoff.model.CodeWords
 import com.vossforge.slackoff.model.DiffFile
+import com.vossforge.slackoff.model.FileTree
 
 /** A line of a file, on one side of the change. */
 data class Spot(val file: String, val line: Int, val side: String, val code: String = "") {
@@ -50,6 +51,55 @@ data class Spot(val file: String, val line: Int, val side: String, val code: Str
     val mark get() = "$file:$side:$line"
 
     fun isAt(other: Spot?) = other != null && other.file == file && other.line == line && other.side == side
+
+    companion object {
+        /** Where a file's own row stands, for going to its diff from the list of files. */
+        fun head(file: String) = Spot(file, 0, "head")
+    }
+}
+
+/**
+ * The changed files above the diff: a few in a flat list, more by folder, a
+ * folder with how many files changed under it and its +/−, and one that only
+ * holds one folder named with it ("src/app/ui"). A folder folds, and stays
+ * so while the page is open ([open], under [FileTree.key]). A file goes to its diff.
+ */
+@Composable
+fun ChangedFiles(files: List<DiffFile>, open: SnapshotStateMap<String, Boolean>, go: (String) -> Unit) {
+    val rows = FileTree.rows(files) { open[it] }
+    if (rows.isEmpty()) return
+    val good = palette.good
+    val warn = palette.warn
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = "Changed files" }) {
+        for (r in rows) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { if (r.folder) open[FileTree.key(r.path)] = !r.open else go(r.path) }
+                    .then(if (r.folder) Modifier.semantics { stateDescription = if (r.open) "open" else "closed" } else Modifier)
+                    .heightIn(min = 40.dp)
+                    .padding(start = (r.depth * 14).dp),
+                Arrangement.spacedBy(8.dp),
+                Alignment.CenterVertically,
+            ) {
+                if (r.folder) Chevron(r.open)
+                Text(
+                    r.title,
+                    Modifier.weight(1f),
+                    style = Type.small.copy(fontFamily = FontFamily.Monospace, fontWeight = if (r.folder) FontWeight.SemiBold else FontWeight.Normal),
+                    color = if (r.folder) palette.ink else palette.accent,
+                )
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = good)) { append("+${r.added}") }
+                        withStyle(SpanStyle(color = warn)) { append(" −${r.removed}") }
+                    },
+                    Modifier.semantics { contentDescription = "${r.added} added, ${r.removed} removed" },
+                    style = Type.small.copy(fontFamily = FontFamily.Monospace),
+                )
+            }
+        }
+    }
 }
 
 private val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp)
@@ -92,6 +142,7 @@ fun DiffList(
                     .background(palette.raised)
                     .clickable(role = Role.Button) { open[file.name] = !unfolded }
                     .semantics { stateDescription = if (unfolded) "open" else "closed" }
+                    .onGloballyPositioned { place(Spot.head(file.name), it) }
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 16.dp),
                 Arrangement.spacedBy(8.dp),

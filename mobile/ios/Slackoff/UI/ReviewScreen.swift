@@ -14,28 +14,39 @@ struct ReviewScreen: View {
     var id: String
     @State private var open: [String: Bool] = [:]
     @State private var editing: Spot?
+    @State private var goingTo: String?
     @State private var sending: ReviewPage.Verdict?
     @State private var busy = false
 
     var body: some View {
         let page = store.review(id)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let page {
-                    head(page)
-                    code(page)
-                } else {
-                    // answered or closed since the way here was shown: no dead end, the way to the code host stays
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(ReviewPage.gone).font(Type.body).foregroundStyle(Palette.soft)
-                        if let out = store.reviewsSeen[id], let url = URL(string: out.link) { Link(out.label + " ↗", destination: url).font(Type.body).frame(minHeight: 44) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let page {
+                        head(page)
+                        code(page)
+                    } else {
+                        // answered or closed since the way here was shown: no dead end, the way to the code host stays
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(ReviewPage.gone).font(Type.body).foregroundStyle(Palette.soft)
+                            if let out = store.reviewsSeen[id], let url = URL(string: out.link) { Link(out.label + " ↗", destination: url).font(Type.body).frame(minHeight: 44) }
+                        }
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.horizontal, 16)
                 }
+                .padding(.top, 10).padding(.bottom, 32)
+                .frame(maxWidth: 720, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.top, 10).padding(.bottom, 32)
-            .frame(maxWidth: 720, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            // a file picked in the list of files: its diff opens and the page goes to it
+            .task(id: goingTo) {
+                guard let file = goingTo else { return }
+                open[file] = true
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { withAnimation { proxy.scrollTo(Spot.head(file), anchor: .top) } }
+                goingTo = nil
+            }
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Palette.paper)
@@ -158,6 +169,8 @@ struct ReviewScreen: View {
                 Text(none).font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
             } else if page.files.isEmpty {
                 Text("Loading the changes…").font(Type.body).foregroundStyle(Palette.soft).padding(.vertical, 12)
+            } else {
+                ChangedFiles(files: page.files, open: $open) { goingTo = $0 }
             }
         }
         .padding(.horizontal, 16)
@@ -167,6 +180,7 @@ struct ReviewScreen: View {
             ForEach(page.drafts.filter { $0.file == spot.file && $0.line == spot.line && $0.side == spot.side }) { box in
                 UnderLine { DraftView(review: id, box: box) }
             }
+            AskedUnder(scope: page.scope, spot: spot)
             if here, let writing = page.writing {
                 UnderLine { ReviewLine(review: id, scope: page.scope, spot: spot, writing: writing, close: { editing = nil }) }
             }
@@ -265,7 +279,7 @@ private struct ReviewLine: View {
             .buttonStyle(PrimaryButton()).disabled(text.trimmed.isEmpty)
             if !writing.ask.isEmpty {
                 Button(writing.ask) {
-                    let question = ReviewPage.question(file: spot.file, line: spot.line, code: spot.code, text: text.trimmed)
+                    let question = ReviewPage.question(file: spot.file, line: spot.line, code: spot.code, text: text.trimmed, side: spot.side)
                     run { await store.send(scope, Action(type: "review.ask", id: review, text: question)) }
                 }
                 .buttonStyle(PlainButton()).disabled(text.trimmed.isEmpty)
@@ -273,7 +287,7 @@ private struct ReviewLine: View {
             Button("Close", action: close).buttonStyle(PlainButton())
         }
         .disabled(busy)
-        Text(writing.hint).font(Type.small).foregroundStyle(Palette.soft)
+        if !writing.hint.isEmpty { Text(writing.hint).font(Type.small).foregroundStyle(Palette.soft) }
     }
 
     private func run(_ what: @escaping () async -> Bool) {

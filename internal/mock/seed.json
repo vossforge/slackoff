@@ -468,6 +468,17 @@
       "conflict": false, "link": "https://code.example.test/lantern/api/pull/412",
       "head": "agent/LAN-228-receipt-pdf", "base": "main",
       "description": "The receipt page can be downloaded as a PDF named after the order.", "diff": "receipt-pdf.diff", "updated": "@-2d"
+    },
+    {
+      "id": "lantern/web#391", "task": "", "yours": true, "number": 391, "kind": "code",
+      "title": "Footer links for help and about", "repo": "lantern/web",
+      "state": "published",
+      "ci": { "state": "ok", "checks": [
+        { "name": "unit tests", "state": "ok", "link": "https://code.example.test/lantern/web/runs/9150" } ] },
+      "reviewers": [ { "person": "tomas-lind", "verdict": "silent", "since": "@-1d" } ],
+      "conflict": true, "link": "https://code.example.test/lantern/web/pull/391",
+      "head": "mia/footer-links", "base": "main",
+      "description": "The footer gets the help and about links.", "diff": null, "updated": "@-1d"
     }
   ],
 
