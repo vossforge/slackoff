@@ -1541,6 +1541,8 @@ struct ChatItem: Decodable, Equatable, Sendable {
     var quote = ""
     var reply = ""
     var reaction = ""
+    /// The owner marked it 👀 or ⏳: on it, the answer still owed.
+    var looking = false
     /// The title the assistant suggests for a task made from the message.
     var taskTitle = ""
     /// Where the message stands in the chat.
@@ -1597,6 +1599,7 @@ struct ChatItem: Decodable, Equatable, Sendable {
         quote = c.read("quote", or: "")
         reply = c.read("reply", or: "")
         reaction = c.read("reaction", or: "")
+        looking = c.read("looking", or: false)
         // "You asked: … · They answered: …", and the thread when it is more than that one line
         if let b = c.read("before", or: Before?.none), let you = b.you, !you.isEmpty {
             before = (b.asked == true ? "You asked: " : "You wrote: ") + you + ((b.them ?? "").isEmpty ? "" : " · They answered: " + b.them!)

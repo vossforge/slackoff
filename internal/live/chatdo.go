@@ -103,6 +103,9 @@ func (l *Live) markItems(items []model.ChatItem) {
 		c := &items[i]
 		if m, ok := marks[c.ID]; ok {
 			c.HiddenAt, c.Reply, c.RepliedAt, c.Reaction, c.ReactedAt, c.Draft, c.Task = m.Hidden, m.Reply, m.RepliedAt, m.Reaction, m.ReactedAt, m.Draft, m.Task
+			if m.Reaction != "" { // the app's reaction is the newest word: 👀 looks, another one answers
+				c.Looking = model.LookingEmoji(m.Reaction)
+			}
 		}
 		// messages in a row taken into one: one of them put away is that one put away,
 		// until a newer message comes (rules compares the time)

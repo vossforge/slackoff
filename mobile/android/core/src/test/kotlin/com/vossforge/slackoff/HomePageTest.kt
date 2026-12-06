@@ -322,6 +322,15 @@ class HomePageTest {
         val talk = later.sections.flatMap { it.cards }.first { it.id == "chat:c4" }.talk
         assertEquals("Reply again", talk?.reply)
         assertEquals("👀", talk?.reaction)
+        val pieces = later.sections.flatMap { it.cards }.first { it.id == "chat:c4" }.pieces
+        assertTrue("an app reaction without the server's mark is told as it was", Muted("You reacted 👀") in pieces)
+
+        val looking = blocks(
+            Fixture.changed { tree -> tree.inside("chat") { chat -> chat.having("items", "c4") { it.with("reaction", "👀").with("looking", JsonPrimitive(true)) } } },
+            Fixture.now,
+        ).sections.flatMap { it.cards }.first { it.id == "chat:c4" }.pieces
+        assertTrue("👀 says the owner is on it, quietly", Muted(HomePage.LOOKING) in looking)
+        assertFalse(Muted("You reacted 👀") in looking)
         assertEquals("It happens to the best of us.", talk?.draft)
         assertEquals("the pull request the message is about opens at the comment it belongs to", Place.Changes("lantern/web#388", thread = "t1"), talk?.pull)
     }

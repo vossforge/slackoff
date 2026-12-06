@@ -208,6 +208,16 @@ final class HomePageTests: XCTestCase {
         let talk = later.sections.flatMap(\.cards).first { $0.id == "chat:c4" }?.talk
         XCTAssertEqual(talk?.reply, "Reply again")
         XCTAssertEqual(talk?.reaction, "👀")
+        let looking = blocks(Fixture.changed { tree in
+            var chat = tree["chat"] as! [String: Any], items = chat["items"] as! [[String: Any]]
+            let at = items.firstIndex { $0["id"] as? String == "c4" }!
+            items[at]["reaction"] = "👀"
+            items[at]["looking"] = true
+            chat["items"] = items
+            tree["chat"] = chat
+        }, now: Fixture.now).sections.flatMap(\.cards).first { $0.id == "chat:c4" }?.pieces ?? []
+        XCTAssertTrue(looking.contains(.muted("You're looking 👀")), "👀 says the owner is on it, quietly")
+        XCTAssertFalse(looking.contains(.muted("You reacted 👀")))
         XCTAssertEqual(talk?.draft, "It happens to the best of us.")
         XCTAssertEqual(talk?.pull, .changes("lantern/web#388", thread: "t1"), "the pull request the message is about opens at the comment it belongs to")
     }

@@ -421,6 +421,18 @@ func TestAReactionAnswersAMessage(t *testing.T) {
 	}
 }
 
+func TestAMessageTheOwnerIsLookingAtStillWaits(t *testing.T) {
+	later := now.Add(-time.Minute)
+	f := &model.Facts{Chat: model.Chat{Items: []model.ChatItem{
+		{ID: "eyes-in-app", Kind: "wants_reply", Time: now.Add(-2 * time.Hour), Reaction: "👀", ReactedAt: &later, Looking: true},
+		{ID: "eyes-in-chat", Kind: "wants_reply", Time: now.Add(-time.Hour), Looking: true},
+		{ID: "thumbs", Kind: "wants_reply", Time: now.Add(-time.Hour), Reaction: "👍", ReactedAt: &later},
+	}}}
+	if h := Derive(f, now).Home; strings.Join(h.Chat, ",") != "eyes-in-app,eyes-in-chat" {
+		t.Fatalf("chat = %v, want both looked-at messages and not the answered one", h.Chat)
+	}
+}
+
 func TestAHiddenMessageStaysAwayUntilThePersonWritesAgain(t *testing.T) {
 	later, earlier := now.Add(-time.Minute), now.Add(-3*time.Hour)
 	f := &model.Facts{Chat: model.Chat{Items: []model.ChatItem{
