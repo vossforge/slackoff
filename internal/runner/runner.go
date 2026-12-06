@@ -78,8 +78,9 @@ type Request struct {
 	// say they only read; the rest are refused.
 	Tools []string
 	// Commands are the commands a read-only run may also run, by how they
-	// begin, such as "gcloud logging read". Only Claude Code can be held to
-	// them; other agents' read-only runs get none.
+	// begin, such as "gcloud logging read", or GitReads. Only Claude Code
+	// is held to them: Codex runs commands in its read-only sandbox anyway,
+	// and Gemini's read-only runs get none.
 	Commands []string
 	// Send are connector tools that change something which this read-only
 	// run may use all the same: the one tool for the one thing the owner

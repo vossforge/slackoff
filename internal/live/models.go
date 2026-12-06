@@ -4,6 +4,8 @@
 package live
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/vossforge/slackoff/internal/playbook"
@@ -87,4 +89,17 @@ func (l *Live) ownerLanguage(scope string) string {
 		}
 	}
 	return ""
+}
+
+// readCommands are the commands a read-only run may use besides reading
+// files: git's reading commands when it works in a repository, so it looks
+// at the history instead of saying it cannot.
+func readCommands(j job) []string {
+	if j.access == runner.Write || j.dir == "" {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(j.dir, ".git")); err != nil {
+		return nil
+	}
+	return runner.GitReads
 }

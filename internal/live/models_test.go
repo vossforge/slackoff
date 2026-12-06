@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -189,5 +190,21 @@ func TestTheAppsOwnFollowUpCarriesTheOwnersLanguage(t *testing.T) {
 	build := agent.requests()[2]
 	if build.Access != runner.Write || !strings.Contains(build.Prompt, "The owner agreed with this plan") || !strings.HasSuffix(build.Prompt, answerInRussian) {
 		t.Errorf("the build after a Russian message: %q", build.Prompt)
+	}
+}
+
+func TestAQuestionAboutARepositoryMayReadItsHistory(t *testing.T) {
+	f, agent, _ := working(t)
+	ask(t, f, action.Action{Scope: "project:shop", Text: "Why did Home become a list?"})
+	ask(t, f, action.Action{Text: "Where is the menu?"}) // the general chat's folder is no repository
+	got := agent.requests()
+	if !slices.Equal(got[0].Commands, runner.GitReads) || got[0].Access != runner.ReadOnly {
+		t.Errorf("a question about the repository may run %q", got[0].Commands)
+	}
+	if len(got[1].Commands) != 0 {
+		t.Errorf("a question outside a repository may run %q", got[1].Commands)
+	}
+	if !strings.Contains(got[0].Rules, "check first and then answer") {
+		t.Error("the agent is not told to look before it answers")
 	}
 }
