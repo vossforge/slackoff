@@ -165,6 +165,8 @@ ul.plain { list-style: none; padding: 0; }
 .live-line { border: 1px solid var(--line); background: var(--surface); padding: 4px 12px 4px 10px; min-height: 30px; gap: 8px; white-space: normal; text-align: left; border-radius: 999px; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); flex: none; }
 .dot.working { background: var(--clay); animation: pulse 1.6s ease-in-out infinite; }
+/* in a button's place while the assistant works: one line, the button's height, so the row keeps still */
+.busy { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; white-space: nowrap; }
 .dot.off { background: var(--warn); border-radius: 2px; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 .live-list { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; min-width: 300px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 6px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.12); }

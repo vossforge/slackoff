@@ -143,8 +143,22 @@ final class HomePageTests: XCTestCase {
             tree["tasks"] = tasks
         }, now: Fixture.now)
         let problem = asked.sections[1].cards.first { $0.id == "problem:lantern/api#398" }
-        XCTAssertEqual(problem?.pieces.last, .muted("The assistant was asked to fix the conflict 1 hour ago"))
+        XCTAssertEqual(problem?.pieces.last, .muted("Fix asked 1 hour ago"))
         XCTAssertEqual(problem?.buttons, [], "it is not asked twice within six hours")
+
+        // while the task's assistant works it says so in a few words that do not change; its live words stay in its chat
+        let working = blocks(Fixture.changed { tree in
+            var pulls = tree["pullRequests"] as! [[String: Any]]
+            let at = pulls.firstIndex { $0["id"] as? String == "lantern/api#398" }!
+            pulls[at]["conflict"] = true
+            tree["pullRequests"] = pulls
+            var tasks = tree["tasks"] as! [[String: Any]]
+            let task = tasks.firstIndex { $0["key"] as? String == "LAN-176" }!
+            tasks[task]["conflictAskedAt"] = "2026-12-04T17:57:50Z"
+            tasks[task]["assistantNow"] = ["text": "Merging main into agent/LAN-176", "since": "2026-12-04T17:57:50Z"]
+            tree["tasks"] = tasks
+        }, now: Fixture.now)
+        XCTAssertEqual(working.sections[1].cards.first { $0.id == "problem:lantern/api#398" }?.pieces.last, .muted("Resolving…"))
     }
 
     func testReviewsAndColleagues() {

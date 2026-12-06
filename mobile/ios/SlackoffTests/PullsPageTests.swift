@@ -298,7 +298,10 @@ final class ChangesPageTests: XCTestCase {
 
         let running = try XCTUnwrap(page(id, ownConflict(["asked": asked, "running": true, "step": "Merging main into mia/footer"])))
         XCTAssertEqual(Array(running.actions.dropLast(2)), [])
-        XCTAssertTrue(running.actionNotes.contains("The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer"), "\(running.actionNotes)")
+        // a few words that do not change while it works, so the buttons beside them keep still; what it does is in its chat
+        XCTAssertEqual(running.actionNotes.filter { $0.contains("Resolving") || $0.contains("Merging") || $0.contains("asked") }, ["Resolving…"])
+        let later = try XCTUnwrap(page(id, ownConflict(["asked": asked, "running": true, "step": "Resolving src/footer.tsx and running the tests of the footer"])))
+        XCTAssertEqual(later.actionNotes, running.actionNotes)
 
         let ready = try XCTUnwrap(page(id, ownConflict(["asked": asked, "ready": true, "files": ["footer.txt"], "tests": "passed", "diff": "+links"])))
         XCTAssertTrue(ready.actionNotes.contains("Fixed: 1 file resolved, the tests passed"), "\(ready.actionNotes)")

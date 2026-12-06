@@ -114,14 +114,29 @@ check(sent.length === 1 && sent[0].action.type === "task.fixConflicts" && sent[0
 // no conflict, no button
 check(conflictControl({ ...own, conflict: false }) === null, "a button without a conflict");
 
-// 2. running: one quiet line, the asked line; no button
+// 2. running: a few words that do not change, one line the button's height, in its place; what the
+// assistant is doing stays in its chat, so the buttons beside it do not move
 const asked = new Date(Date.now() - 3 * 60 * 1000).toISOString();
 const running = { ...own, fix: { asked, running: true, step: "Merging main into mia/footer" } };
 load(running);
 row = draw(running);
 let said = text(row);
-check(said.includes("The assistant was asked to fix the conflict") && said.includes("Merging main into mia/footer"), "running: " + said);
+const note = all(row).find((e) => e.getAttribute("role") === "status");
+check(note && text(note) === "Resolving…" && note.className.split(" ").includes("busy"), "running: " + said);
+check(!said.includes("Merging main"), "running: the assistant's live words are in the row: " + said);
+check(note?.getAttribute("title")?.startsWith("The assistant was asked to fix the conflict"), "running: no title " + note?.getAttribute("title"));
 check(!button(row, "Fix the conflict") && !button(row, "Push the fix"), "running: a button shows");
+const later = { ...running, fix: { ...running.fix, step: "Resolving src/footer.tsx and running the tests of the footer" } };
+load(later);
+check(text(draw(later)) === said, "running: the row changes while the assistant works");
+
+// a task's pull request: Resolving… while its assistant works, then a short line until six hours pass
+state.snap.tasks = [{ key: "LAN-1", title: "Cart total", conflictAskedAt: asked, assistantNow: { text: "Merging main into agent/LAN-1", since: asked } }];
+let taskSays = text(conflictControl(tasks));
+check(taskSays === "Resolving…", "a task's fix while it works: " + taskSays);
+state.snap.tasks = [{ key: "LAN-1", title: "Cart total", conflictAskedAt: asked }];
+taskSays = text(conflictControl(tasks));
+check(taskSays.startsWith("Fix asked ") && !taskSays.includes("Merging"), "a task's fix after the work: " + taskSays);
 
 // 3. ready: what was resolved, the tests, one Push the fix
 const ready = { ...own, fix: { asked, ready: true, files: ["footer.txt"], tests: "passed", diff: "+links: home, about, help\n" } };

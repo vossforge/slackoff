@@ -252,7 +252,10 @@ class ChangesPageTest {
 
         val running = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Merging main into mia/footer"}""")))
         assertEquals(nothing, running.actions.dropLast(2))
-        assertTrue(running.actionNotes.toString(), "The assistant was asked to fix the conflict 3 min ago · Merging main into mia/footer" in running.actionNotes)
+        // a few words that do not change while it works, so the buttons beside them keep still; what it does is in its chat
+        assertEquals(listOf("Resolving…"), running.actionNotes.filter { "Resolving" in it || "Merging" in it || "asked" in it })
+        val later = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","running":true,"step":"Resolving src/footer.tsx and running the tests of the footer"}""")))
+        assertEquals(running.actionNotes, later.actionNotes)
 
         val ready = checkNotNull(page("lantern/web#388", ownConflict("""{"asked":"2026-12-04T18:54:50Z","ready":true,"files":["footer.txt"],"tests":"passed","diff":"+links"}""")))
         assertTrue(ready.actionNotes.toString(), "Fixed: 1 file resolved, the tests passed" in ready.actionNotes)

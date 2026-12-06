@@ -566,7 +566,7 @@ export function rerunControl(p) {
 /** "Test it": the assistant runs the tests and lint on its head in a folder of its own, and reports; it pushes and posts nothing. */
 export function testControl(p) {
   if (!p.number || p.state === "merged" || p.state === "closed") return null;
-  if (p.testing) return h("span", { class: "muted row", role: "status" }, h("span", { class: "dot working", "aria-hidden": "true" }), "Testing…");
+  if (p.testing) return workingNote("Testing…");
   const key = "test:" + p.id;
   return withPicker(key, h("button", { class: "primary", title: "The assistant runs the tests and lint on its latest commit and reports here. It pushes and posts nothing.",
     onclick: () => act({ type: "pr.test", pr: p.id, ...picked(key) }) }, p.tested ? "Test it again" : "Test it"));
@@ -627,6 +627,14 @@ export function mergeControl(p) {
 
 const SIX_HOURS = 6 * 3600 * 1000;
 
+/**
+ * What stands in a button's place while the assistant does what it was asked: a few words that do not
+ * change and keep the button's height, so the row does not move. What it is doing is in its chat.
+ */
+export function workingNote(words, title = "") {
+  return h("span", { class: "muted busy", role: "status", ...(title ? { title } : {}) }, h("span", { class: "dot working", "aria-hidden": "true" }), words);
+}
+
 /** The way out of a merge conflict: a task's assistant fixes its own branch; a pull request no task holds gets a fix of its own, pushed only when the owner says so. */
 export function conflictControl(p) {
   if (!p.conflict) return null;
@@ -638,7 +646,7 @@ const FIX_TESTS = { passed: "the tests passed", failed: "the tests failed", none
 function ownFix(p) {
   const f = p.fix, key = "fix:" + p.id;
   const ask = (label) => withPicker(key, h("button", { class: "primary", onclick: () => act({ type: "pr.fixConflicts", pr: p.id, ...picked(key) }) }, label));
-  if (f?.running) return h("span", { class: "muted", role: "status" }, "The assistant was asked to fix the conflict " + ago(f.asked) + (f.step ? " · " + f.step : ""));
+  if (f?.running) return workingNote("Resolving…", "The assistant was asked to fix the conflict " + ago(f.asked) + ". Its progress is in its chat.");
   if (!f?.ready) return [f?.problem ? h("span", { class: "warn" }, f.problem) : null, ask(f?.problem ? "Try again" : "Fix the conflict")];
   const files = f.files?.length ? (f.files.length === 1 ? "1 file resolved" : `${f.files.length} files resolved`) : "merged without conflicts";
   const tests = FIX_TESTS[f.tests] || "the tests were not mentioned";
@@ -659,7 +667,8 @@ function ownFix(p) {
 export function fixConflicts(t) {
   if (!t) return null;
   if (t.conflictAskedAt && Date.now() - new Date(t.conflictAskedAt) < SIX_HOURS)
-    return h("span", { class: "muted" }, "The assistant was asked to fix the conflict " + ago(t.conflictAskedAt));
+    return t.assistantNow ? workingNote("Resolving…", "The assistant was asked to fix the conflict " + ago(t.conflictAskedAt) + ". Its progress is in the task's chat.")
+      : h("span", { class: "muted busy" }, "Fix asked " + ago(t.conflictAskedAt));
   return h("button", { class: "primary", onclick: () => act({ type: "task.fixConflicts", task: t.key }) }, "Fix the conflict");
 }
 

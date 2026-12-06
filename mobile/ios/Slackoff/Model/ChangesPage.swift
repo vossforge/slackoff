@@ -83,6 +83,10 @@ extension Snapshot {
         return nil
     }
 
+    /// What a conflict being fixed says, in the buttons' place: the same few words while the assistant works,
+    /// so nothing around them moves. What it is doing is in its chat.
+    static let resolving = "Resolving…"
+
     /// The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
     /// a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
     func fixingConflict(_ p: PullRequest, now: Date) -> [WayOn] {
@@ -90,14 +94,14 @@ extension Snapshot {
         if !p.task.isEmpty {
             guard let t = tasks.first(where: { $0.key == p.task }) else { return [] }
             if let asked = Words.date(t.conflictAskedAt), now.timeIntervalSince(asked) < 6 * 3600 {
-                return [.note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now: now))]
+                return [.note(t.now != nil ? Self.resolving : "Fix asked " + Words.ago(t.conflictAskedAt, now: now))]
             }
             return [.offer(Offer(label: "Fix the conflict", primary: true, action: Action(type: "task.fixConflicts", task: t.key)))]
         }
         let ask = { (label: String) in WayOn.offer(Offer(label: label, primary: true, action: Action(type: "pr.fixConflicts", pr: p.id), picks: true)) }
         guard let fix = p.fix else { return [ask("Fix the conflict")] }
         if fix.running {
-            return [.note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now: now) + (fix.step.isEmpty ? "" : " · " + fix.step))]
+            return [.note(Self.resolving)]
         }
         guard fix.ready else { return (fix.problem.isEmpty ? [] : [.note(fix.problem)]) + [ask(fix.problem.isEmpty ? "Fix the conflict" : "Try again")] }
         let said = Self.fixed(fix)

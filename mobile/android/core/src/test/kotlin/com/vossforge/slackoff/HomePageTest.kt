@@ -245,8 +245,22 @@ class HomePageTest {
             Fixture.now,
         )
         val problem = asked.sections[1].cards.first { it.id == "problem:lantern/api#398" }
-        assertEquals(Muted("The assistant was asked to fix the conflict 1 hour ago"), problem.pieces.last())
+        assertEquals(Muted("Fix asked 1 hour ago"), problem.pieces.last())
         assertEquals("it is not asked twice within six hours", emptyList<CardButton>(), problem.buttons)
+
+        // while the task's assistant works it says so in a few words that do not change; its live words stay in its chat
+        val working = blocks(
+            Fixture.changed { tree ->
+                tree.having("pullRequests", "lantern/api#398") { it.with("conflict", JsonPrimitive(true)) }
+                    .with("tasks", JsonArray((tree.getValue("tasks") as JsonArray).map {
+                        if ((it as JsonObject).text("key") == "LAN-176") {
+                            it.with("conflictAskedAt", "2026-12-04T17:57:50Z").with("assistantNow", JsonObject(mapOf("text" to JsonPrimitive("Merging main into agent/LAN-176"), "since" to JsonPrimitive("2026-12-04T17:57:50Z"))))
+                        } else it
+                    }))
+            },
+            Fixture.now,
+        )
+        assertEquals(Muted("Resolving…"), working.sections[1].cards.first { it.id == "problem:lantern/api#398" }.pieces.last())
     }
 
     @Test

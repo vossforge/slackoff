@@ -189,6 +189,12 @@ fun Snapshot.pullActions(p: PullRequest, now: Instant, more: List<Offer> = empty
 }
 
 /**
+ * What a conflict being fixed says, in the buttons' place: the same few words while the assistant works,
+ * so nothing around them moves. What it is doing is in its chat.
+ */
+const val RESOLVING = "Resolving…"
+
+/**
  * The ways out of a merge conflict: the assistant of the pull request's task fixes its own branch;
  * a pull request no task holds gets a fix of its own, pushed only when the owner says so. Empty when there is nothing to fix.
  */
@@ -199,7 +205,7 @@ fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
         val asked = Words.instant(t.conflictAskedAt)?.takeIf { Duration.between(it, now) < conflictAskedFor }
         return listOf(
             if (asked != null) {
-                WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(t.conflictAskedAt, now))
+                WayOn.Note(if (t.now != null) RESOLVING else "Fix asked " + Words.ago(t.conflictAskedAt, now))
             } else {
                 WayOn.Button(Offer("Fix the conflict", action = Action("task.fixConflicts", task = t.key)))
             },
@@ -208,7 +214,7 @@ fun Snapshot.fixingConflict(p: PullRequest, now: Instant): List<WayOn> {
     fun ask(label: String) = WayOn.Button(Offer(label, action = Action("pr.fixConflicts", pr = p.id), picks = true))
     val fix = p.fix ?: return listOf(ask("Fix the conflict"))
     if (fix.running) {
-        return listOf(WayOn.Note("The assistant was asked to fix the conflict " + Words.ago(fix.asked, now) + if (fix.step.isEmpty()) "" else " · " + fix.step))
+        return listOf(WayOn.Note(RESOLVING))
     }
     if (!fix.ready) return listOfNotNull(fix.problem.takeIf { it.isNotEmpty() }?.let(WayOn::Note), ask(if (fix.problem.isEmpty()) "Fix the conflict" else "Try again"))
     val said = fixed(fix)
