@@ -113,6 +113,8 @@ struct HomeCard: Equatable, Identifiable, Sendable {
     var link = ""
     /// The pull request on its code host, a small "↗" among the facts; empty when there is none.
     var out = ""
+    /// On my pull requests: the ticket it shows under, with the other cards of that ticket next to it; nil for none.
+    var ticket: TicketHead?
 }
 
 /// A pull request someone asks the owner to look at, and the ticket it is for: one quiet line on the message.
@@ -316,10 +318,28 @@ extension HomePage {
             }
         }
 
+        // my pull requests by ticket: the cards of one ticket together under its head, where the most urgent of them
+        // would be; each keeps its own rank and mark; those for no ticket after, as they are
+        func byTicket(_ cards: [HomeCard]) -> [HomeCard] {
+            let pr = { (c: HomeCard) in String(c.id.drop { $0 != ":" }.dropFirst()) }
+            let groups = TicketHead.group(s, cards, id: pr)
+            return (groups.filter { !$0.key.isEmpty } + groups.filter { $0.key.isEmpty }).flatMap { g -> [HomeCard] in
+                guard !g.key.isEmpty else { return g.items }
+                let head = TicketHead(s, key: g.key, count: g.items.count)
+                return g.items.map { c in
+                    var c = c
+                    c.ticket = head
+                    let also = s.also(pr(c), but: g.key)
+                    if !also.isEmpty { c.facts.insert(also, at: c.facts.firstIndex(of: HomePage.firstMark) ?? c.facts.count) }
+                    return c
+                }
+            }
+        }
+
         // By where it comes from: the assistant, the code host, the chat; a phone stacks them.
         sections = [
             HomeSection(title: "The assistant asks", cards: marked(assistant)),
-            HomeSection(title: "My pull requests", cards: marked(mine)),
+            HomeSection(title: "My pull requests", cards: byTicket(marked(mine))),
             HomeSection(title: "Your review is asked", cards: marked(reviews)),
             HomeSection(title: "Colleagues ask", cards: marked(colleagues)),
         ].filter { !$0.cards.isEmpty }

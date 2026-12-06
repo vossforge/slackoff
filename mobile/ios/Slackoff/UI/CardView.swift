@@ -370,6 +370,62 @@ struct KeyLinks: View {
     }
 }
 
+/// One ticket's head over its pull requests: the key (to its task), the task's title, and how many.
+struct TicketHeadView: View {
+    var head: TicketHead
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            KeyLinks(keys: [head.key])
+            if !head.title.isEmpty { Text(head.title).font(Type.title).lineLimit(2) }
+            Text(head.count).font(Type.small).foregroundStyle(Palette.soft)
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+/// A list of things about pull requests, those of one ticket together as one card under the ticket's head
+/// (the model puts them next to each other); the rest as they are.
+struct ByTicket<Item: Identifiable, Content: View>: View {
+    var items: [Item]
+    var ticket: (Item) -> TicketHead?
+    @ViewBuilder var content: (Item) -> Content
+
+    private struct Run: Identifiable {
+        var id: String
+        var head: TicketHead?
+        var items: [Item]
+    }
+
+    private var runs: [Run] {
+        var out: [Run] = []
+        for it in items {
+            let head = ticket(it)
+            if let head, let last = out.last, last.head?.key.key == head.key.key {
+                out[out.count - 1].items.append(it)
+            } else {
+                out.append(Run(id: head.map { "ticket:" + $0.key.key } ?? "\(it.id)", head: head, items: [it]))
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        ForEach(runs) { run in
+            if let head = run.head {
+                VStack(alignment: .leading, spacing: 8) {
+                    TicketHeadView(head: head)
+                    ForEach(run.items) { content($0) }
+                }
+                .padding(8)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.line))
+            } else {
+                ForEach(run.items) { content($0) }
+            }
+        }
+    }
+}
+
 /// A task's pull requests, from every repository: "2 pull requests · 2 repos", grouped by repository when there are several.
 struct TaskPullsView: View {
     var list: TaskPullList

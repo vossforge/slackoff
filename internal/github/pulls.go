@@ -22,13 +22,16 @@ const (
 	MaxMine   = 50 // the owner's open pull requests
 	MaxAsked  = 30 // open pull requests the owner is asked to review
 	MaxMerged = 20 // the owner's pull requests merged lately
+	// MaxCommits is how many of an own pull request's first commits are
+	// read for the tracker keys their messages name.
+	MaxCommits = 20
 	// MaxDiff is how much of a pull request's changes is read.
 	MaxDiff   = 4 << 20
 	maxAnswer = 16 << 20
 )
 
 // pullsQuery is the one question; the limits above are written into it.
-var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked)).Replace(pullsText)
+var pullsQuery = strings.NewReplacer("MAX_MINE", strconv.Itoa(MaxMine), "MAX_MERGED", strconv.Itoa(MaxMerged), "MAX_ASKED", strconv.Itoa(MaxAsked), "MAX_COMMITS", strconv.Itoa(MaxCommits)).Replace(pullsText)
 
 const pullsText = `query($mine: String!, $merged: String!, $asked: String!) {
   mine: search(query: $mine, type: ISSUE, first: MAX_MINE) { nodes { ...pull ...review } }
@@ -49,6 +52,7 @@ fragment review on PullRequest {
   ...asked
   reviewRequests(first: 30) { nodes { requestedReviewer { __typename ...on User { login } ...on Team { name } ...on Bot { login } ...on Mannequin { login } } } }
   latestReviews(first: 30) { nodes { state submittedAt author { __typename login } } }
+  named: commits(first: MAX_COMMITS) { nodes { commit { messageHeadline } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 60) { nodes {
     __typename
     ...on CheckRun { name status conclusion detailsUrl title }
@@ -123,6 +127,13 @@ type gqlPull struct {
 	Threads struct {
 		Nodes []gqlThread `json:"nodes"`
 	} `json:"reviewThreads"`
+	Named struct {
+		Nodes []struct {
+			Commit struct {
+				Headline string `json:"messageHeadline"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"named"`
 }
 
 type gqlCheck struct {
@@ -314,6 +325,11 @@ func pull(n gqlPull, others bool) (Pull, bool) {
 			if ch, ok := check(c); ok {
 				p.Checks = append(p.Checks, ch)
 			}
+		}
+	}
+	for _, c := range n.Named.Nodes {
+		if c.Commit.Headline != "" {
+			p.Commits = append(p.Commits, host.Clip(c.Commit.Headline, 200))
 		}
 	}
 	p.ChecksHidden = n.checksHidden && p.CI == "" // an overall result that did arrive is enough to go by

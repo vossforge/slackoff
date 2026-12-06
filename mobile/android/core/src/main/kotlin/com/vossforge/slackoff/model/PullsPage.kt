@@ -42,6 +42,8 @@ data class PullRow(
     val out: String = "",
     /** The tracker keys it names: each leads to its task, and to the tracker. */
     val keys: List<KeyLink> = emptyList(),
+    /** The ticket it shows under, with the others of that ticket next to it; null for none. */
+    val ticket: TicketHead? = null,
 )
 
 private val groups = listOf(
@@ -53,14 +55,20 @@ private val needsOwner = setOf("problem", "mine", "merge")
 fun pullsPage(s: Snapshot, now: Instant): PullsPage {
     if (!s.can("pulls")) return PullsPage()
     val open = s.pullRequests.filter { it.state != "merged" }
-    var mine = 0
-    val blocks = groups.mapNotNull { (group, label) ->
-        val found = open.filter { s.derived.prs[it.id]?.group == group }
-        if (found.isEmpty()) return@mapNotNull null
-        val tasks = found.map { it.task }.distinct() // pull requests of one task stay next to each other
+    val order = groups.map { it.first }
+    fun at(p: PullRequest) = order.indexOf(s.derived.prs[p.id]?.group)
+    val mine = open.count { s.derived.prs[it.id]?.group in needsOwner } // each pull request counts for itself
+    // the pull requests of one ticket together, in the block of the most urgent of them; those for no ticket after
+    val parts = byTicket(s, open.filter { at(it) >= 0 }) { it.id }.map { (key, items) -> Triple(key, items.sortedBy(::at), items.minOf(::at)) }
+    val blocks = groups.mapIndexedNotNull { i, (group, label) ->
+        val here = parts.filter { it.third == i }
+        if (here.isEmpty()) return@mapIndexedNotNull null
         val needs = group in needsOwner
-        if (needs) mine += found.size
-        PullsGroup(label, if (needs) "waits for you" else "", wrong = group == "problem", open = needs, rows = found.sortedBy { tasks.indexOf(it.task) }.map { row(it, s, now) })
+        val rows = here.flatMap { (key, items) ->
+            if (key.isEmpty()) items.map { row(it, s, now) }
+            else ticketHead(s, key, items.size).let { head -> items.map { row(it, s, now).inTicket(s, head) } }
+        }
+        PullsGroup(label, if (needs) "waits for you" else "", wrong = group == "problem", open = needs, rows = rows)
     }
     val requests = s.reviewRequests
     val asked = PullsGroup("Asked for your review", if (requests.any { !it.judged }) "waits for you" else "", open = true, rows = requests.map { row(it, s, now) })
@@ -103,3 +111,7 @@ private fun row(r: ReviewRequest, s: Snapshot, now: Instant) = PullRow(
     out = codeHostLink(r.link),
     keys = r.tickets.mapNotNull { keyLink(s, it) },
 )
+
+/** A row under its ticket's card: the key is the card's, the row says only what else it is for. */
+private fun PullRow.inTicket(s: Snapshot, head: TicketHead) =
+    copy(ticket = head, keys = emptyList(), facts = facts + listOf(s.alsoFor(id, head.key.key)).filter { it.isNotEmpty() })

@@ -377,6 +377,9 @@ type PullRequest struct {
 	// Tested is the assistant's last report on its tests, since the app
 	// started; it is in its conversation too.
 	Tested *TestReport `json:"tested,omitempty"`
+	// Commits are the headlines of its first commits, as the code host
+	// gives them: the tracker keys they name join it to its tickets.
+	Commits []string `json:"commits,omitempty"`
 }
 
 // TestReport is what the assistant found when it ran a pull request's

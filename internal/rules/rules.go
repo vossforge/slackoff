@@ -47,6 +47,9 @@ type PRView struct {
 	MergeBlock   string     `json:"mergeBlock,omitempty"`
 	UnfixedNotes int        `json:"unfixedNotes"`
 	Group        string     `json:"group"`
+	// Tickets are the tracker tickets it is for, the one it is shown under
+	// first; empty when it names none.
+	Tickets []string `json:"tickets,omitempty"`
 }
 
 // Action is one thing the owner can do on a task.
@@ -549,9 +552,12 @@ func Derive(f *model.Facts, now time.Time) Derived {
 	for _, p := range f.Projects {
 		d.Projects[p.ID] = Progress{}
 	}
+	tickets := PullTickets(f)
 	for i := range f.PullRequests {
 		pr := &f.PullRequests[i]
-		d.PRs[pr.ID] = ix.PR(pr)
+		v := ix.PR(pr)
+		v.Tickets = tickets[pr.ID]
+		d.PRs[pr.ID] = v
 		switch turn := d.PRs[pr.ID].Turn; {
 		case turn == Problem:
 			h.Problems = append(h.Problems, pr.ID)
@@ -562,7 +568,7 @@ func Derive(f *model.Facts, now time.Time) Derived {
 	for i := range f.Tasks {
 		t := &f.Tasks[i]
 		tv := ix.Task(t)
-		tv.Pulls = TaskPulls(f, t)
+		tv.Pulls = taskPulls(f, t, tickets)
 		tv.Repos, tv.PullsOff = PullRepos(tv.Pulls), PullsOff(t, tv.Pulls)
 		d.Tasks[t.Key] = tv
 

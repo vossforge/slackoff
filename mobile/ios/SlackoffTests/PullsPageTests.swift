@@ -517,3 +517,70 @@ final class ChangesPageTests: XCTestCase {
         XCTAssertEqual([ChangesPage.changesTab, ChangesPage.testsTab], ["Changes", "Tests"])
     }
 }
+
+/// One's own pull requests by ticket, as the browser client shows them: on Home's pull requests and on the pull
+/// requests page, those of one ticket together under its head; one for two tickets under the first, with "also"
+/// the other; those for no ticket after, as they are.
+final class ByTicketTests: XCTestCase {
+    private let s = Fixture.changed { tree in
+        func pr(_ id: String, _ title: String, _ state: String = "published") -> [String: Any] {
+            let parts = id.split(separator: "#")
+            return ["id": id, "repo": String(parts[0]), "number": Int(parts[1])!, "title": title, "state": state, "host": "GitHub", "task": "", "yours": true, "base": "main"]
+        }
+        func view(_ group: String, _ text: String, _ tickets: [String] = []) -> [String: Any] {
+            ["group": group, "text": text, "turn": group == "problem" ? "problem" : "you", "tickets": tickets]
+        }
+        var task = (tree["tasks"] as! [[String: Any]])[0]
+        task["key"] = "KITE-12"
+        task["title"] = "Seeking in the player"
+        tree["tasks"] = [task]
+        tree["reviewRequests"] = [[String: Any]]()
+        tree["pullRequests"] = [pr("acme/web#1", "Scrubber keeps its place"), pr("acme/api#2", "One seek bar for both"), pr("acme/web#3", "Bump a decoder"),
+                                pr("acme/docs#4", "Document the seek bar", "draft"), pr("acme/api#5", "Offline queue")]
+        var derived = tree["derived"] as! [String: Any]
+        var home = derived["home"] as! [String: Any]
+        home["problems"] = ["acme/api#2"]
+        home["pulls"] = ["acme/web#1", "acme/web#3", "acme/api#5"]
+        home["replies"] = [String]()
+        home["merges"] = [String]()
+        home["order"] = [[String: Any]]()
+        derived["home"] = home
+        derived["prs"] = [
+            "acme/web#1": view("waiting", "Waits for a review", ["KITE-12"]),
+            "acme/api#2": view("problem", "A check fails", ["KITE-12", "KITE-14"]),
+            "acme/web#3": view("mine", "Answer a comment"),
+            "acme/docs#4": view("draft", "A draft", ["KITE-12"]),
+            "acme/api#5": view("waiting", "Waits for a review", ["LOOM-3"]),
+        ]
+        derived["tasks"] = ["KITE-12": ["pulls": [["id": "acme/api#2", "repo": "acme/api", "number": 2, "title": "One seek bar for both", "state": "open", "also": ["KITE-14"]]]]]
+        tree["derived"] = derived
+    }
+
+    func testHomesPullRequestsAreByTicketAndThoseForNoTicketLast() throws {
+        let cards = try XCTUnwrap(HomePage(s, now: Fixture.now).sections.first { $0.title == "My pull requests" }).cards
+        XCTAssertEqual(cards.map(\.id), ["problem:acme/api#2", "pull:acme/web#1", "pull:acme/api#5", "pull:acme/web#3"])
+        let head = try XCTUnwrap(cards[0].ticket)
+        XCTAssertEqual([head.key.key, head.title, head.count], ["KITE-12", "Seeking in the player", "2 pull requests"])
+        XCTAssertEqual(cards[1].ticket, head)
+        XCTAssertTrue(cards[0].facts.contains("also KITE-14"), "one for two tickets says also the other")
+        XCTAssertEqual(cards[2].ticket?.key.key, "LOOM-3")
+        XCTAssertNil(cards[3].ticket, "the one for no ticket is as it was")
+    }
+
+    func testThePullRequestsPagePutsATicketInTheBlockOfItsMostUrgent() throws {
+        let page = PullsPage(s, now: Fixture.now)
+        let first = try XCTUnwrap(page.groups.first)
+        XCTAssertEqual(first.title, "Failing checks or a conflict")
+        XCTAssertEqual(first.rows.map(\.id), ["acme/api#2", "acme/web#1", "acme/docs#4"])
+        XCTAssertEqual(first.rows.map(\.next), ["A check fails", "Waits for a review", "A draft"])
+        XCTAssertTrue(first.rows.allSatisfy { $0.ticket?.key.key == "KITE-12" && $0.keys.isEmpty })
+        XCTAssertTrue(first.rows[0].facts.contains("also KITE-14"))
+        XCTAssertFalse(page.groups.contains { $0.title == "Drafts" }, "the draft went with its ticket")
+        XCTAssertNil(page.groups.first { $0.title == "Needs you" }?.rows.first?.ticket)
+        XCTAssertTrue(page.summary.hasPrefix("2 of 5 wait for you."), page.summary)
+    }
+
+    func testATasksPullRequestNamesTheOtherTicketsItIsFor() {
+        XCTAssertEqual(TaskPullList(s, key: "KITE-12")?.groups.first?.rows.first?.facts, "acme/api · open · also KITE-14")
+    }
+}

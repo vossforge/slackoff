@@ -70,6 +70,8 @@ data class HomeCard(
     val link: String = "",
     /** The pull request on its code host, a small "↗" among the facts; empty for none. */
     val out: String = "",
+    /** On my pull requests: the ticket it shows under, with the other cards of that ticket next to it; null for none. */
+    val ticket: TicketHead? = null,
 ) {
     /** The accessible label of [link]. */
     val linkLabel get() = LINK
@@ -252,6 +254,16 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
     val assistant = ranked(cards("question", lists.questions), cards("plan", lists.plans), cards("approval", lists.approvals), cards("message", lists.messages))
     val mine = ranked(cards("problem", lists.problems), cards("replies", waiting.keys), cards("merge", lists.merges), cards("pull", lists.pulls))
     val reviews = ranked(cards("review", lists.reviews))
+    // my pull requests by ticket: the cards of one ticket together under its head, where the most urgent of them
+    // would be; each keeps its own rank and mark; those for no ticket after, as they are
+    val byTicketMine = byTicket(s, mine) { it.second.id.substringAfter(":") }
+        .sortedWith(compareBy({ it.first.isEmpty() }, { g -> g.second.minOf { it.first } }))
+        .flatMap { (key, items) ->
+            if (key.isEmpty()) items
+            else ticketHead(s, key, items.size).let { head ->
+                items.map { (r, c) -> r to c.copy(ticket = head, facts = c.facts + listOf(s.alsoFor(c.id.substringAfter(":"), key)).filter { it.isNotEmpty() }) }
+            }
+        }
     // without a rank, in the order the chat has them
     val work = lists.work.toSet()
     val asking = (lists.chat + lists.work).toSet()
@@ -293,7 +305,7 @@ fun homePage(s: Snapshot, now: Instant, refreshing: Boolean = false): HomePage {
         // by where it comes from: the assistant, the code host, the chat; a phone stacks them
         sections = listOf(
             "The assistant asks" to assistant,
-            "My pull requests" to mine,
+            "My pull requests" to byTicketMine,
             "Your review is asked" to reviews,
             "Colleagues ask" to colleagues,
         ).let { all ->
