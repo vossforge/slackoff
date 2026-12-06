@@ -127,8 +127,6 @@ data class ProjectPage(
     val add: Action,
     /** Asks the assistant for a document about the project; null where the web has no such button. */
     val writeDocument: DocumentAsk? = null,
-    /** The order the owner gave to every task, with the tasks no one placed after it. */
-    val order: List<String> = emptyList(),
     /** "Write overview", or "Refresh" once one is written; empty while it is being written. */
     val overviewButton: String = "",
     /** The assistant is reading the project to write its overview. */
@@ -137,28 +135,7 @@ data class ProjectPage(
     val overviewError: String = "",
     /** Puts the project away: it leaves every page and is not proposed again. */
     val hide: Action? = null,
-    /** This project's tasks in that order. */
-    val keys: List<String> = emptyList(),
 ) {
-    /**
-     * The task [key] moved [by] places among this project's tasks: the settings change with the whole new order.
-     * Null at an edge, or for a task that is not here.
-     */
-    fun moved(key: String, by: Int): Action? {
-        val i = keys.indexOf(key)
-        val j = i + by
-        if (i < 0 || by == 0 || j !in keys.indices) return null
-        val other = keys[j]
-        val all = order.toMutableList()
-        val a = all.indexOf(key)
-        val b = all.indexOf(other)
-        if (a < 0 || b < 0) return null
-        // the tasks of this project between the two keep their places; the moved one jumps over them
-        all.removeAt(a)
-        all.add(if (by > 0) all.indexOf(other) + 1 else all.indexOf(other), key)
-        return Action("settings.update", settings = Action.Change(taskOrder = all))
-    }
-
     /** Asks the assistant to read the project and write its overview, with the model picked; it only reads. */
     fun writeOverview(picker: Picker = Picker()) = picker.apply(Action("project.overview", scope = id))
 
@@ -172,12 +149,14 @@ data class ProjectPage(
      *
      * @property says what the mark says, for those who cannot see it.
      */
-    data class BoardCard(val key: String, val title: String, val mark: String = "", val says: String = "", val wrong: Boolean = false, val pulls: TaskPullList? = null)
+    /** [age]: when something last happened to the task, said quietly ("2 hours ago"). */
+    data class BoardCard(val key: String, val title: String, val mark: String = "", val says: String = "", val wrong: Boolean = false, val pulls: TaskPullList? = null, val age: String = "")
 
     data class Group(val turn: Turn, val rows: List<Row>)
 
     /** `stage` is the stage the task is at; empty before it was started. */
-    data class Row(val key: String, val title: String, val stage: String = "", val text: String = "")
+    /** [age]: when something last happened, only where [text] does not already say how long it waits. */
+    data class Row(val key: String, val title: String, val stage: String = "", val text: String = "", val age: String = "")
 
     data class Overview(
         val about: String = "",
@@ -206,8 +185,6 @@ data class ProjectPage(
     companion object {
         /** Said among the facts while the tracker is read again. */
         const val READING_TRACKER = "Reading the tracker…"
-        const val MOVE_UP = "Move up"
-        const val MOVE_DOWN = "Move down"
         const val NEW_TASK = "New task"
         const val NEW_TASK_PLACEHOLDER = "What should be done? The first line becomes the title."
         const val NEW_TASK_NOTE = "Nothing starts yet: you start it from the task, and the assistant begins with a plan."
@@ -268,9 +245,7 @@ private val soonWithin = Duration.ofDays(14)
 /** Null when the project is not there any more. */
 fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.systemDefault()): ProjectPage? {
     val p = s.projects.firstOrNull { it.id == id } ?: return null
-    val order = s.settings.taskOrder
-    // a task that is not named comes after those that are; tasks of one place keep their order
-    val tasks = s.tasks.filter { it.project == id }.sortedBy { t -> order.indexOf(t.key).let { if (it < 0) Int.MAX_VALUE else it } }
+    val tasks = newestFirst(s.tasks.filter { it.project == id }, s) // the newest on top
 
     fun view(t: WorkTask) = s.derived.tasks[t.key] ?: TurnView()
 
@@ -286,7 +261,6 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
     }
 
     val hasOverview = !s.isOwn || p.brief != null || p.briefWriting // one's own projects have no overview until one is asked for; documents can be asked for in both
-    val allOrder = order + s.tasks.map { it.key }.filter { it !in order }
     return ProjectPage(
         id = id,
         name = p.name,
@@ -305,7 +279,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
                     wrong.isNotEmpty() -> ProjectPage.BoardCard(t.key, t.title, mark = "▲", says = wrong, wrong = true)
                     v.turn == "mine" -> ProjectPage.BoardCard(t.key, t.title, mark = "●", says = "Your turn: " + v.text)
                     else -> ProjectPage.BoardCard(t.key, t.title)
-                }.copy(pulls = taskPulls(s, t.key))
+                }.copy(pulls = taskPulls(s, t.key), age = if (v.latest.isEmpty()) "" else Words.ago(v.latest, now))
             }
             if (cards.isEmpty()) null else ProjectPage.Column(name, cards)
         },
@@ -315,6 +289,7 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
                 ProjectPage.Row(
                     t.key, t.title, stage = if (t.started) s.stages.getOrNull(t.stage).orEmpty() else "",
                     text = v.text + if (v.since.isEmpty()) "" else " · " + Words.span(v.since, now),
+                    age = if (v.latest.isEmpty() || v.since.isNotEmpty()) "" else Words.ago(v.latest, now), // one time a row
                 )
             }
             if (rows.isEmpty()) null else ProjectPage.Group(Turn.of(turn), rows)
@@ -351,8 +326,6 @@ fun projectPage(s: Snapshot, id: String, now: Instant, zone: ZoneId = ZoneId.sys
         } + p.notes.filter { it.writing }.map { n -> ProjectPage.DocRow("note:" + n.id, n.title, note = "the assistant is writing it…", writing = true) },
         add = Action("task.add", scope = id),
         writeDocument = DocumentAsk(id), // a document can be asked for with one's own data too
-        order = allOrder,
-        keys = tasks.map { it.key },
         overviewButton = when {
             p.briefWriting -> ""
             p.brief != null -> ProjectPage.REFRESH

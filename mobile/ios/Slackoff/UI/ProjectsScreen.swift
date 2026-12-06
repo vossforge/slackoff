@@ -177,17 +177,6 @@ struct ProjectScreen: View {
         }
     }
 
-    /// Move up / Move down: the order of the tasks by hand.
-    @ViewBuilder
-    private func moves(_ page: ProjectPage, _ key: String) -> some View {
-        if let up = page.moved(key: key, by: -1) {
-            Button(ProjectPage.moveUp, systemImage: "arrow.up") { Task { await store.act(up) } }
-        }
-        if let down = page.moved(key: key, by: 1) {
-            Button(ProjectPage.moveDown, systemImage: "arrow.down") { Task { await store.act(down) } }
-        }
-    }
-
     @ViewBuilder
     private func head(_ page: ProjectPage) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -248,10 +237,10 @@ struct ProjectScreen: View {
                                 Text(card.says).font(Type.small).foregroundStyle(Palette.warn).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                             }
                             if let pulls = card.pulls { TaskPullsView(list: pulls) }
+                            if !card.age.isEmpty { Text(card.age).font(Type.small).foregroundStyle(Palette.soft) }
                         }
                     }
                     .buttonStyle(.plain)
-                    .contextMenu { moves(page, card.key) }
                 }
             }
             .padding(.top, 4)
@@ -271,10 +260,10 @@ struct ProjectScreen: View {
                                 .font(Type.body).multilineTextAlignment(.leading)
                             if !row.stage.isEmpty { Pill(text: row.stage).padding(.vertical, 1) }
                             if !row.text.isEmpty { Text(row.text).font(Type.small).foregroundStyle(Palette.soft).multilineTextAlignment(.leading) }
+                            if !row.age.isEmpty { Text(row.age).font(Type.small).foregroundStyle(Palette.soft) }
                         }
                     }
                     .buttonStyle(.plain)
-                    .contextMenu { moves(page, row.key) }
                 }
             }
             .padding(.top, 4)

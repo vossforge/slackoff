@@ -5,7 +5,7 @@
 import { h, ago, span, day, link, md, icon } from "./dom.js";
 import { knowledgeFold, size } from "./knowing.js";
 import { learned } from "./learning.js";
-import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, loadChat, signOut, isOwn } from "./store.js";
+import { state, act, changed, prefs, notice, person, task, pr, prView, taskView, prsOf, byId, followConversation, loadNote, loadChat, signOut, isOwn, newest } from "./store.js";
 import { turnLine, turnMark, section, part, empty, fold, why, box, input, taken, radios, setting, stageIcon, source, refreshButton, refreshing, themeSwitch, prRow, prName, mergeControl, conflictControl, reviewersLine, checksLine, chat, chatTools, branches, outLink, reviewHref, replyBox, replyButton, closeReply, popup, writeDocument, documentOpen, withPicker, picked, isSend, sendKeys, TURN, choice, arrows, docRow, keyLink, taskPulls, asksShort, readingNow, readingMark, byTicket, ticketGroup, alsoFor } from "./parts.js";
 import { openOwnData, openTour } from "./setup.js";
 import { teamSettings } from "./team.js";
@@ -523,12 +523,6 @@ function overviewButton(p) {
     p.brief ? "Refresh" : "Write overview"));
 }
 
-function ordered(tasks) {
-  const order = state.snap.settings.taskOrder;
-  const at = (k) => { const i = order.indexOf(k); return i < 0 ? 1e9 : i; };
-  return [...tasks].sort((a, b) => at(a.key) - at(b.key));
-}
-
 // The parent ticket is worth showing only when it says more than the project name does.
 function parent(t) {
   const p = byId(state.snap.projects, t.project);
@@ -548,7 +542,8 @@ function taskCard(t) {
     h("div", { class: "card-top" }, h("a", { class: "key", href: to }, t.key),
       wrong ? tip("wrong", "▲", wrong) : v.turn === "mine" ? tip("mine", "●", "Your turn: " + v.text) : null),
     h("a", { class: "title", href: to }, t.title),
-    taskPulls(t.key)); // its pull requests, from every repository
+    taskPulls(t.key), // its pull requests, from every repository
+    v.latest ? h("p", { class: "muted small" }, ago(v.latest)) : null); // when something last happened: the newest stand on top
 }
 
 const LIST_ORDER = ["mine", "problem", "assistant", "decision", "colleagues", "idle", "not_started"];
@@ -593,7 +588,7 @@ export function project(id) {
   if (!p) return empty("This project no longer exists.");
   const written = !isOwn() || !!p.brief || !!p.briefWriting; // one's own projects have no overview until one is asked for; documents can be asked for in both
   const view = written ? prefs.get("projectView", "board") : prefs.get("projectView", "board") === "list" ? "list" : "board";
-  const tasks = ordered(s.tasks.filter((t) => t.project === id));
+  const tasks = newest(s.tasks.filter((t) => t.project === id));
   const tab = (name, label) => choice("tab", "projectView", name, view === name, false, { class: view === name ? "tab on" : "tab", onclick: () => prefs.set("projectView", name) }, label);
 
   let body;
@@ -607,7 +602,7 @@ export function project(id) {
         const v = taskView(t.key);
         return h("a", { class: "issue", href: "#/task/" + t.key },
           stageIcon(v.column, v.turn), h("span", { class: "key" }, t.key), h("span", { class: "issue-title" }, t.title),
-          h("span", { class: "issue-meta" }, t.started ? h("span", { class: "chip" }, s.stages[t.stage]) : null, h("span", { class: "muted" }, v.text, v.since ? " · " + span(v.since) : "")));
+          h("span", { class: "issue-meta" }, t.started ? h("span", { class: "chip" }, s.stages[t.stage]) : null, h("span", { class: "muted" }, v.text, v.since ? " · " + span(v.since) : ""), v.latest && !v.since ? h("span", { class: "muted small" }, ago(v.latest)) : null)); // one time a row: how long it waits, else when it last moved
       }));
       d.addEventListener("toggle", () => { if (d.open === folded) prefs.set(key, !d.open); });
       return d;

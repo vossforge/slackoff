@@ -241,7 +241,9 @@ func (s *Server) snapshot() Snapshot {
 	if s.applier != nil && info.Mode == modeReal {
 		info.Apply = s.applier.Status()
 	}
-	return Snapshot{Facts: f, Derived: rules.Derive(&f, s.now()), Stages: model.Stages, App: info}
+	d := rules.Derive(&f, s.now())
+	f.Tasks = rules.NewestFirst(f.Tasks, d.Tasks) // newest first, as every page lists them
+	return Snapshot{Facts: f, Derived: d, Stages: model.Stages, App: info}
 }
 
 // look tells the phones what is new among what waits. It runs aside, one at

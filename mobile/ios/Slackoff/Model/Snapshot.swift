@@ -192,7 +192,7 @@ struct Settings: Decodable, Equatable, Sendable {
     var theme = "system"
     /// The projects the owner starred: "My projects".
     var favourites: [String] = []
-    /// The order the owner gave to tasks; a task that is not named comes after those that are.
+    /// An order of tasks once set by hand; kept so older settings still read, but tasks now stand newest first.
     var taskOrder: [String] = []
     /// What runs on a schedule.
     var trackerSync = false
@@ -1924,6 +1924,8 @@ struct TurnView: Decodable, Equatable, Sendable {
     var pullsOff = ""
     /// For a pull request: the tracker tickets it is for, the main one first (from its task, branch, title, description and commits).
     var tickets: [String] = []
+    /// For a task: its last activity (an update, an assistant turn, a new pull request or comment), or when it was made.
+    var latest = ""
 
     init() {}
 
@@ -1945,6 +1947,7 @@ struct TurnView: Decodable, Equatable, Sendable {
         repos = c.read("repos", or: 0)
         pullsOff = c.read("pullsOff", or: "")
         tickets = c.read("tickets", or: [])
+        latest = c.read("latest", or: "")
     }
 
     struct Todo: Decodable, Equatable, Sendable {

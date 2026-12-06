@@ -2148,7 +2148,8 @@
     "text": "Done",
     "actions": [],
     "column": -1,
-    "running": false
+    "running": false,
+    "latest": "2026-11-16T18:57:50Z"
    },
    "LAN-169": {
     "turn": "idle",
@@ -2167,7 +2168,8 @@
      }
     ],
     "repos": 1,
-    "pullsOff": "All merged, the task is not done"
+    "pullsOff": "All merged, the task is not done",
+    "latest": "2026-12-02T18:57:50Z"
    },
    "LAN-176": {
     "turn": "problem",
@@ -2194,7 +2196,8 @@
       "link": "https://code.example.test/lantern/web/pull/379"
      }
     ],
-    "repos": 2
+    "repos": 2,
+    "latest": "2026-12-04T11:57:50Z"
    },
    "LAN-187": {
     "turn": "mine",
@@ -2228,7 +2231,8 @@
       "link": "https://code.example.test/lantern/docs/pull/77"
      }
     ],
-    "repos": 2
+    "repos": 2,
+    "latest": "2026-12-03T18:57:50Z"
    },
    "LAN-198": {
     "turn": "mine",
@@ -2253,7 +2257,8 @@
       "link": "https://code.example.test/lantern/web/pull/388"
      }
     ],
-    "repos": 1
+    "repos": 1,
+    "latest": "2026-12-04T13:57:50Z"
    },
    "LAN-204": {
     "turn": "mine",
@@ -2286,7 +2291,8 @@
       "state": "draft"
      }
     ],
-    "repos": 2
+    "repos": 2,
+    "latest": "2026-12-04T15:57:50Z"
    },
    "LAN-211": {
     "turn": "assistant",
@@ -2303,14 +2309,16 @@
       "state": "draft"
      }
     ],
-    "repos": 1
+    "repos": 1,
+    "latest": "2026-12-04T18:43:50Z"
    },
    "LAN-215": {
     "turn": "not_started",
     "text": "Not started",
     "actions": [],
     "column": 0,
-    "running": false
+    "running": false,
+    "latest": "2026-12-02T18:57:50Z"
    },
    "LAN-219": {
     "turn": "assistant",
@@ -2327,7 +2335,8 @@
       "state": "draft"
      }
     ],
-    "repos": 1
+    "repos": 1,
+    "latest": "2026-12-04T18:53:50Z"
    },
    "LAN-221": {
     "turn": "mine",
@@ -2353,7 +2362,8 @@
       "state": "draft"
      }
     ],
-    "repos": 1
+    "repos": 1,
+    "latest": "2026-12-03T18:57:50Z"
    },
    "LAN-223": {
     "turn": "decision",
@@ -2361,7 +2371,8 @@
     "since": "2026-12-01T18:57:46Z",
     "actions": [],
     "column": 0,
-    "running": false
+    "running": false,
+    "latest": "2026-12-01T18:57:50Z"
    },
    "LAN-228": {
     "turn": "colleagues",
@@ -2380,14 +2391,16 @@
       "link": "https://code.example.test/lantern/api/pull/412"
      }
     ],
-    "repos": 1
+    "repos": 1,
+    "latest": "2026-12-02T18:57:50Z"
    },
    "LAN-230": {
     "turn": "not_started",
     "text": "Not started",
     "actions": [],
     "column": 0,
-    "running": false
+    "running": false,
+    "latest": "2026-11-28T18:57:50Z"
    },
    "LAN-232": {
     "turn": "mine",
@@ -2399,7 +2412,8 @@
      }
     ],
     "column": 0,
-    "running": false
+    "running": false,
+    "latest": "2026-12-04T17:57:50Z"
    }
   },
   "projects": {

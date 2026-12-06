@@ -101,6 +101,27 @@ func TestSnapshotCarriesFactsAndTheirMeaning(t *testing.T) {
 	}
 }
 
+func TestSnapshotListsTheTasksNewestFirst(t *testing.T) {
+	ts, _ := newServer(t)
+	r := call(t, ts, "GET", "/api/snapshot", "")
+	var tasks []struct{ Key string }
+	var d struct {
+		Tasks map[string]struct{ Latest *time.Time } `json:"tasks"`
+	}
+	if json.Unmarshal(r.body["tasks"], &tasks) != nil || json.Unmarshal(r.body["derived"], &d) != nil || len(tasks) < 2 {
+		t.Fatalf("snapshot = %.300s", r.raw)
+	}
+	for i := 1; i < len(tasks); i++ {
+		a, b := d.Tasks[tasks[i-1].Key].Latest, d.Tasks[tasks[i].Key].Latest
+		if a == nil || b == nil {
+			t.Fatalf("every demo task has a time, %s or %s has none", tasks[i-1].Key, tasks[i].Key)
+		}
+		if b.After(*a) || b.Equal(*a) && tasks[i].Key < tasks[i-1].Key {
+			t.Fatalf("%s (%v) comes before %s (%v)", tasks[i-1].Key, a, tasks[i].Key, b)
+		}
+	}
+}
+
 func TestEveryAnswerCarriesTheSecurityHeaders(t *testing.T) {
 	ts, _ := newServer(t)
 	for _, path := range []string{"/", "/app.js", "/api/snapshot", "/api/health", "/api/nothing", "/missing.css"} {

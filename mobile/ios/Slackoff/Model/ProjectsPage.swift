@@ -7,6 +7,13 @@
 
 import Foundation
 
+/// Tasks newest first, by the last activity the server worked out ("latest"); a task with no time goes last,
+/// and the same moment falls back to the key. The server, the browser and Android sort the same way.
+func newestFirst(_ tasks: [WorkTask], _ s: Snapshot) -> [WorkTask] {
+    func at(_ t: WorkTask) -> Date { Words.date(s.derived.tasks[t.key]?.latest ?? "") ?? .distantPast }
+    return tasks.sorted { a, b in at(a) == at(b) ? a.key < b.key : at(a) > at(b) }
+}
+
 struct ProjectsPage: Equatable, Sendable {
     /// "My projects" when some are starred, "Projects" when all are shown, "All projects" for the full list.
     var title = "Projects"
@@ -122,9 +129,6 @@ struct ProjectPage: Equatable, Sendable {
     var add: Action
     /// Having the assistant write a document about the project; nil where the web offers none.
     var writeDocument: DocumentAsk?
-    /// The project's tasks in the owner's order, and the keys of the order that belong to other projects.
-    var taskKeys: [String] = []
-    private var otherOrder: [String] = []
     /// "Write overview", or "Refresh" once one is written; empty while it is being written.
     var overviewButton = ""
     /// The assistant is reading the project to write its overview.
@@ -147,9 +151,6 @@ struct ProjectPage: Equatable, Sendable {
     func writeOverview(_ picker: Picker = Picker()) -> Action {
         picker.on(Action(type: "project.overview", scope: id))
     }
-
-    static let moveUp = "Move up"
-    static let moveDown = "Move down"
 
     struct Deadline: Equatable, Sendable {
         var date: String
@@ -175,6 +176,8 @@ struct ProjectPage: Equatable, Sendable {
         var wrong = false
         /// Its pull requests, from every repository; nil for none.
         var pulls: TaskPullList?
+        /// When it last moved, quietly: "2 hours ago".
+        var age = ""
         var id: String { key }
     }
 
@@ -190,6 +193,8 @@ struct ProjectPage: Equatable, Sendable {
         /// The stage the task is at; empty before it was started.
         var stage = ""
         var text = ""
+        /// When it last moved, only where the text does not already say how long it waits.
+        var age = ""
         var id: String { key }
     }
 
@@ -256,22 +261,16 @@ struct ProjectPage: Equatable, Sendable {
         if !p.notes.isEmpty { facts.append("\(p.notes.count) knowledge notes") }
         if s.reading.tracker { facts.append(Self.readingTracker) }
 
-        let order = s.settings.taskOrder
-        func place(_ key: String) -> Int { order.firstIndex(of: key) ?? Int.max }
-        let tasks = s.tasks.filter { $0.project == id }.enumerated().sorted { a, b in
-            place(a.element.key) == place(b.element.key) ? a.offset < b.offset : place(a.element.key) < place(b.element.key)
-        }.map(\.element)
-        taskKeys = tasks.map(\.key)
-        otherOrder = order.filter { !taskKeys.contains($0) }
+        let tasks = newestFirst(s.tasks.filter { $0.project == id }, s)
         func view(_ t: WorkTask) -> TurnView { s.derived.tasks[t.key] ?? TurnView() }
 
         let columns = ["Not started"] + s.stages.dropFirst()
         board = columns.enumerated().compactMap { i, name in
             let cards = tasks.filter { view($0).column == i }.map { t -> BoardCard in
                 let v = view(t), wrong = v.turn == "problem" ? v.text : v.problem
-                let pulls = TaskPullList(s, key: t.key)
-                if !wrong.isEmpty { return BoardCard(key: t.key, title: t.title, mark: "▲", says: wrong, wrong: true, pulls: pulls) }
-                return v.turn == "mine" ? BoardCard(key: t.key, title: t.title, mark: "●", says: "Your turn: " + v.text, pulls: pulls) : BoardCard(key: t.key, title: t.title, pulls: pulls)
+                let pulls = TaskPullList(s, key: t.key), age = Words.ago(v.latest, now: now)
+                if !wrong.isEmpty { return BoardCard(key: t.key, title: t.title, mark: "▲", says: wrong, wrong: true, pulls: pulls, age: age) }
+                return v.turn == "mine" ? BoardCard(key: t.key, title: t.title, mark: "●", says: "Your turn: " + v.text, pulls: pulls, age: age) : BoardCard(key: t.key, title: t.title, pulls: pulls, age: age)
             }
             return cards.isEmpty ? nil : Column(name: name, cards: cards)
         }
@@ -279,7 +278,8 @@ struct ProjectPage: Equatable, Sendable {
             let rows = tasks.filter { view($0).turn == turn }.map { t -> Row in
                 let v = view(t)
                 return Row(key: t.key, title: t.title, stage: t.started && s.stages.indices.contains(t.stage) ? s.stages[t.stage] : "",
-                           text: v.text + (v.since.isEmpty ? "" : " · " + Words.span(v.since, now: now)))
+                           text: v.text + (v.since.isEmpty ? "" : " · " + Words.span(v.since, now: now)),
+                           age: v.since.isEmpty ? Words.ago(v.latest, now: now) : "")
             }
             return rows.isEmpty ? nil : Group(turn: Turn(turn), rows: rows)
         }
@@ -325,15 +325,6 @@ struct ProjectPage: Equatable, Sendable {
                    note: [Document.kindWord(d.kind), d.task, d.date.isEmpty ? "" : Words.day(d.date, zone: zone)].filter { !$0.isEmpty }.joined(separator: " · "),
                    to: ProjectPage.place(d.link), link: d.link.hasPrefix("https://") ? d.link : nil)
         } + p.notes.filter(\.writing).map { n in DocRow(id: "note:" + n.id, title: n.title, note: DocumentAsk.writing, writing: true) }
-    }
-
-    /// The order of the tasks with one moved up (by -1) or down (by 1): the whole new order, as the settings keep it.
-    /// Nil at an edge, or for a task the project does not have.
-    func moved(key: String, by: Int) -> Action? {
-        guard let i = taskKeys.firstIndex(of: key), taskKeys.indices.contains(i + by), by != 0 else { return nil }
-        var keys = taskKeys
-        keys.swapAt(i, i + by)
-        return Action(type: "settings.update", settings: Action.Change(taskOrder: keys + otherOrder))
     }
 
     /// The page of the app an address of the browser client names, as far as the app has it.
